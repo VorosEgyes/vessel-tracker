@@ -162,6 +162,7 @@ def main() -> int:
         build_env = dict(os.environ)
         build_env["API_BASE_URL"] = base_url
         build_env["PUBLIC_API_BASE_URL"] = public_url
+        build_env["SITE_URL"] = os.environ.get("SITE_URL", base_url)
 
         proc = subprocess.run(
             [pnpm, "--filter", "./apps/web", "build"],

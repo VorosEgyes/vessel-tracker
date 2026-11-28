@@ -192,7 +192,13 @@ a 6-os/8-as `msg_type` + a `msg_subtype=10`** (a DAC 200), a Class B a
 > | **a `duna/ingest/partitions.py`** | ✅ **a havi partíciók létrehozása** — **a `02` §8.1 csak EGY konkrét partíciót definiál** → **a bootstrap hiányzott** → **ez a modul hozza létre a `position_pYYYYMMDD` partíciókat** (a `default`-ba nem írunk: a TTL azt üríti) |
 > | **a pipeline** (a mérési SQLite → a PostgreSQL, a §8.2) | ✅ **a `scripts/dev/load_measurement.py`** → **a hajóvéglegesítés** (a `vessel`/`vessel_i18n`/`vessel_identifier`) + **a pozíciók** (a `position`, **a `COPY`-val: 760 006 pozíció 93 másodperc alatt**) → **a `vessel_last_position` nézet működik** |
 >
-> **A `frames.py` 11 unit tesztje a `bud01` vevő VALÓS mérési
+> **A havi partíciók UTC hónaphatárt használnak.** A meglévő
+> partíciók határát és szülőjét is ellenőrizzük; a default partícióból
+> nem történik automatikus adatáthelyezés. A `0001` korábbi, a migráció
+> időzónájától függő partícióhatárának esetleges eltérését az
+> [állapotdokumentum](ALLAPOT.md) részletezi.
+>
+> **A `frames.py` unit tesztjei a `bud01` vevő VALÓS mérési
 > NMEA soraira** (a `ais-20261127-0905.db` → `ais_message.nmea`) →
 > **a fizikai 6 bites formát** (a §4.2) → **a frame-szinten ez nem
 > látszik.**
@@ -237,10 +243,20 @@ formátum több sort használ (`1/3`, `2/3`, `3/3`).
 3. a `payload` részeket **összefűzzük** (a `,` és az `*` nélkül);
 4. az utolsó sor `fill_bits` mezője a payload **kitöltő bitjeinek száma**
    (0–5).
+5. a fragmentumok sorainak száma, üzenettípusa, szekvenciaazonosítója és
+   rádiócsatornája egyezzen; nem utolsó fragmentumban a `fill_bits` nulla.
+
+A megvalósított `assemble_frames` az első teljes üzenetet adja vissza
+(egysoros üzenetet is), az utána lévő sorokat nem dolgozza fel. A hibás
+vagy megszakadt üzenet eldobott sorait külön listázza; a mérési betöltő
+ezeket és a dekódolási hibákat összesített figyelmeztetésként jelzi. Az
+`AisFrame` visszamenőleges kompatibilitás miatt a szekvenciaazonosítót
+`channel`, a rádiócsatornát `source` néven tartalmazza.
 
 **Hiba esetén** (a `r` nem folytonos, a `payload` > 82 karakter, a
-checksum hibás): **az üzenet eldobandó, és egy `data_quality_event`
-íródik** (a `reason = 'parser_error'`).
+checksum hibás): **az üzenet eldobandó**. A `data_quality_event`
+(`reason = 'parser_error'`) írása a tervezett ingest pipeline feladata,
+a jelenlegi frame-parser és mérési betöltő még nem ír ilyen rekordot.
 
 ### 3.3 A `fill_bits` kezelése
 

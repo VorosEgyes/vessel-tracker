@@ -98,6 +98,10 @@ h1 {
 .filters label:first-child {
   flex: 2 1 220px;
 }
+.filter-help {
+  font-size: 0.8rem;
+  color: #526d78;
+}
 input,
 select,
 button {
@@ -148,8 +152,120 @@ td {
   font-weight: 750;
   color: #16564f;
 }
+.vessel-name a,
+.back-link {
+  color: #16564f;
+}
+.detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 1rem;
+  margin-top: 2rem;
+}
+.detail-panel {
+  background: white;
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  box-shadow: 0 10px 40px #13384b12;
+  overflow-wrap: anywhere;
+}
+.detail-panel h2 {
+  margin-top: 0;
+  font-size: 1.2rem;
+}
+.detail-panel h3 {
+  font-size: 1rem;
+}
+.detail-panel dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid #e8eeee;
+}
+.detail-panel dt {
+  color: #607986;
+}
+.detail-panel dd {
+  margin: 0;
+  text-align: right;
+  min-width: 0;
+}
+.field-origins {
+  list-style: none;
+  padding: 0;
+  margin: 0.6rem 0 0;
+  font-size: 0.8rem;
+  color: #526d78;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.field-origins > li {
+  padding: 0.55rem 0.7rem;
+  background: #f4f7f6;
+  border-left: 3px solid #a8d1c9;
+}
+.field-origins > li + li {
+  margin-top: 0.5rem;
+}
+.origin-confidence {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.origin-confidence meter {
+  width: 5rem;
+}
+.detail-panel li + li {
+  margin-top: 0.6rem;
+}
+.record-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.record-list > li + li {
+  margin-top: 1.5rem;
+}
+.record-list dl {
+  margin-bottom: 0;
+}
 .stale {
   color: #a26b18;
+}
+.print-button {
+  margin: 0.5rem 0 1rem;
+  background: #176f60;
+  border-color: #176f60;
+  color: white;
+  font-weight: 700;
+}
+.feedback-form,
+#correction-form {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+#correction-form textarea {
+  width: min(100%, 48rem);
+  min-height: 8rem;
+  resize: vertical;
+}
+#send-correction {
+  background: #176f60;
+  border-color: #176f60;
+  color: white;
+  font-weight: 700;
+}
+#correction-status {
+  color: #176f60;
+}
+.translation-notice {
+  display: inline-block;
+  margin-left: 0.4rem;
+  color: #765b24;
+  font-size: 0.8rem;
 }
 .pagination {
   display: flex;
@@ -162,6 +278,59 @@ td {
 #feedback,
 #empty {
   color: #765b24;
+}
+@media print {
+  @page {
+    margin: 16mm;
+  }
+  :root,
+  body {
+    background: white;
+    color: black;
+  }
+  .site-header,
+  .back-link,
+  .print-button,
+  .feedback-panel {
+    display: none !important;
+  }
+  main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+  }
+  .detail-grid {
+    display: block;
+    margin-top: 1rem;
+  }
+  .detail-panel {
+    margin: 0 0 1rem;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid #999;
+    box-shadow: none;
+    break-inside: avoid;
+  }
+  .detail-panel h2,
+  .detail-panel h3,
+  .detail-panel dt,
+  .detail-panel dd,
+  .field-origins,
+  .field-origins > li {
+    color: black;
+  }
+  .field-origins > li {
+    background: white;
+    border-color: #777;
+    break-inside: avoid;
+  }
+  .translation-notice,
+  .stale {
+    color: #333;
+  }
+  a {
+    color: black;
+    text-decoration: none;
+  }
 }
 @media (max-width: 600px) {
   .catalog-panel {

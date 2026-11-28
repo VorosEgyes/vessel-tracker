@@ -1,0 +1,25 @@
+---
+import type { components } from "@vessel-tracker/api-client";
+import { messages, type Language } from "../lib/catalog";
+
+interface Props {
+  info?: components["schemas"]["TranslationFallback"];
+  lang: Language;
+}
+
+const { info, lang } = Astro.props;
+const t = messages[lang];
+---
+
+{
+  info?.missing ? (
+    <span class="translation-notice">{t.translationMissing}</span>
+  ) : (
+    info?.fallback &&
+    info.used && (
+      <span class="translation-notice">
+        {t.fallbackLanguage}: {info.used.toUpperCase()}
+      </span>
+    )
+  )
+}

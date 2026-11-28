@@ -20,6 +20,7 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 from fastapi import Request
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -44,6 +45,14 @@ def create_engine() -> AsyncEngine:
     )
 
 
+def create_anon_engine() -> AsyncEngine | None:
+    """Create the narrowly privileged connection used for public feedback writes."""
+    database_url = get_settings().anon_database_url
+    if database_url is None:
+        return None
+    return create_async_engine(database_url, echo=False, pool_pre_ping=True)
+
+
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """A session-gyár (a `AsyncSession`-höz)."""
     return async_sessionmaker(engine, expire_on_commit=False)
@@ -57,6 +66,23 @@ async def get_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
     """
     factory: async_sessionmaker[AsyncSession] = request.app.state.session_factory
     async with factory() as session:
+        yield session
+
+
+async def get_anon_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
+    """Yield the separate anonymous-role session, or report disabled feedback explicitly."""
+    from fastapi import HTTPException
+
+    factory: async_sessionmaker[AsyncSession] | None = getattr(
+        request.app.state, "anon_session_factory", None
+    )
+    if factory is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Feedback submissions are not configured",
+        )
+    async with factory() as session:
+        await session.execute(text("SET LOCAL ROLE anon"))
         yield session
 
 

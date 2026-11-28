@@ -62,3 +62,23 @@ def test_a_ismertetlen_tabla_hibaja():
     véletlenül egy másik táblába)."""
     with pytest.raises(ValueError):
         ensure_partitions(None, "vessel", ["202611"])
+
+
+@pytest.mark.parametrize(
+    "value", ["20261", "2026111", "2026a1", "２０２６１１", "202600", "202613"]
+)
+def test_invalid_month_rejected(value):
+    with pytest.raises(ValueError):
+        _month_bounds(value)
+
+
+def test_months_are_calculated_in_utc():
+    local = dt.timezone(dt.timedelta(hours=2))
+    start = dt.datetime(2026, 12, 1, 0, 30, tzinfo=local)
+    end = dt.datetime(2026, 12, 1, 2, 0, tzinfo=local)
+    assert months_between(start, end) == ["202611", "202612"]
+
+
+def test_end_before_start_is_rejected():
+    with pytest.raises(ValueError):
+        months_between(dt.datetime(2026, 11, 2), dt.datetime(2026, 11, 1))

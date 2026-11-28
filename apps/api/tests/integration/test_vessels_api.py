@@ -10,18 +10,39 @@ magát** (nem hiba).
 """
 
 import os
+from datetime import datetime
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from duna.db.session import get_anon_session, get_session
 from duna.main import app
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"),
     reason="a DATABASE_URL nincs beállítva -> az integrációs teszt kihagyva",
 )
+
+
+async def anon_role_session(request: Request):
+    factory = request.app.state.session_factory
+    async with factory() as session:
+        await session.execute(text("SET LOCAL ROLE anon"))
+        assert await session.scalar(text("SELECT current_user")) == "anon"
+        assert await session.scalar(
+            text("SELECT has_table_privilege(current_user, 'feedback', 'INSERT')")
+        )
+        assert not await session.scalar(
+            text("SELECT has_table_privilege(current_user, 'feedback', 'SELECT')")
+        )
+        assert await session.scalar(
+            text("SELECT has_sequence_privilege(current_user, 'feedback_id_seq', 'USAGE')")
+        )
+        yield session
 
 
 @pytest.fixture(scope="module")
@@ -340,6 +361,12 @@ def test_az_adatlap_visszaadja_a_hajot(client: TestClient, seeded_vessel: int):
     # **a `Data[T]` burkolo** (a 03 §5.5) -> **nem a `Page[T]`**
     assert "data" in body and "meta" in body
     assert body["meta"]["total"] == 1
+    type_translation = body["meta"]["translation_fallback"]["vessel_type_name"]
+    assert type_translation["requested"] == "hu"
+    assert type_translation["fallback"] == (
+        type_translation["used"] is not None and type_translation["used"] != "hu"
+    )
+    assert type_translation["missing"] == (type_translation["used"] is None)
 
     detail = body["data"]
     assert detail["id"] == seeded_vessel
@@ -348,6 +375,198 @@ def test_az_adatlap_visszaadja_a_hajot(client: TestClient, seeded_vessel: int):
     assert detail["status"] == "active"
     assert detail["operating_area"] == "duna"
     assert detail["destination"] == "Budapest"
+
+
+def test_feedback_submission_is_validated_and_rate_limited(client: TestClient, seeded_vessel: int):
+    app.state.feedback_attempts.clear()
+    app.dependency_overrides[get_anon_session] = anon_role_session
+    try:
+        for _ in range(5):
+            response = client.post(
+                "/api/v1/feedback",
+                json={
+                    "vessel_id": seeded_vessel,
+                    "subject": "data_correction",
+                    "category": "data_correction",
+                    "body": "  Missing vessel detail  ",
+                },
+            )
+            assert response.status_code == 201
+            assert response.json()["status"] == "new"
+
+        limited = client.post(
+            "/api/v1/feedback",
+            json={
+                "vessel_id": seeded_vessel,
+                "subject": "data_correction",
+                "category": "data_correction",
+                "body": "One more correction",
+            },
+        )
+        assert limited.status_code == 429
+        assert limited.headers["content-type"] == "application/problem+json"
+        assert 0 < int(limited.headers["Retry-After"]) <= 3600
+    finally:
+        del app.dependency_overrides[get_anon_session]
+
+
+def test_feedback_rejects_unknown_vessels_and_invalid_payloads(
+    client: TestClient, seeded_vessel: int
+):
+    app.state.feedback_attempts.clear()
+    app.dependency_overrides[get_anon_session] = anon_role_session
+    try:
+        missing_vessel = client.post(
+            "/api/v1/feedback",
+            json={"vessel_id": 999999999, "body": "Missing vessel"},
+        )
+        assert missing_vessel.status_code == 404
+
+        whitespace = client.post(
+            "/api/v1/feedback",
+            json={"vessel_id": seeded_vessel, "body": "   "},
+        )
+        assert whitespace.status_code == 422
+
+        oversized = client.post(
+            "/api/v1/feedback",
+            json={"vessel_id": seeded_vessel, "body": "x" * 2001},
+        )
+        assert oversized.status_code == 422
+    finally:
+        del app.dependency_overrides[get_anon_session]
+
+
+def test_feedback_is_unavailable_without_anonymous_database_role(
+    client: TestClient, seeded_vessel: int
+):
+    anon_factory = app.state.anon_session_factory
+    app.state.anon_session_factory = None
+    try:
+        response = client.post(
+            "/api/v1/feedback",
+            json={"vessel_id": seeded_vessel, "body": "Missing anon configuration"},
+        )
+        assert response.status_code == 503
+    finally:
+        app.state.anon_session_factory = anon_factory
+
+
+@pytest.mark.asyncio
+async def test_detail_power_and_record_updated_with_postgresql(seeded_vessel: int):
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+
+                    async def override_session():
+                        yield session
+
+                    app.dependency_overrides[get_session] = override_session
+                    try:
+                        async with AsyncClient(
+                            transport=ASGITransport(app=app), base_url="http://test"
+                        ) as client:
+                            for power in (0, 1250, None):
+                                updated = (
+                                    await session.execute(
+                                        text(
+                                            "UPDATE vessel SET power_kw = :power WHERE id = :id "
+                                            "RETURNING updated_at"
+                                        ),
+                                        {"id": seeded_vessel, "power": power},
+                                    )
+                                ).scalar_one()
+                                response = await client.get(f"/api/v1/vessels/{seeded_vessel}")
+                                assert response.status_code == 200
+                                detail = response.json()["data"]
+                                assert detail["power_kw"] == power
+                                assert detail["is_self_propelled"] is True
+                                assert (
+                                    datetime.fromisoformat(
+                                        detail["updated_at"].replace("Z", "+00:00")
+                                    )
+                                    == updated
+                                )
+                    finally:
+                        del app.dependency_overrides[get_session]
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
+    from duna.repositories.vessel_detail_repo import get_vessel_detail
+
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+                    await session.execute(
+                        text(
+                            "DELETE FROM vessel_type_i18n WHERE vessel_type_code = "
+                            "(SELECT vessel_type_code FROM vessel WHERE id = :id)"
+                        ),
+                        {"id": seeded_vessel},
+                    )
+                    await session.execute(
+                        text(
+                            "INSERT INTO vessel_type_i18n (vessel_type_code, lang, name)"
+                            " SELECT vessel_type_code, :lang, :name FROM vessel WHERE id = :id"
+                        ),
+                        [
+                            {"id": seeded_vessel, "lang": "hu", "name": "Magyar típus"},
+                            {"id": seeded_vessel, "lang": "en", "name": "English type"},
+                        ],
+                    )
+                    for lang, name, used, fallback in [
+                        ("hu", "Magyar típus", "hu", False),
+                        ("de", "English type", "en", True),
+                    ]:
+                        result = await get_vessel_detail(session, seeded_vessel, lang)
+                        assert result is not None
+                        assert result.data.vessel_type_name == name
+                        assert result.meta.translation_fallback is not None
+                        info = result.meta.translation_fallback["vessel_type_name"]
+                        assert (info.requested, info.used, info.fallback, info.missing) == (
+                            lang,
+                            used,
+                            fallback,
+                            False,
+                        )
+
+                    async def override_session():
+                        yield session
+
+                    app.dependency_overrides[get_session] = override_session
+                    try:
+                        async with AsyncClient(
+                            transport=ASGITransport(app=app), base_url="http://test"
+                        ) as client:
+                            response = await client.get(
+                                f"/api/v1/vessels/{seeded_vessel}", params={"lang": "de"}
+                            )
+                        assert response.status_code == 200
+                        body = response.json()
+                        assert body["data"]["vessel_type_name"] == "English type"
+                        assert body["meta"]["translation_fallback"]["vessel_type_name"] == {
+                            "requested": "de",
+                            "used": "en",
+                            "fallback": True,
+                            "missing": False,
+                        }
+                    finally:
+                        del app.dependency_overrides[get_session]
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
 
 
 def test_a_decimal_stringkent_megy_ki(client: TestClient, seeded_vessel: int):
@@ -444,8 +663,8 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                     )
                     detail = await get_vessel_detail(session, seeded_vessel, "en")
                     assert detail is not None
-                    assert detail.name == "TESZTHAJO"
-                    assert detail.location_text == "1642 km"
+                    assert detail.data.name == "TESZTHAJO"
+                    assert detail.data.location_text == "1642 km"
             finally:
                 await transaction.rollback()
     finally:

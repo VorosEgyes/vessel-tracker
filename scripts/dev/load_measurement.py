@@ -45,9 +45,14 @@ import pathlib
 import re
 import sqlite3
 import sys
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_DB_DIR = pathlib.Path("/opt/data/martin/work/ais-data")
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import Connection
 
 
 def parse_seed(plan: pathlib.Path) -> dict[int, str]:
@@ -67,6 +72,33 @@ def parse_seed(plan: pathlib.Path) -> dict[int, str]:
     if not codes:
         raise SystemExit(f"HIBA: a vessel_type seed üres a {plan}-ben")
     return codes
+
+
+def _record_quality_events(conn: Connection, events: list[Mapping[str, int | str]]) -> None:
+    """Persist the current batch's deduplicated data-quality events."""
+    if not events:
+        return
+
+    import sqlalchemy as sa
+
+    conn.execute(
+        sa.text(
+            """
+            INSERT INTO data_quality_event
+                (entity_type, entity_id, severity, detail)
+            SELECT 'ais_message', :entity_id, 'warning', :detail
+             WHERE NOT EXISTS (
+                 SELECT 1
+                   FROM data_quality_event
+                  WHERE entity_type = 'ais_message'
+                    AND entity_id = :entity_id
+                    AND detail = :detail
+                    AND resolved_at IS NULL
+             )
+            """
+        ),
+        events,
+    )
 
 
 # **Az ismeretlen hajótípus** (a `02` seedben az `ERI_8000`, az
@@ -105,7 +137,8 @@ def load_measurement(
     # `ais_state` csak az MMSI-t ad (a normalizalt lat/lon/mmsi
     # miatt, a 04 §11 Q8).**
     sql = """
-        SELECT s.mmsi,
+        SELECT m.id AS message_id,
+               s.mmsi,
                m.nmea,
                s.shiptype,
                s.imo,
@@ -116,6 +149,7 @@ def load_measurement(
           FROM ais_state s
           JOIN ais_message m ON m.mmsi = s.mmsi AND m.type = 5
          WHERE s.mmsi IS NOT NULL
+          ORDER BY m.id DESC
     """
     if limit:
         sql += f" LIMIT {int(limit)}"
@@ -134,16 +168,37 @@ def load_measurement(
     # **a dekódolás** (a `nmea` -> a frame -> a statikus rekord)
     decoded: list[dict[str, object]] = []
     seen: set[int] = set()
+    invalid_frames = 0
+    missing_frames = 0
+    decode_errors = 0
+    quality_events: list[dict[str, object]] = []
     for row in raw_rows:
         mmsi = int(row["mmsi"])
-        if mmsi in seen:
-            continue
-        frame, _invalid = assemble_frames((row["nmea"] or "").split("\n"))
+        frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
+        if invalid:
+            invalid_frames += 1
+        if invalid or frame is None:
+            quality_events.append(
+                {
+                    "entity_id": int(row["message_id"]),
+                    "detail": "parser_error: invalid or incomplete AIS frame",
+                }
+            )
         if frame is None:
+            missing_frames += 1
+            continue
+        if mmsi in seen:
             continue
         try:
             report = decode_static(frame.payload, frame.fill_bits, physical=True)
         except ValueError:
+            decode_errors += 1
+            quality_events.append(
+                {
+                    "entity_id": int(row["message_id"]),
+                    "detail": "decoder_error: invalid static AIS payload",
+                }
+            )
             continue
         name = report.shipname.strip()
         if not name:
@@ -163,11 +218,21 @@ def load_measurement(
         if limit and len(decoded) >= limit:
             break
 
+    if invalid_frames or missing_frames or decode_errors:
+        print(
+            "FIGYELMEZTETÉS: statikus AIS-üzenetek feldolgozása: "
+            f"{invalid_frames} rekordban hibás fragmentum, "
+            f"{missing_frames} rekordban nincs teljes frame, "
+            f"{decode_errors} dekódolási hiba",
+            file=sys.stderr,
+        )
+
     rows = decoded
 
     engine = sa.create_engine(database_url.replace("+asyncpg", "+psycopg"))
     loaded = 0
     with engine.begin() as conn:
+        _record_quality_events(conn, quality_events)
         for row in rows:
             mmsi = int(row["mmsi"])
             name = str(row["name"])
@@ -252,18 +317,17 @@ def load_measurement(
 def _parse_timestamp(value) -> dt.datetime:
     """**A mérési SQLite időbélyegének parse-olása**.
 
-    **A vevő a `YYYY/MM/DD HH:MM:SS` formátumot írja** (nem ISO) →
-    **a `fromisoformat` nem működik rá** → **ez a parser kezeli** →
-    **a `YYYY-MM-DD HH:MM:SS` (ISO) alakot is**.
+    Az időzóna nélküli mérési idő UTC; az időzónás datetime értékeket
+    UTC-re alakítjuk.
     """
     import datetime as dt
 
     if isinstance(value, dt.datetime):
-        return value
+        return value.replace(tzinfo=dt.UTC) if value.tzinfo is None else value.astimezone(dt.UTC)
     text_value = str(value).strip()
     for fmt in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
         try:
-            return dt.datetime.strptime(text_value, fmt)
+            return dt.datetime.strptime(text_value, fmt).replace(tzinfo=dt.UTC)
         except ValueError:
             continue
     raise ValueError(f"ismeretlen idoformatum: {text_value!r}")
@@ -276,8 +340,8 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
     már dekódolva adja a lat/lon/speed/course-t) **a
     `ais_message`-hez csatlakoztatva** (a `received_at` az időbélyeg).
 
-    **A `ts` a GNSS-idő** -> **a `position` a `ts` szerint
-    particionált** -> **a havi particiokat ELOTTE kell hozni**
+    A `ts` jelenleg a mérési `received_at` (vételi idő); a pozíciók
+    e szerint partícionáltak, ezért a havi partíciókat előre létrehozzuk
     (a `duna.ingest.partitions.ensure_partitions`) -> **a `default`
     particioba nem irunk** (a TTL azt uritenne).
 

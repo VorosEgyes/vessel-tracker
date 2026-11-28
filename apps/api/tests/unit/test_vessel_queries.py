@@ -26,10 +26,11 @@ def session():
             home_port_id INTEGER, flag_country_code TEXT, length_m NUMERIC, updated_at TEXT,
             mmsi INTEGER, eni TEXT, imo TEXT, callsign TEXT, build_year INTEGER,
             beam_m NUMERIC, draught_max_m NUMERIC, gross_tonnage NUMERIC,
-            deadweight_t NUMERIC, teu INTEGER, passenger_capacity INTEGER,
+            deadweight_t NUMERIC, power_kw INTEGER, teu INTEGER, passenger_capacity INTEGER,
             is_passenger_certified BOOLEAN, destination TEXT
         )""",
         "CREATE TABLE vessel_i18n (vessel_id INTEGER, lang TEXT, name TEXT)",
+        "CREATE TABLE vessel_type (code TEXT PRIMARY KEY, is_self_propelled BOOLEAN)",
         "CREATE TABLE vessel_type_i18n (vessel_type_code TEXT, lang TEXT, name TEXT)",
         "CREATE TABLE operator_i18n (operator_id INTEGER, lang TEXT, display_name TEXT)",
         "CREATE TABLE port_i18n (port_id INTEGER, lang TEXT, name TEXT)",
@@ -56,12 +57,14 @@ def session():
         "CREATE TABLE basin (id INTEGER, waterway_id INTEGER)",
         "CREATE TABLE basin_i18n (basin_id INTEGER, lang TEXT, name TEXT)",
         """INSERT INTO vessel (id, slug, sort_name, vessel_type_code, operating_area, status,
-             verification_level, operator_id, flag_country_code, is_passenger_certified)
-             VALUES (1, 'a', 'teszthajo a', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0),
-                    (2, 'b', 'teszthajo b', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0),
-                    (3, 'c', 'balaton', 'ship', 'balaton', 'active', 'name_only', 1, 'HU', 0)""",
-        "INSERT INTO vessel_i18n VALUES (1, 'hu', 'TESZTHAJÓ A'), (2, 'hu', 'TESZTHAJÓ B'), (3, 'hu', 'BALATON')",
+             verification_level, operator_id, flag_country_code, is_passenger_certified, updated_at, power_kw)
+             VALUES (1, 'a', 'teszthajo a', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', 0),
+                    (2, 'b', 'teszthajo b', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL),
+                    (3, 'c', 'balaton', 'ship', 'balaton', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL)""",
+        "INSERT INTO vessel_i18n VALUES "
+        "(1, 'hu', 'TESZTHAJÓ A'), (2, 'hu', 'TESZTHAJÓ B'), (3, 'hu', 'BALATON')",
         "INSERT INTO vessel_type_i18n VALUES ('ship', 'hu', 'Hajó'), ('ship', 'en', 'Ship')",
+        "INSERT INTO vessel_type VALUES ('ship', 1)",
         "INSERT INTO operator_i18n VALUES (1, 'hu', 'Magyar'), (1, 'en', 'English')",
         """INSERT INTO vessel_identifier VALUES
             (1, 1, 'eni', '12345678', 1, NULL), (2, 1, 'mmsi', '243000001', 1, NULL),
@@ -91,6 +94,8 @@ async def test_catalog_single_row_per_vessel_and_query_pagination(session):
     assert [item.id for item in items] == [1, 2]
     assert items[0].identifier == "12345678"
     assert items[0].name == "TESZTHAJÓ A"
+    assert items[0].available_languages == ["hu"]
+    assert items[1].available_languages == ["hu"]
     assert items[0].vessel_type_name == "Ship"
     assert items[0].operator_name == "English"
     assert not more
@@ -106,6 +111,17 @@ async def test_catalog_single_row_per_vessel_and_query_pagination(session):
     )
     assert len(items) == 1
     assert not more
+
+
+@pytest.mark.asyncio
+async def test_catalog_reports_only_languages_with_vessel_names(session):
+    await session.execute(
+        text("INSERT INTO vessel_i18n VALUES (1, 'en', 'VESSEL A')")
+    )
+    items, _, _ = await list_vessels(session, VesselFilters(area="duna"))
+    by_id = {item.id: item for item in items}
+    assert by_id[1].available_languages == ["hu", "en"]
+    assert by_id[2].available_languages == ["hu"]
 
 
 @pytest.mark.asyncio
@@ -139,6 +155,7 @@ async def test_catalog_and_search_map_the_same_row(session):
     results, _, _, _ = await search(session, SearchParams("duna", "243000001", "en"))
     assert results == [catalog[0]]
     assert results[0].verification_source == "stored_stale"
+    assert results[0].available_languages == catalog[0].available_languages
 
 
 @pytest.mark.asyncio
@@ -152,10 +169,57 @@ async def test_ownership_uses_the_same_language_fallback(session):
 async def test_detail_language_fallback_and_location(session):
     detail = await get_vessel_detail(session, 1, "en")
     assert detail is not None
-    assert detail.name == "TESZTHAJÓ A"
-    assert detail.vessel_type_name == "Ship"
-    assert detail.operator_name == "English"
-    assert detail.location_text == "Danube, 1642 km, Szob–Budapest"
+    assert detail.data.name == "TESZTHAJÓ A"
+    assert detail.data.vessel_type_name == "Ship"
+    assert detail.data.operator_name == "English"
+    assert detail.data.power_kw == 0
+    assert detail.data.is_self_propelled is True
+    assert detail.data.updated_at.isoformat() == "2026-01-01T12:00:00"
+    assert detail.data.location_text == "Danube, 1642 km, Szob–Budapest"
+    assert detail.meta.translation_fallback is not None
+    assert detail.meta.translation_fallback["vessel_type_name"].used == "en"
+    assert not detail.meta.translation_fallback["vessel_type_name"].fallback
+    assert detail.meta.translation_fallback["operator_name"].used == "en"
+    assert "home_port_name" not in detail.meta.translation_fallback
+
+    await session.execute(text("UPDATE vessel_type SET is_self_propelled = 0 WHERE code = 'ship'"))
+    detail = await get_vessel_detail(session, 1, "en")
+    assert detail is not None
+    assert detail.data.is_self_propelled is False
+
+
+@pytest.mark.asyncio
+async def test_detail_translation_metadata_matches_selected_values(session):
+    await session.execute(text("UPDATE vessel SET home_port_id = 5 WHERE id = 1"))
+    await session.execute(text("INSERT INTO port_i18n VALUES (5, 'hu', 'Kikötő')"))
+    detail = await get_vessel_detail(session, 1, "de")
+    assert detail is not None and detail.meta.translation_fallback is not None
+    assert detail.data.vessel_type_name == "Ship"
+    assert detail.meta.translation_fallback["vessel_type_name"].model_dump() == {
+        "requested": "de",
+        "used": "en",
+        "fallback": True,
+        "missing": False,
+    }
+    assert detail.data.operator_name == "English"
+    assert detail.meta.translation_fallback["operator_name"].used == "en"
+    assert detail.data.home_port_name == "Kikötő"
+    assert detail.meta.translation_fallback["home_port_name"].used == "hu"
+    await session.execute(text("UPDATE operator_i18n SET display_name = NULL WHERE lang = 'hu'"))
+    nullable = await get_vessel_detail(session, 1, "hu")
+    assert nullable is not None and nullable.meta.translation_fallback is not None
+    assert nullable.data.operator_name == "English"
+    assert nullable.meta.translation_fallback["operator_name"].used == "en"
+    assert nullable.meta.translation_fallback["operator_name"].fallback
+    await session.execute(text("DELETE FROM vessel_type_i18n"))
+    await session.execute(text("DELETE FROM operator_i18n"))
+    await session.execute(text("DELETE FROM port_i18n"))
+    missing = await get_vessel_detail(session, 1, "de")
+    assert missing is not None and missing.meta.translation_fallback is not None
+    assert missing.data.vessel_type_name == "ship"
+    assert missing.data.operator_name is None and missing.data.home_port_name is None
+    for fallback in missing.meta.translation_fallback.values():
+        assert fallback.used is None and fallback.missing and not fallback.fallback
 
 
 def test_invalid_and_unsupported_filters_are_rejected():

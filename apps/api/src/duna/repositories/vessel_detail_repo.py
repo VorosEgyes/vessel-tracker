@@ -23,10 +23,12 @@ from sqlalchemy.sql import Select
 from duna.db.models import (
     Country,
     Vessel,
+    VesselType,
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
 from duna.repositories.expressions import operator_name, port_name, vessel_name, vessel_type_name
 from duna.repositories.vessel_sub_repo import list_data_origins, list_ownership
+from duna.schemas.common import Data, ObjectMeta, TranslationFallback
 from duna.schemas.vessel import VesselDetail
 
 
@@ -58,11 +60,18 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             Vessel.callsign,
             Vessel.status,
             Vessel.operating_area,
+            Vessel.updated_at,
+            VesselType.is_self_propelled,
             func.coalesce(vessel_type_name(lang), Vessel.vessel_type_code).label(
                 "vessel_type_name"
             ),
             operator_name(lang).label("operator_name"),
             port_name(lang).label("home_port_name"),
+            vessel_type_name(lang, return_language=True).label("vessel_type_language"),
+            operator_name(lang, return_language=True).label("operator_language"),
+            port_name(lang, return_language=True).label("home_port_language"),
+            Vessel.operator_id,
+            Vessel.home_port_id,
             Country.name_local.label("flag_country_name"),
             Vessel.build_year,
             Vessel.length_m,
@@ -70,6 +79,7 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             Vessel.draught_max_m,
             Vessel.gross_tonnage,
             Vessel.deadweight_t,
+            Vessel.power_kw,
             Vessel.teu,
             Vessel.passenger_capacity,
             Vessel.is_passenger_certified,
@@ -82,6 +92,7 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             VESSEL_LAST_POSITION.c.basin_id.label("basin_id"),
         )
         .outerjoin(Country, Country.code == Vessel.flag_country_code)
+        .join(VesselType, VesselType.code == Vessel.vessel_type_code)
         .outerjoin(
             VESSEL_VERIFICATION,
             VESSEL_VERIFICATION.c.vessel_id == Vessel.id,
@@ -97,7 +108,7 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
 
 async def get_vessel_detail(
     session: AsyncSession, vessel_id: int, lang: str = "hu"
-) -> VesselDetail | None:
+) -> Data[VesselDetail] | None:
     """A hajóadatlap (a F-DET-01…16).
 
     **`None`, ha nincs ilyen hajó** → **a router 404-et ad.**
@@ -146,7 +157,7 @@ async def get_vessel_detail(
         parts.extend([location.section_name, location.basin_name])
         location_text = ", ".join(part for part in parts if part) or None
 
-    return VesselDetail(
+    detail = VesselDetail(
         id=row.id,
         name=row.name,
         slug=row.slug,
@@ -158,6 +169,8 @@ async def get_vessel_detail(
         verification_source="stored_stale" if row.is_stale else "computed",
         status=row.status,
         operating_area=row.operating_area,
+        updated_at=row.updated_at,
+        is_self_propelled=row.is_self_propelled,
         vessel_type_name=row.vessel_type_name,
         operator_name=row.operator_name,
         home_port_name=row.home_port_name,
@@ -168,6 +181,7 @@ async def get_vessel_detail(
         draught_max_m=_decimal_to_str(row.draught_max_m),
         gross_tonnage=_decimal_to_str(row.gross_tonnage),
         deadweight_t=_decimal_to_str(row.deadweight_t),
+        power_kw=row.power_kw,
         teu=row.teu,
         passenger_capacity=row.passenger_capacity,
         is_passenger_certified=row.is_passenger_certified,
@@ -177,4 +191,24 @@ async def get_vessel_detail(
         last_river_km=_decimal_to_str(row.last_river_km),
         origins=origins,
         ownership=ownership,
+    )
+    languages = {"vessel_type_name": row.vessel_type_language}
+    if row.operator_id is not None:
+        languages["operator_name"] = row.operator_language
+    if row.home_port_id is not None:
+        languages["home_port_name"] = row.home_port_language
+    return Data[VesselDetail](
+        data=detail,
+        meta=ObjectMeta(
+            total=1,
+            translation_fallback={
+                field: TranslationFallback(
+                    requested=lang,
+                    used=used,
+                    fallback=used is not None and used != lang,
+                    missing=used is None,
+                )
+                for field, used in languages.items()
+            },
+        ),
     )

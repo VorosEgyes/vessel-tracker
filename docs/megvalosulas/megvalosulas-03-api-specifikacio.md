@@ -1044,7 +1044,9 @@ class VesselListItem(BaseModel):
 
     id: int
     slug: str
-    name: str = Field(description="a hajonév (nem fordul, a latin hivatalos ne)")
+    name: str = Field(description="a kért vagy fallback nyelven visszaadott hajónév")
+    available_languages: list[Literal["hu", "en", "de"]] = Field(
+        description="azok a nyelvek, amelyeken a hajónév ténylegesen elérhető")
     vessel_type_name: str = Field(description="a tipus neve (fordul)")
     identifier: str | None = Field(
         default=None,

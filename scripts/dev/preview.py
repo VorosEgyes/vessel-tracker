@@ -101,6 +101,8 @@ def _load_measurement(url: str) -> None:
     print(proc.stdout.strip()[-300:])
     if proc.returncode != 0:
         print(f"a betöltés nem sikerült: {proc.stderr[-500:]}")
+    elif proc.stderr:
+        print(proc.stderr.strip(), file=sys.stderr)
 
 
 def _check_port_free(port: int) -> None:

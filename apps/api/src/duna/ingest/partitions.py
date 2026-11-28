@@ -1,28 +1,4 @@
-"""A havi partíciók létrehozása (a `02` §8.1 — a hiányzó bootstrap).
-
-**A PROBLEMÁK:** a `02` csak **egy** konkrét partíciót definiál
-(`position_p20261101`) + **a `default` partíciót** -> **a `pg_cron`
-jobok CSAK a TTL-törlést ütemezik** (a `02` §8.1) -> **a havi
-partíciókat SENKI nem hozza létre** -> **a betöltés a `default`
-partícióba kerülne** -> **a TTL törölné azokat** (a `0002` migráció
-a `default` partíciót `DELETE`-szel üríti, nem dobja el) -> **a
-régi adatok elvesznek.
-
-**A MEGOLDÁS:** **a `ensure_partitions()`** a betöltés előtt
-létrehozza a szükséges havi partíciókat.
-
-**A KONVENCIÓ (a `02` §8.1):** `<tabla>_pYYYYMMDD` (a havi
-partíció a hónap 1-jén kezdődik) -> **a határ: `FROM '<hónap 1.>'
-TO '<köv hónap 1.>'`**.
-
-**A `default` partíció a tartalék:** **a nem ide tartozó
-(`NULL`/`Infinity`) sorok oda kerülnek** -> **a PostgreSQL
-partition-ellenőrzése miatt** -> **a betöltés a konkrét havi
-partícióba ír** (a `default` csak a hibás `ts`-ű soroké).
-
-**A `position` a `ts` szerint, az `ais_message_raw` a `received_at`
-szerint, a `water_level` a `ts` szerint** partícionált (a `02` §5.1).
-"""
+"""UTC hónaphatárok szerinti partíciók létrehozása a betöltés előtt."""
 
 from __future__ import annotations
 
@@ -38,18 +14,16 @@ PARTITIONED_TABLES = {
     "water_level": "ts",
 }
 
-# **a konkrét particiok a `02`-ben** (a `position_p20261101` a
-# `2026-11-01` -> `2026-12-01` hatarral) -> **a `default` mellett
-# ezek maradnak**
-_NAME_RE = re.compile(r"^(?P<table>\w+)_p(?P<ym>\d{6})$")
+_MONTH_RE = re.compile(r"[0-9]{6}\Z")
 
 
 def _month_bounds(ym: str) -> tuple[str, str]:
     """**A `YYYYMM` -> a hatarok** (a `FROM`/`TO` szovege).
 
-    **A hónap eleje és a következő hónap eleje** (a PostgreSQL
-    `FOR VALUES FROM ... TO ...` a hatar FELZART, a kezdet nyilt).
+    A kezdőpont befoglaló, a végpont kizáró.
     """
+    if not _MONTH_RE.fullmatch(ym):
+        raise ValueError(f"érvénytelen hónap, YYYYMM szükséges: {ym!r}")
     year = int(ym[:4])
     month = int(ym[4:])
     start = dt.date(year, month, 1)
@@ -68,37 +42,63 @@ def ensure_partitions(
 
     **A visszatérés:** a létrehozott partíciók neve.
 
-    **A `DEFAULT` partíció mellett** a PostgreSQL megengedi a további
-    `FOR VALUES FROM ... TO ...` partíciókat -> **a `default` az
-    utolsó, a `NULL`/`Infinity` soroké marad.**
+    Az ütköző nevű objektum vagy eltérő partícióhatár hibát okoz.
+    A default partícióban lévő, az új tartományba eső sorokat a
+    PostgreSQL nem helyezi át automatikusan; ilyenkor a létrehozás hibázik.
     """
     if table not in PARTITIONED_TABLES:
         raise ValueError(f"nem particionalt tabla: {table}")
 
+    bounds = [(ym, *_month_bounds(ym)) for ym in sorted(set(months))]
+    if not bounds:
+        return []
+
+    quote = conn.dialect.identifier_preparer.quote_identifier
+    parent = f"{quote(schema)}.{quote(table)}"
+    conn.execute(text(f"LOCK TABLE {parent} IN ACCESS EXCLUSIVE MODE"))
+
     created: list[str] = []
-    for ym in sorted(set(months)):
-        # **A KONVENCIÓ `pYYYYMMDD`** (a `02` §8.1: a `position_p20261101`
-        # a `2026-11-01` -> `2026-12-01` hatarral) -> **a havi
-        # particio a HONAP 1-JEN kezdodik** -> **a `p20261101` a
-        # konvencio szerint NEV, nem egy kivetel**
+    for ym, start, end in bounds:
         name = f"{table}_p{ym}01"
-        start, end = _month_bounds(ym)
-        # **a mar letezo -> nem hozzuk ujra**
-        exists = conn.execute(
-            text("SELECT 1 FROM pg_class WHERE relname = :name"),
-            {"name": name},
+        existing = conn.execute(
+            text("""
+                SELECT child.relkind, inherited.inhparent = parent.oid AS is_child,
+                       pg_get_expr(child.relpartbound, child.oid) AS bounds
+                  FROM pg_class child
+                  JOIN pg_namespace ns ON ns.oid = child.relnamespace
+                  JOIN pg_class parent ON parent.relname = :table
+                  JOIN pg_namespace pns ON pns.oid = parent.relnamespace AND pns.nspname = :schema
+                  LEFT JOIN pg_inherits inherited
+                    ON inherited.inhrelid = child.oid AND inherited.inhparent = parent.oid
+                 WHERE ns.nspname = :schema AND child.relname = :name
+            """),
+            {"schema": schema, "table": table, "name": name},
         ).first()
-        if exists:
+        if existing:
+            match = re.fullmatch(
+                r"FOR VALUES FROM \('([^']+)'\) TO \('([^']+)'\)", existing.bounds or ""
+            )
+            if existing.relkind != "r" or not existing.is_child or match is None:
+                raise ValueError(f"ütköző objektum vagy nem megfelelő partíció: {schema}.{name}")
+            correct = conn.execute(
+                text(
+                    "SELECT CAST(:actual_start AS timestamptz) = CAST(:expected_start AS timestamptz)"
+                    " AND CAST(:actual_end AS timestamptz) = CAST(:expected_end AS timestamptz)"
+                ),
+                {
+                    "actual_start": match[1],
+                    "actual_end": match[2],
+                    "expected_start": f"{start} 00:00:00+00",
+                    "expected_end": f"{end} 00:00:00+00",
+                },
+            ).scalar_one()
+            if not correct:
+                raise ValueError(f"eltérő partícióhatár: {schema}.{name}: {existing.bounds}")
             continue
-        # **A HATAROK LITERALIS** (a PostgreSQL a `CREATE TABLE ...
-        # PARTITION OF` hataraiban NEM enged parametrert) ->
-        # **a `ym` a belso adat** (a datumbol jott) -> **nem a
-        # felhasznaloi bemenet** -> **a behelyettesites biztonsagos**
-        # (a `ym` a `_month_bounds` utan csak 6 számjegy lehet).
         conn.execute(
             text(
-                f'CREATE TABLE "{schema}"."{name}" PARTITION OF "{schema}"."{table}" '
-                f"FOR VALUES FROM ('{start}') TO ('{end}')"
+                f"CREATE TABLE {quote(schema)}.{quote(name)} PARTITION OF {parent} "
+                f"FOR VALUES FROM ('{start} 00:00:00+00') TO ('{end} 00:00:00+00')"
             )
         )
         created.append(name)
@@ -108,9 +108,12 @@ def ensure_partitions(
 def months_between(start: dt.datetime, end: dt.datetime) -> list[str]:
     """**A `start` és az `end` közötti hónapok** (`YYYYMM`).
 
-    **A `position` a `ts` (a GNSS-idő) szerint partícionált** → **a
-    hónap a `ts` alapján kell** (nem a betöltés ideje szerint).
+    Az időzóna nélküli datetime értékek UTC-t jelentenek.
     """
+    start = start.replace(tzinfo=dt.UTC) if start.tzinfo is None else start.astimezone(dt.UTC)
+    end = end.replace(tzinfo=dt.UTC) if end.tzinfo is None else end.astimezone(dt.UTC)
+    if end < start:
+        raise ValueError("a kezdő időpont későbbi a végénél")
     months: list[str] = []
     year, month = start.year, start.month
     while (year, month) <= (end.year, end.month):

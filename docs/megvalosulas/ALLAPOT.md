@@ -1,6 +1,6 @@
 # Állapot – Vessel Tracker (Duna és Balaton)
 
-**Frissítve:** 2026-11-27
+**Frissítve:** 2026-11-28
 **Repo:** https://github.com/VorosEgyes/vessel-tracker
 **A fejlesztések alapcommitja:** `cfc6f4b1` (a szünet utáni 3 commit);
 az azóta végzett munkát a [2b.4d](#2b4d-a-szunet-utani-javitások-2026-11-27)
@@ -165,8 +165,10 @@ nem számítanak bele.
 **Korlátok:** a katalógus egyes tervezett szűrői (`moving`, `section`,
 `basin`, `home_section`, `home_basin`, `season`) még nem készültek el;
 ezekre az API 422-es választ ad. A hajóadatlap és a listák a hiányzó
-nyelv esetén visszaeső nevet használnak, de a mezőnkénti
-`translation_fallback` metaadat ezeknél a végpontoknál még nem kész.
+nyelv esetén visszaeső nevet használnak. A hajóadatlap metaadata a
+hajótípus, üzemeltető és honos kikötő nevénél már jelzi a használt
+nyelvet és a hiányzó fordítást; más adatlapmezőknél és listákban a
+mezőnkénti `translation_fallback` még nem teljes.
 
 **A `GET /api/v1/search/suggest`** (a F-SRCH-08) ⏳ **R3** — nem R1.
 
@@ -234,9 +236,49 @@ CI-ben sem futnak** (a stock PostGIS image-ben nincs `pg_cron`) →
   (`pnpm api:check`).
 - **Katalógus:** `apps/web/`; hat statikus oldal (`hu`/`en`/`de` ×
   Duna/Balaton), buildkori API-adatokkal és élő API-s kereséssel,
-  rendezéssel, lapozással. A build hibával leáll, ha az API nem érhető el.
-- **Korlátok:** JavaScript nélkül csak a buildkori lista látható; nincs még
-  hajóadatlap, automatikus rebuild-hook vagy webes/API Dockerfile.
+  rendezéssel, lapozással, valamint típus-, üzemeltető-, állapot- és tárolt
+  bizonyossági szűrővel. A típusok és üzemeltetők lapozott listája buildkori;
+  a választék jelzi a más nyelvű nevet és annak nyelvét, illetve a hiányzó
+  fordítást, a szűrőérték megváltoztatása nélkül.
+  A bizonyossági szűrő tárolt értéke eltérhet a megjelenített
+  számított szinttől; ezt a felület jelzi. A build hibával leáll, ha az API
+  nem érhető el.
+- **Navigáció:** az adatlapról a katalógushoz visszatérve, illetve az
+  adatlap nyelvváltásán át a katalógus szűrői, rendezése és oldalszáma
+  JavaScript mellett megmarad; közvetlen linknél az alapértelmezett
+  katalógus nyílik meg.
+- **Hajóadatlap:** első statikus változat mindhárom nyelven, az összes
+  katalógusoldalból generált slug-URL-lel és numerikus API-azonosítóval.
+  Alapadatokat, azonosítókat, helyet, méreteket, történeti neveket,
+  üzemeltetői időszakokat és mezőeredeteket mutat. A tárolt teljesítmény
+  és a hajó törzsadat-rekordjának módosítási ideje is megjelenik; az utóbbi
+  nem a teljes adatlap frissességét jelzi. Az önjáró besorolás és a
+  személyhajó-tanúsítás is látható; ez még nem teljes hajóosztály-besorolás.
+  Az adatlap böngészőből nyomtatható/PDF-be menthető, navigáció nélküli
+  nyomtatási nézettel.
+- **Javító észrevétel:** a statikus adatlapról a felhasználó a
+  `POST /api/v1/feedback` végponton küldhet legfeljebb 2000 karakteres
+  visszajelzést; az API hajónkénti FK-val tárol és IP-nként 5/óra
+  korlátozást alkalmaz. Ehhez külön `ANON_DATABASE_URL` kell egy `NOINHERIT`
+  login szerepkörrel, amely tranzakciónként `SET ROLE anon`-t használ;
+  a publikus API olvasási kapcsolata nem írhat a táblába.
+  A jelenlegi memóriaalapú kvóta worker-folyamatonként működik.
+  A részletes azonosítók
+  forrásaikkal és időszakaikkal, illetve az engedélyek dátumai és
+  dokumentumhivatkozásai is megjelennek; az oldal nem következtet hiányzó
+  dátumokból az érvényességre. A pontosan megfeleltethető mezők mellett a
+  forrásérték, megfigyelési idő és ismert megbízhatóság is látható; az
+  eltérő forrásértékek nem vesznek el. A többi mező külön listában marad.
+  Az API csak az aktuális mezőeredeteket adja, nem a teljes történetet.
+- **Korlátok:** az adatlap nem teljes F-DET-01…16 implementáció; nincs
+  automatikus rebuild-hook vagy webes/API Dockerfile. A hajólista
+  `available_languages` mezője a tényleges névfordításokat jelzi; csak ezekre
+  készül adatlap és `hreflang`, a sitemap-index és a 45 000 URL-es darabolás
+  elkészült.
+  A típus, üzemeltető és honos kikötő esetében a más nyelvű vagy hiányzó
+  fordítás megjelenik; a többi mezőre nem ismert a teljes fordítási állapot.
+  Az adatlapok buildkoriak, az élő listában új hajók linkjei a következő
+  buildig 404-re vezethetnek. JavaScript nélkül a buildkori lista látható.
   A build- és böngészős API-cím beállítását az
   [apps/web/README.md](../../apps/web/README.md) írja le.
 
@@ -803,16 +845,75 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | # | A lépés | A méret | A függőség |
 |---|---|---|---|
 | A1 | **a referenciatáblák végpontjai** (a `03` §3.3): `/api/v1/ports`, `/locks`, `/waterways`, `/river-sections`, `/basins`, `/vessel-types`, `/operators`, `/routes`, `/cargo-types` | 9 lista + 2 adatlap | **elkészült** — a `reference.py` router |
-| A2 | **a `vessel_service` write-oldalának használatba vétele** (a `sort_name` + a `slug` betöltése) | kicsi | az A1 után (a szerkesztői felülethez kell) |
-| A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a hajóvéglegesítés KÉSZ** (a `load_measurement.py`: a mérési SQLite → a `vessel`/`vessel_i18n`/`vessel_identifier`) → **a POZÍCIÓK írása KÉSZ** (a `position`, **a `COPY`-val: 760 006 pozíció 93 másodperc alatt**, a havi partíciók létrehozásával) → **a `vessel_last_position` nézet MŰKÖDIK** → ⏳ **a „hol van" szöveg** (a `river_section` illesztés) + **az `ais_state` tábla** | közepes | **a mérési adat megvan** (a NAS-on a legfrissebb `ais-*.db`) → **nem kell megvárni a mérés végét** |
-| A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | **első változat:** statikus katalógus, élő API-s keresés, rendezés és lapozás; az adatlap és a rebuild-hook még hátravan |
+| A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
+| A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** még hátravan | közepes | **a mérési adat megvan** (a NAS-on a legfrissebb `ais-*.db`) → **nem kell megvárni a mérés végét** |
+| A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, szűrés/rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook hátravan, a deploy-platform feltárása szükséges |
 | A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | az A2 + az A4 után |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **Következő javasolt sorrend:** **a `just check` teljes lefutása** (a
 DB nélküli fejlesztői kapu, a 07 §3.1a) → **az A3 pipeline** (a
-mérési SQLite → a PostgreSQL, a `04` §8.2) → **a frontend hajóadatlapja
-és a build-hook** → **A2 és A5**.
+mérési SQLite → a PostgreSQL, a `04` §8.2) → **a frontend adatlapjának
+bővítése és a build-hook** → **A2 és A5**.
+
+**Két-agent végrehajtási rend:** lásd a [két-agent munkafolyamatot](ket-agent-munkafolyamat.md).
+A jelenlegi nem commitolt munkafa miatt most egy kijelölt agent legyen az
+író; a másik agent read-only feltárást vagy handoff utáni review-t végezzen.
+Első írói szelet az A3 élő MQTT ingest; párhuzamosan a másik agent az A4
+rebuild-hook deploy-platformját és szerződését tárja fel, kódmódosítás nélkül.
+Külön worktree-s párhuzamos írás csak azonosított, egyező kiinduló állapotból
+indulhat.
+
+**2026-11-28: frame-feldolgozás javítása.** Az egysoros AIS-üzeneteket
+az összeállító korábban nem adta vissza; a többrészes üzeneteknél eltérő
+azonosító, rádiócsatorna vagy fragmentszám mellett is összeilleszthetett
+sorokat. Az összeállító ezeket ellenőrzi, és jelzi a hiányos vagy hibás
+fragmentumokat; a mérési betöltő összesített figyelmeztetést ír, és a
+hibás vagy hiányos frame-eket, valamint a statikus payload dekódolási hibáit
+`data_quality_event` rekordként is rögzíti az érintett `ais_message` ID-jával.
+A betöltés azonos, még nyitott eseményt nem duplikál; a nyers AIS-payload
+nem kerül a részletmezőbe. A PostgreSQL-integrációs teszt igazolja a tartós
+írást, a nyitott esemény deduplikálását és a lezárás utáni újranyitást.
+Az ismétlődő type-5 rekordok közül a betöltő a legnagyobb SQLite-üzenet-ID-jú
+sikeresen dekódolható rekordot használja, így a régi név nem írja felül az
+újabb statikus hajóadatot.
+Friss helyi PostgreSQL 16.2 adatbázissal a teljes Python-tesztkészlet
+191 sikeres, 5 kihagyott teszttel futott le; az ezután bővített
+ingest-tesztkészlet 144 teszttel 95,65%-os lefedettséget ért el.
+A helyi adatbázisban nem volt PostGIS vagy pg_cron.
+
+**2026-11-28: hajóoldali SEO és sitemap.** A hajólista API `available_languages`
+mezőben adja vissza a ténylegesen létező névfordításokat; a statikus build csak
+ezekhez készít adatlapot, nyelvváltót és kölcsönös `hreflang` linkeket. A
+`sitemap.xml` sitemap-index, a sitemapek legfeljebb 45 000 URL-es darabokban
+készülnek, ugyanazokkal a nyelvi változatokkal; a `robots.txt` az indexre mutat.
+
+**2026-11-28: havi partíciók és időzóna.** Az ingest a hónapokat és
+a mérési időbélyegeket UTC-ben kezeli. A partíciólétrehozás a szülőt
+zárolja, ellenőrzi a meglévő objektum szülőjét és tényleges határait,
+és nem hagy figyelmen kívül más sémában lévő azonos nevű objektum miatt
+létrehozást. Ha az új tartományba már került adat a default partícióba,
+a PostgreSQL hibát jelez; az adatok nem mozognak át automatikusan.
+
+**Üzemeltetési korlát:** a `0001` eredeti `position_p20261101`
+partíciója időzóna nélküli SQL-literálból jött létre, ezért a határa
+a migrációt futtató PostgreSQL időzónájától függhetett. Ha nem UTC
+határú, a betöltés az ellenőrzésnél vagy egy átfedő új partíciónál
+hibával leáll. A meglévő partíció és adatai összehangolt, ellenőrzött
+áthelyezést igényelnek; a kód nem törli vagy mozgatja őket automatikusan.
+Friss helyi PostgreSQL 16.2 adatbázison 207 teszt sikeres és 5 kihagyott;
+az ingest célzott lefedettsége 95,49%. PostGIS és pg_cron itt nem volt.
+
+**Integrációs tesztkapu:** a `run_integration.py` korábban a helyi
+PostgreSQL indításának hibájára is sikeres exit kódot adott, és a
+migráció hibáját csak kiírta. Most mindkét hiba megállítja a futást,
+a pytest kilépési kódját pedig közvetlenül továbbadja; a nem létező
+tesztútvonal vagy az üres tesztgyűjtés sem eredményez sikeres kaput.
+A megadott `DATABASE_URL`-hez továbbra is egy előre migrált adatbázis
+szükséges; azt a futtató nem módosítja migrációval.
+Az új futtatóval, friss helyi PostgreSQL 16.2-n a teljes Python-suite
+217 sikeres és 5 kihagyott teszttel, az ingest-lefedettségi kapu pedig
+169 sikeres teszttel és 95,49%-kal zárult. PostGIS és pg_cron nem volt.
 
 > **A `just check` 2026-11-27-én EXIT 0** (a teljes kapu, a
 > frontend-részekkel együtt) → **a fejlesztői kapu kész.**

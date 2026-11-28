@@ -19,7 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
@@ -27,6 +27,7 @@ from sqlalchemy.sql import Select
 from duna.db.models import (
     Vessel,
     VesselIdentifier,
+    VesselI18n,
 )
 from duna.db.views import VESSEL_VERIFICATION
 from duna.domain.text import normalize_search_text
@@ -80,6 +81,16 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             Vessel.id,
             Vessel.slug,
             func.coalesce(name, Vessel.sort_name).label("name"),
+            *(
+                exists(
+                    select(1).where(
+                        VesselI18n.vessel_id == Vessel.id,
+                        VesselI18n.lang == language,
+                        VesselI18n.name.is_not(None),
+                    )
+                ).label(f"has_name_{language}")
+                for language in ("hu", "en", "de")
+            ),
             type_name.label("vessel_type_name"),
             VesselIdentifier.value.label("identifier"),
             VesselIdentifier.identifier_type.label("identifier_type"),
@@ -157,6 +168,11 @@ def vessel_list_item(row: Row[Any]) -> VesselListItem:
         id=row.id,
         slug=row.slug,
         name=row.name,
+        available_languages=[
+            language
+            for language in ("hu", "en", "de")
+            if getattr(row, f"has_name_{language}")
+        ],
         vessel_type_name=row.vessel_type_name,
         identifier=row.identifier,
         identifier_type=row.identifier_type,

@@ -45,6 +45,10 @@ dokumentum frissítésekor távoli CI még nem ellenőrizte.
 **A részletes állapot:** az [`ALLAPOT.md`](ALLAPOT.md) — **a „hol
 tartunk és mi a következő lépés" hivatkozási pont.**
 
+**Két VS Code-agent koordinációja:** a [két-agent munkafolyamat](ket-agent-munkafolyamat.md)
+írja le a közös munkafa és külön worktree használatát, a fájltulajdonlást,
+valamint az A3 ingest és az A4 rebuild-hook biztonságos feladatfelosztását.
+
 
 ## Olvasási sorrend
 

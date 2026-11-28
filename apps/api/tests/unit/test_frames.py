@@ -8,6 +8,8 @@ forma** (a `04` §4.2) -> **a frame-szinten ez nem latszik**.
 checksum, az `n` 1-9, az `r` 1..n.
 """
 
+import pytest
+
 from duna.ingest.frames import (
     FrameError,
     assemble_frames,
@@ -119,7 +121,7 @@ def test_a_hibas_sor_a_gyujtoreset_kiugrik():
         f"*{compute_checksum('AIVDM,2,2,0,A,Dm000000,0'):02X}", "*41"
     )
     _frame, invalid = assemble_frames([MULTI.split("\n")[0], broken])
-    assert invalid == [broken]
+    assert invalid == [MULTI.split("\n")[0], broken]
 
 
 def test_a_aton_tipus_ures_payload():
@@ -150,3 +152,68 @@ def test_a_tul_hosszu_payload_eldobandó():
         assert "82" in str(exc)
     else:
         raise AssertionError("a túl hosszú payloadot el kellett volna dobni")
+
+
+def test_assemble_single_sentence():
+    frame, invalid = assemble_frames([VALID_2])
+    assert frame == parse_sentence(VALID_2)
+    assert invalid == []
+
+
+@pytest.mark.parametrize(
+    "last",
+    [
+        "AIVDM,3,2,0,A,Dm000000,0",
+        "AIVDM,2,2,1,A,Dm000000,0",
+        "AIVDM,2,2,0,B,Dm000000,0",
+        "AIVDO,2,2,0,A,Dm000000,0",
+    ],
+)
+def test_fragments_with_different_identity_are_not_combined(last):
+    first = MULTI.split("\n")[0]
+    second = _with_checksum(last)
+    frame, invalid = assemble_frames([first, second])
+    assert frame is None
+    assert invalid == [first, second]
+
+
+def test_incomplete_or_interrupted_sequence_is_reported():
+    first = MULTI.split("\n")[0]
+    assert assemble_frames([first]) == (None, [first])
+    frame, invalid = assemble_frames([first, VALID_2])
+    assert frame == parse_sentence(VALID_2)
+    assert invalid == [first]
+
+
+def test_out_of_order_sequence_is_reported_and_next_message_processed():
+    first, last = MULTI.split("\n")
+    frame, invalid = assemble_frames([last, first, last])
+    assert frame is not None
+    assert invalid == [last]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "AIVDM,1,1,,A,payload",
+        "AIVDM,1,1,,A,payload,",
+        "AIVDM,1,1,,A,payload,0,extra",
+        "AIVDM,2,1,0,A,payload,1",
+    ],
+)
+def test_invalid_fields_are_rejected(body):
+    with pytest.raises(FrameError):
+        parse_sentence(_with_checksum(body))
+
+
+@pytest.mark.parametrize("suffix", ["0", "xyz", "+A", " F", "FFextra"])
+def test_invalid_checksum_suffix_is_rejected(suffix):
+    with pytest.raises(FrameError, match="checksum"):
+        parse_sentence(f"!AIVDM,1,1,,A,payload,0*{suffix}")
+
+
+def test_frame_assembly_retains_compatibility_field_meanings():
+    frame, invalid = assemble_frames(MULTI.split("\n"))
+    assert frame is not None
+    assert (frame.channel, frame.source, frame.fill_bits) == ("0", "A", 0)
+    assert invalid == []

@@ -29,9 +29,9 @@ def vessel_name(lang: str) -> ColumnElement[str]:
     )
 
 
-def vessel_type_name(lang: str) -> ColumnElement[str]:
+def vessel_type_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
     return (
-        select(VesselTypeI18n.name)
+        select(VesselTypeI18n.lang if return_language else VesselTypeI18n.name)
         .where(VesselTypeI18n.vessel_type_code == Vessel.vessel_type_code)
         .order_by(language_order(lang, VesselTypeI18n.lang), VesselTypeI18n.lang)
         .limit(1)
@@ -40,9 +40,9 @@ def vessel_type_name(lang: str) -> ColumnElement[str]:
     )
 
 
-def operator_name(lang: str) -> ColumnElement[str]:
+def operator_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
     return (
-        select(OperatorI18n.display_name)
+        select(OperatorI18n.lang if return_language else OperatorI18n.display_name)
         .where(
             OperatorI18n.operator_id == Vessel.operator_id, OperatorI18n.display_name.is_not(None)
         )
@@ -53,9 +53,9 @@ def operator_name(lang: str) -> ColumnElement[str]:
     )
 
 
-def port_name(lang: str) -> ColumnElement[str]:
+def port_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
     return (
-        select(PortI18n.name)
+        select(PortI18n.lang if return_language else PortI18n.name)
         .where(PortI18n.port_id == Vessel.home_port_id)
         .order_by(language_order(lang, PortI18n.lang), PortI18n.lang)
         .limit(1)

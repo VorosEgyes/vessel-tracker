@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.db.session import get_session
 from duna.repositories.vessel_repo import VesselFilters
-from duna.schemas.common import Data, ObjectMeta, Page, PageMeta
+from duna.schemas.common import Data, Page, PageMeta
 from duna.schemas.vessel import (
     FieldOrigin,
     OwnershipPeriod,
@@ -113,7 +113,7 @@ async def get_vessel_endpoint(
     detail = await vessel_service.get_detail(session, vessel_id, lang)
     if detail is None:
         raise HTTPException(status_code=404, detail="a hajo nem talalhato")
-    return Data[VesselDetail](data=detail, meta=ObjectMeta(total=1))
+    return detail
 
 
 @router.get("/{id}/aliases", response_model=Page[VesselAlias])

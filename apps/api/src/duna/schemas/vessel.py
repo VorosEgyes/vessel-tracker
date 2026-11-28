@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class VesselListItem(BaseModel):
@@ -23,7 +23,10 @@ class VesselListItem(BaseModel):
 
     id: int
     slug: str
-    name: str = Field(description="a hajonev (nem fordul, a latin hivatalos ne)")
+    name: str = Field(description="a kért vagy fallback nyelven visszaadott hajónév")
+    available_languages: list[Literal["hu", "en", "de"]] = Field(
+        description="azok a nyelvek, amelyeken a hajónév ténylegesen elérhető"
+    )
     vessel_type_name: str = Field(description="a tipus neve (fordul)")
     identifier: str | None = Field(
         default=None,
@@ -112,6 +115,10 @@ class VesselDetail(BaseModel):
     )
     status: str
     operating_area: str
+    updated_at: datetime = Field(
+        description="a vessel törzsadat rekordjának utolsó módosítása, nem a teljes adatlap frissessége"
+    )
+    is_self_propelled: bool = Field(description="a hajótípus jelzése alapján önjáró-e a hajó")
     vessel_type_name: str | None = Field(default=None, description="a típus neve (fordul)")
     operator_name: str | None = Field(default=None, description="az üzemeltető neve (fordul)")
     home_port_name: str | None = Field(default=None, description="a hazai kikötő neve (fordul)")
@@ -124,6 +131,7 @@ class VesselDetail(BaseModel):
     draught_max_m: str | None = None
     gross_tonnage: str | None = None
     deadweight_t: str | None = None
+    power_kw: int | None = Field(default=None, description="teljesítmény kW-ban")
     teu: int | None = None
     passenger_capacity: int | None = None
     is_passenger_certified: bool = False
@@ -165,6 +173,30 @@ class VesselDetail(BaseModel):
         default_factory=list,
         description="a tulajdonosváltások (a dátumtartománnyal)",
     )
+
+
+class FeedbackCreate(BaseModel):
+    """A public vessel correction submission."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    vessel_id: int = Field(gt=0)
+    subject: Literal["data_correction"] = "data_correction"
+    category: Literal["data_correction"] = "data_correction"
+    body: str = Field(min_length=3, max_length=2000)
+
+    @field_validator("body")
+    @classmethod
+    def body_must_contain_text(cls, value: str) -> str:
+        normalized = value.strip()
+        if len(normalized) < 3:
+            raise ValueError("Feedback must contain at least three non-whitespace characters")
+        return normalized
+
+
+class FeedbackCreated(BaseModel):
+    id: int
+    status: Literal["new"] = "new"
 
 
 class VesselAlias(BaseModel):

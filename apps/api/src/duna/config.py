@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/duna"
 
     # **a CORS** (a 03 §3: a web app a hálózaton belül van)
+    anon_database_url: str | None = None
+
     cors_origins: list[str] = ["http://localhost:4321"]
 
     # **a log szintje**

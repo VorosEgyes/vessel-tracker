@@ -9,6 +9,7 @@ partícióba nem írunk** (a TTL azt üríti).
 """
 
 import os
+from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
@@ -97,3 +98,86 @@ def test_a_pozicio_bekerul_a_particioba(conn):
     ).first()
     assert where
     assert "position_p20261201" in where.part
+
+
+@pytest.fixture
+def partition_schema(conn):
+    conn.execute(sa.text('CREATE SCHEMA "partition test"'))
+    conn.execute(
+        sa.text('CREATE TABLE "partition test".position (ts timestamptz) PARTITION BY RANGE (ts)')
+    )
+    conn.execute(
+        sa.text(
+            'CREATE TABLE "partition test".position_default '
+            'PARTITION OF "partition test".position DEFAULT'
+        )
+    )
+    yield "partition test"
+    conn.rollback()
+
+
+def test_schema_and_utc_boundaries_independent_of_session_timezone(conn, partition_schema):
+    conn.execute(sa.text("SET LOCAL TIME ZONE 'Europe/Budapest'"))
+    assert ensure_partitions(conn, "position", ["202612"], schema=partition_schema) == [
+        "position_p20261201"
+    ]
+    assert ensure_partitions(conn, "position", ["202612"], schema=partition_schema) == []
+    conn.execute(
+        sa.text('INSERT INTO "partition test".position VALUES (:before), (:start), (:end)'),
+        {
+            "before": datetime(2026, 11, 30, 23, 59, tzinfo=UTC),
+            "start": datetime(2026, 12, 1, tzinfo=UTC),
+            "end": datetime(2027, 1, 1, tzinfo=UTC),
+        },
+    )
+    rows = conn.execute(
+        sa.text('SELECT ts, tableoid::regclass::text FROM "partition test".position ORDER BY ts')
+    ).all()
+    assert [row[1].split(".")[-1] for row in rows] == [
+        "position_default",
+        "position_p20261201",
+        "position_default",
+    ]
+
+
+def test_existing_bounds_with_non_iso_datestyle(conn, partition_schema):
+    ensure_partitions(conn, "position", ["202612"], schema=partition_schema)
+    conn.execute(sa.text("SET LOCAL DateStyle TO 'SQL, DMY'"))
+    assert ensure_partitions(conn, "position", ["202612"], schema=partition_schema) == []
+
+
+def test_same_name_in_another_schema_does_not_hide_partition(conn, partition_schema):
+    conn.execute(sa.text("CREATE TEMP TABLE position_p20270101 (ts timestamptz)"))
+    assert ensure_partitions(conn, "position", ["202701"], schema=partition_schema) == [
+        "position_p20270101"
+    ]
+
+
+def test_unrelated_same_name_is_rejected(conn, partition_schema):
+    conn.execute(sa.text('CREATE TABLE "partition test".position_p20270101 (ts timestamptz)'))
+    with pytest.raises(ValueError, match="ütköző objektum"):
+        ensure_partitions(conn, "position", ["202701"], schema=partition_schema)
+
+
+def test_existing_partition_with_wrong_bounds_is_rejected(conn, partition_schema):
+    conn.execute(
+        sa.text(
+            'CREATE TABLE "partition test".position_p20270101 '
+            'PARTITION OF "partition test".position '
+            "FOR VALUES FROM ('2027-01-02 00:00+00') TO ('2027-02-01 00:00+00')"
+        )
+    )
+    with pytest.raises(ValueError, match="eltérő partícióhatár"):
+        ensure_partitions(conn, "position", ["202701"], schema=partition_schema)
+
+
+def test_default_rows_in_new_range_raise_without_losing_data(conn, partition_schema):
+    conn.execute(sa.text("INSERT INTO \"partition test\".position VALUES ('2027-01-15 00:00+00')"))
+    with conn.begin_nested() as savepoint:
+        with pytest.raises(sa.exc.DBAPIError, match="default partition"):
+            ensure_partitions(conn, "position", ["202701"], schema=partition_schema)
+        savepoint.rollback()
+    assert (
+        conn.execute(sa.text('SELECT count(*) FROM "partition test".position_default')).scalar_one()
+        == 1
+    )

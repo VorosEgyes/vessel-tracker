@@ -2,8 +2,8 @@
 """Az integrációs tesztek futtatása a valódi PostgreSQL-lel.
 
 **A `DATABASE_URL` nélkül a `pgserver` indít egy ideiglenes
-PostgreSQL-t** -> **a `just check` DB nélkül is zold marad** ->
-**a 70%-os alkalmazasreteg-coverage-kapu is merhető** (a 08 §8.1).
+PostgreSQL-t** -> **a 70%-os alkalmazasreteg-coverage-kapu is merhető**
+(a 08 §8.1). Indítási vagy migrációs hiba esetén a futás sikertelen.
 
 **A `pgserver` a dev-függőségek között van** (a `just setup` ->
 `uv sync --extra dev`) -> **a `just ddl-validate` is ezt hasalja**
@@ -32,16 +32,15 @@ def _start_pgserver() -> str:
     """Egy ideiglenes PostgreSQL a `pgserver`-rel -> **a
     `DATABASE_URL`**.
 
-    **A `pgdata` egy temp dirben** -> **a `cleanup_mode="stop"`
-    leallitja a szervert a kilepeskor** -> **nem hagy hatterben futo
-    processzt.**
+    A `pgdata` egy ideiglenes könyvtárban van; a pgserver kilépéskor
+    leállítja a szervert és eltávolítja ezt a könyvtárat.
     """
     import tempfile
 
     import pgserver
 
     pgdata = pathlib.Path(tempfile.mkdtemp(prefix="vt-pgdata-"))
-    server = pgserver.get_server(str(pgdata), cleanup_mode="stop")
+    server = pgserver.get_server(str(pgdata), cleanup_mode="delete")
 
     # **a socket konyvtara** -> **a `postgresql+asyncpg://user@/db?host=...`
     url = server.get_uri()
@@ -73,37 +72,21 @@ def _run_migrations() -> None:
     # gyokereben van) -> **a `chdir` a repo gyokere**
     cwd = pathlib.Path.cwd()
     try:
-        import os
-
         os.chdir(ini.parent)
         alembic.command.upgrade(config, "head")
-    except Exception as exc:  # pragma: no cover
-        print(f"a migracio nem futott ({exc}) -> a tesztek elbukhatnak")
     finally:
-        import os
-
         os.chdir(cwd)
 
 
 def main() -> int:
     """A `pytest` futtatása a DB-vel."""
     if not os.environ.get("DATABASE_URL"):
-        try:
-            url = _start_pgserver()
-        except Exception as exc:  # pragma: no cover
-            print(
-                f"a pgserver nem indithato ({exc}) -> a DATABASE_URL nincs "
-                "beallitva -> az integracios tesztek kihagyva"
-            )
-            return 0
+        url = _start_pgserver()
         os.environ["DATABASE_URL"] = url
         print(f"a ideiglenes PostgreSQL: {url.split('@')[-1]}")
         _run_migrations()
 
-    # **a `pytest_or_skip.py` wrapper** -> **csak a "nem gyujtott
-    # teszt" esetet nyeli el** -> **a valodi hibakodok atmegyenek**
-    wrapper = pathlib.Path(__file__).resolve().parent / "pytest_or_skip.py"
-    proc = subprocess.run([sys.executable, str(wrapper), *sys.argv[1:]])
+    proc = subprocess.run([sys.executable, "-m", "pytest", *sys.argv[1:]])
     return proc.returncode
 
 

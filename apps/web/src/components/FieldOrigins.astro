@@ -1,0 +1,65 @@
+---
+import type { components } from "@vessel-tracker/api-client";
+import { messages, type Language } from "../lib/catalog";
+import { formatTimestamp, originLabel, vesselMessages } from "../lib/vessel";
+
+interface Props {
+  origins: components["schemas"]["FieldOrigin"][];
+  lang: Language;
+  showField?: boolean;
+}
+
+const { origins, lang, showField = false } = Astro.props;
+const t = vesselMessages[lang];
+const percent = new Intl.NumberFormat(lang, {
+  style: "percent",
+  maximumFractionDigits: 2,
+});
+for (const origin of origins) {
+  if (
+    origin.confidence != null &&
+    (!Number.isFinite(origin.confidence) ||
+      origin.confidence < 0 ||
+      origin.confidence > 1)
+  )
+    throw new Error(`Invalid source confidence for ${origin.field_name}`);
+}
+---
+
+{
+  origins.length > 0 && (
+    <ul class="field-origins" aria-label={t.sources}>
+      {origins.map((origin) => (
+        <li>
+          {showField && <strong>{origin.field_name}: </strong>}
+          <strong>{originLabel(origin.origin, lang)}</strong>
+          {" · "}
+          {origin.is_current ? t.currentSource : t.historicalSource}
+          {origin.source_name && ` · ${origin.source_name}`}
+          <div>
+            {t.snapshot}:{" "}
+            {origin.value_snapshot == null || origin.value_snapshot === ""
+              ? messages[lang].missing
+              : origin.value_snapshot}
+          </div>
+          <div>
+            {t.observed}: {formatTimestamp(origin.observed_at, lang)}
+          </div>
+          {origin.confidence != null && (
+            <div class="origin-confidence">
+              <span>
+                {t.confidence}: {percent.format(origin.confidence)}
+              </span>
+              <meter
+                min="0"
+                max="1"
+                value={origin.confidence}
+                aria-label={t.confidence}
+              />
+            </div>
+          )}
+        </li>
+      ))}
+    </ul>
+  )
+}

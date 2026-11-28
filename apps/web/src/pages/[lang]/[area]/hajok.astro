@@ -2,9 +2,14 @@
 import {
   areas,
   fetchCatalog,
+  fetchCatalogOptions,
   languages,
   messages,
+  referenceOptionLabel,
   translatedValue,
+  vesselStatuses,
+  verificationLevels,
+  vesselPathForLanguages,
   type Area,
   type Language,
 } from "../../../lib/catalog";
@@ -21,7 +26,19 @@ const area = Astro.params.area as Area;
 const t = messages[lang];
 const apiUrl = import.meta.env.API_BASE_URL;
 if (!apiUrl) throw new Error("API_BASE_URL is required to build the catalogue");
-const catalog = await fetchCatalog(apiUrl, area, lang, new URLSearchParams());
+const [catalog, options] = await Promise.all([
+  fetchCatalog(apiUrl, area, lang, new URLSearchParams()),
+  fetchCatalogOptions(apiUrl, lang),
+]);
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const canonical = new URL(Astro.url.pathname, site).href;
+const alternatePaths = Object.fromEntries(
+  languages.map((language) => [
+    language,
+    new URL(`/${language}/${area}/hajok/`, site).href,
+  ]),
+);
 ---
 
 <!doctype html>
@@ -31,6 +48,17 @@ const catalog = await fetchCatalog(apiUrl, area, lang, new URLSearchParams());
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{t.title} · {t[area]}</title>
     <meta name="description" content={t.subtitle} />
+    <link rel="canonical" href={canonical} />
+    {
+      languages.map((language) => (
+        <link
+          rel="alternate"
+          hreflang={language}
+          href={alternatePaths[language]}
+        />
+      ))
+    }
+    <link rel="alternate" hreflang="x-default" href={alternatePaths.hu} />
   </head>
   <body>
     <header class="site-header">
@@ -84,6 +112,54 @@ const catalog = await fetchCatalog(apiUrl, area, lang, new URLSearchParams());
             /></label
           >
           <label
+            >{t.type}
+            <select name="type">
+              <option value="">{t.all}</option>
+              {
+                options.types.map((item) => (
+                  <option value={item.code}>
+                    {referenceOptionLabel(item, lang)}
+                  </option>
+                ))
+              }
+            </select>
+          </label>
+          <label
+            >{t.operator}
+            <select name="operator">
+              <option value="">{t.all}</option>
+              {
+                options.operators.map((item) => (
+                  <option value={String(item.id)}>
+                    {referenceOptionLabel(item, lang)}
+                  </option>
+                ))
+              }
+            </select>
+          </label>
+          <label
+            >{t.status}
+            <select name="status">
+              <option value="">{t.all}</option>
+              {
+                vesselStatuses.map((status) => (
+                  <option value={status}>{t[status]}</option>
+                ))
+              }
+            </select>
+          </label>
+          <label
+            >{t.verificationFilter}
+            <select name="verification" aria-describedby="verification-help">
+              <option value="">{t.all}</option>
+              {
+                verificationLevels.map((level) => (
+                  <option value={level}>{t[level]}</option>
+                ))
+              }
+            </select>
+          </label>
+          <label
             >{t.sort}
             <select name="sort">
               <option value="name">{t.name}</option>
@@ -101,6 +177,7 @@ const catalog = await fetchCatalog(apiUrl, area, lang, new URLSearchParams());
           </label>
           <button type="submit">{t.searchButton}</button>
         </form>
+        <p id="verification-help" class="filter-help">{t.verificationHelp}</p>
         <noscript><p class="notice">{t.nojs}</p></noscript>
         <p id="feedback" role="status" aria-live="polite" hidden></p>
         <div class="table-wrap">
@@ -117,7 +194,17 @@ const catalog = await fetchCatalog(apiUrl, area, lang, new URLSearchParams());
               {
                 catalog.data.map((vessel) => (
                   <tr>
-                    <td class="vessel-name">{vessel.name}</td>
+                    <td class="vessel-name">
+                      <a
+                        href={vesselPathForLanguages(
+                          lang,
+                          vessel.slug,
+                          vessel.available_languages,
+                        )}
+                      >
+                        {vessel.name}
+                      </a>
+                    </td>
                     <td>{vessel.vessel_type_name}</td>
                     <td>{vessel.identifier ?? t.missing}</td>
                     <td>{vessel.operator_name ?? t.missing}</td>

@@ -289,6 +289,60 @@
         "title": "Data[dict[str, Union[str, NoneType]]]",
         "type": "object"
       },
+      "FeedbackCreate": {
+        "additionalProperties": false,
+        "description": "A public vessel correction submission.",
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "minLength": 3,
+            "title": "Body",
+            "type": "string"
+          },
+          "category": {
+            "const": "data_correction",
+            "default": "data_correction",
+            "title": "Category",
+            "type": "string"
+          },
+          "subject": {
+            "const": "data_correction",
+            "default": "data_correction",
+            "title": "Subject",
+            "type": "string"
+          },
+          "vessel_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Vessel Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vessel_id",
+          "body"
+        ],
+        "title": "FeedbackCreate",
+        "type": "object"
+      },
+      "FeedbackCreated": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "status": {
+            "const": "new",
+            "default": "new",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "FeedbackCreated",
+        "type": "object"
+      },
       "FieldOrigin": {
         "description": "A mezőnkénti eredet (a F-DET-15 mezőnkénti eredete).\n\n**A `value_snapshot` az aktuális érték EBBEN az eredetben** → **a\nkonfliktus (a `prof` reviewer C-3 findingje) csak ezzel látható:\nkét forrás, két különböző érték.**",
         "properties": {
@@ -2003,6 +2057,11 @@
             "title": "Is Passenger Certified",
             "type": "boolean"
           },
+          "is_self_propelled": {
+            "description": "a hajótípus jelzése alapján önjáró-e a hajó",
+            "title": "Is Self Propelled",
+            "type": "boolean"
+          },
           "last_position_ts": {
             "anyOf": [
               {
@@ -2110,6 +2169,18 @@
             ],
             "title": "Passenger Capacity"
           },
+          "power_kw": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "teljesítmény kW-ban",
+            "title": "Power Kw"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -2128,6 +2199,12 @@
               }
             ],
             "title": "Teu"
+          },
+          "updated_at": {
+            "description": "a vessel törzsadat rekordjának utolsó módosítása, nem a teljes adatlap frissessége",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
           },
           "verification_level": {
             "description": "a bizonyossági badge — a SZÁMÍTOTT érték (ais_identified|ais_partial|operator_claimed|name_only|unverified; a 02 §6.2 vessel_verification nézet számítja, a 05 §8.2 a badge)",
@@ -2163,7 +2240,9 @@
           "slug",
           "verification_level",
           "status",
-          "operating_area"
+          "operating_area",
+          "updated_at",
+          "is_self_propelled"
         ],
         "title": "VesselDetail",
         "type": "object"
@@ -2243,6 +2322,19 @@
       "VesselListItem": {
         "description": "A katalóguslista egy eleme (a F-CAT-03 oszlopai).\n\nA `GET /api/v1/vessels` és a `GET /api/v1/search` ELEMETJE is\nez a modell (a F-SRCH-05 ugyanezeket az oszlopokat kéri).",
         "properties": {
+          "available_languages": {
+            "description": "azok a nyelvek, amelyeken a hajónév ténylegesen elérhető",
+            "items": {
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            "title": "Available Languages",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -2272,7 +2364,7 @@
             "title": "Identifier Type"
           },
           "name": {
-            "description": "a hajonev (nem fordul, a latin hivatalos ne)",
+            "description": "a kért vagy fallback nyelven visszaadott hajónév",
             "title": "Name",
             "type": "string"
           },
@@ -2327,6 +2419,7 @@
           "id",
           "slug",
           "name",
+          "available_languages",
           "vessel_type_name",
           "operating_area",
           "status",
@@ -2675,6 +2768,47 @@
         "summary": "Get Content",
         "tags": [
           "content"
+        ]
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "operationId": "create_feedback_api_v1_feedback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Feedback",
+        "tags": [
+          "feedback"
         ]
       }
     },

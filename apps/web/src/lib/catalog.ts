@@ -6,9 +6,51 @@ import {
 
 export const languages = ["hu", "en", "de"] as const;
 export const areas = ["duna", "balaton"] as const;
+export const vesselStatuses = [
+  "active",
+  "inactive",
+  "excluded",
+  "scrapped",
+] as const;
+export const verificationLevels = [
+  "ais_identified",
+  "ais_partial",
+  "operator_claimed",
+  "name_only",
+  "unverified",
+] as const;
+export const catalogFormFields = [
+  "q",
+  "sort",
+  "order",
+  "status",
+  "verification",
+  "type",
+  "operator",
+] as const;
 export type Language = (typeof languages)[number];
 export type Area = (typeof areas)[number];
 export type Catalog = components["schemas"]["Page_VesselListItem_"];
+
+export function vesselPath(lang: Language, slug: string): string {
+  if (!slug || slug === "." || slug === "..")
+    throw new Error(`Invalid vessel slug: ${slug}`);
+  return `/${lang}/hajos/${encodeURIComponent(slug)}/`;
+}
+
+export function vesselPathForLanguages(
+  lang: Language,
+  slug: string,
+  availableLanguages: readonly Language[],
+): string {
+  const pathLanguage = availableLanguages.includes(lang)
+    ? lang
+    : availableLanguages[0];
+  if (!pathLanguage)
+    throw new Error(`Vessel ${slug} has no available name language`);
+  return vesselPath(pathLanguage, slug);
+}
+
 type CatalogQuery =
   operations["list_vessels_endpoint_api_v1_vessels_get"]["parameters"]["query"];
 
@@ -27,6 +69,13 @@ export const messages = {
     operator: "Üzemeltető",
     status: "Állapot",
     verification: "Bizonyosság",
+    all: "Mind",
+    unlisted: "Nem szerepel a buildkori választékban",
+    fallbackLanguage: "Más nyelven",
+    translationMissing: "Nincs fordítás",
+    verificationFilter: "Tárolt bizonyosság",
+    verificationHelp:
+      "A szűrés a tárolt szintet használja, amely eltérhet a megjelenített számított szinttől.",
     length: "Hossz",
     updated: "Frissítés",
     order: "Sorrend",
@@ -66,6 +115,13 @@ export const messages = {
     operator: "Operator",
     status: "Status",
     verification: "Verification",
+    all: "All",
+    unlisted: "Not in the build-time options",
+    fallbackLanguage: "Other language",
+    translationMissing: "Translation unavailable",
+    verificationFilter: "Stored verification",
+    verificationHelp:
+      "Filtering uses the stored level, which may differ from the displayed computed level.",
     length: "Length",
     updated: "Updated",
     order: "Order",
@@ -104,6 +160,13 @@ export const messages = {
     operator: "Betreiber",
     status: "Status",
     verification: "Verifizierung",
+    all: "Alle",
+    unlisted: "Nicht in der Auswahl zum Buildzeitpunkt",
+    fallbackLanguage: "Andere Sprache",
+    translationMissing: "Übersetzung nicht verfügbar",
+    verificationFilter: "Gespeicherte Bewertung",
+    verificationHelp:
+      "Der Filter verwendet die gespeicherte Bewertung, die von der angezeigten berechneten Bewertung abweichen kann.",
     length: "Länge",
     updated: "Aktualisierung",
     order: "Reihenfolge",
@@ -131,6 +194,20 @@ export const messages = {
   },
 } as const;
 
+export function referenceOptionLabel(
+  item: Pick<
+    components["schemas"]["VesselType"],
+    "name" | "name_fallback" | "name_language"
+  >,
+  lang: Language,
+): string {
+  if (!item.name_fallback) return item.name;
+  const notice = item.name_language
+    ? `${messages[lang].fallbackLanguage}: ${item.name_language.toUpperCase()}`
+    : messages[lang].translationMissing;
+  return `${item.name} · ${notice}`;
+}
+
 export function parseQuery(
   params: URLSearchParams,
   area: Area,
@@ -140,10 +217,21 @@ export function parseQuery(
   const order = params.get("order");
   const rawPage = params.get("page") ?? "1";
   const page = /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : 1;
+  const status = vesselStatuses.find((value) => value === params.get("status"));
+  const verification = verificationLevels.find(
+    (value) => value === params.get("verification"),
+  );
+  const type = params.get("type")?.trim();
+  const rawOperator = params.get("operator") ?? "";
+  const operator = /^[1-9]\d*$/.test(rawOperator) ? Number(rawOperator) : 0;
   return {
     area,
     lang,
     q: params.get("q")?.trim() || undefined,
+    ...(status ? { status } : {}),
+    ...(verification ? { verification } : {}),
+    ...(type ? { type } : {}),
+    ...(Number.isSafeInteger(operator) && operator > 0 ? { operator } : {}),
     sort:
       sort === "type" || sort === "length" || sort === "updated_at"
         ? sort
@@ -152,6 +240,69 @@ export function parseQuery(
     page: Number.isSafeInteger(page) ? page : 1,
     per_page: 50,
   };
+}
+
+export async function fetchCatalogOptions(
+  baseUrl: string,
+  lang: Language,
+  fetcher?: typeof fetch,
+): Promise<{
+  types: components["schemas"]["VesselType"][];
+  operators: components["schemas"]["Operator"][];
+}> {
+  const client = createApiClient({
+    baseUrl,
+    ...(fetcher ? { fetch: fetcher } : {}),
+  });
+  async function collect<T>(
+    label: string,
+    key: (item: T) => string | number,
+    request: (page: number) => Promise<{
+      response: Response;
+      data?: { data: T[]; meta: { page: number; has_more: boolean } };
+    }>,
+  ): Promise<T[]> {
+    const items: T[] = [];
+    const seen = new Set<string | number>();
+    for (let page = 1; ; page++) {
+      const result = await request(page);
+      if (!result.response.ok || !result.data)
+        throw new Error(
+          `${label} request failed: HTTP ${result.response.status}`,
+        );
+      if (
+        result.data.meta.page !== page ||
+        (result.data.meta.has_more && !result.data.data.length)
+      )
+        throw new Error(`Invalid ${label} pagination on page ${page}`);
+      for (const item of result.data.data) {
+        const id = key(item);
+        if (seen.has(id)) throw new Error(`Repeated ${label} item: ${id}`);
+        seen.add(id);
+        items.push(item);
+      }
+      if (!result.data.meta.has_more) return items;
+    }
+  }
+  const [types, operators] = await Promise.all([
+    collect(
+      "vessel types",
+      (item: components["schemas"]["VesselType"]) => item.code,
+      (page) =>
+        client.GET("/api/v1/vessel-types", {
+          params: { query: { lang, page, per_page: 200 } },
+        }),
+    ),
+    collect(
+      "operators",
+      (item: components["schemas"]["Operator"]) => item.id,
+      (page) =>
+        client.GET("/api/v1/operators", {
+          params: { query: { lang, page, per_page: 200 } },
+        }),
+    ),
+  ]);
+  return { types, operators };
 }
 
 export async function fetchCatalog(

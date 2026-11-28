@@ -33,6 +33,7 @@ from duna.repositories.vessel_sub_repo import (
     list_identifiers,
     list_ownership,
 )
+from duna.schemas.common import Data
 from duna.schemas.vessel import (
     FieldOrigin,
     OwnershipPeriod,
@@ -62,7 +63,7 @@ async def list_catalog(
 
 async def get_detail(
     session: AsyncSession, vessel_id: int, lang: str = "hu"
-) -> VesselDetail | None:
+) -> Data[VesselDetail] | None:
     """A hajóadatlap (a F-DET-01…16)."""
     return await get_vessel_detail(session, vessel_id, lang)
 
@@ -102,10 +103,9 @@ async def upsert_vessel_name(
 ) -> VesselWriteResult:
     """A hajónév beírása (a write-oldal).
 
-    **A `sort_name` NORMALIZÁLT alakban kerül be** (a `02` §8.1a) ->
-    **a trigger nem írja felül** (a `02` v1.12: csak az üres
-    `sort_name`-t állítja) -> **a DB `sort_name` a
-    `lower(unaccent(name))` alakja.**
+    **A `sort_name` csak a magyar (`hu`) névből frissül** (a `02`
+    §8.1a) -> **az angol és német név nem módosíthatja a katalógus
+    rendezési/keresési kulcsát.**
 
     **A `slug` csak az új hajónál képződik** (a meglévőt nem
     módosítjuk → **a mély linkek nem törnek**, a F-CAT-07).
@@ -144,12 +144,12 @@ async def upsert_vessel_name(
     )
     await session.execute(stmt)
 
-    # **a `sort_name` NORMALIZALTAN** (a trigger UTAN, hogy a trigger
-    # ne írhassa felül)
-    normalized = normalize_search_text(name)
-    await session.execute(
-        sa.update(Vessel).where(Vessel.id == vessel_id).values(sort_name=normalized)
-    )
+    if lang == "hu":
+        # A katalógus keresési/rendezési kulcsa kizárólag a magyar névből készül.
+        normalized = normalize_search_text(name)
+        await session.execute(
+            sa.update(Vessel).where(Vessel.id == vessel_id).values(sort_name=normalized)
+        )
 
     # **a `slug`** (csak az uj hajon)
     vessel_row = (

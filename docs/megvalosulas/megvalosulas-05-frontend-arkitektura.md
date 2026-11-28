@@ -16,15 +16,32 @@
 > A dokumentum a repóban a `docs/megvalosulas/05-frontend-arkitektura.md`
 > útvonalon van — a relatív linkek ehhez képest számolnak.
 
-> **Megvalósítási állapot (2026-11-26):** az alábbi terv nagy része
+> **Megvalósítási állapot (2026-11-27):** az alábbi terv nagy része
 > továbbra is célállapot, nem kész funkció. A jóváhagyott első változat
 > statikus, buildkor API-ból betöltött katalógust és böngészőből indított,
-> élő API-s keresést, rendezést és lapozást használ. Hat oldal készült
+> élő API-s keresést, típus-, üzemeltető-, állapot- és tárolt bizonyossági szűrést, rendezést és
+> lapozást használ. A bizonyosság szűrése a tárolt érték alapján történik,
+> amely eltérhet a megjelenített számított értéktől. Hat oldal készült
 > (`hu`/`en`/`de` × `duna`/`balaton`), valamint egy választó kezdőlap.
-> A hajóadatlap, a rebuild-hook és az automatikus telepítés még hiányzik.
-> A build és a böngésző ellenőrzése teszt-API-val történt, nem éles
+> A statikus hajóadatlap első, részleges változata is elkészült; a rebuild-hook
+> és az automatikus telepítés még hiányzik. Az abszolút canonical URL-hez a
+> production build `SITE_URL` origint vár; a katalógus- és hajóoldalakon
+> canonical és a tényleges nyelvi változatokhoz illeszkedő hreflang, az
+> adatlapokon pedig `Vehicle` JSON-LD készül. A darabolt sitemap-index és a
+> robots.txt is elkészült.
+> A típus, üzemeltető és honos kikötő nevénél az API metaadata jelzi a
+> ténylegesen használt nyelvet vagy a hiányzó fordítást; ez nem fedi le az
+> összes adatlapmezőt.
+> A buildkori adatlap az újraépítésig elavulhat; az élő listában új hajó
+> linkje addig 404 lehet. A build ellenőrzése teszt-API-val történt, nem éles
 > adatbázissal. Lásd a [frontend README-t](../../apps/web/README.md) és
 > az [állapotot](ALLAPOT.md).
+> A részletes azonosítók a forrásokat és időszakokat, az engedélyek a
+> rendelkezésre álló dátumokat és dokumentumhivatkozásokat is mutatják,
+> de hiányzó adatokból nem állapítanak meg érvényességet.
+> A közvetlenül megfeleltethető mezőknél a forrásértékek, megfigyelési idők
+> és ismert megbízhatósági értékek is láthatók; a többi forrás külön
+> blokkban jelenik meg. Az API csak az aktuális mezőeredeteket szolgáltatja.
 
 ---
 
@@ -37,7 +54,7 @@ a kezdeti HTML üres).
 
 **Ezért Astro `output: 'static'`:** a jelenlegi katalógus a build során
 az API-ból kapja a kezdő adatokat, nem közvetlenül a DB-ből. A
-hajóoldalak buildkori generálása még terv. A jelenlegi alkalmazás nem
+hajóoldalak első változata is buildkor generálódik. A jelenlegi alkalmazás nem
 használ Node adaptert; a kész statikus fájlokat webszerver szolgálhatja ki.
 
 > **A `F-USR-04` szerint** (a funkcióleírás §4.9) **a katalógus
@@ -407,7 +424,10 @@ export function buildMeta(params: {
 ```
 
 **A `canonical` URL** mindig a **teljes abszolút URL** a nyelvi
-prefixszel — a `site` a `astro.config.mjs`-ből (`SITE_URL` env).
+prefixszel — a `site` a `astro.config.mjs`-ből (`SITE_URL` env). A production
+build kötelezően kéri az origin értéket; csak `http`/`https` origin fogadható
+el, útvonal, query és fragment nélkül. Fejlesztéskor az alapérték
+`http://localhost:4321`.
 
 ### 4.2 A `hreflang` (a F-INTL-04)
 
@@ -416,8 +436,8 @@ prefixszel — a `site` a `astro.config.mjs`-ből (`SITE_URL` env).
 > közlemények) is kell a nyelvválasztó + a `hreflang` + a kanonikus
 > URL → **nem csak a hajóoldalakon**.
 
-**Minden oldalon** (a hajóoldalak **és** a tartalomoldalak),
-mindhárom nyelvre + `x-default`:
+**A célállapotban minden valóban létező nyelvi változatra** (a hajóoldalak
+és a tartalomoldalak), valamint `x-default`:
 
 ```astro
 <link rel="alternate" hreflang="hu" href={alts.hu} />
@@ -433,6 +453,12 @@ a magyar az alapértelmezett.
 **A `hreflang` kötelező a megfelelő nyelvi változatokra** — ha egy
 nyelvi változat **nem létezik** (a hajóról nincs angol adatlap), akkor
 **arra nem kerül `hreflang`** (a keresőmotorok ezt büntetik).
+
+**Jelenlegi megvalósítás:** a katalógus mindhárom lokalizált oldalára kiteszi
+a `hu`/`en`/`de` és `x-default` linkeket. A hajólista API `available_languages`
+mezője jelzi a ténylegesen létező hajónév-fordításokat; csak ezekre épül
+adatlap-útvonal, nyelvváltó, `hreflang` és sitemap-bejegyzés. A `x-default`
+az első létező nyelvi URL-re mutat.
 
 ### 4.3 A JSON-LD
 
@@ -467,10 +493,11 @@ nyelvi változat **nem létezik** (a hajóról nincs angol adatlap), akkor
 
 ### 4.4 A sitemap
 
-**Tervezett:** a statikus hajóadatlapok sitemapbe kerülése a teljes
-generált útvonal-listából. A hajóoldalak és a sitemap még nem készültek
-el; per-request SSR-re építő dinamikus route nem felelne meg a statikus
-kimenetnek.
+**Megvalósult:** a `sitemap.xml` sitemap-index, amely a katalógus- és
+adatlap URL-eket tartalmazó, legfeljebb 45 000 URL-es sitemap-darabokra
+mutat. A darabok hreflang-halmaza megegyezik az oldalak HTML-metaadataival.
+Az API-lapozási, slug- és URL-hibák buildhibát okoznak. A buildkor generált
+`robots.txt` ugyanerre az indexre mutat.
 
 **Mely URL-eket tartalmazza?** — a **F-NF-04** (100% indexelhető)
 szerint a sitemap a **minden nyelvi változatot** tartalmazza, **a
@@ -526,8 +553,11 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
 ### 5.2 A build-kori adatlekérés (a `getStaticPaths`)
 
-**Tervezett példa, nem megvalósított hajóadatlap:** a `getStaticPaths`
-a statikus oldalak listáját a build során generálná az API-ból.
+**Jelenlegi megvalósítás:** a `getStaticPaths` mindkét terület minden
+lapját beolvassa, ütköző vagy érvénytelen slug esetén hibával leáll, majd
+mindhárom nyelvhez statikus útvonalat készít. A listából kapott numerikus
+azonosítóval kéri az adatlapot és a történeti neveket. Az alábbi korábbi
+példa csak terv: az API nem támogatja az 5000-es oldalméretet.
 
 ```astro
 ---
@@ -555,7 +585,7 @@ const { vessel } = Astro.props;
 > és **a `slug` alapján is kell keresni** (a `03` §3.6 szerint a
 > `/vessels/{id}` a `slug`-ot is elfogadja).
 
-**A `by-slug` végpont** — a 03-as tervben a `/vessels/{id}` van (a
+**Tervezett `by-slug` végpont** — a 03-as tervben a `/vessels/{id}` van (a
 `{id}` a numerikus azonosító). **A mély link a `slug`-ot használja**
 (F-CAT-07) → **a `slug` alapján is kell keresni**.
 
@@ -627,6 +657,11 @@ A felhasznalo keres, rendez vagy lapoz
    → a lista vagy a hibaallapot frissul
 ```
 
+A hajóadatlap visszalinkje JavaScript mellett megőrzi a katalógus területét,
+szűrőit, rendezését és oldalszámát, az adatlap nyelvváltásakor is. Közvetlen
+megnyitásnál vagy JavaScript nélkül a hajó saját területének alapértelmezett
+katalógusára mutat.
+
 Nincs kérésenkénti Astro-szerveroldali renderelés. JavaScript nélkül a
 buildkori kezdő lista látható, az interaktív műveletek nem működnek.
 Az API-híváshoz elérhető backend és szükség szerint proxy vagy CORS kell.
@@ -653,8 +688,13 @@ betöltése (300 hajós lista) < 800 ms p95*".
 ### 7.2 A szűrő és a rendezés az URL-ben
 
 Az alábbi példa a tervezett teljes szűrőkészletet szemlélteti. Jelenleg a
-katalógus útvonala `/{lang}/{area}/hajok/`, a keresés, a rendezés és a
-lapozás működik; a többi tervezett szűrő nincs mind megvalósítva.
+katalógus útvonala `/{lang}/{area}/hajok/`, a keresés, a típus, üzemeltető,
+állapot és tárolt bizonyosság szerinti szűrés, a rendezés és a lapozás
+működik; a többi tervezett szűrő nincs mind megvalósítva. A típus- és
+üzemeltetőválaszték a buildkori referencia-API-adatokból készül; a más
+nyelvű nevet és annak nyelvét, illetve a hiányzó fordítást az opciók jelzik.
+Fordítás hiányában a típuskód vagy az üzemeltető hivatalos neve látható,
+a szűrő értéke nem változik. A választék csak új buildnél frissül.
 ```
 /hu/hajos?area=duna&type=INLAND_CARGO&operator=7&sort=name&order=asc&page=2
 ```
@@ -716,6 +756,24 @@ megy (a F-DET-11).
 | 8 | **Bizonyítékok** | a hajóhoz kötött kikötők, zsilipek | F-DET-07 |
 | 9 | **Javító észrevétel** | a visszajelzési űrlap | F-DET-11 |
 | 10 | **Fordítási állapot** | a hiányzó fordítások jelölése | F-DET-13 |
+
+Az adatlap javító űrlapja a `POST /api/v1/feedback` végpontot hívja.
+Ehhez a szerver külön `ANON_DATABASE_URL` kapcsolatot használ egy
+`NOINHERIT` login szerepkörrel, amely tranzakciónként `SET LOCAL ROLE anon`
+parancsot ad ki; a `public_api` olvasási szerepkör nem kap írási jogot.
+A beállítás hiányában
+az API 503-at jelez, a felület nem állítja, hogy a beküldés sikerült.
+IP-címenként legfeljebb öt beküldés engedélyezett egy órán belül,
+folyamatonkénti memóriában; több API-workerhez megosztott tároló szükséges.
+
+A jelenlegi adatlap a `vessel.updated_at` időpontját a hajó törzsadatának
+módosításaként, UTC-ben mutatja; ez nem jelzi a pozíció vagy a kapcsolódó
+adatok frissességét. A `power_kw` ismert értéke kW-ban, hiánya „Nincs adat”
+jelzéssel jelenik meg. A hajótípus önjáró jelzése és a személyhajó-
+tanúsítás igen/nem állapota szerepel; ezek nem teljesítik a részletes
+hajóosztály-besorolást.
+A nyomtatási gomb a böngésző natív nyomtatását/„Mentés PDF-ként” műveletét
+nyitja meg; a navigáció elrejtve, az adatlap fehér háttérrel nyomtatódik.
 
 ### 8.2 A mezőnkénti forrásjelölés (a F-DET-15)
 

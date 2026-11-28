@@ -28,6 +28,7 @@ megallapithato** -> **a hivas oldalon kerdunk ra** (a `04` §4.2).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from string import hexdigits
 
 
 # **a `!`/`$` es a `*` közötti XOR** (a 04 §3.1)
@@ -57,10 +58,10 @@ class AisFrame:
     """**A message type** (a `AIVDM` -> `VDM`)."""
 
     source: str | None = None
-    """**A radio / a forras** (az NMEA 5. mezője, a `A` hosszú)."""
+    """Az NMEA rádiócsatornája (az ötödik mező)."""
 
     channel: str | None = None
-    """**A csatorna** (a `A`/`B`)."""
+    """Az NMEA szekvenciaazonosítója (a negyedik mező)."""
 
     raw: str = ""
     """**Az eredeti nyers sor** (a hibakereseshez)."""
@@ -80,9 +81,8 @@ def parse_sentence(sentence: str) -> AisFrame | None:
     **`FrameError`, ha AIS-sor, de hibás** (a checksum, a sorszám, a
     mezőszám) → **a hívó `data_quality_event`-et ír**.
 
-    **A TÖBBSOROS üzenetEK** (`n > 1`) -> **egy `AisFrame` csak az
-    `1/n` sort adja** (a többi sort a `assemble_frames` fűzi
-    össze).
+    Többsoros üzenet esetén egyetlen fragmentumot ad vissza; az
+    összeállítást az `assemble_frames` végzi.
     """
     text = sentence.strip()
     if not text:
@@ -95,22 +95,17 @@ def parse_sentence(sentence: str) -> AisFrame | None:
     if star < 0:
         raise FrameError("a mondatbol hiányzik a checksum")
     body = text[1:star]
-    checksum_text = text[star + 1 :].strip()
-    if len(checksum_text) < 2:
+    checksum_text = text[star + 1 :]
+    if len(checksum_text) != 2 or any(char not in hexdigits for char in checksum_text):
         raise FrameError("a checksum nem 2 hex karakter")
-    try:
-        expected = int(checksum_text[:2], 16)
-    except ValueError as exc:
-        raise FrameError(f"a checksum nem hex: {checksum_text[:2]!r}") from exc
-    if compute_checksum(body) != expected:
-        raise FrameError(
-            f"a checksum hibás: a számított {compute_checksum(body):02X}, a megadott {expected:02X}"
-        )
+    expected = int(checksum_text, 16)
+    actual = compute_checksum(body)
+    if actual != expected:
+        raise FrameError(f"a checksum hibás: a számított {actual:02X}, a megadott {expected:02X}")
 
     fields = _sentence_fields(text)
-    # **`!AIVDM,1,1,,A,payload,0*hh`** -> **8 mező a `*` előtt**
-    if len(fields) < 6:
-        raise FrameError(f"a mondatban {len(fields)} mező van, legalább 6 kell")
+    if len(fields) != 7:
+        raise FrameError(f"a mondatban {len(fields)} mező van, pontosan 7 kell")
     talker_type = fields[0]
     if len(talker_type) != 5:
         raise FrameError(f"a talker+type hibás: {talker_type!r}")
@@ -131,14 +126,14 @@ def parse_sentence(sentence: str) -> AisFrame | None:
     payload = fields[5]
 
     # **a kitöltő bitek** -> **a 6. mező** (a `0` = nincs)
-    fill_bits = 0
-    if len(fields) > 6 and fields[6]:
-        try:
-            fill_bits = int(fields[6])
-        except ValueError as exc:
-            raise FrameError(f"a fill_bits nem szám: {fields[6]!r}") from exc
+    try:
+        fill_bits = int(fields[6])
+    except ValueError as exc:
+        raise FrameError(f"a fill_bits nem szám: {fields[6]!r}") from exc
     if fill_bits < 0 or fill_bits > 5:
         raise FrameError(f"a fill_bits érvénytelen: {fill_bits}")
+    if number < count and fill_bits != 0:
+        raise FrameError("csak az utolsó fragmentum tartalmazhat kitöltő biteket")
 
     # **a payload hossza** -> **max. 82 karakter soronként** (a 04 §3.1)
     if len(payload) > 82:
@@ -158,8 +153,9 @@ def parse_sentence(sentence: str) -> AisFrame | None:
 def assemble_frames(sentences: list[str]) -> tuple[AisFrame | None, list[str]]:
     """A számozott sorok összefűzése (a 04 §3.2).
 
-    **A visszatérés:** `(az összefűzött frame vagy None, a hibás
-    sorok)`.
+    Az első teljes üzenetet és az előtte eldobott sorokat adja vissza;
+    a visszatérés utáni sorokat nem dolgozza fel. Hiányos vagy megszakított
+    üzenet fragmentumai is bekerülnek a hibás sorok közé.
 
     **A szabályok:**
     1. az `1/n` sor kezdi az üzenetet;
@@ -172,16 +168,15 @@ def assemble_frames(sentences: list[str]) -> tuple[AisFrame | None, list[str]]:
     """
     parts: list[AisFrame] = []
     invalid: list[str] = []
-    expected = 1
+    expected = 2
     total = 1
 
     for sentence in sentences:
         try:
             frame = parse_sentence(sentence)
         except FrameError:
+            invalid.extend(part.raw for part in parts)
             invalid.append(sentence)
-            # **a sorhibakor a gyujtöreset kell** -> **a kovetkezo
-            # `1/n` sor egy uj uzenetet kezd**
             parts.clear()
             expected = 2
             continue
@@ -189,10 +184,11 @@ def assemble_frames(sentences: list[str]) -> tuple[AisFrame | None, list[str]]:
             continue
 
         if frame_is_first(frame):
-            # **uj uzenet** -> **a gyujtöreset** ->
-            # **a KOVETKEZO varhato sorszam a 2** (az elso sor a `1/n`)
-            parts = [frame]
+            invalid.extend(part.raw for part in parts)
             total = frame_count(sentence)
+            if total == 1:
+                return frame, invalid
+            parts = [frame]
             expected = 2
             continue
 
@@ -201,8 +197,14 @@ def assemble_frames(sentences: list[str]) -> tuple[AisFrame | None, list[str]]:
             invalid.append(sentence)
             continue
 
-        if frame_number(sentence) != expected:
-            # **a `r` nem folytonos** -> **a gyujtöreset**
+        first = parts[0]
+        if (
+            frame_number(sentence) != expected
+            or frame_count(sentence) != total
+            or (frame.talker, frame.message_type, frame.channel, frame.source)
+            != (first.talker, first.message_type, first.channel, first.source)
+        ):
+            invalid.extend(part.raw for part in parts)
             invalid.append(sentence)
             parts.clear()
             expected = 2
@@ -225,6 +227,7 @@ def assemble_frames(sentences: list[str]) -> tuple[AisFrame | None, list[str]]:
             expected = 2
             return merged, invalid
 
+    invalid.extend(part.raw for part in parts)
     return None, invalid
 
 
