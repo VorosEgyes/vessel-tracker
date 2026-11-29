@@ -637,7 +637,7 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 736 teszt, 93,22% |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 737 teszt, 93,21% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 123 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
