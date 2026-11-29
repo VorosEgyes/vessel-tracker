@@ -601,6 +601,58 @@ p95 13,9, illetve 14,9 ms volt, hiba nélkül. Ez nem valós adatokon vagy
 
 ---
 
+## 0. Az R1 kiadási készenléte
+
+**Az R1 nem kész.** Az alábbi táblázat a
+[release-terv 3.5](release-terv.md) kilépési feltételeit veti össze a
+kóddal. A „nyitott" sorok a fejlesztői fókuszt és a blokkoló okot jelzik;
+a blokkoló okot nem lehet kitalálni.
+
+| A kilépési feltétel | Az állapot |
+|---|---|
+| Minden bejegyzett hajónak van neve, típusa, azonosítója és bizonyossági szintje | **adatfüggő** — a `just vessel-quality-report` a hiányt kimutatja, a hiányzó értékek hiteles adattal pótolhatók |
+| A Duna-katalógusban ≥ 60% ENI-vel azonosítható | **adatfüggő** — a mérési adat és a hiteles forrás kell hozzá |
+| A Balaton-katalógusban ≥ 90% hajószámmal vagy IMO-val azonosítható | **adatfüggő** — a Balaton-listát kézzel kell összeállítani |
+| Nincs fantom hajó a katalógusban | **adatfüggő** — a pozícióalapú szűrő a mérési adatútban fut |
+| Minden hajóoldalon látható a forrás, a frissítés dátuma és a mezőnkénti eredet | **kész** — a hajóadatlap és a `vessel_data_origin` nézet |
+| Az üzemeltetői önbevallás működik, a konfliktusok láthatók | **nyitott** — a `06` terv megvan (a claim a `feedback` táblában van, a jóváhagyás a `vessel_data_origin` `operator_claimed` sora), a végpontok és a felület nincs |
+| Minden hajótípus lefordítva három nyelvre | **adatfüggő** — a `just reference-translation-report` felsorolja a hiányt |
+| Minden kikötő és zsilip lefordítva három nyelvre | **adatfüggő** — ugyanígy |
+| A katalógus szűrhető és rendezhető, a szűrés URL-ben megőrződik | **kész** |
+| A kereső pontos egyezéssel azonosítóra és szubsztringre névre működik | **kész** — az akcentusfüggetlenség a választott idegen nyelvű névnél még hiányos |
+| A Duna- és Balaton-keresés nem szivárog át a másik területre | **kész** |
+| Minden nyilvános oldal három nyelven érhető el, a `hreflang` és a kanonikus URL helyes | **kész** |
+| Hiányzó fordításnál jelölés jelenik meg, üres mező nincs | **kész** |
+| A séma migrációként, visszafordíthatóan telepíthető | **kész** — a `0021` migráció után a ciklus 74 → 74 tábla, azonos |
+| A katalógus API verziózott, a dokumentáció mellette van | **kész** — a generált OpenAPI és a generált kliens együtt |
+| A teljes katalógus importálható CSV-ből a szerkesztői felületen | **nyitott** — a `validate_vessel_csv.py` elővalidátor kész, de az import nem; a szezonális szűrés szabályai és a tényleges publikálási infrastruktúra nyitott, ezeket nem szabad kitalálni |
+| Alap SEO-ellenőrzés: sitemap, robots, strukturált adat valid | **kész** |
+| Automatizált teszt: ENI/egyértelműség, terület-szivárgás, nyelvi hiánylista | **kész** |
+| Napi mentés és visszaállítás kipróbálva | **üzemeltetői feladat** — a `09` terv megvan, a próba nincs igazolva |
+| Az adatminőségi riport működik | **kész** — a `just vessel-quality-report` |
+| A hibajegyzet a szerkesztői felületen bekötve | **kész** — a visszajelzés-lista, -részlet és a döntés |
+
+**A kiadási kapuk** (a `just check-release` lépései):
+
+| A kapu | A legutóbbi eredmény |
+|---|---|
+| `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 736 teszt, 93,22% |
+| `just test-e2e` (a böngészős tesztek) | **zöld** — 123 teszt |
+| `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
+| `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
+| `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
+
+**A kódoldali további R1-hiányok:** a hajóadatok szerkesztése (a
+`06` §3.1: a szerkesztői nézet, a mező- és fordításírás, az eredetsorok),
+a fordítások szerkesztése (a `06` §3.2), az előnézet (a F-ADM-06), a
+tömeges import (a F-ADM-07) és az üzemeltetői önbevallás (a F-ADM-08/09).
+Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a
+session-, a login-, a jelszócsere-, a visszajelzés- és a fordításihány-
+részt fedi le.
+
+---
+
 ## 1. A projekt egy mondatban
 
 **Hajókövető a Dunán és a Balatonon** — az R1 release egy **statikus
