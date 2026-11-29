@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     feedback_limiter_trusted_proxy_cidrs: str | None = None
     password_change_database_url: SecretStr | None = None
     user_admin_database_url: SecretStr | None = None
+    vessel_editor_database_url: SecretStr | None = None
 
     cors_origins: list[str] = ["http://localhost:4321"]
     login_origins: list[str] = []

@@ -169,6 +169,17 @@ munkamenet nélküli, a hibás jelszavas és a hibás CSRF-es eseteket is ellen�
 A felület a bejelentkezési eredménytől függetlenül nem tartalmaz hitelesítő
 adatot, és `noindex`.
 
+**A hajóadat-javítás:** a `PATCH /api/admin/v1/vessels/{id}` opt-in
+végpont a külön `vt_vessel_editor` szerepen, egy tranzakcióban írja a
+szerkeszthető mezőket (a méret-, a műszaki- és a szövegesmezők), a
+`vessel_data_origin` `editorial` sorát (a bizalmi szint 1,00 → a javítás
+az AIS érték elé kerül, de az AIS sor megmarad) és a titokmentes auditot.
+A `0022` migráció hozza létre a szűk szerepet; a `vessel` BEFORE UPDATE
+trigger miatt a szerep a kanonikus `vessel_identifier` olvasására és az
+azonosító oszlopok írására is jogot kap, de az értéket a trigger írja
+felül. A válaszok: 204, 401, 403, 404, 422, 503. A szerkesztői nézet, a
+fordítások írása, az engedélyek és az előnézet még nincs bekötve.
+
 **A fiókletiltás:** a `POST /api/admin/v1/users/{user_id}/disable` opt-in
 végpont csak `admin` szerepkörrel és CSRF-tokennel hívható. A külön
 `vt_user_admin` szerep egy tranzakcióban állítja a fiókot `disabled`
@@ -637,16 +648,16 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 737 teszt, 93,21% |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 742 teszt, 92,06% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 123 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
-**A kódoldali további R1-hiányok:** a hajóadatok szerkesztése (a
-`06` §3.1: a szerkesztői nézet, a mező- és fordításírás, az eredetsorok),
-a fordítások szerkesztése (a `06` §3.2), az előnézet (a F-ADM-06), a
-tömeges import (a F-ADM-07) és az üzemeltetői önbevallás (a F-ADM-08/09).
+**A kódoldali további R1-hiányok:** a hajóadatok szerkesztéséből a
+szerkesztői nézet és a fordításírás (a `06` §3.1), a fordítások
+szerkesztése (a `06` §3.2), az előnézet (a F-ADM-06), a tömeges import
+(a F-ADM-07) és az üzemeltetői önbevallás (a F-ADM-08/09).
 Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a
 session-, a login-, a jelszócsere-, a visszajelzés- és a fordításihány-
 részt fedi le.
@@ -1496,7 +1507,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület és az auditált fiókletiltás is elkészült; további íróvégpontok és éles telepítési ellenőrzés hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület, az auditált fiókletiltás és a hajóadat-javítás is elkészült; a fordítások írása, az előnézet, a tömeges import és az éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256

@@ -2048,6 +2048,91 @@ GRANT SELECT (id, auth_provider, status, role, session_token_hash, session_expir
 GRANT INSERT (actor_id, action, entity_type, entity_id, after)
     ON audit_log TO vt_user_admin;
 
+-- A szerkesztoi hajoadat-iras a publikus olvaso szerepetol fuggetlen
+-- szerepet igenyel: a szerkesztheto oszlopokat irhatja, az eredetet
+-- rogziti, de a tobbi vessel-adathoz nem nyulhat.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_vessel_editor') THEN
+        CREATE ROLE vt_vessel_editor NOLOGIN NOINHERIT;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_roles r
+        WHERE r.rolname = 'vt_vessel_editor'
+          AND (r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+               OR r.rolreplication OR r.rolbypassrls OR r.rolinherit
+               OR EXISTS (
+                   SELECT 1 FROM pg_auth_members m
+                   WHERE m.member = r.oid OR m.roleid = r.oid
+               ))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a
+        WHERE n.nspname = 'public'
+          AND a.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'vt_vessel_editor')
+          AND a.privilege_type = 'USAGE'
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND has_schema_privilege('vt_vessel_editor', n.oid, 'CREATE')
+    ) OR EXISTS (
+        SELECT 1 FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
+        WHERE a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = 'vt_vessel_editor'))
+          AND (d.defaclobjtype IN ('r', 'S')
+               OR (d.defaclobjtype = 'n' AND a.privilege_type = 'CREATE'))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND (
+            (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+              has_table_privilege(
+                'vt_vessel_editor', c.oid,
+                'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
+              )
+              OR has_any_column_privilege(
+                'vt_vessel_editor', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'
+              )
+            ))
+            OR (c.relkind = 'S' AND has_sequence_privilege(
+                'vt_vessel_editor', c.oid, 'USAGE, SELECT, UPDATE'
+            ))
+          )
+    ) THEN
+        RAISE EXCEPTION 'vt_vessel_editor must be a restricted, unprivileged NOLOGIN role';
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_vessel_editor;
+GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
+              power_kw, teu, passenger_capacity, build_year,
+              has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
+              is_passenger_certified, destination, destination_eta,
+              draught_reference, draught_reference_text),
+      -- **a `mmsi`/`eni`/`imo` a `vessel_identifier` kanonikus
+      -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
+      -- **a triggerhoz kell a jog**, de az erteket a trigger irja felul.
+      UPDATE (length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
+              power_kw, teu, passenger_capacity, build_year,
+              has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
+              is_passenger_certified, destination, destination_eta,
+              draught_reference, draught_reference_text,
+              mmsi, eni, imo)
+    ON vessel TO vt_vessel_editor;
+GRANT SELECT (vessel_id, identifier_type, value, valid_to, is_primary)
+    ON vessel_identifier TO vt_vessel_editor;
+-- **Az `ON CONFLICT ... DO UPDATE` miatt a SELECT is kell** ->
+-- **a konfliktus-cel egyuttal a `vessel_data_origin` sorokat is olvassa.**
+GRANT SELECT (vessel_id, field_name, origin, value_snapshot, observed_at, confidence, is_current),
+      INSERT (vessel_id, field_name, origin, value_snapshot, observed_at, confidence, is_current),
+      UPDATE (value_snapshot, observed_at, confidence)
+    ON vessel_data_origin TO vt_vessel_editor;
+-- **Az `audit_row_change` trigger** a `before`/`after` oszlopokat is
+-- irja, es a 'system' aktort az `app_user` tabellabol keresi ->
+-- **a szerepnek ezekre is kell a jog**.
+GRANT SELECT (id, email)
+    ON app_user TO vt_vessel_editor;
+GRANT INSERT (actor_id, action, entity_type, entity_id, before, after)
+    ON audit_log TO vt_vessel_editor;
+
 -- a publikus API csak az olvasást és a anonim írást látja
 -- **Először mindent visszavonunk** — a `GRANT ... ON ALL TABLES`
 -- öröklődne a későbbi migrációkból (a klasszikus hiba).

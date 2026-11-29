@@ -83,6 +83,11 @@ def create_user_admin_engine(database_url: str) -> AsyncEngine:
     return _create_private_role_engine(database_url, "vt_user_admin")
 
 
+def create_vessel_editor_engine(database_url: str) -> AsyncEngine:
+    """Create a separate, restricted connection for the editor vessel writes."""
+    return _create_private_role_engine(database_url, "vt_vessel_editor")
+
+
 def create_feedback_limiter_engine(database_url: str) -> AsyncEngine:
     """Create a restricted connection for shared feedback attempt reservations."""
     return _create_private_role_engine(database_url, "vt_feedback_limiter")
@@ -110,6 +115,7 @@ def _create_private_role_engine(
         "vt_login_limiter",
         "vt_password_change",
         "vt_user_admin",
+        "vt_vessel_editor",
         "vt_feedback_limiter",
         "vt_feedback_reader",
         "vt_feedback_review_caller",
@@ -122,6 +128,7 @@ def _create_private_role_engine(
         "vt_login_limiter": "SET LOCAL ROLE vt_login_limiter",
         "vt_password_change": "SET LOCAL ROLE vt_password_change",
         "vt_user_admin": "SET LOCAL ROLE vt_user_admin",
+        "vt_vessel_editor": "SET LOCAL ROLE vt_vessel_editor",
         "vt_feedback_limiter": "SET LOCAL ROLE vt_feedback_limiter",
         "vt_feedback_reader": "SET LOCAL ROLE vt_feedback_reader",
         "vt_feedback_review_caller": "SET LOCAL ROLE vt_feedback_review_caller",

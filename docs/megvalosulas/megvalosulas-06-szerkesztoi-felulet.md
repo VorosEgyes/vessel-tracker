@@ -438,6 +438,22 @@ csak a megadott mezők változnak.
 **A `PATCH` a `vessel_data_origin`-t is írja** — a `origin='editorial'`
 sor az új értékkel, az `is_current=true`.
 
+**A megvalósítási állapot:** a `PATCH /api/admin/v1/vessels/{id}` végpont
+elkészült. A külön `vt_vessel_editor` szerepen, egy tranzakcióban írja a
+szerkeszthető mezőket, a `vessel_data_origin` `editorial` sorát (a
+bizalmi szint 1,00 → a szerkesztői javítás az AIS érték elé kerül, de az
+AIS sor megmarad) és a titokmentes auditot. A szerkeszthető mezők: a
+méretmezők, a műszaki mezők és a szöveges mezők — ugyanazok a csoportok,
+amiket a `just vessel-quality-report` vizsgál. Az azonosítók
+(`mmsi`/`eni`/`imo`) nem szerkeszthetők: ezeket a kanonikus
+`vessel_identifier` tábla tartja, és a `vessel` BEFORE UPDATE trigger
+minden esetben felülírja őket. A válaszok: 204 a javításkor, 401 érvénytelen
+sessionnel, 403 érvénytelen CSRF-tokennel vagy függőben lévő jelszócserével,
+404 ismeretlen hajónál, 422 üres vagy érvénytelen mezőnél, 503 konfiguráció
+vagy adatbázis-hiba esetén. A szerkesztői nézet
+(`GET /api/admin/v1/vessels/{id}`), a fordítások írása
+(`PATCH .../i18n`), az engedélyek és az előnézet még nincs bekötve.
+
 ### 3.2 A fordítások
 
 | Method | Path | Leírás |

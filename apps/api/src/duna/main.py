@@ -25,6 +25,7 @@ from duna.api.auth import router as editor_auth_router
 from duna.api.editor_feedback import router as editor_feedback_router
 from duna.api.editor_translations import router as editor_translations_router
 from duna.api.editor_users import router as editor_users_router
+from duna.api.editor_vessels import router as editor_vessels_router
 from duna.api.v1.articles import lookup_router as article_lookup_router
 from duna.api.v1.articles import router as articles_router
 from duna.api.v1.content import router as content_router
@@ -45,6 +46,7 @@ from duna.db.session import (
     create_session_factory,
     create_translation_reader_engine,
     create_user_admin_engine,
+    create_vessel_editor_engine,
     healthcheck,
 )
 from duna.services.argon2_slot import Argon2Slot
@@ -85,9 +87,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     limiter_engine = None
     password_change_engine = None
     user_admin_engine = None
+    vessel_editor_engine = None
     app.state.argon2_slot = Argon2Slot()
     app.state.password_change = None
     app.state.user_admin_session_factory = None
+    app.state.vessel_editor_session_factory = None
     try:
         anon_engine = create_anon_engine()
         app.state.anon_engine = anon_engine
@@ -227,6 +231,32 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 app.state.user_admin_session_factory = create_session_factory(user_admin_engine)
             except (ValueError, ArgumentError):
                 logger.error("Invalid account administration configuration")
+        editor_url = settings.vessel_editor_database_url
+        if editor_url is not None:
+            try:
+                url = make_url(editor_url.get_secret_value())
+                if url.drivername != "postgresql+asyncpg" or not url.username:
+                    raise ValueError("Invalid vessel editor connection")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                    settings.login_session_database_url.get_secret_value()
+                    if settings.login_session_database_url is not None
+                    else None,
+                    settings.user_admin_database_url.get_secret_value()
+                    if settings.user_admin_database_url is not None
+                    else None,
+                    settings.feedback_reader_database_url,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("Vessel editing requires a separate login")
+                vessel_editor_engine = create_vessel_editor_engine(editor_url.get_secret_value())
+                app.state.vessel_editor_session_factory = create_session_factory(
+                    vessel_editor_engine
+                )
+            except (ValueError, ArgumentError):
+                logger.error("Invalid vessel editor configuration")
         try:
             configured = (
                 settings.feedback_limiter_database_url is not None
@@ -281,6 +311,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await password_change_engine.dispose()
         if user_admin_engine is not None:
             await user_admin_engine.dispose()
+        if vessel_editor_engine is not None:
+            await vessel_editor_engine.dispose()
         if feedback_reader_engine is not None:
             await feedback_reader_engine.dispose()
         if admin_engine is not None:
@@ -299,6 +331,7 @@ def create_app() -> FastAPI:
         or settings.translation_reader_database_url is not None
         or settings.password_change_database_url is not None
         or settings.user_admin_database_url is not None
+        or settings.vessel_editor_database_url is not None
     ) and "*" in settings.cors_origins:
         raise RuntimeError("Editor authentication requires explicit CORS origins")
 
@@ -395,6 +428,7 @@ def create_app() -> FastAPI:
     app.include_router(editor_feedback_router, prefix="/api/admin/v1")
     app.include_router(editor_translations_router, prefix="/api/admin/v1")
     app.include_router(editor_users_router, prefix="/api/admin/v1")
+    app.include_router(editor_vessels_router, prefix="/api/admin/v1")
 
     return app
 

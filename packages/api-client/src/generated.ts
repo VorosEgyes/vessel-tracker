@@ -139,6 +139,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/vessels/{vessel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Vessel Fields
+         * @description Correct the vessel fields and record the editorial origin of each change.
+         */
+        patch: operations["update_vessel_fields_api_admin_v1_vessels__vessel_id__patch"];
+        trace?: never;
+    };
     "/api/v1/article": {
         parameters: {
             query?: never;
@@ -1790,6 +1810,48 @@ export interface components {
             vessel_type_name?: string | null;
         };
         /**
+         * VesselFieldUpdate
+         * @description A részleges mezőmódosítás (a JSON Merge Patch szemantika).
+         */
+        VesselFieldUpdate: {
+            /** Beam M */
+            beam_m?: number | string | null;
+            /** Build Year */
+            build_year?: number | null;
+            /** Deadweight T */
+            deadweight_t?: number | string | null;
+            /** Destination */
+            destination?: string | null;
+            /** Destination Eta */
+            destination_eta?: string | null;
+            /** Draught Max M */
+            draught_max_m?: number | string | null;
+            /** Draught Reference */
+            draught_reference?: ("RNW" | "lake_operator" | "unknown") | null;
+            /** Draught Reference Text */
+            draught_reference_text?: string | null;
+            /** Gross Tonnage */
+            gross_tonnage?: number | string | null;
+            /** Has Enclosed Deck */
+            has_enclosed_deck?: boolean | null;
+            /** Has Reported Accessibility */
+            has_reported_accessibility?: boolean | null;
+            /** Has Restaurant */
+            has_restaurant?: boolean | null;
+            /** Has Toilet */
+            has_toilet?: boolean | null;
+            /** Is Passenger Certified */
+            is_passenger_certified?: boolean | null;
+            /** Length M */
+            length_m?: number | string | null;
+            /** Passenger Capacity */
+            passenger_capacity?: number | null;
+            /** Power Kw */
+            power_kw?: number | null;
+            /** Teu */
+            teu?: number | null;
+        };
+        /**
          * VesselIdentifierDetail
          * @description A hajó azonosítója (a F-DET-02, a F-DET-15).
          *
@@ -2334,6 +2396,70 @@ export interface operations {
                 };
             };
             /** @description Account administration unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_vessel_fields_api_admin_v1_vessels__vessel_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselFieldUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No field was given or a field value is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel editing unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

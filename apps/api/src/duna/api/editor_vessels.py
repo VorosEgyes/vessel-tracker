@@ -1,0 +1,90 @@
+"""Editor-only corrections of the vessel fields."""
+
+import logging
+from datetime import datetime
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from duna.api.auth import EditorIdentity, require_editor_csrf
+from duna.services.vessel_editor import InvalidFieldValueError, patch_vessel_fields
+
+router = APIRouter(prefix="/vessels", tags=["editor vessels"])
+logger = logging.getLogger(__name__)
+
+
+class VesselFieldUpdate(BaseModel):
+    """A részleges mezőmódosítás (a JSON Merge Patch szemantika)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    length_m: Decimal | None = None
+    beam_m: Decimal | None = None
+    draught_max_m: Decimal | None = None
+    gross_tonnage: Decimal | None = None
+    deadweight_t: Decimal | None = None
+    power_kw: int | None = None
+    teu: int | None = None
+    passenger_capacity: int | None = None
+    build_year: int | None = None
+    has_enclosed_deck: bool | None = None
+    has_toilet: bool | None = None
+    has_restaurant: bool | None = None
+    has_reported_accessibility: bool | None = None
+    is_passenger_certified: bool | None = None
+    destination: str | None = Field(default=None, max_length=500)
+    draught_reference_text: str | None = Field(default=None, max_length=500)
+    draught_reference: Literal["RNW", "lake_operator", "unknown"] | None = None
+    destination_eta: datetime | None = None
+
+
+def get_vessel_editor_factory(request: Request) -> async_sessionmaker[AsyncSession]:
+    """Return the restricted connection used for the editor vessel writes."""
+    factory: async_sessionmaker[AsyncSession] | None = getattr(
+        request.app.state, "vessel_editor_session_factory", None
+    )
+    if factory is None:
+        raise HTTPException(status_code=503, detail="Vessel editing is not configured")
+    return factory
+
+
+@router.patch(
+    "/{vessel_id}",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Vessel not found"},
+        422: {"description": "No field was given or a field value is invalid"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def update_vessel_fields(
+    payload: VesselFieldUpdate,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Correct the vessel fields and record the editorial origin of each change."""
+    values = payload.model_dump(exclude_unset=True)
+    if not values:
+        raise HTTPException(status_code=422, detail="At least one field is required")
+    try:
+        result = await patch_vessel_fields(
+            factory, vessel_id=vessel_id, values=values, actor_id=_identity.id
+        )
+    except InvalidFieldValueError:
+        raise HTTPException(status_code=422, detail="Invalid field value") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel editing unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Vessel not found")
+    return Response(status_code=204)
