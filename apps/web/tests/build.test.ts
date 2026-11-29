@@ -1589,7 +1589,29 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     join(output, "hu/zsilipek/z-45/index.html"),
     "utf8",
   );
-  expect(unknownLockPage).not.toContain('role="search"');
+  expect(unknownLockPage).toContain('role="search"');
+  expect(unknownLockPage).toContain('action="/hu/kereses/"');
+  for (const lang of ["hu", "en", "de"]) {
+    const redirectPage = await readFile(
+      join(output, `${lang}/kereses/index.html`),
+      "utf8",
+    );
+    expect(redirectPage).toContain("<noscript>");
+    for (const section of [
+      "cikkek",
+      "kikotok",
+      "hajotipusok",
+      "uzemeltetok",
+      "zsilipek",
+    ]) {
+      const contentPage = await readFile(
+        join(output, `${lang}/${section}/index.html`),
+        "utf8",
+      );
+      expect(contentPage).toContain(`action="/${lang}/kereses/"`);
+      expect(contentPage).toContain('name="area" required');
+    }
+  }
   expect(lockDetail).toContain("https://vessel.example/hu/zsilipek/z-41/");
   expect(lockDetail).not.toContain('hreflang="en"');
   expect(sitemap).toContain("https://vessel.example/hu/zsilipek/z-41/");

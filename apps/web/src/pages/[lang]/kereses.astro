@@ -1,0 +1,44 @@
+---
+import { languages, type Language } from "../../lib/catalog";
+import { searchMessages } from "../../lib/search";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const t = searchMessages[lang];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{t.title}</title>
+  </head>
+  <body>
+    <main>
+      <p id="search-redirect-loading" role="status" hidden>{t.loading}</p>
+      <p id="search-redirect-invalid" role="alert" hidden>{t.invalidArea}</p>
+      <noscript><p id="search-nojs">{t.nojs}</p></noscript>
+      <a href={`/${lang}/kikotok/`}>{t.ports}</a>
+    </main>
+    <script define:vars={{ lang }}>
+      const params = new URLSearchParams(window.location.search);
+      const area = params.get("area");
+      if (
+        params.getAll("area").length === 1 &&
+        (area === "duna" || area === "balaton")
+      ) {
+        document.getElementById("search-redirect-loading").hidden = false;
+        const query = new URLSearchParams({ q: params.get("q") || "" });
+        window.location.replace(`/${lang}/${area}/kereses/?${query}`);
+      } else {
+        document.getElementById("search-redirect-loading").hidden = true;
+        document.getElementById("search-redirect-invalid").hidden = false;
+      }
+    </script>
+  </body>
+</html>

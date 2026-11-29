@@ -7,6 +7,8 @@ export const searchMessages = {
     button: "Keresés",
     title: "Hajókeresés",
     area: "Vízterület",
+    selectArea: "Válassz vízterületet",
+    invalidArea: "Válassz érvényes vízterületet a kereséshez.",
     prompt: "Adj meg legalább két karaktert.",
     loading: "Keresés folyamatban…",
     empty: (q: string) =>
@@ -30,6 +32,8 @@ export const searchMessages = {
     button: "Search",
     title: "Vessel search",
     area: "Waterway",
+    selectArea: "Select a waterway",
+    invalidArea: "Select a valid waterway to search.",
     prompt: "Enter at least two characters.",
     loading: "Searching…",
     empty: (q: string) =>
@@ -53,6 +57,8 @@ export const searchMessages = {
     button: "Suchen",
     title: "Schiffssuche",
     area: "Gewässer",
+    selectArea: "Gewässer auswählen",
+    invalidArea: "Wählen Sie ein gültiges Gewässer für die Suche.",
     prompt: "Geben Sie mindestens zwei Zeichen ein.",
     loading: "Suche läuft…",
     empty: (q: string) =>

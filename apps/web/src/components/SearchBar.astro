@@ -1,17 +1,21 @@
 ---
-import type { Area, Language } from "../lib/catalog";
+import { areas, messages, type Area, type Language } from "../lib/catalog";
 import { searchMessages } from "../lib/search";
 
 interface Props {
   lang: Language;
-  area: Area;
+  area?: Area;
 }
 
 const { lang, area } = Astro.props;
 const t = searchMessages[lang];
 ---
 
-<form class="global-search" role="search" action={`/${lang}/${area}/kereses/`}>
+<form
+  class="global-search"
+  role="search"
+  action={area ? `/${lang}/${area}/kereses/` : `/${lang}/kereses/`}
+>
   <label>
     <span class="sr-only">{t.label}</span>
     <input
@@ -22,5 +26,20 @@ const t = searchMessages[lang];
       placeholder={t.label}
     />
   </label>
+  {
+    !area && (
+      <label>
+        <span class="sr-only">{t.area}</span>
+        <select name="area" required>
+          <option value="" selected disabled>
+            {t.selectArea}
+          </option>
+          {areas.map((waterway) => (
+            <option value={waterway}>{messages[lang][waterway]}</option>
+          ))}
+        </select>
+      </label>
+    )
+  }
   <button type="submit">{t.button}</button>
 </form>

@@ -3,6 +3,7 @@ import { languages, messages, type Language } from "../../../lib/catalog";
 import { articleMessages } from "../../../lib/articles";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SearchBar from "../../../components/SearchBar.astro";
 
 export function getStaticPaths() {
   return languages.map((lang) => ({ params: { lang } }));
@@ -26,6 +27,7 @@ const article = articleMessages[lang];
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >VESSEL <span>TRACKER</span></a
       >
+      <SearchBar {lang} />
       <nav class="languages" aria-label={t.languages}>
         {
           languages.map((language) => (

@@ -32,6 +32,9 @@ A hiányzó, explicit tesztkönyvtárat a pytest-wrapper kihagyja: például a
 nem létező komponens-tesztkönyvtár nem indítja el a teljes tesztkészletet.
 A létező fájlra mutató pytest node ID-t a wrapper változatlanul továbbadja,
 így a célzott és paraméterezett tesztek futnak, az ismeretlen teszt hibázik.
+A területsemleges nyilvános tartalomoldalak fejlécében is elérhető a
+hajókereső: a vízterületet külön ki kell választani. A keresési találatok
+megjelenítéséhez továbbra is JavaScript és élő API szükséges.
 
 **Replay-előkészítés:** a mérési pozícióbetöltő az SQLite-eredményt
 soronként másolja stagingbe, nem tölti teljes egészében a memóriába.

@@ -70,7 +70,7 @@ const number = (value: string | number | null, unit = "") =>
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >VESSEL <span>TRACKER</span></a
       >
-      {portSnapshot && <SearchBar {lang} area={portSnapshot.area} />}
+      <SearchBar {lang} area={portSnapshot?.area} />
       <nav class="languages" aria-label={t.languages}>
         {
           availableLanguages.map((language) => (

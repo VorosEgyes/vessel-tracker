@@ -2,6 +2,7 @@
 import { languages, messages, type Language } from "../../../lib/catalog";
 import { lockListForBuild, lockMessages, lockPath } from "../../../lib/locks";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SearchBar from "../../../components/SearchBar.astro";
 import "../../../styles/catalog.css";
 
 export function getStaticPaths() {
@@ -29,6 +30,7 @@ const labels = lockMessages[lang];
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >VESSEL <span>TRACKER</span></a
       >
+      <SearchBar {lang} />
       <nav class="languages" aria-label={t.languages}>
         {
           languages.map((language) => (

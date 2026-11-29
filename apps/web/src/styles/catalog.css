@@ -29,6 +29,7 @@ body {
 }
 .global-search {
   display: flex;
+  flex-wrap: wrap;
   flex: 1 1 220px;
   min-width: 0;
   gap: 0.4rem;
@@ -40,6 +41,10 @@ body {
 .global-search input {
   width: 100%;
   min-width: 0;
+}
+
+.global-search select {
+  max-width: 100%;
 }
 .sr-only {
   position: absolute;
