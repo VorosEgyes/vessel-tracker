@@ -42,6 +42,10 @@ az aktuális vízterületen egyszerre törölhetők.
 A sikertelenül nem, csak ténylegesen nulla találat esetén megjelenő keresési
 javaslatok helyesírást, részletet vagy azonosítót ajánlanak, és a másik
 vízterületen is megőrzik a keresett kifejezést.
+A hajókeresés, a katalógus, a kikötőlista, valamint a cikklista és a
+cikkrészlet átmeneti lekérési hibája az URL megőrzésével újrapróbálható.
+Hibás szűrőt vagy oldalszámot javítani kell; a nem létező cikk nem
+újrapróbálási hiba.
 
 **Replay-előkészítés:** a mérési pozícióbetöltő az SQLite-eredményt
 soronként másolja stagingbe, nem tölti teljes egészében a memóriába.
@@ -300,6 +304,9 @@ Az ismeretlen üzemeltetőjű hajók közös jelölése nem állítja, hogy azon
 csak az azonos ID-jú, slugú, vízterületű és névnyelvű, buildkori manifestben
 szereplő hajó kap adatlaplinket. Manifesthiba esetén a lista link nélkül,
 figyelmeztetéssel és újrapróbálási lehetőséggel marad látható.
+A hajó- és üzemeltetőkapcsolatok oldalszáma külön URL-paraméterben,
+előzményekben és nyelvváltáskor megmarad; hibás oldalszám külön jelzett
+és a másik lista módosítása nélkül visszaállítható.
 A hajóadatlap honos és célkikötője a megfelelő, valóban generált nyelvi oldalra
 linkel. A szabad szöveges célállomás külön mező marad. A kikötői és dunai
 hajóadatlap a kapcsolódó kikötő zsilipeire is linkel; ez nem állítja,

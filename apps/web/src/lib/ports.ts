@@ -54,6 +54,8 @@ export const portMessages = {
       "A lista a kiválasztott vízúthoz közvetlenül rendelt nyilvántartott helyeket mutatja; az adatok nem teljesek, a mellékágak nem szerepelnek.",
     loading: "A lista betöltése…",
     retry: "Újrapróbálás",
+    invalidPage: "Érvénytelen oldalszám.",
+    resetPage: "Vissza az első oldalra",
     found: (count: number) => `Ezen az oldalon ${count} hely szerepel.`,
     empty:
       "Ehhez a vízúthoz és a megadott szűrőkhöz ezen az oldalon nincs nyilvántartott hely.",
@@ -110,6 +112,8 @@ export const portMessages = {
       "This list shows registered places directly assigned to the selected waterway; data is incomplete and tributaries are excluded.",
     loading: "Loading the list…",
     retry: "Try again",
+    invalidPage: "Invalid page number.",
+    resetPage: "Return to the first page",
     found: (count: number) => `${count} places on this page.`,
     empty: "No places match these filters on this page for this waterway.",
     error: "The list is unavailable. Check the address and try again later.",
@@ -164,6 +168,8 @@ export const portMessages = {
       "Die Liste zeigt registrierte Orte, die dem gewählten Gewässer direkt zugeordnet sind; die Daten sind unvollständig, Nebenarme fehlen.",
     loading: "Liste wird geladen…",
     retry: "Erneut versuchen",
+    invalidPage: "Ungültige Seitenzahl.",
+    resetPage: "Zurück zur ersten Seite",
     found: (count: number) => `${count} Orte auf dieser Seite.`,
     empty:
       "Auf dieser Seite entsprechen keine Orte für dieses Gewässer den Filtern.",

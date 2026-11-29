@@ -49,8 +49,33 @@ function setupConnections(kind: "operators" | "vessels") {
   });
   let page = 1;
   let retryPage = 1;
+  let requestId = 0;
+  let invalidPage = false;
+  const pageKey = `${kind}_page`;
+
+  function updateLanguageLinks() {
+    const params = new URLSearchParams(location.search);
+    for (const link of document.querySelectorAll<HTMLAnchorElement>(
+      ".languages a",
+    )) {
+      const url = new URL(link.href);
+      url.searchParams.delete(pageKey);
+      for (const value of params.getAll(pageKey))
+        url.searchParams.append(pageKey, value);
+      link.href = url.href;
+    }
+  }
+
+  function navigate(targetPage: number) {
+    const url = new URL(location.href);
+    if (targetPage === 1) url.searchParams.delete(pageKey);
+    else url.searchParams.set(pageKey, String(targetPage));
+    history.pushState(null, "", url);
+    loadLocation();
+  }
 
   async function load(targetPage: number) {
+    const current = ++requestId;
     previous!.disabled = true;
     next!.disabled = true;
     retry!.hidden = true;
@@ -72,6 +97,7 @@ function setupConnections(kind: "operators" | "vessels") {
             })
           : Promise.resolve(null),
       ]);
+      if (current !== requestId) return;
       if (
         !result.response.ok ||
         !result.data ||
@@ -132,6 +158,7 @@ function setupConnections(kind: "operators" | "vessels") {
       next!.disabled = !result.data.meta.has_more;
       pagination!.hidden = page === 1 && !result.data.meta.has_more;
     } catch (error) {
+      if (current !== requestId) return;
       console.error(`Port ${kind} request failed`, error);
       results!.replaceChildren();
       pagination!.hidden = true;
@@ -141,10 +168,40 @@ function setupConnections(kind: "operators" | "vessels") {
     }
   }
 
-  previous.addEventListener("click", () => void load(page - 1));
-  next.addEventListener("click", () => void load(page + 1));
-  retry.addEventListener("click", () => void load(retryPage));
-  void load(page);
+  previous.addEventListener("click", () => navigate(page - 1));
+  next.addEventListener("click", () => navigate(page + 1));
+  retry.addEventListener("click", () => {
+    if (invalidPage) navigate(1);
+    else void load(retryPage);
+  });
+
+  function loadLocation() {
+    updateLanguageLinks();
+    const values = new URLSearchParams(location.search).getAll(pageKey);
+    const raw = values.length ? values[0] : "1";
+    const target = Number(raw);
+    if (
+      values.length > 1 ||
+      !/^[1-9]\d*$/.test(raw) ||
+      !Number.isSafeInteger(target) ||
+      !Number.isSafeInteger((target - 1) * 50) ||
+      !Number.isSafeInteger(target + 1)
+    ) {
+      ++requestId;
+      invalidPage = true;
+      results!.replaceChildren();
+      pagination!.hidden = true;
+      status!.textContent = t.invalidPage;
+      retry!.textContent = t.resetPage;
+      retry!.hidden = false;
+      return;
+    }
+    invalidPage = false;
+    retry!.textContent = t.retry;
+    void load(target);
+  }
+  window.addEventListener("popstate", loadLocation);
+  loadLocation();
 }
 
 setupConnections("operators");

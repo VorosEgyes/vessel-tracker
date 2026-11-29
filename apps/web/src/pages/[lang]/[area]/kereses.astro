@@ -77,6 +77,7 @@ const otherArea = area === "duna" ? "balaton" : "duna";
       </section>
       <section class="catalog-panel">
         <p id="search-feedback" role="status">{search.prompt}</p>
+        <button id="search-retry" type="button" hidden>{t.retry}</button>
         <div id="search-empty-actions" hidden>
           <h2>{search.suggestions}</h2>
           <ul>

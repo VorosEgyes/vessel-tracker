@@ -24,6 +24,7 @@ const root = document.querySelector<HTMLElement>("#catalog");
 const form = document.querySelector<HTMLFormElement>("#filters");
 const results = document.querySelector<HTMLTableSectionElement>("#results");
 const feedback = document.querySelector<HTMLElement>("#feedback");
+const retry = document.querySelector<HTMLButtonElement>("#catalog-retry");
 const empty = document.querySelector<HTMLElement>("#empty");
 const previous = document.querySelector<HTMLButtonElement>("#previous");
 const next = document.querySelector<HTMLButtonElement>("#next");
@@ -34,6 +35,7 @@ if (
   !form ||
   !results ||
   !feedback ||
+  !retry ||
   !empty ||
   !previous ||
   !next ||
@@ -116,6 +118,7 @@ async function load() {
   updateLanguageLinks();
   const current = ++requestId;
   feedback!.hidden = false;
+  retry!.hidden = true;
   feedback!.textContent = t.loading;
   results!.replaceChildren();
   empty!.hidden = true;
@@ -189,10 +192,15 @@ async function load() {
         : error instanceof AmenityFilterError
           ? t.amenityError
           : t.error;
+    retry!.hidden =
+      error instanceof PassengerCapacityError ||
+      error instanceof AmenityFilterError;
     results!.replaceChildren();
     empty!.hidden = true;
   }
 }
+
+retry.addEventListener("click", () => void load());
 
 function navigate(params: URLSearchParams) {
   const query = params.toString();

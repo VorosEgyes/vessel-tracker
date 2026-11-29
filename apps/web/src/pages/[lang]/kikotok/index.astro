@@ -105,6 +105,7 @@ const builtPorts = (await listPortsForBuild(apiUrl)).map(({ port }) => ({
         </form>
         <p id="ports-country-help" class="filter-help">{ports.countryHelp}</p>
         <p id="ports-feedback" role="status"></p>
+        <button id="ports-retry" type="button" hidden>{t.retry}</button>
         <noscript>{ports.nojs}</noscript>
         <ul id="ports-results"></ul>
         <nav id="ports-pagination" aria-label={ports.page} hidden>

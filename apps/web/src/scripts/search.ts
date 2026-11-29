@@ -15,6 +15,7 @@ const root = document.querySelector<HTMLElement>("#search");
 const results =
   document.querySelector<HTMLTableSectionElement>("#search-results");
 const feedback = document.querySelector<HTMLElement>("#search-feedback");
+const retry = document.querySelector<HTMLButtonElement>("#search-retry");
 const emptyActions = document.querySelector<HTMLElement>(
   "#search-empty-actions",
 );
@@ -35,6 +36,7 @@ if (
   !root ||
   !results ||
   !feedback ||
+  !retry ||
   !emptyActions ||
   !table ||
   !correctionForm ||
@@ -83,6 +85,7 @@ correctionForm.addEventListener("submit", async (event) => {
 });
 
 async function load() {
+  retry!.hidden = true;
   if ([...q].length < 2) {
     feedback!.textContent = t.prompt;
     return;
@@ -147,7 +150,9 @@ async function load() {
   } catch (error) {
     console.error("Search request failed", error);
     feedback!.textContent = t.error;
+    retry!.hidden = false;
   }
 }
 
+retry.addEventListener("click", () => void load());
 void load();

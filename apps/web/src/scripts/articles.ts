@@ -4,6 +4,7 @@ import { locales, referenceOptionLabel, type Language } from "../lib/catalog";
 
 const root = document.querySelector<HTMLElement>("#articles");
 const status = document.querySelector<HTMLElement>("#articles-status");
+const retry = document.querySelector<HTMLButtonElement>("#articles-retry");
 const results = document.querySelector<HTMLUListElement>("#articles-results");
 const detail = document.querySelector<HTMLElement>("#article-detail");
 const title = document.querySelector<HTMLElement>("#article-title");
@@ -44,6 +45,7 @@ const pageLabel = document.querySelector<HTMLElement>("#articles-page");
 if (
   !root ||
   !status ||
+  !retry ||
   !results ||
   !detail ||
   !title ||
@@ -216,12 +218,13 @@ categoriesRetry.addEventListener(
   () => void loadCategories(categoriesRetryPage),
 );
 
-async function load() {
+async function load(reloadCategories = true) {
   activeRequest?.abort();
   const controller = new AbortController();
   activeRequest = controller;
   const currentGeneration = ++generation;
   status!.textContent = t.loading;
+  retry!.hidden = true;
   try {
     if (slug !== null) {
       back!.href = pageUrl(page ?? 1, category);
@@ -269,7 +272,7 @@ async function load() {
 
     if (page === null) throw new Error("Invalid article page");
     categoryFilter!.hidden = category === null;
-    void loadCategories(1);
+    if (reloadCategories) void loadCategories(1);
     const response = await client.GET("/api/v1/articles", {
       params: {
         query: {
@@ -329,9 +332,11 @@ async function load() {
     if (currentGeneration !== generation) return;
     console.error("Article request failed", error);
     status!.textContent = t.error;
+    retry!.hidden = page === null && slug === null;
   }
 }
 
+retry.addEventListener("click", () => void load(false));
 void load();
 window.addEventListener("pagehide", () => {
   generation++;

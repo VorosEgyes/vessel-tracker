@@ -23,5 +23,11 @@ if (context && sourceLanguage) {
         ports_list: context.toString(),
         ports_lang: target,
       }).toString();
+    for (const key of ["operators_page", "vessels_page"]) {
+      const url = new URL(link.href);
+      for (const value of input.getAll(key))
+        url.searchParams.append(key, value);
+      link.href = url.href;
+    }
   }
 }

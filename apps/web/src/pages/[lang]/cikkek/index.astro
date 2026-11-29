@@ -83,6 +83,7 @@ const article = articleMessages[lang];
           <a href={`/${lang}/cikkek/`}>{article.allCategories}</a>
         </p>
         <p id="articles-status" role="status"></p>
+        <button id="articles-retry" type="button" hidden>{t.retry}</button>
         <noscript>{article.nojs}</noscript>
         <ul id="articles-results"></ul>
         <article id="article-detail" hidden>

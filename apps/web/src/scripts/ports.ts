@@ -15,6 +15,7 @@ import type { components } from "@vessel-tracker/api-client";
 
 const root = document.querySelector<HTMLElement>("#ports");
 const feedback = document.querySelector<HTMLElement>("#ports-feedback");
+const retry = document.querySelector<HTMLButtonElement>("#ports-retry");
 const results = document.querySelector<HTMLUListElement>("#ports-results");
 const pagination = document.querySelector<HTMLElement>("#ports-pagination");
 const previous = document.querySelector<HTMLAnchorElement>("#ports-previous");
@@ -32,6 +33,7 @@ const clear = document.querySelector<HTMLAnchorElement>("#ports-clear");
 if (
   !root ||
   !feedback ||
+  !retry ||
   !results ||
   !pagination ||
   !previous ||
@@ -102,6 +104,11 @@ for (const link of document.querySelectorAll<HTMLAnchorElement>(
 clear.search = new URLSearchParams({ area: areaParam }).toString();
 
 async function load() {
+  retry!.hidden = true;
+  results!.replaceChildren();
+  pagination!.hidden = true;
+  previous!.hidden = true;
+  next!.hidden = true;
   if (
     !area ||
     !Number.isSafeInteger(page) ||
@@ -188,8 +195,11 @@ async function load() {
     pagination!.hidden = page === 1 && !data.meta.has_more;
   } catch (error) {
     console.error("Port list request failed", error);
+    results!.replaceChildren();
     feedback!.textContent = t.error;
+    retry!.hidden = false;
   }
 }
 
+retry.addEventListener("click", () => void load());
 void load();
