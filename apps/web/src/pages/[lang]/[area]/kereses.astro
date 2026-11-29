@@ -21,6 +21,7 @@ const lang = Astro.params.lang as Language;
 const area = Astro.params.area as Area;
 const t = messages[lang];
 const search = searchMessages[lang];
+const otherArea = area === "duna" ? "balaton" : "duna";
 ---
 
 <!doctype html>
@@ -77,10 +78,19 @@ const search = searchMessages[lang];
       <section class="catalog-panel">
         <p id="search-feedback" role="status">{search.prompt}</p>
         <div id="search-empty-actions" hidden>
-          <p>
-            <a href={`/${lang}/${area}/hajok/`}>{search.browse}</a>
-            · <a href={`/${lang}/kikotok/?area=${area}`}>{search.ports}</a>
-          </p>
+          <h2>{search.suggestions}</h2>
+          <ul>
+            <li>{search.searchTip}</li>
+            <li><a href={`/${lang}/${area}/hajok/`}>{search.browse}</a></li>
+            <li>
+              <a data-search-link href={`/${lang}/${otherArea}/kereses/`}>
+                {search.otherArea(t[otherArea])}
+              </a>
+            </li>
+            <li>
+              <a href={`/${lang}/kikotok/?area=${area}`}>{search.ports}</a>
+            </li>
+          </ul>
           <h2>{search.correction}</h2>
           <p>{search.correctionHelp}</p>
           <form id="search-correction-form">

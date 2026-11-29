@@ -64,8 +64,8 @@ igazolja a jelenlegi commitot és a release-t.
 | **teljesítmény** | a betöltési idők (a `locust`/`k6`) | **~6** | **< 5 perc** | hetente |
 | **regresszió (adat)** | a mérési adat teljes replayje | **1** | **~7,5 óra** | a mérési időszak végén |
 
-**A szintek a `just` célokhoz rendelése (a `prof` reviewer H-9
-findingje)** — **a `07` §3.1 `justfile`-ja a kanonikus**:
+**A szintek a `just` célokhoz rendelése:** a tényleges parancsokat a
+gyökérben lévő [`justfile`](../../justfile) határozza meg:
 
 | A szint | A `just` cél | A `just check` része? |
 |---|---|---|
@@ -78,8 +78,8 @@ findingje)** — **a `07` §3.1 `justfile`-ja a kanonikus**:
 | regresszió | `just test-regression` | ❌ (a `check-release`-ben) |
 
 > **A `just check`** = a lint + a typecheck + az 5 gyors szint + a
-> DDL-validáció (**~6 perc**, a `07` §8.1 szerint) → **ez a
-> kilépési feltétel** (a §6.1).
+> DDL-validáció. Ez a teljes fejlesztői kapu, nem minden apró módosítás
+> kötelező helyi tesztparancsa.
 > **A `just check-release`** = a `check` + az e2e + a teljesítmény + a
 > regresszió.
 > A hiányzó vagy hibás e2e-, teljesítmény- vagy mérési regressziós teszt

@@ -11,6 +11,7 @@ vizsgálni.
 > A korábbi commit-, tesztszám-, coverage- és CI-említések az adott
 > időpontra vonatkoznak, nem igazolják a jelenlegi commitot vagy telepítést.
 > A rövid belépési útmutató: [fejlesztési index](README.md).
+> A történeti teendők és javasolt sorrendek nem automatikus feladatlisták.
 
 **Helyi ellenőrzés, 2026-11-29:** a `just check`, a `pnpm test`, az
 izolált `just build-frontend` és a `just test-e2e` sikerült; az E2E-ben
@@ -34,7 +35,13 @@ A létező fájlra mutató pytest node ID-t a wrapper változatlanul továbbadja
 így a célzott és paraméterezett tesztek futnak, az ismeretlen teszt hibázik.
 A területsemleges nyilvános tartalomoldalak fejlécében is elérhető a
 hajókereső: a vízterületet külön ki kell választani. A keresési találatok
-megjelenítéséhez továbbra is JavaScript és élő API szükséges.
+megjelenítéséhez továbbra is JavaScript és élő API szükséges. A találatból
+nyitott hajóadatlap visszalinkje megőrzi a keresőkifejezést és a területet.
+A katalógus nyelvváltáskor megtartja a szűrőket és oldalszámot; a szűrők
+az aktuális vízterületen egyszerre törölhetők.
+A sikertelenül nem, csak ténylegesen nulla találat esetén megjelenő keresési
+javaslatok helyesírást, részletet vagy azonosítót ajánlanak, és a másik
+vízterületen is megőrzik a keresett kifejezést.
 
 **Replay-előkészítés:** a mérési pozícióbetöltő az SQLite-eredményt
 soronként másolja stagingbe, nem tölti teljes egészében a memóriába.
@@ -106,15 +113,23 @@ PostgreSQL-en fut; adatbázis vagy migráció hibája nem sikeres kihagyás.
 
 **Szerkesztői belépés alapjai:** az első helyi admin kötelező
 jelszócsere-jelölést kap; ilyen sessionnel a szerkesztői műveletek
-tiltottak. A tényleges jelszócsere és a biztonságos login még hiányzik;
-a közös próbálkozáskorlátozó önálló, a loginhoz még nincs bekötve.
+tiltottak. A jelszócsere végpontja még hiányzik.
 Az első admin létrehozása tranzakciós auditbejegyzést ír a PostgreSQL
 session-szereppel, de közös DB-szerep esetén ez nem azonosítja az operátort.
-A még be nem kötött sessionkiadási alap ellenőrzi a korábban együtt kiolvasott
+A külön bekapcsolható login ellenőrzi a korábban együtt kiolvasott
 jelszóhash és hitelesítési revízió változatlanságát, audit-hibánál visszagördül,
-és hibás SQL-naplózási beállításokkal nem indul. A külön sessionkiadó
-adatbázisszerep elkészült, de külön kapcsolata nincs bekötve.
-A biztonságos sessioncookie önálló segédje elkészült, de nem ad ki sessiont.
+és hibás SQL-naplózási beállításokkal nem működik. Sikeres ellenőrzés
+és auditált commit után biztonságos sessioncookie-t ad ki.
+A `POST /api/admin/v1/login` alapértelmezésben kikapcsolt. Bekapcsolásához
+`LOGIN_ENABLED=true`, külön `LOGIN_SESSION_DATABASE_URL` és
+`LOGIN_LIMITER_DATABASE_URL`, legalább 32 bájtos `LOGIN_LIMITER_SECRET`,
+explicit `LOGIN_TRUSTED_PROXY_CIDRS` (proxy nélkül üres karakterlánc),
+HTTPS originkat tartalmazó `LOGIN_ORIGINS` és külön `ADMIN_DATABASE_URL` kell.
+A próbálkozáskorlátozás közös PostgreSQL-alapú, a jelszóellenőrzés
+workerenként egyidejűleg egy Argon2-feladatot enged. A tényleges socket-peer
+miatt az Uvicorn `--no-proxy-headers` beállítással induljon; a proxyk,
+drivernaplók, DB-jogok és a hosztonkénti workermemória telepítési ellenőrzése
+elengedhetetlen. Ez nem igazolja az éles üzem biztonságát.
 A sessionellenőrző kapcsolat elrejti az SQLAlchemy-paramétereket, és
 nem biztonságos SQL-echo vagy DEBUG beállítással a lekérdezés előtt
 hibával leáll. A PostgreSQL, a proxy és a driver naplóinak, valamint a
@@ -127,7 +142,7 @@ nem HTML-ként jeleníti meg. Az API a számos azonosítók mellett pontos
 szöveges értékeket is ad, amelyeket a nézet a pozitív bigint-tartomány
 veszteségmentes megjelenítésére és lekérésére használ; az API és frontend
 ezen változatait együtt kell telepíteni.
-Login és éles beállítás hiányában ez még nem teljes
+Jelszócsere és éles beállítás hiányában ez még nem teljes
 szerkesztői munkafolyamat. A lista és részlet
 hibáira is `no-store` érvényes. A session és az olvasás külön kapcsolaton
 fut, így a közben letiltott session már indult olvasása befejeződhet.
@@ -144,7 +159,7 @@ Bizonytalan írási hiba után új döntéshez friss hitelesített lekérés kel
 az írást a felület nem ismétli automatikusan. A lekérés nem igazolja az
 elveszett válaszú szerveroldali tranzakció lezárását; az első döntés DB-s
 védelme miatt a következő próbálkozás 409-et kaphat, majd újraolvasás történik.
-Login még nincs. PostgreSQL-, proxy- és drivernaplók
+PostgreSQL-, proxy- és drivernaplók
 paramétervédelme és a tényleges biztonságos telepítés release-kapu.
 Az opt-in feedback-limiter, feedback-döntés és fordítási olvasó a PostgreSQL
 kezdeti `pg_init_privs` ACL-je szerint eredetileg nem publikus `pg_catalog`
@@ -218,6 +233,11 @@ nem üres aktív elsődleges ENI/IMO/MMSI melletti hiányzó törzsmezőt is.
 Az `with_eni` és `with_national_reg_no_or_imo` a csoporton belül számolja
 a megfelelő nem üres törzsmezőt vagy aktív azonosítót tartalmazó hajókat;
 egy hajót akkor is csak egyszer számol, ha több ilyen értéke van.
+Az `invalid_eni` a nem üres törzsmezőben és le nem zárt ENI-azonosítóban
+jelzi a CSV-előellenőrzéssel összhangban a nyolc ASCII számjegytől eltérő
+értékeket és a `00000000` helyőrzőt. Csak hajó- és azonosítósor-ID-t,
+valamint hibakódot ad ki; a törzsmező és az azonosítósor külön szerepelhet.
+Az alakilag elfogadott érték hitelességét nem igazolja.
 Az `identifier_missing_source` és `identifier_missing_source_ids` azokat a
 hajókat jelzi, amelyek legalább egy nem üres, lezáratlan azonosítójához
 nem tartozik `source_id`; minden azonosítótípus számít, egy hajó csoportonként
@@ -233,7 +253,20 @@ kötött sor. A kimenet kizárólag `vessel_id`, `field`, nullable `origin_id`,
 `issue`, hajó/mező/eredet-ID szerint rendezve. Nulla méret is kitöltött;
 NULL méretet és lezárt eredetsort nem minősít. Mindkét terület és minden
 hajóstátusz számít. A blokk méretet és `value_snapshot`-ot nem ad ki;
-a régi riportblokkok változatlanok, és továbbra is tartalmazhatnak
+a `technical_origin_gaps` ugyanezt vizsgálja a többi műszaki számra és
+szolgáltatásjelzésre, ahol a nulla és a `false` is kitöltött érték.
+A `core_origin_gaps` a terület, típuskód, státusz, személyhajó-engedély,
+zászló, üzemeltető- és kikötőkapcsolat, célállomás, ETA és merülési
+referencia eredetét ellenőrzi. Az üres szöveget, NULL kapcsolatot és
+`unknown` merülési referenciát nem tekinti kitöltött értéknek.
+A `possible_origin_conflicts` az azonos mezőhöz tartozó különböző, nem üres
+aktuális forráspillanatképek számát jelzi szövegük kiadása nélkül. Külső
+whitespace-et levágva, egyébként szó szerint hasonlít; eltérő formátum
+nem feltétlenül tényleges adatkonfliktus, és nem dönt a helyes értékről.
+Az `inactive_sources` a jelenleg inaktív forráshoz kötött, lezáratlan
+azonosítókat és aktuális eredetsorokat listázza ID-k alapján, értékek nélkül.
+A forrás letiltása önmagában nem érvényteleníti a korábban kapott adatot.
+A régi riportblokkok változatlanok, és továbbra is tartalmazhatnak
 neveket/azonosítóértékeket. Ez nem ellenőrzi a forrás hitelességét,
 a snapshot és a törzsérték egyezését, frissességet vagy konfliktusfeloldást;
 csak három méretmező kapcsolati hiánylistája, nem teljes F-DET-15/R1-igazolás.
@@ -257,11 +290,16 @@ A kikötőlista és -adatlap API-ja a ténylegesen létező háromnyelvű
 névfordításokat is jelzi, a fallbacktől külön. Az adatlapok a buildkor
 rendelkezésre álló törzsadatokkal és csak valódi névfordításokra készülnek;
 az élő listában újonnan felvett kikötőhöz és fordításhoz a következő buildig
-nincs adatlaplink. Az adatlap az adott kikötőt hazai vagy célkikötőként
+nincs adatlaplink. A kikötőlista név/kód, típus és kétbetűs országkód
+szerint szűrhető; a lapozás és a nyelvváltás megtartja a szűrőket.
+Az adatlapról visszalépve a listanyelv, vízterület, szűrők és oldalszám
+megmaradnak. Az adatlap az adott kikötőt hazai vagy célkikötőként
 megjelölő hajók üzemeltetőit lapozva mutatja; ez nem valós forgalom.
 Az ismeretlen üzemeltetőjű hajók közös jelölése nem állítja, hogy azonos
-üzemeltetőjük van. A kapcsolódó hajók tételes, lapozott listája is látható,
-de a live rekordokhoz nem feltétlenül van statikus hajóadatlap, ezért nem linkel.
+üzemeltetőjük van. A kapcsolódó hajók tételes, lapozott listája is látható:
+csak az azonos ID-jú, slugú, vízterületű és névnyelvű, buildkori manifestben
+szereplő hajó kap adatlaplinket. Manifesthiba esetén a lista link nélkül,
+figyelmeztetéssel és újrapróbálási lehetőséggel marad látható.
 A hajóadatlap honos és célkikötője a megfelelő, valóban generált nyelvi oldalra
 linkel. A szabad szöveges célállomás külön mező marad. A kikötői és dunai
 hajóadatlap a kapcsolódó kikötő zsilipeire is linkel; ez nem állítja,
@@ -301,6 +339,14 @@ Balaton katalógusa az üzemeltető azonosítójára szűrhető. A lap nem áll�
 flottaméretet vagy területi jelenlétet; a szűréshez JavaScript szükséges,
 és egy területen lehet nulla találat. Hiányos vagy üres fordításnál a
 hivatalos név és a hiány jelzése látható; az oldal `noindex`.
+A választó az üzemeltető statikus flottaoldalára is vezet. Ez vízterületenként
+külön, minden nyilvántartott hajóstátuszt felölelve kérdez és lapoz; hiba
+esetén újrapróbálható. JavaScript nélkül a buildkori első oldal és annak
+korlátja látszik; az üzemeltetőlista változásához új build szükséges.
+Az oldal nem bizonyít teljes flottát vagy tényleges jelenlétet.
+A két flottaoldal oldalszáma egymástól függetlenül megmarad az URL-ben,
+az előzményekben és nyelvváltáskor; hibás oldalszám külön jelzett és
+visszaállítható.
 A hajóadatlap az ismert, névvel rendelkező üzemeltetőre is szűrhető
 katalóguslinket ad; az API ehhez visszaadja a tényleges üzemeltetőazonosítót.
 
@@ -358,6 +404,10 @@ Az ismeretlen sem igenre, sem nemre nem találat. Downgrade törli az érintett
 mezőkben tárolt adatot, a `0018` visszavonása az akadálymentességi értékeket.
 Az adatlapon az utolsó ismert folyókilométer az API által egészre kerekített
 értéket nyelvhelyes számformátumban jeleníti meg; hiányzó értéket nem pótol.
+A kitöltött kapcsolati és egyes törzsadatok aktuális eredethiányát az adatlap
+külön jelzi; hiányzó kapcsolathoz nem feltételez hiányzó eredetet.
+Ha egy mezőhöz több, szöveg szerint eltérő aktuális forrásérték tartozik,
+az adatlap figyelmeztet az esetleges írásmódbeli eltérésre is.
 A lezárt történeti nevek típusa és dátuma is látható; ismeretlen típus
 esetén az eredeti kód jelenik meg.
 A dunai folyószakasz-lista és -adatlap fejléce a helyes nyelvű, dunai
@@ -432,10 +482,14 @@ DB-állapot, azonosító-konfliktus, eredet/névnyelv, operátor, audit,
 engedélyezés és jóváhagyás továbbra is hiányzik; a CSV nem minősül
 megbízhatónak vagy importálhatónak.
 
-Az önálló `just reference-translation-report` a hajótípusok, kikötők és
-zsilipek HU/DE/EN névfordításainak hiányzó vagy kizárólag whitespace-ből
-álló sorait sorolja fel (`kind`, `code`, `lang`, `issue`); az inaktív
-kikötőket is tartalmazza. A riport nem ad ki szöveget, és a hiánylistát
+Az önálló `just reference-translation-report` a hajók, hajótípusok,
+üzemeltetők, kikötők, zsilipek, víziutak, folyószakaszok és medencék
+HU/DE/EN hiányzó, NULL vagy kizárólag whitespace-ből álló névfordításait
+sorolja fel (`kind`, `code`, `lang`, `issue`); az
+üzemeltető és a hajó `code` mezője az ID szöveges alakja. A hajó hivatalos
+neve nem feltétlenül fordítandó: a jelzés csak a nyelvi sor hiányát mutatja.
+Az inaktív kikötőket is
+tartalmazza. A riport nem ad ki szöveget, és a hiánylistát
 konzisztens, csak olvasó PostgreSQL-pillanatképből számítja. Csak a nevek
 jelenlétét vizsgálja: a leírások, más adattípusok, tartalmi helyesség,
 elavulás és szakértői lektorálás nem igazolt.
@@ -448,6 +502,10 @@ A háromnyelvű cikksablon élő, `no-store` API-válaszból jelenít meg
 tisztított Markdown-tartalmat. A kategóriát a publikált fordításával,
 nyelvjelöléssel és fallbackjelzéssel mutatja; ennek hiányában a kód és
 a fordításhiány látható, piszkozat nem jelenik meg.
+A kategória linkjével a lista a pontos kategóriakódra szűrhető; a lapozás,
+a cikkből visszalépés és a nyelvváltás megőrzi a szűrőt. A külön lapozható
+kategóriaválaszték csak a kiválasztott nyelven vagy annak fallbackjén
+olvasható, publikált cikkek kategóriáit mutatja.
 A közzététel dátuma UTC-ben, a választott nyelv dátumformátumával jelenik meg;
 hiányzó időpontnál a dátum nem látszik.
 A visszavont cikk a következő lekérésnél
@@ -468,7 +526,10 @@ fallbackje vagy hiánya; az üres fordítás nem számít rendelkezésre állón
 Az adatlap az üzemeltetőkapcsolat (`operator_id`) forrásait a kapcsolatnál,
 a név eredetétől külön jelöli, a források megfigyelési idejével.
 A kitöltött hossz, szélesség és merülés mellett aktuális eredetsor hiányában
-külön jelzés látható, nullás értéknél is. A megjelenített eredetsorban a
+külön jelzés látható, nullás értéknél is. Ugyanez vonatkozik a többi
+megjelenített műszaki számra és a balatoni szolgáltatásjelzésekre; a NULL
+adatnál nem állítja, hogy kitöltött értékhez hiányzik eredet.
+A megjelenített eredetsorban a
 pontos forrás hiánya is jelzett; a forrástípus önmagában nem forrásnév.
 Ez nem terjed ki minden mező hiányzó eredetsorára és nem igazolja az eredet
 hitelességét vagy a forrásérték egyezését.
@@ -995,7 +1056,7 @@ navigációs lámpa, 767 FI 10 (ENI) üzenet, **69,8% földrajzi lefedettség**
 
 ---
 
-## 4. A következő munkaterület: a Pi + rádió
+## 4. Korábbi munkaterület: a Pi + rádió
 
 ### 4.1 Mi a cél
 
@@ -1318,7 +1379,7 @@ réteghez kell** → **a mérés lezárása után** (2026-12-22).
 **A tervek rendelkezésre állnak**, de nem minden tervezett funkció
 készült el; az aktuális implementációt a 2b. fejezet írja le.
 
-### 7.1 A következő lépések (2026-11-27)
+### 7.1 Korábbi javasolt lépések (2026-11-27)
 
 **Két párhuzamos munkaág:** **a mérés** (a hardver, határidő: 2026-12-22)
 és **az alkalmazás rétegei** (a `03` alapján).
@@ -1331,7 +1392,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF-alap, Argon2id jelszókezelés, auditált első-admin-létrehozás, feedback-olvasás és opt-in döntési végpont és nézet kész; login, kötelező első jelszócsere, további íróvégpontok és szerkesztői felületek hátravannak |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; kötelező első jelszócsere, további íróvégpontok és éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256
@@ -1339,12 +1400,12 @@ deduplikációs kulcsa és az aktív adatforrást ellenőrző, tranzakcióhoz k�
 PostgreSQL-írás elkészült. Az élő MQTT worker és a tárolóba kötése továbbra
 is hátravan; a mérési SQLite-backfill viselkedése nem változott.
 
-**Következő javasolt sorrend:** **a `just check` teljes lefutása** (a
+**Akkori javasolt sorrend, nem aktuális végrehajtási utasítás:** **a `just check` teljes lefutása** (a
 DB nélküli fejlesztői kapu, a 07 §3.1a) → **az A3 pipeline** (a
 mérési SQLite → a PostgreSQL, a `04` §8.2) → **a frontend adatlapjának
 bővítése és a build-hook** → **A2 és A5**.
 
-**Két-agent végrehajtási rend:** lásd a [két-agent munkafolyamatot](ket-agent-munkafolyamat.md).
+**Ha két agent dolgozik:** lásd a [két-agent munkafolyamatot](ket-agent-munkafolyamat.md).
 A közös munkafában egy kijelölt agent legyen az író; a másik agent read-only
 feltárást vagy handoff utáni review-t végezzen.
 Az A4 read-only feltárása szerint az SSH deploy workflow-k hiányzó

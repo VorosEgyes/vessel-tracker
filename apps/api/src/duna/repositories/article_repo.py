@@ -61,16 +61,21 @@ def _map_article(row: Any, lang: str) -> dict[str, Any]:
 
 
 async def list_articles(
-    session: AsyncSession, lang: str, page: int, per_page: int
+    session: AsyncSession, lang: str, page: int, per_page: int, *, category: str | None = None
 ) -> tuple[list[dict[str, Any]], int]:
     params = {
         "lang": lang,
         "whitespace": NAME_WHITESPACE,
         "limit": per_page,
         "offset": (page - 1) * per_page,
+        "category": category,
     }
+    category_filter = "AND c.code = :category" if category is not None else ""
     sql = f"""
-        WITH published AS ({_article_query(detail=False)}),
+        WITH published AS (
+            {_article_query(detail=False)}
+            {category_filter}
+        ),
         page AS (
             SELECT * FROM published
             ORDER BY CASE WHEN published_at IS NULL THEN 1 ELSE 0 END, published_at DESC, id DESC
@@ -88,6 +93,55 @@ async def list_articles(
         for row in rows
         if row["id"] is not None
     ], total
+
+
+async def list_article_categories(
+    session: AsyncSession, lang: str, page: int, per_page: int
+) -> tuple[list[dict[str, Any]], int]:
+    sql = f"""
+        WITH published AS ({_article_query(detail=False)}),
+        categories AS (
+            SELECT DISTINCT category, category_name, category_language FROM published
+        ),
+        page AS (
+            SELECT * FROM categories ORDER BY category LIMIT :limit OFFSET :offset
+        )
+        SELECT (SELECT count(*) FROM categories) AS total, page.*
+        FROM (SELECT 1) sentinel LEFT JOIN page ON 1 = 1 ORDER BY page.category
+    """
+    rows = (
+        (
+            await session.execute(
+                text(sql),
+                {
+                    "lang": lang,
+                    "whitespace": NAME_WHITESPACE,
+                    "limit": per_page,
+                    "offset": (page - 1) * per_page,
+                },
+            )
+        )
+        .mappings()
+        .all()
+    )
+    categories = []
+    for row in rows:
+        if row["category"] is None:
+            continue
+        language = row["category_language"]
+        categories.append(
+            {
+                "code": row["category"],
+                "name": row["category_name"],
+                "name_translation": {
+                    "requested": lang,
+                    "used": language,
+                    "fallback": language is not None and language != lang,
+                    "missing": language is None,
+                },
+            }
+        )
+    return categories, rows[0]["total"]
 
 
 async def get_article(session: AsyncSession, slug: str, lang: str) -> dict[str, Any] | None:

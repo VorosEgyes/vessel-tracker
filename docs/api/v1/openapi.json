@@ -22,6 +22,28 @@
         "title": "AreaHint",
         "type": "object"
       },
+      "ArticleCategory": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_translation": {
+            "$ref": "#/components/schemas/TranslationFallback"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "name_translation"
+        ],
+        "title": "ArticleCategory",
+        "type": "object"
+      },
       "ArticleDetail": {
         "properties": {
           "available_languages": {
@@ -1380,6 +1402,26 @@
           }
         },
         "title": "PageMeta",
+        "type": "object"
+      },
+      "Page_ArticleCategory_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleCategory"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[ArticleCategory]",
         "type": "object"
       },
       "Page_ArticleSummary_": {
@@ -3916,6 +3958,21 @@
         ]
       }
     },
+    "/api/admin/v1/login": {
+      "post": {
+        "description": "Issue a secure cookie only after the shared reservation and audited commit.",
+        "operationId": "editor_login_api_admin_v1_login_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Editor Login",
+        "tags": [
+          "editor authentication"
+        ]
+      }
+    },
     "/api/admin/v1/translation-gaps": {
       "get": {
         "operationId": "list_translation_gaps_api_admin_v1_translation_gaps_get",
@@ -4055,6 +4112,77 @@
         ]
       }
     },
+    "/api/v1/article-categories": {
+      "get": {
+        "operationId": "article_categories_api_v1_article_categories_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ArticleCategory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Article Categories",
+        "tags": [
+          "articles"
+        ]
+      }
+    },
     "/api/v1/articles": {
       "get": {
         "operationId": "articles_api_v1_articles_get",
@@ -4095,6 +4223,24 @@
               "minimum": 1,
               "title": "Per Page",
               "type": "integer"
+            }
+          },
+          {
+            "description": "Pontos kategoriakod; csak publikus cikkek kozott szur.",
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Pontos kategoriakod; csak publikus cikkek kozott szur.",
+              "title": "Category"
             }
           }
         ],

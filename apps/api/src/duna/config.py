@@ -48,6 +48,11 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:4321"]
     login_origins: list[str] = []
+    login_enabled: bool = False
+    login_session_database_url: SecretStr | None = None
+    login_limiter_database_url: SecretStr | None = None
+    login_limiter_secret: SecretStr | None = None
+    login_trusted_proxy_cidrs: str | None = None
 
     # **a log szintje**
     log_level: str = "INFO"

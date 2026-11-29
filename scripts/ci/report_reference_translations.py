@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Report missing vessel type, port and lock names for the R1 languages."""
+"""Report missing R1 catalogue and reference names without disclosing their text."""
 
 import json
 import os
@@ -29,10 +29,31 @@ def translation_gaps(conn: Connection) -> list[dict[str, object]]:
                 SELECT 'lock', k.code, l.lang, t.lang IS NULL, t.name
                 FROM lock k CROSS JOIN languages l
                 LEFT JOIN lock_i18n t ON t.lock_id = k.id AND t.lang = l.lang
+                UNION ALL
+                SELECT 'operator', o.id::text, l.lang, t.lang IS NULL, t.display_name
+                FROM operator o CROSS JOIN languages l
+                LEFT JOIN operator_i18n t ON t.operator_id = o.id AND t.lang = l.lang
+                UNION ALL
+                SELECT 'vessel', v.id::text, l.lang, t.lang IS NULL, t.name
+                FROM vessel v CROSS JOIN languages l
+                LEFT JOIN vessel_i18n t ON t.vessel_id = v.id AND t.lang = l.lang
+                UNION ALL
+                SELECT 'waterway', w.code, l.lang, t.lang IS NULL, t.name
+                FROM waterway w CROSS JOIN languages l
+                LEFT JOIN waterway_i18n t ON t.waterway_id = w.id AND t.lang = l.lang
+                UNION ALL
+                SELECT 'river_section', s.code, l.lang, t.lang IS NULL, t.name
+                FROM river_section s CROSS JOIN languages l
+                LEFT JOIN river_section_i18n t
+                  ON t.river_section_id = s.id AND t.lang = l.lang
+                UNION ALL
+                SELECT 'basin', b.code, l.lang, t.lang IS NULL, t.name
+                FROM basin b CROSS JOIN languages l
+                LEFT JOIN basin_i18n t ON t.basin_id = b.id AND t.lang = l.lang
             )
             SELECT kind, code, lang, CASE WHEN missing THEN 'missing' ELSE 'empty' END AS issue
             FROM names
-            WHERE missing OR btrim(name, :space) = ''
+            WHERE missing OR name IS NULL OR btrim(name, :space) = ''
             ORDER BY kind, code, lang
         """),
         {"space": NAME_WHITESPACE},

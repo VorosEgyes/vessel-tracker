@@ -55,6 +55,33 @@ const article = articleMessages[lang];
         <a id="article-back" class="back-link" href={`/${lang}/cikkek/`} hidden
           >{article.back}</a
         >
+        <section
+          id="article-categories"
+          aria-label={article.categoryList}
+          hidden
+        >
+          <h2>{article.categoryList}</h2>
+          <p id="article-categories-status" role="status"></p>
+          <ul id="article-categories-list"></ul>
+          <button id="article-categories-retry" type="button" hidden>
+            {article.categoryRetry}
+          </button>
+          <nav
+            id="article-categories-pagination"
+            aria-label={article.categoryList}
+            hidden
+          >
+            <button id="article-categories-previous" type="button"
+              >{t.previous}</button
+            >
+            <span id="article-categories-page"></span>
+            <button id="article-categories-next" type="button">{t.next}</button>
+          </nav>
+        </section>
+        <p id="article-category-filter" hidden>
+          {article.categoryFilter}
+          <a href={`/${lang}/cikkek/`}>{article.allCategories}</a>
+        </p>
         <p id="articles-status" role="status"></p>
         <noscript>{article.nojs}</noscript>
         <ul id="articles-results"></ul>

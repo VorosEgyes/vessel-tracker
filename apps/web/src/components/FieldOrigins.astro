@@ -23,6 +23,7 @@ const percent = new Intl.NumberFormat(lang, {
   style: "percent",
   maximumFractionDigits: 2,
 });
+const valuesByField = new Map<string, Set<string>>();
 for (const origin of origins) {
   if (
     origin.confidence != null &&
@@ -31,13 +32,23 @@ for (const origin of origins) {
       origin.confidence > 1)
   )
     throw new Error(`Invalid source confidence for ${origin.field_name}`);
+  const value = origin.value_snapshot?.trim();
+  if (origin.is_current && value) {
+    const values = valuesByField.get(origin.field_name) ?? new Set<string>();
+    values.add(value);
+    valuesByField.set(origin.field_name, values);
+  }
 }
+const differingSources = [...valuesByField.values()].some(
+  (values) => values.size > 1,
+);
 ---
 
 {
   origins.length > 0 && (
     <>
       {label && <p>{label}</p>}
+      {differingSources && <p>{t.differingSources}</p>}
       <ul class="field-origins" aria-label={label ?? t.sources}>
         {origins.map((origin) => (
           <li>
@@ -80,6 +91,9 @@ for (const origin of origins) {
 }
 {
   showMissing && !origins.some((origin) => origin.is_current) && (
-    <p>{t.missingOrigin}</p>
+    <p>
+      {!origins.length && label ? `${label}: ` : ""}
+      {t.missingOrigin}
+    </p>
   )
 }

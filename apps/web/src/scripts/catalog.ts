@@ -14,7 +14,10 @@ import {
   type Catalog,
   type Language,
 } from "../lib/catalog";
-import { vesselPathWithCatalog } from "../lib/catalog-navigation";
+import {
+  catalogContext,
+  vesselPathWithCatalog,
+} from "../lib/catalog-navigation";
 import { searchMessages } from "../lib/search";
 
 const root = document.querySelector<HTMLElement>("#catalog");
@@ -98,10 +101,24 @@ function render(catalog: Catalog) {
   pageLabel!.textContent = `${t.page} ${catalog.meta.page}`;
 }
 
+function updateLanguageLinks() {
+  const query = catalogContext(area, window.location.search).get(
+    "catalog_query",
+  );
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    ".languages a",
+  )) {
+    link.search = query ?? "";
+  }
+}
+
 async function load() {
+  updateLanguageLinks();
   const current = ++requestId;
   feedback!.hidden = false;
   feedback!.textContent = t.loading;
+  results!.replaceChildren();
+  empty!.hidden = true;
   previous!.disabled = true;
   next!.disabled = true;
   try {
@@ -222,3 +239,4 @@ for (const link of results.querySelectorAll<HTMLAnchorElement>(
   );
 }
 if (window.location.search) void load();
+else updateLanguageLinks();

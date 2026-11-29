@@ -68,6 +68,11 @@ def create_login_session_engine(database_url: str) -> AsyncEngine:
     return _create_private_role_engine(database_url, "vt_login_session")
 
 
+def create_login_limiter_engine(database_url: str) -> AsyncEngine:
+    """Create the separate connection for mandatory shared login reservations."""
+    return _create_private_role_engine(database_url, "vt_login_limiter")
+
+
 def create_password_change_engine(database_url: str) -> AsyncEngine:
     """Create a separate, restricted connection for local password changes."""
     return _create_private_role_engine(database_url, "vt_password_change")
@@ -97,6 +102,7 @@ def _create_private_role_engine(
     database_url: str,
     role: Literal[
         "vt_login_session",
+        "vt_login_limiter",
         "vt_password_change",
         "vt_feedback_limiter",
         "vt_feedback_reader",
@@ -107,6 +113,7 @@ def _create_private_role_engine(
 ) -> AsyncEngine:
     role_statement = {
         "vt_login_session": "SET LOCAL ROLE vt_login_session",
+        "vt_login_limiter": "SET LOCAL ROLE vt_login_limiter",
         "vt_password_change": "SET LOCAL ROLE vt_password_change",
         "vt_feedback_limiter": "SET LOCAL ROLE vt_feedback_limiter",
         "vt_feedback_reader": "SET LOCAL ROLE vt_feedback_reader",
@@ -114,11 +121,28 @@ def _create_private_role_engine(
         "vt_session_reader": "SET LOCAL ROLE vt_session_reader",
         "vt_translation_gap_reader": "SET LOCAL ROLE vt_translation_gap_reader",
     }[role]
-    engine = create_async_engine(database_url, echo=False, hide_parameters=True, pool_pre_ping=True)
+    if role in ("vt_login_session", "vt_login_limiter"):
+        engine = create_async_engine(
+            database_url,
+            echo=False,
+            hide_parameters=True,
+            pool_pre_ping=True,
+            pool_size=2,
+            max_overflow=0,
+            pool_timeout=2,
+            connect_args={"timeout": 5, "command_timeout": 5},
+        )
+    else:
+        engine = create_async_engine(
+            database_url, echo=False, hide_parameters=True, pool_pre_ping=True
+        )
 
     @event.listens_for(engine.sync_engine, "begin")
     def set_private_role(conn: Connection) -> None:
         conn.exec_driver_sql(role_statement)
+        if role in ("vt_login_session", "vt_login_limiter"):
+            conn.exec_driver_sql("SET LOCAL lock_timeout = '2s'")
+            conn.exec_driver_sql("SET LOCAL statement_timeout = '5s'")
 
     return engine
 

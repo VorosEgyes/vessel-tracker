@@ -44,12 +44,17 @@ from duna.db.session import (
     create_translation_reader_engine,
     healthcheck,
 )
+from duna.services.editor_login import login_runtime
 
 logger = logging.getLogger(__name__)
 
 
 def _is_article_path(path: str) -> bool:
-    return path in {"/api/v1/articles", "/api/v1/article"} or path.startswith("/api/v1/articles/")
+    return path in {
+        "/api/v1/articles",
+        "/api/v1/article",
+        "/api/v1/article-categories",
+    } or path.startswith("/api/v1/articles/")
 
 
 def _is_editor_path(path: str) -> bool:
@@ -195,7 +200,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except (ValueError, ArgumentError):
             app.state.feedback_limiter_mode = "invalid"
             logger.error("Invalid shared feedback limiter configuration")
-        yield
+        async with login_runtime(app, settings):
+            yield
     finally:
         if translation_reader_engine is not None:
             await translation_reader_engine.dispose()
@@ -231,7 +237,10 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def report_unexpected_error(request: Request, error: Exception) -> Response:
-        logger.error("Unhandled API error", exc_info=error)
+        if request.url.path == "/api/admin/v1/login":
+            logger.error("Unhandled editor login error")
+        else:
+            logger.error("Unhandled API error", exc_info=error)
         headers = None
         if _is_editor_path(request.url.path):
             headers = {"Cache-Control": "no-store", "Vary": "Cookie"}

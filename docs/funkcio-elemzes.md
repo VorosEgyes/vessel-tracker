@@ -4,8 +4,9 @@
 **A forrás:** a [`docs/funkcio-leiras.md`](funkcio-leiras.md) (103 funkció + 20 NFR).
 **A terv-hivatkozás:** a [`docs/megvalosulas/`](megvalosulas/) sorozat (01–09).
 
-> **A cél:** minden funkcióról egy sorban elmondani, **tervdben van-e, hol, és
-> mi a státusza** — hogy ne lehessen függetlenül ellenőrizni a scope-ot.
+> A táblázatok történeti terv- és kódállapotot rögzítenek, nem automatikus
+> feladatlistát. A tényleges állapotot a kóddal és az
+> [állapotdokumentummal](megvalosulas/ALLAPOT.md) együtt kell vizsgálni.
 
 ---
 
@@ -16,14 +17,13 @@
 | **A funkciók összesen** | **103** | 12 modul (A–L) |
 | **Az R1-es funkciók** | **56** | a release-terv §3.2 szerint |
 | **…a tervekben kódolva** | **50** | a F-kód közvetlenül említve van |
-| **…a funkció megvan, de nincs kódolva** | **6** | **a 2026-11-24-i javítás után mind a 6 kódolva van** → lásd a §3-at |
+| **…a tervekből korábban hiányzó F-kód** | **6** | a tervhivatkozásokat 2026-11-24-én pótolták → lásd a §3-at |
 | **A 20 NFR** | **20** | **mind a 20 szerepel a tervekben** |
 | **A későbbi release-ek (R2–R5)** | 47 | szándékosan nincs az R1-ben |
-| **A ténylegesen KÓDOLT végpontok** | **21** | a `03` §3.1–3.4 alapján → lásd a §0b-at (a 11 referenciavégponttal együtt) |
+| **Korábban számolt végpontok** | **21** | történeti becslés; lásd a §0b-at |
 
-**A verdict: a scope rendben van.** Az R1 minden funkciója megvan valahol —
-**a dokumentáció egyetlen hiánya: a tervek nem hivatkozzák az F-kódokra,**
-**így ez a táblázat nem létezett. Ez a dokumentum pótolja.**
+Az elemzés azt vizsgálta, hogy az R1-funkciók szerepelnek-e a tervekben.
+A tervbeli említés nem igazolja a megvalósítást vagy az R1 készültségét.
 
 ---
 

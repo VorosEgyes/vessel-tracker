@@ -533,6 +533,322 @@ def test_dimension_origin_gaps_preserve_legacy_blocks_and_omit_values(area: str,
         engine.dispose()
 
 
+def test_inactive_sources_reports_only_current_associations_without_values():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            vessel_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel (slug, vessel_type_code, operating_area, status)
+                    VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'duna', 'inactive')
+                    RETURNING id
+                """),
+                {"slug": f"inactive-source-{uuid4().hex}"},
+            )
+            source_id = conn.scalar(
+                sa.text("""
+                    UPDATE data_source SET active = false
+                    WHERE code = 'own-ais-budapest' RETURNING id
+                """)
+            )
+            identifier_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, origin, source_id)
+                    VALUES (:vessel, 'eni', 'PRIVATE', 'official', :source) RETURNING id
+                """),
+                {"vessel": vessel_id, "source": source_id},
+            )
+            origin_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, is_current, source_id, value_snapshot)
+                    VALUES (:vessel, 'length_m', 'official', true, :source, 'PRIVATE')
+                    RETURNING id
+                """),
+                {"vessel": vessel_id, "source": source_id},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, origin, source_id, valid_to)
+                    VALUES (:vessel, 'eni', 'HISTORY', 'official', :source, DATE '2020-01-01')
+                """),
+                {"vessel": vessel_id, "source": source_id},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, is_current, source_id)
+                    VALUES (:vessel, 'length_m', 'ais', false, :source),
+                           (:vessel, 'beam_m', 'ais', true, NULL)
+                """),
+                {"vessel": vessel_id, "source": source_id},
+            )
+            rows = [
+                row
+                for row in report.vessel_quality(conn)["inactive_sources"]
+                if row["vessel_id"] == vessel_id
+            ]
+            assert rows == [
+                {
+                    "kind": "identifier",
+                    "vessel_id": vessel_id,
+                    "record_id": identifier_id,
+                    "source_id": source_id,
+                },
+                {
+                    "kind": "origin",
+                    "vessel_id": vessel_id,
+                    "record_id": origin_id,
+                    "source_id": source_id,
+                },
+            ]
+            assert "PRIVATE" not in json.dumps(rows)
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_possible_origin_conflicts_report_only_distinct_current_nonblank_values():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            vessel_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel (slug, vessel_type_code, operating_area, status)
+                    VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'duna', 'inactive')
+                    RETURNING id
+                """),
+                {"slug": f"origin-conflict-{uuid4().hex}"},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, is_current, value_snapshot)
+                    VALUES (:vessel, 'length_m', 'ais', true, ' PRIVATE '),
+                           (:vessel, 'length_m', 'official', true, 'PRIVATE'),
+                           (:vessel, 'length_m', 'operator_claimed', true, 'OTHER'),
+                           (:vessel, 'length_m', 'editorial', true, ' '),
+                           (:vessel, 'beam_m', 'ais', true, 'ONE'),
+                           (:vessel, 'beam_m', 'official', false, 'OLD')
+                """),
+                {"vessel": vessel_id},
+            )
+            conflicts = [
+                row
+                for row in report.vessel_quality(conn)["possible_origin_conflicts"]
+                if row["vessel_id"] == vessel_id
+            ]
+            assert conflicts == [
+                {"vessel_id": vessel_id, "field": "length_m", "distinct_values": 2}
+            ]
+            assert "PRIVATE" not in json.dumps(conflicts)
+            assert "OTHER" not in json.dumps(conflicts)
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_core_origin_gaps_distinguish_missing_data_and_missing_sources():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            vessel_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel
+                        (slug, vessel_type_code, operating_area, status, destination,
+                         draught_reference, is_passenger_certified)
+                    VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'balaton',
+                            'inactive', '   ', 'unknown', false)
+                    RETURNING id
+                """),
+                {"slug": f"core-origin-{uuid4().hex}"},
+            )
+            source_id = conn.scalar(
+                sa.text("SELECT id FROM data_source WHERE code = 'own-ais-budapest'")
+            )
+            gap_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, source_id, is_current, value_snapshot)
+                    VALUES (:vessel, 'status', 'official', NULL, true, 'PRIVATE')
+                    RETURNING id
+                """),
+                {"vessel": vessel_id},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, source_id, is_current)
+                    VALUES (:vessel, 'operating_area', 'official', :source, true),
+                           (:vessel, 'is_passenger_certified', 'official', :source, false)
+                """),
+                {"vessel": vessel_id, "source": source_id},
+            )
+            gaps = [
+                row
+                for row in report.vessel_quality(conn)["core_origin_gaps"]
+                if row["vessel_id"] == vessel_id
+            ]
+            assert gaps == [
+                {
+                    "vessel_id": vessel_id,
+                    "field": "is_passenger_certified",
+                    "origin_id": None,
+                    "issue": "missing_current_origin",
+                },
+                {
+                    "vessel_id": vessel_id,
+                    "field": "status",
+                    "origin_id": gap_id,
+                    "issue": "current_origin_missing_source",
+                },
+                {
+                    "vessel_id": vessel_id,
+                    "field": "vessel_type_code",
+                    "origin_id": None,
+                    "issue": "missing_current_origin",
+                },
+            ]
+            assert "PRIVATE" not in json.dumps(gaps)
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_invalid_eni_reports_active_candidates_without_values():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            vessel_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel (slug, vessel_type_code, operating_area, status)
+                    VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1),
+                            'duna', 'inactive')
+                    RETURNING id
+                """),
+                {"slug": f"invalid-eni-{uuid4().hex}"},
+            )
+            bad_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, origin, is_primary)
+                    VALUES (:vessel, 'eni', 'PRIVATE', 'official', true)
+                    RETURNING id
+                """),
+                {"vessel": vessel_id},
+            )
+            placeholder_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, origin)
+                    VALUES (:vessel, 'eni', ' 00000000 ', 'official')
+                    RETURNING id
+                """),
+                {"vessel": vessel_id},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, origin, valid_to)
+                    VALUES (:vessel, 'eni', '01234567', 'official', NULL),
+                           (:vessel, 'eni', 'bad-historic', 'official', DATE '2020-01-01'),
+                           (:vessel, 'imo', 'bad-imo', 'official', NULL),
+                           (:vessel, 'eni', ' ', 'official', NULL)
+                """),
+                {"vessel": vessel_id},
+            )
+            gaps = [
+                row
+                for row in report.vessel_quality(conn)["invalid_eni"]
+                if row["vessel_id"] == vessel_id
+            ]
+            assert gaps == [
+                {"vessel_id": vessel_id, "identifier_id": None, "issue": "invalid_eni"},
+                {"vessel_id": vessel_id, "identifier_id": bad_id, "issue": "invalid_eni"},
+                {
+                    "vessel_id": vessel_id,
+                    "identifier_id": placeholder_id,
+                    "issue": "placeholder_eni",
+                },
+            ]
+            assert "PRIVATE" not in json.dumps(gaps)
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_technical_origin_gaps_include_zero_and_false_without_exposing_values():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            vessel_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel
+                        (slug, vessel_type_code, operating_area, status, power_kw, teu,
+                         has_toilet, has_enclosed_deck, passenger_capacity)
+                    VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'balaton', 'inactive',
+                            0, 0, false, true, NULL)
+                    RETURNING id
+                """),
+                {"slug": f"technical-origin-{uuid4().hex}"},
+            )
+            source_id = conn.scalar(
+                sa.text("SELECT id FROM data_source WHERE code = 'own-ais-budapest'")
+            )
+            missing_source_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, source_id, is_current, value_snapshot)
+                    VALUES (:vessel, 'teu', 'official', NULL, true, 'PRIVATE')
+                    RETURNING id
+                """),
+                {"vessel": vessel_id},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, source_id, is_current, value_snapshot)
+                    VALUES (:vessel, 'has_toilet', 'official', :source, true, 'PRIVATE'),
+                           (:vessel, 'power_kw', 'ais', :source, false, 'PRIVATE'),
+                           (:vessel, 'passenger_capacity', 'ais', NULL, true, 'PRIVATE')
+                """),
+                {"vessel": vessel_id, "source": source_id},
+            )
+            result = report.vessel_quality(conn)
+            gaps = [row for row in result["technical_origin_gaps"] if row["vessel_id"] == vessel_id]
+            assert gaps == [
+                {
+                    "vessel_id": vessel_id,
+                    "field": "has_enclosed_deck",
+                    "origin_id": None,
+                    "issue": "missing_current_origin",
+                },
+                {
+                    "vessel_id": vessel_id,
+                    "field": "power_kw",
+                    "origin_id": None,
+                    "issue": "missing_current_origin",
+                },
+                {
+                    "vessel_id": vessel_id,
+                    "field": "teu",
+                    "origin_id": missing_source_id,
+                    "issue": "current_origin_missing_source",
+                },
+            ]
+            assert "PRIVATE" not in json.dumps(gaps)
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
 def test_report_cli_queries_use_read_only_repeatable_read(monkeypatch, capsys):
     url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
     engine = sa.create_engine(url, poolclass=sa.pool.NullPool)

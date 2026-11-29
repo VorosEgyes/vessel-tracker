@@ -8,6 +8,12 @@ from pydantic import BaseModel
 from duna.schemas.common import TranslationFallback
 
 
+class ArticleCategory(BaseModel):
+    code: str
+    name: str
+    name_translation: TranslationFallback
+
+
 class ArticleSummary(BaseModel):
     id: int
     slug: str

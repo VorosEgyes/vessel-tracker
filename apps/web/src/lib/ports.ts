@@ -9,6 +9,44 @@ import {
 
 type Port = components["schemas"]["Port"];
 
+export type PortFilters = {
+  q?: string;
+  port_type?: string;
+  country_code?: string;
+};
+
+export function parsePortFilters(params: URLSearchParams): PortFilters | null {
+  const q = params.get("q")?.trim();
+  const port_type = params.get("port_type") || undefined;
+  const country = params.get("country_code")?.trim().toUpperCase();
+  if (country && !/^[A-Z]{2}$/.test(country)) return null;
+  return {
+    ...(q ? { q } : {}),
+    ...(port_type ? { port_type } : {}),
+    ...(country ? { country_code: country } : {}),
+  };
+}
+
+export function portListContext(search: string): URLSearchParams | null {
+  const input = new URLSearchParams(search);
+  const area = areas.find((item) => item === input.get("area"));
+  const rawPage = input.get("page") ?? "1";
+  if (
+    !area ||
+    !/^[1-9]\d*$/.test(rawPage) ||
+    !Number.isSafeInteger(Number(rawPage)) ||
+    !parsePortFilters(input)
+  )
+    return null;
+  const result = new URLSearchParams({ area });
+  for (const name of ["q", "port_type", "country_code"] as const) {
+    const value = input.get(name);
+    if (value) result.set(name, value);
+  }
+  if (rawPage !== "1") result.set("page", rawPage);
+  return result;
+}
+
 export const portMessages = {
   hu: {
     title: "Kikötők és vízi létesítmények",
@@ -17,10 +55,18 @@ export const portMessages = {
     loading: "A lista betöltése…",
     retry: "Újrapróbálás",
     found: (count: number) => `Ezen az oldalon ${count} hely szerepel.`,
-    empty: "Ehhez a vízúthoz ezen az oldalon nincs nyilvántartott hely.",
+    empty:
+      "Ehhez a vízúthoz és a megadott szűrőkhöz ezen az oldalon nincs nyilvántartott hely.",
     error: "A lista nem érhető el. Ellenőrizd a címet és próbáld újra később.",
     nojs: "A lista megjelenítéséhez JavaScript szükséges.",
     country: "Országkód",
+    search: "Név, kód vagy UN/LOCODE",
+    type: "Típus",
+    allTypes: "Összes típus",
+    countryHelp: "Kétbetűs országkód, például HU.",
+    invalidCountry: "Adj meg kétbetűs országkódot, vagy hagyd üresen.",
+    filter: "Szűrés",
+    clear: "Szűrők törlése",
     active: "Aktív",
     inactive: "Inaktív",
     page: "Oldal",
@@ -42,6 +88,7 @@ export const portMessages = {
     vessels: "Kapcsolódó hajók",
     vesselEmpty: "Ezen az oldalon nincs nyilvántartott kapcsolódó hajó.",
     vesselError: "A kapcsolódó hajók listája nem érhető el.",
+    vesselLinksError: "A hajóadatlap-linkek nem ellenőrizhetők.",
     vesselFound: (count: number) => `Ezen az oldalon ${count} hajó szerepel.`,
     homeRelation: "Hazai kikötő",
     destinationRelation: "Célkikötő",
@@ -64,10 +111,17 @@ export const portMessages = {
     loading: "Loading the list…",
     retry: "Try again",
     found: (count: number) => `${count} places on this page.`,
-    empty: "No places are registered on this page for this waterway.",
+    empty: "No places match these filters on this page for this waterway.",
     error: "The list is unavailable. Check the address and try again later.",
     nojs: "JavaScript is required to display the list.",
     country: "Country code",
+    search: "Name, code or UN/LOCODE",
+    type: "Type",
+    allTypes: "All types",
+    countryHelp: "Two-letter country code, for example HU.",
+    invalidCountry: "Enter a two-letter country code, or leave it empty.",
+    filter: "Filter",
+    clear: "Clear filters",
     active: "Active",
     inactive: "Inactive",
     page: "Page",
@@ -88,6 +142,7 @@ export const portMessages = {
     vessels: "Associated vessels",
     vesselEmpty: "No associated vessels are registered on this page.",
     vesselError: "The associated vessels list is unavailable.",
+    vesselLinksError: "Vessel detail links cannot be verified.",
     vesselFound: (count: number) => `${count} vessels on this page.`,
     homeRelation: "Home port",
     destinationRelation: "Destination port",
@@ -110,11 +165,20 @@ export const portMessages = {
     loading: "Liste wird geladen…",
     retry: "Erneut versuchen",
     found: (count: number) => `${count} Orte auf dieser Seite.`,
-    empty: "Auf dieser Seite sind keine Orte für dieses Gewässer registriert.",
+    empty:
+      "Auf dieser Seite entsprechen keine Orte für dieses Gewässer den Filtern.",
     error:
       "Die Liste ist nicht verfügbar. Bitte prüfen Sie die Adresse und versuchen Sie es später erneut.",
     nojs: "Für die Anzeige der Liste ist JavaScript erforderlich.",
     country: "Ländercode",
+    search: "Name, Code oder UN/LOCODE",
+    type: "Typ",
+    allTypes: "Alle Typen",
+    countryHelp: "Zweistelliger Ländercode, zum Beispiel HU.",
+    invalidCountry:
+      "Geben Sie einen Ländercode aus zwei Buchstaben ein oder lassen Sie das Feld leer.",
+    filter: "Filtern",
+    clear: "Filter zurücksetzen",
     active: "Aktiv",
     inactive: "Inaktiv",
     page: "Seite",
@@ -136,6 +200,7 @@ export const portMessages = {
     vesselEmpty:
       "Auf dieser Seite sind keine zugeordneten Schiffe registriert.",
     vesselError: "Die Liste der zugeordneten Schiffe ist nicht verfügbar.",
+    vesselLinksError: "Links zu Schiffsdetails können nicht überprüft werden.",
     vesselFound: (count: number) => `${count} Schiffe auf dieser Seite.`,
     homeRelation: "Heimathafen",
     destinationRelation: "Zielhafen",
@@ -243,6 +308,7 @@ export async function fetchPortPage(
   lang: Language,
   page: number,
   fetcher?: typeof fetch,
+  filters: PortFilters = {},
 ) {
   const client = createApiClient({
     baseUrl,
@@ -261,7 +327,9 @@ export async function fetchPortPage(
     throw new Error(`Missing or ambiguous waterway: ${area}`);
   const waterwayId = matching[0]!.id;
   const result = await client.GET("/api/v1/ports", {
-    params: { query: { lang, page, per_page: 50, waterway_id: waterwayId } },
+    params: {
+      query: { lang, page, per_page: 50, waterway_id: waterwayId, ...filters },
+    },
   });
   if (!result.response.ok || !result.data)
     throw new Error(`Ports request failed: HTTP ${result.response.status}`);

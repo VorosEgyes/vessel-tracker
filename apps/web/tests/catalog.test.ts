@@ -485,6 +485,7 @@ describe("vessel pages", () => {
           data: [
             {
               id: url.searchParams.get("area") === "duna" ? 1 : 2,
+              operating_area: url.searchParams.get("area"),
               slug,
               available_languages: ["hu"],
             },
@@ -510,6 +511,7 @@ describe("vessel pages", () => {
             ? [
                 {
                   id: 1,
+                  operating_area: "duna",
                   slug: "translated-vessel",
                   available_languages: ["hu", "en"],
                 },

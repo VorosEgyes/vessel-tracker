@@ -8,7 +8,9 @@ import {
 } from "../../../lib/catalog";
 import {
   listOperatorsForBuild,
+  operatorFleetPath,
   operatorMessages,
+  operatorName,
 } from "../../../lib/operators";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import SearchBar from "../../../components/SearchBar.astro";
@@ -63,16 +65,7 @@ const labels = operatorMessages[lang];
           operators.length ? (
             <ul>
               {operators.map((operator) => {
-                const named = operator.name.trim()
-                  ? operator
-                  : {
-                      ...operator,
-                      name:
-                        operator.legal_name.trim() ||
-                        `${t.missing} (${operator.id})`,
-                      name_language: null,
-                      name_fallback: true,
-                    };
+                const named = operatorName(operator, lang);
                 const label = referenceOptionLabel(named, lang);
                 return (
                   <li>
@@ -81,6 +74,11 @@ const labels = operatorMessages[lang];
                     </span>
                     {label.slice(named.name.length)}
                     <ul>
+                      <li>
+                        <a href={operatorFleetPath(lang, operator.id)}>
+                          {labels.fleet}
+                        </a>
+                      </li>
                       {areas.map((area) => (
                         <li>
                           <a

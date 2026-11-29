@@ -7,7 +7,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from duna.repositories.article_repo import get_article, list_articles
+from duna.repositories.article_repo import get_article, list_article_categories, list_articles
 
 pytestmark = pytest.mark.skipif(
     not os.environ.get("DATABASE_URL"), reason="DATABASE_URL is not configured"
@@ -91,6 +91,21 @@ async def test_article_queries_with_public_role():
                 item = next(item for item in items if item["slug"] == slug)
                 assert item["category_name"] == "Category"
                 assert item["category_name_translation"] == article["category_name_translation"]
+            filtered, filtered_total = await list_articles(session, "de", 1, 1, category=slug)
+            assert filtered_total == 1
+            assert [item["slug"] for item in filtered] == [slug]
+            empty, empty_total = await list_articles(session, "de", 2, 1, category=slug)
+            assert empty == []
+            assert empty_total == 1
+            missing, missing_total = await list_articles(session, "de", 1, 1, category=f"{slug}-x")
+            assert missing == []
+            assert missing_total == 0
+            categories, total_categories = await list_article_categories(session, "de", 1, 200)
+            assert total_categories >= 1
+            if total_categories <= 200:
+                category = next(item for item in categories if item["code"] == slug)
+                assert category["name"] == "Category"
+                assert category["name_translation"] == article["category_name_translation"]
             await session.rollback()
     finally:
         await engine.dispose()

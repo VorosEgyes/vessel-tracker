@@ -1,6 +1,10 @@
 import { createApiClient } from "@vessel-tracker/api-client";
 import { referenceOptionLabel, type Language } from "../lib/catalog";
 import { portMessages } from "../lib/ports";
+import {
+  builtPortVesselLink,
+  fetchBuiltVesselPaths,
+} from "../lib/port-vessel-links";
 
 function setupConnections(kind: "operators" | "vessels") {
   const prefix = `port-${kind}`;
@@ -57,10 +61,17 @@ function setupConnections(kind: "operators" | "vessels") {
         path: { id: portId },
         query: { lang, page: targetPage, per_page: 50 },
       };
-      const result =
+      const [result, vesselPaths] = await Promise.all([
         kind === "operators"
-          ? await client.GET("/api/v1/ports/{id}/operators", { params })
-          : await client.GET("/api/v1/ports/{id}/vessels", { params });
+          ? client.GET("/api/v1/ports/{id}/operators", { params })
+          : client.GET("/api/v1/ports/{id}/vessels", { params }),
+        kind === "vessels"
+          ? fetchBuiltVesselPaths().catch((error: unknown) => {
+              console.error("Vessel path manifest unavailable", error);
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
       if (
         !result.response.ok ||
         !result.data ||
@@ -74,7 +85,12 @@ function setupConnections(kind: "operators" | "vessels") {
       const list = document.createDocumentFragment();
       for (const connection of result.data.data) {
         const item = document.createElement("li");
-        const name = document.createElement("span");
+        const link =
+          vesselPaths && "slug" in connection
+            ? builtPortVesselLink(connection, vesselPaths)
+            : null;
+        const name = document.createElement(link ? "a" : "span");
+        if (link && name instanceof HTMLAnchorElement) name.href = link.href;
         name.textContent = connection.name ?? t.unknownOperators;
         if (connection.name_language) name.lang = connection.name_language;
         item.append(name);
@@ -107,6 +123,10 @@ function setupConnections(kind: "operators" | "vessels") {
         : kind === "operators"
           ? t.operatorEmpty
           : t.vesselEmpty;
+      if (kind === "vessels" && vesselPaths === null) {
+        status!.textContent += ` ${t.vesselLinksError}`;
+        retry!.hidden = false;
+      }
       pageLabel!.textContent = `${t.page} ${page}`;
       previous!.disabled = page === 1;
       next!.disabled = !result.data.meta.has_more;

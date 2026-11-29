@@ -1,8 +1,9 @@
 # Implementációs terv – 01: technológiai stack és projektstruktúra
 
-**Verzió:** 1.4 (2026-11-23 — a 05–09-es swarm review javításai) — **a swarm review 2 körön át futott
-(3 reviewer × 2 kör); a 2. kör 3 új blokkolót talált, azok is javítva**;
-a review eredménye a §12-ben
+**Verzió:** 1.4 (2026-11-23) — történeti architektúraterv; a jelenlegi
+kód és a [fejlesztési index](README.md) az irányadó a folytatáshoz.
+A korábbi review-k száma és az akkori javaslatok nem írnak elő újabb
+review-köröket vagy önálló fejlesztési ütemeket.
 **Dátum:** 2026-11-15
 **Kapcsolódó dokumentumok:**
 [`../../README.md`](../../README.md) (adatbázis-terv v1.3) ·
@@ -512,7 +513,8 @@ Az `uv` a Miklós környezetében már használt (a Hermes konténerben
 > **Történeti terv, nem megvalósítási állapot:** az alábbi táblázat
 > célokat sorol fel, nem kész funkciókat. A megvalósult szerkesztői
 > feedback- és fordításihiány-oldalak az Astro `web` részei, nem Jinja
-> oldalak. A további szerkesztés, a login és a CSV-import hiányzik;
+> oldalak. Az opt-in login API elkészült, a loginfelület és a további
+> szerkesztés hiányzik; a CSV-hez offline elővalidátor készült;
 > aktuális állapot: [ALLAPOT.md](ALLAPOT.md).
 
 Az R1 szerkesztői felületének követelményei (funkcióleírás 4.10 — **a

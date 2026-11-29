@@ -8,6 +8,7 @@ import {
   type Language,
 } from "../lib/catalog";
 import { searchMessages, searchVessels } from "../lib/search";
+import { vesselPathWithSearch } from "../lib/search-navigation";
 import { correctionMessages, submitCorrection } from "../lib/feedback";
 
 const root = document.querySelector<HTMLElement>("#search");
@@ -114,10 +115,14 @@ async function load() {
               cell,
               vessel,
               lang,
-              vesselPathForLanguages(
-                lang,
-                vessel.slug,
-                vessel.available_languages,
+              vesselPathWithSearch(
+                vesselPathForLanguages(
+                  lang,
+                  vessel.slug,
+                  vessel.available_languages,
+                ),
+                area,
+                q,
               ),
             );
           } else {

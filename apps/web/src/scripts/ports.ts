@@ -6,6 +6,7 @@ import {
 } from "../lib/catalog";
 import {
   fetchPortPage,
+  parsePortFilters,
   portMessages,
   portPath,
   portTypeLabel,
@@ -20,6 +21,14 @@ const previous = document.querySelector<HTMLAnchorElement>("#ports-previous");
 const next = document.querySelector<HTMLAnchorElement>("#ports-next");
 const pageLabel = document.querySelector<HTMLElement>("#ports-page");
 const manifest = document.querySelector<HTMLElement>("#built-ports");
+const form = document.querySelector<HTMLFormElement>("#ports-filters");
+const areaInput = form?.querySelector<HTMLInputElement>('[name="area"]');
+const searchInput = form?.querySelector<HTMLInputElement>('[name="q"]');
+const typeInput = form?.querySelector<HTMLSelectElement>('[name="port_type"]');
+const countryInput = form?.querySelector<HTMLInputElement>(
+  '[name="country_code"]',
+);
+const clear = document.querySelector<HTMLAnchorElement>("#ports-clear");
 if (
   !root ||
   !feedback ||
@@ -28,7 +37,13 @@ if (
   !previous ||
   !next ||
   !pageLabel ||
-  !manifest
+  !manifest ||
+  !form ||
+  !areaInput ||
+  !searchInput ||
+  !typeInput ||
+  !countryInput ||
+  !clear
 )
   throw new Error("Port page is incomplete");
 
@@ -49,6 +64,42 @@ const areaParam = params.get("area") ?? "duna";
 const area = areas.find((item) => item === areaParam);
 const rawPage = params.get("page") ?? "1";
 const page = /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : NaN;
+const filterNames = ["q", "port_type", "country_code"] as const;
+const filters = parsePortFilters(params);
+areaInput.value = areaParam;
+searchInput.value = params.get("q") ?? "";
+countryInput.value = params.get("country_code") ?? "";
+const type = params.get("port_type") ?? "";
+if (
+  type &&
+  !Array.from(typeInput.options).some((option) => option.value === type)
+) {
+  typeInput.add(new Option(type, type));
+}
+typeInput.value = type;
+
+function listParams(targetArea: string, targetPage?: string) {
+  const result = new URLSearchParams({ area: targetArea });
+  for (const name of filterNames) {
+    const value = params.get(name);
+    if (value) result.set(name, value);
+  }
+  if (targetPage && targetPage !== "1") result.set("page", targetPage);
+  return result.toString();
+}
+
+for (const link of document.querySelectorAll<HTMLAnchorElement>(
+  "[data-ports-area]",
+)) {
+  link.search = listParams(link.dataset.portsArea!);
+  if (link.dataset.portsArea === area)
+    link.setAttribute("aria-current", "page");
+}
+for (const link of document.querySelectorAll<HTMLAnchorElement>(
+  "[data-ports-language]",
+))
+  link.search = listParams(areaParam, rawPage);
+clear.search = new URLSearchParams({ area: areaParam }).toString();
 
 async function load() {
   if (
@@ -60,19 +111,15 @@ async function load() {
     feedback!.textContent = t.error;
     return;
   }
-  for (const link of document.querySelectorAll<HTMLAnchorElement>(
-    "[data-ports-area]",
-  )) {
-    if (link.dataset.portsArea === area)
-      link.setAttribute("aria-current", "page");
+  if (!filters) {
+    countryInput!.setAttribute("aria-invalid", "true");
+    countryInput!.setAttribute(
+      "aria-describedby",
+      "ports-country-help ports-feedback",
+    );
+    feedback!.textContent = t.invalidCountry;
+    return;
   }
-  for (const link of document.querySelectorAll<HTMLAnchorElement>(
-    "[data-ports-language]",
-  ))
-    link.search = new URLSearchParams({
-      area,
-      ...(page > 1 ? { page: String(page) } : {}),
-    }).toString();
   feedback!.textContent = t.loading;
   try {
     const data = await fetchPortPage(
@@ -80,6 +127,8 @@ async function load() {
       area,
       lang,
       page,
+      undefined,
+      filters,
     );
     for (const port of data.data) {
       const item = document.createElement("li");
@@ -100,7 +149,16 @@ async function load() {
       const label = referenceOptionLabel(port, lang).slice(port.name.length);
       if (targetLanguage) {
         const link = document.createElement("a");
-        link.href = portPath(targetLanguage, port.id);
+        const context =
+          targetLanguage !== lang ||
+          page > 1 ||
+          filterNames.some((name) => params.get(name))
+            ? new URLSearchParams({
+                ports_list: listParams(area, String(page)),
+                ports_lang: lang,
+              })
+            : null;
+        link.href = `${portPath(targetLanguage, port.id)}${context ? `?${context}` : ""}`;
         link.hreflang = targetLanguage;
         link.append(name);
         title.append(link, document.createTextNode(label));
@@ -120,11 +178,11 @@ async function load() {
       : t.empty;
     pageLabel!.textContent = `${t.page} ${page}`;
     if (page > 1) {
-      previous!.href = `?${new URLSearchParams({ area, page: String(page - 1) })}`;
+      previous!.href = `?${listParams(area, String(page - 1))}`;
       previous!.hidden = false;
     }
     if (data.meta.has_more) {
-      next!.href = `?${new URLSearchParams({ area, page: String(page + 1) })}`;
+      next!.href = `?${listParams(area, String(page + 1))}`;
       next!.hidden = false;
     }
     pagination!.hidden = page === 1 && !data.meta.has_more;

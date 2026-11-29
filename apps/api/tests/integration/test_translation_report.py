@@ -268,6 +268,153 @@ def test_reference_report_includes_missing_and_blank_names_for_all_r1_languages(
         engine.dispose()
 
 
+def test_reference_report_operator_names_are_metadata_only():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    secret = f"operator-secret-{uuid4().hex}"
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            ids = [
+                conn.scalar(
+                    sa.text("""
+                        INSERT INTO operator (legal_name, country_code)
+                        VALUES (:name, 'HU') RETURNING id
+                    """),
+                    {"name": secret},
+                )
+                for _ in range(3)
+            ]
+            conn.execute(
+                sa.text("""
+                    INSERT INTO operator_i18n (operator_id, lang, display_name, description)
+                    VALUES (:first, 'hu', :secret, :secret),
+                           (:first, 'de', :blank, :secret),
+                           (:second, 'de', NULL, :secret),
+                           (:second, 'en', :secret, :secret),
+                           (:third, 'hu', :secret, :secret),
+                           (:third, 'de', :secret, :secret),
+                           (:third, 'en', :secret, :secret)
+                """),
+                {
+                    "first": ids[0],
+                    "second": ids[1],
+                    "third": ids[2],
+                    "blank": "\u00a0 \n",
+                    "secret": secret,
+                },
+            )
+            conn.execute(sa.text("SET LOCAL ROLE public_api"))
+            rows = reference_report.translation_gaps(conn)
+            actual = [
+                row for row in rows if row["kind"] == "operator" and row["code"] in map(str, ids)
+            ]
+            assert actual == sorted(
+                [
+                    {"kind": "operator", "code": str(ids[0]), "lang": "de", "issue": "empty"},
+                    {"kind": "operator", "code": str(ids[0]), "lang": "en", "issue": "missing"},
+                    {"kind": "operator", "code": str(ids[1]), "lang": "de", "issue": "empty"},
+                    {"kind": "operator", "code": str(ids[1]), "lang": "hu", "issue": "missing"},
+                ],
+                key=lambda row: (row["kind"], row["code"], row["lang"]),
+            )
+            assert secret not in json.dumps(rows)
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_reference_report_vessel_names_are_metadata_only():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    secret = f"vessel-secret-{uuid4().hex}"
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            vessel_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel (slug, vessel_type_code, operating_area, status)
+                    VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'balaton', 'inactive')
+                    RETURNING id
+                """),
+                {"slug": secret},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_i18n (vessel_id, lang, name, description)
+                    VALUES (:vessel, 'hu', :secret, :secret),
+                           (:vessel, 'de', :blank, :secret)
+                """),
+                {"vessel": vessel_id, "secret": secret, "blank": "\u00a0 "},
+            )
+            conn.execute(sa.text("SET LOCAL ROLE public_api"))
+            rows = reference_report.translation_gaps(conn)
+            assert [
+                row for row in rows if row["kind"] == "vessel" and row["code"] == str(vessel_id)
+            ] == [
+                {"kind": "vessel", "code": str(vessel_id), "lang": "de", "issue": "empty"},
+                {"kind": "vessel", "code": str(vessel_id), "lang": "en", "issue": "missing"},
+            ]
+            assert secret not in json.dumps(rows)
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_reference_report_includes_waterway_section_and_basin_names():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    suffix = uuid4().hex
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            codes = {kind: f"{kind}-{suffix}" for kind in ("waterway", "river_section", "basin")}
+            waterway_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO waterway (code, waterway_type)
+                    VALUES (:code, 'lake') RETURNING id
+                """),
+                {"code": codes["waterway"]},
+            )
+            section_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO river_section (waterway_id, code, km_from, km_to, country_code)
+                    VALUES (:waterway, :code, 1, 2, 'HU') RETURNING id
+                """),
+                {"waterway": waterway_id, "code": codes["river_section"]},
+            )
+            basin_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO basin (waterway_id, code, name_key)
+                    VALUES (:waterway, :code, (SELECT key FROM content_key LIMIT 1))
+                    RETURNING id
+                """),
+                {"waterway": waterway_id, "code": codes["basin"]},
+            )
+            for table, key, item_id in (
+                ("waterway_i18n", "waterway_id", waterway_id),
+                ("river_section_i18n", "river_section_id", section_id),
+                ("basin_i18n", "basin_id", basin_id),
+            ):
+                conn.execute(
+                    sa.text(
+                        f"INSERT INTO {table} ({key}, lang, name) "
+                        "VALUES (:id, 'hu', 'Name'), (:id, 'de', :blank)"
+                    ),
+                    {"id": item_id, "blank": "\u00a0 "},
+                )
+            rows = [
+                row
+                for row in reference_report.translation_gaps(conn)
+                if row["code"] in codes.values()
+            ]
+            assert rows == [
+                {"kind": kind, "code": codes[kind], "lang": lang, "issue": issue}
+                for kind in sorted(codes)
+                for lang, issue in (("de", "empty"), ("en", "missing"))
+            ]
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
 def test_reference_report_cli_outputs_json():
     result = subprocess.run(
         [sys.executable, str(REFERENCE_SCRIPT)],

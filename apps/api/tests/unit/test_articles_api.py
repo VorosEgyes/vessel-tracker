@@ -103,6 +103,63 @@ def test_list_paginates_only_published_localizable_articles(client):
     assert empty.json()["meta"]["total"] == 4
 
 
+def test_category_filter_is_exact_and_applied_before_pagination(client_and_db):
+    client, connection = client_and_db
+    connection.exec_driver_sql(
+        "INSERT INTO article_category VALUES (2, ?, 'category.news')", ("news & 'other'",)
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO article VALUES (10, 'other', 2, 'published', '2026-01-04T10:00:00Z')"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO article_i18n VALUES (10, 'en', 'Other', NULL, 'Body', NULL, NULL)"
+    )
+    filtered = client.get(
+        "/api/v1/articles", params={"lang": "de", "category": "news", "per_page": 1}
+    ).json()
+    assert filtered["meta"]["total"] == 4
+    assert filtered["meta"]["has_more"] is True
+    assert filtered["data"][0]["slug"] == "published"
+    other = client.get(
+        "/api/v1/articles", params={"category": "news & 'other'", "lang": "en"}
+    ).json()
+    assert other["meta"]["total"] == 1
+    assert [item["slug"] for item in other["data"]] == ["other"]
+    empty = client.get("/api/v1/articles", params={"category": "unknown"}).json()
+    assert empty["data"] == []
+    assert empty["meta"]["total"] == 0
+
+
+def test_categories_include_only_articles_visible_in_requested_language(client_and_db):
+    client, connection = client_and_db
+    connection.exec_driver_sql(
+        "INSERT INTO article_category VALUES (2, 'german', 'missing'), (3, 'private', 'missing')"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO article VALUES (10, 'german-only', 2, 'published', NULL), "
+        "(11, 'private-only', 3, 'draft', NULL)"
+    )
+    connection.exec_driver_sql(
+        "INSERT INTO article_i18n VALUES (10, 'de', 'Titel', NULL, 'Inhalt', NULL, NULL), "
+        "(11, 'en', 'Private', NULL, 'Private', NULL, NULL)"
+    )
+    hu = client.get("/api/v1/article-categories", params={"lang": "hu"})
+    assert hu.headers["cache-control"] == "no-store"
+    assert [item["code"] for item in hu.json()["data"]] == ["news"]
+    first = client.get("/api/v1/article-categories", params={"lang": "de", "per_page": 1}).json()
+    assert first["meta"]["total"] == 2
+    assert first["meta"]["has_more"] is True
+    assert first["data"][0]["code"] == "german"
+    assert first["data"][0]["name_translation"]["missing"] is True
+    second = client.get(
+        "/api/v1/article-categories", params={"lang": "de", "page": 2, "per_page": 1}
+    ).json()
+    assert second["data"][0]["code"] == "news"
+    assert second["data"][0]["name_translation"]["used"] == "en"
+    assert second["data"][0]["name_translation"]["fallback"] is True
+    assert client.get("/api/v1/article-categories", params={"page": 0}).status_code == 422
+
+
 def test_detail_returns_one_translation_without_mixing_fields(client):
     response = client.get("/api/v1/articles/published", params={"lang": "de"})
     assert response.status_code == 200
@@ -157,7 +214,13 @@ def test_invalid_list_parameters_are_rejected(client, params):
 
 
 @pytest.mark.parametrize(
-    "path", ["/api/v1/articles", "/api/v1/articles/example", "/api/v1/article?slug=example"]
+    "path",
+    [
+        "/api/v1/articles",
+        "/api/v1/articles/example",
+        "/api/v1/article?slug=example",
+        "/api/v1/article-categories",
+    ],
 )
 def test_unexpected_article_errors_are_logged_and_not_cached(path):
     session = AsyncMock(spec=AsyncSession)

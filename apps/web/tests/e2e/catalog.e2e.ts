@@ -197,6 +197,142 @@ test("article list distinguishes errors and invalid pages from an empty list", a
   await expect(page.locator("#articles-status")).toContainText("unavailable");
 });
 
+test("returning from an article preserves the list page across languages", async ({
+  page,
+}) => {
+  await page.route(/\/api\/v1\/articles\?/, async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get("page") === "2") {
+      url.searchParams.set("page", "1");
+      const response = await route.fetch({ url: url.toString() });
+      const payload = await response.json();
+      payload.meta.page = 2;
+      await route.fulfill({ response, json: payload });
+    } else {
+      await route.continue();
+    }
+  });
+  await page.goto("/en/cikkek/?page=2");
+  await page.getByRole("link", { name: "Browser article" }).click();
+  await expect(page.locator("#article-title")).toHaveText("Browser article");
+  await page.locator("nav.languages").getByRole("link", { name: "DE" }).click();
+  await expect(page.locator("#article-title")).toHaveText("Browser article");
+  await page.locator("#article-back").click();
+  await expect(page).toHaveURL(/\/de\/cikkek\/\?page=2$/);
+  await expect(page.locator("#articles-page")).toHaveText("Seite 2");
+  await expect(page.locator("#articles-results")).toContainText(
+    "Browser article",
+  );
+  await page.goto("/en/cikkek/?slug=..%2Fbrowser-article&page=invalid");
+  await expect(page.locator("#article-title")).toHaveText("Browser article");
+  await page.locator("#article-back").click();
+  await expect(page).toHaveURL(/\/en\/cikkek\/$/);
+});
+
+test("article categories filter the list and survive detail and language navigation", async ({
+  page,
+}) => {
+  await page.goto("/en/cikkek/");
+  await page
+    .locator("#articles-results")
+    .getByRole("link", { name: "Browser category" })
+    .click();
+  await expect(page).toHaveURL(/\/en\/cikkek\/\?category=e2e-news$/);
+  await expect(page.locator("#article-category-filter")).toContainText(
+    "Category filter active.",
+  );
+  await page.getByRole("link", { name: "Browser article" }).click();
+  await expect(page.locator("#article-title")).toHaveText("Browser article");
+  await page.locator("nav.languages").getByRole("link", { name: "DE" }).click();
+  await expect(page.locator("#article-title")).toHaveText("Browser article");
+  await page.locator("#article-back").click();
+  await expect(page).toHaveURL(/\/de\/cikkek\/\?category=e2e-news$/);
+  await expect(page.locator("#articles-results")).toContainText(
+    "Browser article",
+  );
+  await page
+    .locator("#article-category-filter")
+    .getByRole("link", { name: "Alle Artikel" })
+    .click();
+  await expect(page).toHaveURL(/\/de\/cikkek\/$/);
+  await expect(page.locator("#article-category-filter")).toBeHidden();
+  await page.goto("/en/cikkek/?category=no-such-category");
+  await expect(page.locator("#articles-status")).toContainText("No articles");
+  await expect(page.locator("#article-category-filter")).toBeVisible();
+});
+
+test("category and page context survive pagination and special characters", async ({
+  page,
+}) => {
+  const category = "news & other";
+  await page.route(/\/api\/v1\/articles\?/, async (route) => {
+    const url = new URL(route.request().url());
+    const requestedCategory = url.searchParams.get("category");
+    const requestedPage = Number(url.searchParams.get("page"));
+    if (requestedCategory !== null) expect(requestedCategory).toBe(category);
+    url.searchParams.delete("category");
+    url.searchParams.set("page", "1");
+    const response = await route.fetch({ url: url.toString() });
+    const payload = await response.json();
+    payload.data[0].category = category;
+    payload.meta.page = requestedPage;
+    payload.meta.has_more = requestedPage === 1;
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto("/en/cikkek/");
+  await page
+    .locator("#articles-results")
+    .getByRole("link", { name: "Browser category" })
+    .click();
+  await expect(page.locator("#articles-next")).toBeVisible();
+  await page.locator("#articles-next").click();
+  await expect(page.locator("#articles-page")).toHaveText("Page 2");
+  expect(new URL(page.url()).searchParams.get("category")).toBe(category);
+  await page.getByRole("link", { name: "Browser article" }).click();
+  await expect(page.locator("#article-title")).toHaveText("Browser article");
+  await page.locator("#article-back").click();
+  await expect(page.locator("#articles-page")).toHaveText("Page 2");
+  const query = new URL(page.url()).searchParams;
+  expect(query.get("page")).toBe("2");
+  expect(query.get("category")).toBe(category);
+  await page.locator("#articles-previous").click();
+  await expect(page.locator("#articles-page")).toHaveText("Page 1");
+  expect(new URL(page.url()).searchParams.get("category")).toBe(category);
+});
+
+test("a category with no display name does not create an empty link", async ({
+  page,
+}) => {
+  await page.route(/\/api\/v1\/articles?\?/, async (route) => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    const articles = Array.isArray(payload.data)
+      ? payload.data
+      : [payload.data];
+    for (const article of articles) {
+      article.category = "";
+      article.category_name = "";
+      article.category_name_translation = {
+        requested: "en",
+        used: null,
+        fallback: false,
+        missing: true,
+      };
+    }
+    await route.fulfill({ response, json: payload });
+  });
+  await page.goto("/en/cikkek/");
+  await expect(
+    page.getByRole("link", { name: "Browser article" }),
+  ).toBeVisible();
+  await expect(page.locator("#articles-results a")).toHaveCount(1);
+  await page.getByRole("link", { name: "Browser article" }).click();
+  await expect(page.locator("#article-meta")).toContainText(
+    "Translation unavailable",
+  );
+  await expect(page.locator("#article-meta a")).toHaveCount(0);
+});
+
 test("article publication dates follow the page locale and UTC", async ({
   page,
 }) => {
@@ -1459,7 +1595,9 @@ test("global search finds an exact ENI and respects the waterway", async ({
   await page.getByRole("link", { name: "Duna", exact: true }).click();
   await expect(page.locator("#search-results a")).toHaveText("DUNA TEST");
   await page.locator("#search-results a").click();
-  await expect(page).toHaveURL(/\/hu\/hajos\/browser-test-vessel\/$/);
+  await expect(page).toHaveURL(
+    /\/hu\/hajos\/browser-test-vessel\/\?search_area=duna&search_query=87654321$/,
+  );
 });
 
 test("global search treats wildcard characters as literal text", async ({
@@ -1709,21 +1847,24 @@ test("the port list preserves waterway, shows fallbacks and paginates", async ({
   await expect(englishFallback).toContainText("Andere Sprache: EN");
   await expect(englishFallback.locator("a")).toHaveAttribute(
     "href",
-    /^\/en\/kikotok\/p-\d+\/$/,
+    /^\/en\/kikotok\/p-\d+\/\?ports_list=/,
   );
   const firstPort = page.locator("#ports-results li").first().locator("a");
-  await expect(firstPort).toHaveAttribute("href", /^\/hu\/kikotok\/p-\d+\/$/);
+  await expect(firstPort).toHaveAttribute(
+    "href",
+    /^\/hu\/kikotok\/p-\d+\/\?ports_list=/,
+  );
   const firstPortPath = await firstPort.getAttribute("href");
   await firstPort.click();
   await expect(page.locator("h1")).toHaveText("Duna port BROWSER-PORT-1");
   await expect(page.locator("link[rel=canonical]")).toHaveAttribute(
     "href",
-    new RegExp(`${firstPortPath}$`),
+    new RegExp(`${firstPortPath!.split("?")[0]}$`),
   );
   await expect(page.locator('link[hreflang="de"]')).toHaveCount(0);
   await expect(page.locator(".back-link")).toHaveAttribute(
     "href",
-    "/hu/kikotok/?area=duna",
+    "/de/kikotok/?area=duna",
   );
   await page.goBack();
   await expect(page.locator("#ports-results li")).toHaveCount(50);

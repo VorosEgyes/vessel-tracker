@@ -100,6 +100,8 @@ export const vesselMessages = {
     sources: "Adatforrások",
     missingOrigin: "Az adat aktuális eredete nincs megadva.",
     missingSource: "A pontos forrás nincs megadva.",
+    differingSources:
+      "Az aktuális forrásértékek eltérnek; az írásmód is okozhat eltérést.",
     otherSources: "További mezők forrásai",
     observed: "Megfigyelés ideje",
     snapshot: "Forrás szerinti érték",
@@ -196,6 +198,8 @@ export const vesselMessages = {
     sources: "Data sources",
     missingOrigin: "The current origin of this value is not recorded.",
     missingSource: "The specific source is not recorded.",
+    differingSources:
+      "Current source values differ; formatting may also account for the difference.",
     otherSources: "Sources for other fields",
     observed: "Observed",
     snapshot: "Source value",
@@ -294,6 +298,8 @@ export const vesselMessages = {
     sources: "Datenquellen",
     missingOrigin: "Die aktuelle Herkunft dieses Wertes ist nicht erfasst.",
     missingSource: "Die genaue Quelle ist nicht erfasst.",
+    differingSources:
+      "Aktuelle Quellenwerte unterscheiden sich; auch die Schreibweise kann die Abweichung verursachen.",
     otherSources: "Quellen weiterer Felder",
     observed: "Beobachtet",
     snapshot: "Quellenwert",
@@ -339,7 +345,22 @@ export async function listAllVessels(
   }
 }
 
-export async function vesselStaticPaths(
+const vesselPathSnapshots = new Map<
+  string,
+  ReturnType<typeof collectVesselStaticPaths>
+>();
+
+export function vesselStaticPaths(baseUrl: string, fetcher?: typeof fetch) {
+  if (fetcher) return collectVesselStaticPaths(baseUrl, fetcher);
+  let snapshot = vesselPathSnapshots.get(baseUrl);
+  if (!snapshot) {
+    snapshot = collectVesselStaticPaths(baseUrl);
+    vesselPathSnapshots.set(baseUrl, snapshot);
+  }
+  return snapshot;
+}
+
+async function collectVesselStaticPaths(
   baseUrl: string,
   fetcher?: typeof fetch,
 ) {
@@ -347,8 +368,20 @@ export async function vesselStaticPaths(
     areas.map((area) => listAllVessels(baseUrl, area, fetcher)),
   );
   const seen = new Set<string>();
-  const vessels = lists.flat();
+  const seenIds = new Set<number>();
+  const vessels = lists.flatMap((list, index) =>
+    list.map((vessel) => {
+      if (vessel.operating_area !== areas[index])
+        throw new Error(`Inconsistent vessel area for ${vessel.id}`);
+      return vessel;
+    }),
+  );
   for (const vessel of vessels) {
+    if (!Number.isSafeInteger(vessel.id) || vessel.id < 1)
+      throw new Error(`Invalid vessel ID: ${vessel.id}`);
+    if (seenIds.has(vessel.id))
+      throw new Error(`Duplicate vessel ID: ${vessel.id}`);
+    seenIds.add(vessel.id);
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(vessel.slug))
       throw new Error(`Invalid vessel slug: ${vessel.slug}`);
     if (seen.has(vessel.slug))
@@ -362,6 +395,7 @@ export async function vesselStaticPaths(
         params: { lang, slug: vessel.slug },
         props: {
           vesselId: vessel.id,
+          area: vessel.operating_area,
           availableLanguages: vessel.available_languages,
         },
       })),

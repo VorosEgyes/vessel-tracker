@@ -110,6 +110,7 @@ export const messages = {
     search:
       "Keresés hajónévre, pontos azonosítóra vagy célkikötő UN/LOCODE-jára",
     searchButton: "Keresés",
+    clearFilters: "Szűrők törlése",
     sort: "Rendezés",
     name: "Hajónév",
     type: "Típus",
@@ -176,6 +177,7 @@ export const messages = {
     search:
       "Search vessel names, exact identifiers or destination port UN/LOCODE",
     searchButton: "Search",
+    clearFilters: "Clear filters",
     sort: "Sort by",
     name: "Vessel name",
     type: "Type",
@@ -241,6 +243,7 @@ export const messages = {
     search:
       "Schiffsnamen, genaue Kennungen oder UN/LOCODE des Zielhafens suchen",
     searchButton: "Suchen",
+    clearFilters: "Filter zurücksetzen",
     sort: "Sortieren nach",
     name: "Schiffsname",
     type: "Typ",

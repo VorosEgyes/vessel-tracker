@@ -1,6 +1,8 @@
 import { areas, languages } from "../lib/catalog";
 import { catalogContext, catalogReturnPath } from "../lib/catalog-navigation";
 import { correctionMessages, submitCorrection } from "../lib/feedback";
+import { searchMessages } from "../lib/search";
+import { searchReturnPath, validSearchContext } from "../lib/search-navigation";
 
 const root = document.querySelector<HTMLElement>("[data-detail-lang]");
 const back = document.querySelector<HTMLAnchorElement>(".back-link");
@@ -56,8 +58,17 @@ sendCorrection.addEventListener("click", async () => {
 });
 
 const params = new URLSearchParams(window.location.search);
+const searchContext = validSearchContext(window.location.search, area);
 const sourceArea = areas.find((item) => item === params.get("catalog_area"));
-if (sourceArea) {
+if (searchContext) {
+  back.href = searchReturnPath(lang, area, searchContext);
+  back.textContent = `← ${searchMessages[lang].back}`;
+  for (const link of document.querySelectorAll<HTMLAnchorElement>(
+    ".languages a",
+  )) {
+    link.href = `${link.pathname}?${searchContext}`;
+  }
+} else if (sourceArea) {
   back.href = catalogReturnPath(lang, area, window.location.search);
   const context = catalogContext(sourceArea, params.get("catalog_query") ?? "");
   for (const link of document.querySelectorAll<HTMLAnchorElement>(

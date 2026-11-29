@@ -77,6 +77,33 @@ const builtPorts = (await listPortsForBuild(apiUrl)).map(({ port }) => ({
         </nav>
       </section>
       <section class="catalog-panel" aria-label={ports.title}>
+        <form id="ports-filters" class="filters" method="get">
+          <input type="hidden" name="area" value="duna" />
+          <label>
+            {ports.search}
+            <input name="q" type="search" />
+          </label>
+          <label>
+            {ports.type}
+            <select name="port_type" aria-label={ports.type}>
+              <option value="">{ports.allTypes}</option>
+              {
+                Object.entries(ports.types).map(([value, label]) => (
+                  <option value={value}>{label}</option>
+                ))
+              }
+            </select>
+          </label>
+          <label>
+            {ports.country}
+            <input name="country_code" aria-describedby="ports-country-help" />
+          </label>
+          <button type="submit">{ports.filter}</button>
+          <a id="ports-clear" href={`/${lang}/kikotok/?area=duna`}>
+            {ports.clear}
+          </a>
+        </form>
+        <p id="ports-country-help" class="filter-help">{ports.countryHelp}</p>
         <p id="ports-feedback" role="status"></p>
         <noscript>{ports.nojs}</noscript>
         <ul id="ports-results"></ul>

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.config import get_settings
 from duna.db.session import get_admin_session
+from duna.services.editor_login import LoginFlow
 
 _SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 _SESSION_COOKIE = "vt_session"
@@ -81,6 +82,20 @@ async def require_login_origin(request: Request) -> None:
     origins = request.headers.getlist("origin")
     if len(origins) != 1 or origins[0] not in allowed:
         raise HTTPException(status_code=403, detail="Invalid login origin")
+
+
+@router.post("/login", status_code=204)
+async def editor_login(
+    request: Request,
+    response: Response,
+    _origin: Annotated[None, Depends(require_login_origin)],
+) -> None:
+    """Issue a secure cookie only after the shared reservation and audited commit."""
+    flow: LoginFlow | None = getattr(request.app.state, "editor_login", None)
+    if flow is None:
+        raise HTTPException(status_code=503, detail="Editor login unavailable")
+    token = await flow.authenticate(request)
+    set_editor_session_cookie(response, token)
 
 
 async def get_authenticated_editor(

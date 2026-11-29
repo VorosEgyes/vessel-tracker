@@ -1,5 +1,10 @@
 # Implementációs terv – 06: szerkesztői felület
 
+> A további architektúra és példák részben történeti javaslatok, nem
+> automatikus feladatok vagy a jelenlegi üzem bizonyítékai. Az aktuális
+> kódot, biztonsági korlátokat és [állapotot](ALLAPOT.md) együtt kell
+> vizsgálni; a szükséges védelmet egyszerűsítés címén nem lehet elhagyni.
+
 **Verzió:** 0.2 (a 05–09-es swarm review javításai: az `admin_api` DB-szerepkör, az egy-session korlát, az AIS-import, a célállomás mező, az import limit)
 **Dátum:** 2026-11-19
 **Kapcsolódó dokumentumok:**
@@ -29,11 +34,12 @@ oldalak `/[lang]/` prefixszel járnak).
 | Az útvonal | `/[lang]/...` | `/szerkeszto/...` |
 | A hitelesítés | nincs | **session cookie** (a `app_user`) |
 | A nyelv | a URL prefix | **nem nyelvfüggő** — a szerkesztő a saját `locale` beállítását használja, de **egyszerre két nyelvet lát** (a forrás és a fordítás) |
-| A renderelés | SSR | **React-sziget** (a dinamikus űrlapok miatt) |
+| A renderelés | statikus Astro + böngészős JavaScript | statikus Astro + böngészős JavaScript a meglévő nézetekben |
 | A közreműködő | `editor` | az `editor` és az `admin` |
 
-**A `/api/admin/v1/` prefix** (a 03-as terv §3.6) — a `web` proxyzza,
-és a proxy ellenőrzi a sessiont.
+**A `/api/admin/v1/` prefix** (a 03-as terv §3.6) — a megvalósított
+sessionellenőrzés az API-ban történik. A tényleges proxyzás és elérés
+telepítési konfigurációtól függ; a bejelentkezés opt-in.
 
 **Az R1-ben a szerkesztői felület a legfontosabb felhasználói felület**
 a publikus oldalak mellett — a katalógus minősége a szerkesztői
@@ -47,15 +53,14 @@ munka minőségétől függ.
 ellenőrzésének alapja és a külön `ADMIN_DATABASE_URL` kapcsolat elkészült.
 A kapcsolatot egy `NOINHERIT` loginhoz kell konfigurálni, amely kizárólag
 a `vt_session_reader` szerepet veheti fel; konfiguráció hiányában az
-ellenőrzés 503-at ad. Ez még
-nem jelent működő bejelentkezést, sessionkiadást vagy szerkesztői végpontot.
+ellenőrzés 503-at ad. A login és egyes szerkesztői végpontok bekötöttek,
+de a kötelező jelszócsere-végpont és az éles telepítés még hiányzik.
 Az ellenőrzés csak olvasó `vt_session_reader` szerepe nem olvashatja a
 jelszóhash-t és nem módosíthatja a sessionmezőket. A hitelesített
 `GET /api/admin/v1/csrf` a sessionhöz kötött CSRF-tokent ad, `no-store`
 cache-fejléccel; a `require_editor_csrf` dependency az `X-CSRF-Token`
-fejlécet ellenőrzi. Az admin íróvégpontokra ezt majd külön rá kell kötni:
-ilyen végpont még nincs. A token alapja a titkos, 32 véletlen bájtos
-sessioncookie; a belépés és a login-CSRF külön megoldást igényel. Az
+fejlécet ellenőrzi, a feedback-döntés használja. A token alapja a titkos,
+32 véletlen bájtos sessioncookie; a login külön origin-védelmet használ. Az
 admin kapcsolat mellett wildcard CORS-konfiguráció nem engedélyezett.
 Az `admin_api` továbbra is más
 felhasználók sessionmezőit is módosíthatja: éles adminfunkció előtt ezt
@@ -67,15 +72,12 @@ szereptagsága, közvetlen `public` séma-USAGE joga vagy meglévő felhasznál�
 tábla- vagy szekvenciajogosultsága van;
 így a downgrade nem von el korábban kiosztott ilyen jogosultságokat.
 
-**A bejelentkezés következő feltételei:** a session előtti login-CSRF külön
-védelmet igényel; a sessionhöz kötött token erre nem alkalmas. A helyi
-jelszavas belépéshez Argon2id-ellenőrzés, megosztott IP- és fiókalapú
-próbálkozáskorlátozás, valamint külön, szűk login-DB-jog és az ellenőrzéshez
-kötött tranzakciós sessionkiadás szükséges. A jelszóváltozás és letiltás
-nem versenyezhet a sessionkiadással. A statikus frontend és az adminfelület
-eltérő útvonalterveit a bekötés előtt egyeztetni kell.
+**Bejelentkezés:** a `POST /api/admin/v1/login` opt-in, origin-védett,
+megosztott IP- és fiókalapú limitert, Argon2id-ellenőrzést és auditált
+sessionkiadást használ. Beállításait és kiadási korlátait az
+[állapotdokumentum](ALLAPOT.md) írja le; bejelentkező felület még nincs.
 
-**A sessionkiadás önálló tranzakciós alapja:** a még be nem kötött
+**A sessionkiadás tranzakciós alapja:** a bekötött
 `issue_verified_session` kizárólag akkor ír új sessionhash-t, lejáratot és
 loginidőt, ha a korábban ellenőrzött jelszóhash és vele együtt kiolvasott
 auth-revízió továbbra is az aktív helyi fiókhoz tartozik. Az audit ugyanabban
@@ -97,16 +99,16 @@ A hívónak előbb ténylegesen ellenőriznie kell a jelszót. A külön
 `vt_login_session` szerep csak a helyi credential kereséséhez és a
 sessionkiadáshoz szükséges oszlopjogokat kapja. A `read_local_credential`
 a bootstrapéval közös email-normalizálás után együtt olvassa ki a hash-t és
-a revíziót, de jelszót nem ellenőriz. Hiányzó vagy hibás fióknál a későbbi
-loginfolyamatnak az időzítési különbségeket is kezelnie kell.
+a revíziót, de jelszót nem ellenőriz. A login hiányzó fióknál dummy hash-t
+ellenőriz.
 A külön `set_editor_session_cookie` segéd kizárólag érvényes formátumú
 tokent fogad, host-only, `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax`
 sessioncookie-t állít és `Cache-Control: no-store` fejlécet ad. Böngészőoldali
 lejáratot nem állít; a szerveroldali lejárat az irányadó. Csak a sikeres
-sessiontranzakció után használható, és még nincs végpontra kötve.
+sessiontranzakció után használható, és a loginvégpont használja.
 A `create_login_session_engine` minden tranzakcióban felveszi ezt a
-szerepet, de a külön adatbázis-kapcsolat még nincs az alkalmazásba bekötve.
-A leendő DB-login ne legyen tulajdonos vagy superuser, és ne rendelkezzen
+szerepet, a külön adatbázis-kapcsolat opt-in. A DB-login ne legyen
+tulajdonos vagy superuser, és ne rendelkezzen
 más, a kapcsolat által elérhető többletjoggal. A szerep minden fióksorra
 vonatkozik, és önmagában nem kényszeríti ki sem a jelszóellenőrzést,
 sem az auditot. A függvény csak kikapcsolt SQL-echo és rejtett
@@ -142,9 +144,9 @@ egyetlen `Origin` fejléccel. Üres vagy érvénytelen konfiguráció 503-at,
 hiányzó vagy eltérő fejléc 403-at ad. A listában a böngésző által küldött
 origin szerepeljen útvonal és wildcard nélkül (például
 `["https://editor.example.org"]`); a `CORS_ORIGINS` nem helyettesíti.
-Ez még nincs loginvégpontra kötve, és nem helyettesíti a többi védelmet.
+Az opt-in login használja, és nem helyettesíti a többi védelmet.
 
-**A próbálkozáskorlátozás alapja elkészült, de még nincs loginhoz kötve.**
+**A próbálkozáskorlátozás a loginhoz kötött.**
 A PostgreSQL-ben közösen tárolt, 15 perces ablak fiókonként 10,
 IP-címenként 60 próbálkozást enged, és legfeljebb 10 000 aktív számlálót
 tart nyilván. A lefoglalás külön tranzakcióban, jelszóellenőrzés előtt
@@ -152,8 +154,8 @@ commitálódik; megtelt kapacitás vagy adatbázishiba nem kerülhető meg.
 Az IP és a normalizált fiók helyett legalább 32 bájtos, titkos,
 véletlenszerű kulccsal képzett HMAC kerül tárolásra. A `vt_login_limiter`
 kizárólag a limitáló táblához kap jogot, nem olvashat jelszót.
-Bekötés előtt a kulcs minden worker számára azonos, biztonságos beállítása,
-a megbízható kliens-IP és az erőforrás-korlátozott Argon2 még szükséges.
+A kulcs minden worker számára azonos, biztonságos beállítása és a megbízható
+kliens-IP szükséges. A login egy Argon2-feladatot enged workerenként.
 Az Argon2 korlátja csak akkor biztonságos, ha megszakított kérés vagy
 DB-kapcsolatvesztés után sem szabadul fel hely, amíg a számítás valóban
 fut. A PostgreSQL advisory lock vagy lejáró lease önmagában nem biztosít
@@ -183,7 +185,7 @@ megvalósított vagy üzemeltetésileg igazolt védelem.
 Az önálló `login_client_ip` segítő csak konfigurált proxyhálózatból érkező
 kapcsolatnál használja az egyetlen `X-Forwarded-For` fejlécet; a láncot
 jobbról balra az első nem megbízható címig értelmezi. Hibás vagy hiányzó
-proxyfejlécet elutasít. Ez még nincs bekötve: előfeltétel, hogy az ASGI
+proxyfejlécet elutasít. A login használja; előfeltétel, hogy az ASGI
 alkalmazás a tényleges socket-peer címet kapja (az ASGI szerver automatikus
 proxyfejléc-feldolgozását ki kell kapcsolni), valamint a megbízható proxyk
 a bejövő láncot a valós kapcsolat alapján tisztítsák vagy bővítsék. A
@@ -550,7 +552,7 @@ adat nem kerül konzolnaplóba. Betöltés, üres oldal, 401/403/503 és egyéb
 hibák külön jelzést kapnak; új kérés abortálja a régit, késői válasz nem
 módosíthat új nézetet. Oldalelhagyáskor a metaadatok törlődnek, bfcache-ből
 visszatérve új lekérés történik. Ez csak a `content_key`/`content_text`
-hiánylista, nem referencia-fordítások teljes szerkesztése. Login még nincs;
+hiánylista, nem referencia-fordítások teljes szerkesztése. Login opt-in;
 az időbélyeg és lektorjelölés nem igazol tartalmi elavulást vagy minőséget.
 
 A `0017` migráció superusert igényel, és megszakad, ha a szerepeknek

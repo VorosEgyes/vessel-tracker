@@ -27,29 +27,26 @@ Eltérés esetén a kódot, a szerződést és az állapotot együtt kell ellen�
 A tervekből ne töröljünk géppel feldolgozott DDL- vagy seedblokkokat:
 ezeket a generátor és a mérési betöltő használja.
 
-## Folytatás fejlesztőnek vagy AI-agentnek
+## Munka egy feladaton
 
-1. Olvasd el a [release-követelményeket](../release-terv.md), majd az
-   [állapot](ALLAPOT.md) érintett részét; ellenőrizd a munkafát és a
-   tényleges kódot. A történeti tervek állításait ne tekintsd aktuális
-   telepítési vagy tesztigazolásnak.
-2. Válassz egy körülhatárolt R1-szeletet, írd le az elfogadási feltételét,
-   függőségeit és az adat- vagy jogosultsági korlátait. Nyitott üzleti vagy
-   üzemeltetési döntést ne helyettesíts feltételezéssel.
-3. Kövesd a meglévő adatútját: FastAPI router → service → repository a
-   [backendben](../../apps/api/src/duna/), statikus Astro-oldal és böngészős
-   kód a [frontendben](../../apps/web/src/). A buildkori adatok nem
-   frissülnek automatikusan; a böngészős keresés és feedback élő API-t igényel.
-4. Változás után futtasd a releváns célzott teszteket, és frissítsd az
-   állapotot a bizonyított eredménnyel és a megmaradt korlátokkal. API-séma
-   változásakor a generált OpenAPI és kliens együtt frissítendő;
-   migráció esetén a tényleges migrációs láncot vizsgáld, ne csak az alap-DDL-t.
-5. Közös munkafán az írói jogot és a generált kimeneteket előbb egyeztesd:
-   [két-agent munkafolyamat](ket-agent-munkafolyamat.md).
+Az AI-végrehajtás rövid szabályai: [AGENTS.md](../../AGENTS.md).
+A konkrét felhasználói kérés jelöli ki a határt; általános folytatáskérésnél
+egy kicsi R1-szelet elegendő. Csak az érintett állapotot, követelményt és
+kódot kell elolvasni; a régi tervek nem automatikus munkalisták.
+
+Változtatáskor a meglévő megoldást és a célzott ellenőrzéseket részesítsd
+előnyben. A kapcsolódó dokumentációt akkor frissítsd, ha a leírt szerződés
+vagy korlát változik; nem kell minden ütemből munkanaplót készíteni.
+API-séma változásakor az OpenAPI és a generált kliens együtt frissítendő;
+migrációnál a tényleges migrációs láncot kell vizsgálni.
+Második agent csak akkor szükséges, ha a feladat vagy a felhasználó kéri;
+közös munkafán a [két-agent szabályok](ket-agent-munkafolyamat.md) védenek.
 
 ### Ellenőrzések és óvintézkedések
 
-- A helyi fejlesztői kapu: `just check`. `DATABASE_URL` nélkül az
+- A helyi teljes fejlesztői kapu: `just check`; egy célzott változtatás
+  ellenőrzésére nem kell automatikusan minden lépését futtatni.
+  `DATABASE_URL` nélkül az
   integrációs segédek saját ideiglenes PostgreSQL-t indítanak; ellenőrizd
   a környezetet, mielőtt meglévő adatbázist adnál meg.
 - A frontend tesztjei: `pnpm test`; az izolált statikus build és böngészős
@@ -92,7 +89,10 @@ Ne bővítsük ezt térképpel, ETA-val, push-értesítéssel vagy B2B API-val.
 Az offline CSV-elővalidátor **nem** import vagy dry-run; a szezonális
 szűrés szabályai és a tényleges publikálási infrastruktúra még nyitottak.
 
-Következő munkához a szerkesztői login és jelszócsere biztonságos teljes
-bekötése, a hiteles forrásadatok rendezése, valamint a statikus publikálás
-és visszavonás üzemeltetési szerződése külön-külön vizsgálandó. Az
-adatok, hozzáférések és deployment hiányát nem lehet tesztekkel pótolni.
+A szerkesztői login, a hiteles forrásadatok és a statikus publikálás nyitott
+területek, nem automatikusan elindítandó feladatok. Az adatok, hozzáférések
+és deployment hiányát nem lehet tesztekkel pótolni.
+Az élő MQTT-worker R2; előtte a tényleges üzenetszerződés, forrásazonosítás
+és írási/idempotencia-viselkedés tisztázandó. Rebuild-hookhoz előbb a
+deploy-platformot, eseményforrást és jogosultságot kell meghatározni;
+ezeket nem szabad kitalálni.

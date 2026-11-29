@@ -1,8 +1,8 @@
 # Implementációs terv – 04: AIS-parser specifikáció
 
-**Verzió:** 1.0 (a 1. körű swarm review után — **64 finding**
-(3 reviewer: `prof` 27 · `bori` 18 · `preshaz` 19), a verifier audit
-szerint **61 valós, 11 blokkoló** — **mind javítva**)
+**Verzió:** 1.0 — történeti parser- és mérési terv. A későbbi munkához az
+érintett kódot, az [állapotot](ALLAPOT.md) és a feladat követelményeit
+együtt kell vizsgálni; a korábbi review nem ír elő új review-köröket.
 **Dátum:** 2026-11-23
 
 > **Ez a terv a MÉRÉS UTÁN készült.** A bud01 vevő 2026-11-22 19:19

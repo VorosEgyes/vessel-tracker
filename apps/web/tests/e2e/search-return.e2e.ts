@@ -1,0 +1,118 @@
+import { expect, test } from "@playwright/test";
+
+test("search results return to the same waterway and query through language changes", async ({
+  page,
+}) => {
+  for (const [area, query] of [
+    ["duna", "87654321"],
+    ["balaton", "REGISTRY"],
+  ]) {
+    await page.goto(`/hu/${area}/kereses/?q=${query}`);
+    await page.locator("#search-results a").first().click();
+    await expect(page.locator(".back-link")).toHaveText(
+      "← Vissza a kereséshez",
+    );
+    await expect(page.locator(".back-link")).toHaveAttribute(
+      "href",
+      `/hu/${area}/kereses/?q=${query}`,
+    );
+    await page.locator(".languages").getByRole("link", { name: "EN" }).click();
+    await expect(page.locator(".back-link")).toHaveText("← Back to search");
+    await page.locator(".languages").getByRole("link", { name: "DE" }).click();
+    await expect(page.locator(".back-link")).toHaveText("← Zurück zur Suche");
+    await page.locator(".back-link").click();
+    await expect(page).toHaveURL(
+      new RegExp(`/de/${area}/kereses/\\?q=${query}$`),
+    );
+    await expect(page.getByRole("search").getByRole("searchbox")).toHaveValue(
+      query,
+    );
+    await expect(page.locator("#search-results a").first()).toBeVisible();
+  }
+});
+
+test("fallback language and special characters preserve the search context", async ({
+  page,
+}) => {
+  const query = "Duna & /?#";
+  await page.route("**/api/v1/search?**", async (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("q", "87654321");
+    const response = await route.fetch({ url: url.toString() });
+    const body = await response.json();
+    body.data[0].available_languages = ["hu", "en"];
+    body.data[0].name_language = "en";
+    body.data[0].name_fallback = true;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`/de/duna/kereses/?${new URLSearchParams({ q: query })}`);
+  const result = page.locator("#search-results a").first();
+  await expect(result).toHaveAttribute("href", /^\/en\/hajos\//);
+  await result.click();
+  await expect(page.locator(".back-link")).toHaveText("← Back to search");
+  await page.locator(".back-link").click();
+  const url = new URL(page.url());
+  expect(url.pathname).toBe("/en/duna/kereses/");
+  expect(url.searchParams.get("q")).toBe(query);
+});
+
+test("invalid search contexts fall back to catalogue navigation", async ({
+  page,
+}) => {
+  for (const context of [
+    "search_area=//evil.test&search_query=ship",
+    "search_area=balaton&search_query=ship",
+    "search_area=duna&search_area=balaton&search_query=ship",
+  ]) {
+    await page.goto(`/hu/hajos/browser-test-vessel/?${context}`);
+    await expect(page.locator(".back-link")).toHaveText(
+      "← Vissza a katalógushoz",
+    );
+    await expect(page.locator(".back-link")).toHaveAttribute(
+      "href",
+      "/hu/duna/hajok",
+    );
+  }
+  await page.goto("/hu/duna/hajok/?q=87654321");
+  await page.locator("#results a").first().click();
+  await expect(page.locator(".back-link")).toHaveText(
+    "← Vissza a katalógushoz",
+  );
+  await expect(page.locator(".back-link")).toHaveAttribute(
+    "href",
+    /\/hu\/duna\/hajok\?q=87654321/,
+  );
+  await page.locator(".languages").getByRole("link", { name: "EN" }).click();
+  await expect(page.locator(".back-link")).toHaveAttribute(
+    "href",
+    /\/en\/duna\/hajok\?q=87654321/,
+  );
+});
+
+test("the static catalogue still opens a detail with a catalogue back link", async ({
+  browser,
+  page,
+}) => {
+  await page.goto("/");
+  const context = await browser.newContext({
+    baseURL: new URL(page.url()).origin,
+    javaScriptEnabled: false,
+  });
+  try {
+    const visitor = await context.newPage();
+    await visitor.goto("/hu/duna/hajok/");
+    await visitor
+      .locator("#results")
+      .getByRole("link", { name: "DUNA TEST" })
+      .click();
+    await expect(visitor.locator(".back-link")).toHaveText(
+      "← Vissza a katalógushoz",
+    );
+    await expect(visitor.locator(".back-link")).toHaveAttribute(
+      "href",
+      "/hu/duna/hajok",
+    );
+  } finally {
+    await context.close();
+  }
+});

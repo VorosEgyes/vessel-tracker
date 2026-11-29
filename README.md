@@ -11,6 +11,7 @@
 > a tényleges sémát a későbbi
 > [migrációk](db/migrations/versions/) is módosítják. Az aktuális
 > fejlesztői belépőpont: [fejlesztési dokumentáció](docs/megvalosulas/README.md).
+> AI-végrehajtók munkahatára: [AGENTS.md](AGENTS.md).
 
 > **📍 AZ ÁLLAPOT:** **a „hol tartunk és mi a következő lépés"** →
 > **[`docs/megvalosulas/ALLAPOT.md`](docs/megvalosulas/ALLAPOT.md)** —

@@ -1,6 +1,8 @@
 ---
 import { languages, type Language } from "../../lib/catalog";
 import { searchMessages } from "../../lib/search";
+import SearchBar from "../../components/SearchBar.astro";
+import "../../styles/catalog.css";
 
 export function getStaticPaths() {
   return languages.map((lang) => ({ params: { lang } }));
@@ -21,9 +23,13 @@ const t = searchMessages[lang];
   <body>
     <main>
       <p id="search-redirect-loading" role="status" hidden>{t.loading}</p>
-      <p id="search-redirect-invalid" role="alert" hidden>{t.invalidArea}</p>
-      <noscript><p id="search-nojs">{t.nojs}</p></noscript>
-      <a href={`/${lang}/kikotok/`}>{t.ports}</a>
+      <section id="search-redirect-recovery">
+        <h1>{t.title}</h1>
+        <p id="search-redirect-invalid" role="alert" hidden>{t.invalidArea}</p>
+        <noscript><p id="search-nojs">{t.nojs}</p></noscript>
+        <SearchBar {lang} />
+        <a href={`/${lang}/kikotok/`}>{t.ports}</a>
+      </section>
     </main>
     <script define:vars={{ lang }}>
       const params = new URLSearchParams(window.location.search);
@@ -33,10 +39,13 @@ const t = searchMessages[lang];
         (area === "duna" || area === "balaton")
       ) {
         document.getElementById("search-redirect-loading").hidden = false;
+        document.getElementById("search-redirect-recovery").hidden = true;
         const query = new URLSearchParams({ q: params.get("q") || "" });
         window.location.replace(`/${lang}/${area}/kereses/?${query}`);
       } else {
-        document.getElementById("search-redirect-loading").hidden = true;
+        document.querySelector(
+          '#search-redirect-recovery input[name="q"]',
+        ).value = params.get("q") || "";
         document.getElementById("search-redirect-invalid").hidden = false;
       }
     </script>

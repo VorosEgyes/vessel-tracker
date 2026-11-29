@@ -59,6 +59,26 @@ export interface paths {
         patch: operations["decide_editor_feedback_api_admin_v1_feedback__feedback_id__patch"];
         trace?: never;
     };
+    "/api/admin/v1/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Editor Login
+         * @description Issue a secure cookie only after the shared reservation and audited commit.
+         */
+        post: operations["editor_login_api_admin_v1_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/translation-gaps": {
         parameters: {
             query?: never;
@@ -85,6 +105,23 @@ export interface paths {
         };
         /** Article By Slug Query */
         get: operations["article_by_slug_query_api_v1_article_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/article-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Article Categories */
+        get: operations["article_categories_api_v1_article_categories_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -626,6 +663,14 @@ export interface components {
              */
             other_area: string;
         };
+        /** ArticleCategory */
+        ArticleCategory: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            name_translation: components["schemas"]["TranslationFallback"];
+        };
         /** ArticleDetail */
         ArticleDetail: {
             /** Available Languages */
@@ -1071,6 +1116,12 @@ export interface components {
              * @description a szűrés UTÁNI teljes darabszám (a lapozás nélkül); a trigram-alapú q-keresésnél null (nem indexelhető)
              */
             total?: number | null;
+        };
+        /** Page[ArticleCategory] */
+        Page_ArticleCategory_: {
+            /** Data */
+            data: components["schemas"]["ArticleCategory"][];
+            meta: components["schemas"]["PageMeta"];
         };
         /** Page[ArticleSummary] */
         Page_ArticleSummary_: {
@@ -2040,6 +2091,24 @@ export interface operations {
             };
         };
     };
+    editor_login_api_admin_v1_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_translation_gaps_api_admin_v1_translation_gaps_get: {
         parameters: {
             query?: {
@@ -2127,12 +2196,47 @@ export interface operations {
             };
         };
     };
+    article_categories_api_v1_article_categories_get: {
+        parameters: {
+            query?: {
+                lang?: "hu" | "en" | "de";
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ArticleCategory_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     articles_api_v1_articles_get: {
         parameters: {
             query?: {
                 lang?: "hu" | "en" | "de";
                 page?: number;
                 per_page?: number;
+                /** @description Pontos kategoriakod; csak publikus cikkek kozott szur. */
+                category?: string | null;
             };
             header?: never;
             path?: never;

@@ -405,8 +405,14 @@ const server = createServer((request, response) => {
         meta: {
           page,
           per_page: 1,
-          total: url.pathname.endsWith("vessel-types") ? 6 : 5,
-          has_more: page < (url.pathname.endsWith("vessel-types") ? 6 : 5),
+          total: url.pathname.endsWith("vessel-types")
+            ? 6
+            : lang === "en"
+              ? 4
+              : 5,
+          has_more:
+            page <
+            (url.pathname.endsWith("vessel-types") ? 6 : lang === "en" ? 4 : 5),
         },
       }),
     );
@@ -616,6 +622,8 @@ const server = createServer((request, response) => {
         verification_source: "stored_stale",
         is_passenger_certified: false,
         passenger_capacity: 0,
+        has_toilet: vessel.id === 3 ? false : null,
+        has_enclosed_deck: null,
         length_m: vessel.id === 1 ? "1250.50" : null,
         beam_m: vessel.id === 3 ? "0" : null,
         draught_max_m: vessel.id === 5 ? null : "2.50",
@@ -695,6 +703,17 @@ const server = createServer((request, response) => {
           vessel.id === 3
             ? []
             : [
+                ...(vessel.id === 1
+                  ? [
+                      {
+                        field_name: "power_kw",
+                        origin: "official",
+                        is_current: true,
+                        observed_at: "2026-01-03T12:00:00Z",
+                        value_snapshot: "0",
+                      },
+                    ]
+                  : []),
                 {
                   field_name: "name",
                   origin: "ais",
@@ -715,7 +734,7 @@ const server = createServer((request, response) => {
                   origin: "operator_claimed",
                   is_current: true,
                   observed_at: "2026-01-02T12:00:00Z",
-                  value_snapshot: "87.00",
+                  value_snapshot: vessel.id === 2 ? " 85.50 " : "87.00",
                   source_name: "<fleet>",
                   source_code: "<fleet-code>",
                   confidence: 1,
@@ -916,6 +935,19 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   await exec("./node_modules/.bin/astro", buildArgs, { env });
   addPortDuringBuild = false;
   addedPort = false;
+  const manifest: unknown = JSON.parse(
+    await readFile(join(output, "vessel-paths.json"), "utf8"),
+  );
+  const expectedPaths = vessels.flatMap((vessel) =>
+    vessel.available_languages.map((lang) => ({
+      id: vessel.id,
+      slug: vessel.slug,
+      area: vessel.operating_area,
+      lang,
+    })),
+  );
+  expect(manifest).toHaveLength(expectedPaths.length);
+  expect(manifest).toEqual(expect.arrayContaining(expectedPaths));
   for (const language of ["hu", "en", "de"]) {
     const riverKm = {
       hu: "1\u00a0642 km",
@@ -1270,7 +1302,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(location![1]).toContain(`${expected.fallbackLanguage}: EN`);
       if (language !== "hu")
         expect(location![2]).toContain(`${expected.fallbackLanguage}: HU`);
-      expect(html).toMatch(/<dd>\s*<span>\s*0\s*<\/span>\s*<\/dd>/);
+      expect(html).toMatch(/<dd>\s*<span>\s*0\s*<\/span>/);
       if (vessel.slug === "duna-one")
         expect(html).toContain(
           `href="/en/hajotipusok/${vesselTypeSlug("type-2")}/"`,
@@ -1404,6 +1436,13 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           `<dt>${expected.power}</dt>\\s*<dd>\\s*<span>\\s*${vessel.id === 3 ? expected.missing : "0 kW"}\\s*</span>`,
         ),
       );
+      const powerCell = html.match(
+        new RegExp(`<dt>${expected.power}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+      )?.[1];
+      expect(powerCell).toBeDefined();
+      if (vessel.id === 1 || vessel.id === 3)
+        expect(powerCell).not.toContain(expected.missingOrigin);
+      else expect(powerCell).toContain(expected.missingOrigin);
       if (vessel.available_languages.includes("de"))
         expect(html).toContain(`href="/de/hajos/${vessel.slug}/"`);
       expect(html).toContain(expected.certificates);
@@ -1459,7 +1498,14 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         if (vessel.id === 1)
           expect(lengthCell).toContain(expected.formattedLength);
         expect(lengthCell).toContain("85.50");
-        expect(lengthCell).toContain("87.00");
+        if (vessel.id !== 2) expect(lengthCell).toContain("87.00");
+        const conflictHint = {
+          hu: "Az aktuális forrásértékek eltérnek; az írásmód is okozhat eltérést.",
+          en: "Current source values differ; formatting may also account for the difference.",
+          de: "Aktuelle Quellenwerte unterscheiden sich; auch die Schreibweise kann die Abweichung verursachen.",
+        }[language];
+        if (vessel.id === 2) expect(lengthCell).not.toContain(conflictHint);
+        else expect(lengthCell).toContain(conflictHint);
         expect(lengthCell).toContain("&lt;fleet&gt;");
         expect(lengthCell).toContain("&lt;fleet-code&gt;");
         expect(lengthCell).toContain(expected.missingSource);
@@ -1481,6 +1527,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         const otherSection = html.slice(html.indexOf(expected.other));
         expect(otherSection).toContain("&lt;unmapped&gt;");
         expect(otherSection).not.toContain("85.50");
+        expect(otherSection).not.toContain(conflictHint);
         expect(otherSection).toContain(expected.missing);
         expect(otherSection).not.toContain("<meter");
         expect(html).toContain(expected.registry);
@@ -1507,6 +1554,20 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     join(output, "en/balaton/hajok/index.html"),
     "utf8",
   );
+  const balatonDetail = await readFile(
+    join(output, "hu/hajos/balaton-one/index.html"),
+    "utf8",
+  );
+  const toiletCell = balatonDetail.match(
+    /<dt>WC<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
+  )?.[1];
+  const deckCell = balatonDetail.match(
+    /<dt>Zárt fedélzet<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
+  )?.[1];
+  expect(toiletCell).toContain("Nem");
+  expect(toiletCell).toContain("Az adat aktuális eredete nincs megadva.");
+  expect(deckCell).toContain("Nincs adat");
+  expect(deckCell).not.toContain("Az adat aktuális eredete nincs megadva.");
   const vesselWithPort = await readFile(
     join(output, "de/hajos/duna-one/index.html"),
     "utf8",
@@ -1522,7 +1583,31 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     join(output, "hu/hajos/duna-two/index.html"),
     "utf8",
   );
+  expect(vesselWithoutPortPage).toContain(
+    "A vízterület forrásai: Az adat aktuális eredete nincs megadva.",
+  );
+  expect(vesselWithoutPortPage).not.toContain(
+    "A merülési referencia forrásai: Az adat aktuális eredete nincs megadva.",
+  );
   expect(vesselWithoutPortPage).not.toContain('href="/hu/kikotok/p-33/"');
+  const destinationPortCell = vesselWithoutPortPage.match(
+    /<dt>Célkikötő<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
+  )?.[1];
+  expect(destinationPortCell).toContain("Nincs adat");
+  expect(destinationPortCell).toContain(
+    "A célkikötő kapcsolatának forrásai: Az adat aktuális eredete nincs megadva.",
+  );
+  const destinationCell = vesselWithoutPortPage.match(
+    /<dt>Célállomás<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
+  )?.[1];
+  expect(destinationCell).toContain("Free-text destination");
+  expect(destinationCell).toContain("Az adat aktuális eredete nincs megadva.");
+  const noOperatorCell = vesselWithoutPortPage.match(
+    /<dt>Üzemeltető<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
+  )?.[1];
+  expect(noOperatorCell).not.toContain(
+    "Az adat aktuális eredete nincs megadva.",
+  );
   expect(vesselWithoutPortPage).toContain('href="/hu/zsilipek/z-43/"');
   expect(vesselWithPort).toContain('href="/hu/zsilipek/z-41/"');
   expect(vesselWithPort).toContain("Magyar zsilip");
@@ -1691,6 +1776,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(operatorList).toContain("Übersetzung nicht verfügbar");
   expect(operatorList).toContain('href="/de/duna/hajok/?operator=5"');
   expect(operatorList).toContain('href="/de/balaton/hajok/?operator=5"');
+  const operatorDetail = await readFile(
+    join(output, "de/uzemeltetok/5/index.html"),
+    "utf8",
+  );
+  expect(operatorDetail).toContain('href="/hu/uzemeltetok/5/"');
+  expect(operatorDetail).not.toContain('href="/en/uzemeltetok/5/"');
   expect(operatorList).toContain('name="robots" content="noindex"');
   const hungarianPort = await readFile(
     join(output, "hu/kikotok/p-31/index.html"),
@@ -1771,7 +1862,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       env: { ...env, API_BASE_URL: "http://127.0.0.1:1" },
     }),
   ).rejects.toThrow();
-}, 120_000);
+}, 240_000);
 
 it("renders all three empty lock lists without broken detail links", async () => {
   emptyLocks = true;

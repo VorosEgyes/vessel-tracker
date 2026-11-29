@@ -11,6 +11,31 @@ const translation = document.querySelector<HTMLElement>("#article-translation");
 const metadata = document.querySelector<HTMLElement>("#article-meta");
 const body = document.querySelector<HTMLElement>("#article-body");
 const back = document.querySelector<HTMLAnchorElement>("#article-back");
+const categoryFilter = document.querySelector<HTMLElement>(
+  "#article-category-filter",
+);
+const categories = document.querySelector<HTMLElement>("#article-categories");
+const categoriesStatus = document.querySelector<HTMLElement>(
+  "#article-categories-status",
+);
+const categoriesList = document.querySelector<HTMLUListElement>(
+  "#article-categories-list",
+);
+const categoriesPagination = document.querySelector<HTMLElement>(
+  "#article-categories-pagination",
+);
+const categoriesPrevious = document.querySelector<HTMLButtonElement>(
+  "#article-categories-previous",
+);
+const categoriesNext = document.querySelector<HTMLButtonElement>(
+  "#article-categories-next",
+);
+const categoriesPageLabel = document.querySelector<HTMLElement>(
+  "#article-categories-page",
+);
+const categoriesRetry = document.querySelector<HTMLButtonElement>(
+  "#article-categories-retry",
+);
 const pagination = document.querySelector<HTMLElement>("#articles-pagination");
 const previous =
   document.querySelector<HTMLAnchorElement>("#articles-previous");
@@ -26,6 +51,15 @@ if (
   !metadata ||
   !body ||
   !back ||
+  !categoryFilter ||
+  !categories ||
+  !categoriesStatus ||
+  !categoriesList ||
+  !categoriesPagination ||
+  !categoriesPrevious ||
+  !categoriesNext ||
+  !categoriesPageLabel ||
+  !categoriesRetry ||
   !pagination ||
   !previous ||
   !next ||
@@ -40,18 +74,32 @@ const client = createApiClient({
 });
 const query = new URLSearchParams(location.search);
 const slug = query.get("slug");
+const category = query.get("category");
+const rawPage = query.get("page") ?? "1";
+const page =
+  /^[1-9]\d*$/.test(rawPage) && Number.isSafeInteger(Number(rawPage))
+    ? Number(rawPage)
+    : null;
 for (const link of document.querySelectorAll<HTMLAnchorElement>(
   "[data-article-language]",
 )) {
   link.search = query.toString();
 }
 
-function articleUrl(slugValue: string): string {
-  return `/${lang}/cikkek/?${new URLSearchParams({ slug: slugValue })}`;
+function articleUrl(slugValue: string, listPage: number): string {
+  return `/${lang}/cikkek/?${new URLSearchParams({
+    slug: slugValue,
+    ...(listPage > 1 ? { page: String(listPage) } : {}),
+    ...(category !== null ? { category } : {}),
+  })}`;
 }
 
-function pageUrl(page: number): string {
-  return `/${lang}/cikkek/?${new URLSearchParams({ page: String(page) })}`;
+function pageUrl(listPage: number, listCategory: string | null): string {
+  const params = new URLSearchParams();
+  if (listPage > 1) params.set("page", String(listPage));
+  if (listCategory !== null) params.set("category", listCategory);
+  const search = params.toString();
+  return `/${lang}/cikkek/${search ? `?${search}` : ""}`;
 }
 
 function categoryContent(article: components["schemas"]["ArticleSummary"]) {
@@ -61,7 +109,14 @@ function categoryContent(article: components["schemas"]["ArticleSummary"]) {
   name.textContent = article.category_name;
   if (article.category_name_translation.used)
     name.lang = article.category_name_translation.used;
-  fragment.append(name);
+  if (article.category_name.trim()) {
+    const link = document.createElement("a");
+    link.href = pageUrl(1, article.category);
+    link.append(name);
+    fragment.append(link);
+  } else {
+    fragment.append(name);
+  }
   const label = referenceOptionLabel(
     {
       name: article.category_name,
@@ -78,6 +133,88 @@ function categoryContent(article: components["schemas"]["ArticleSummary"]) {
 
 let generation = 0;
 let activeRequest: AbortController | undefined;
+let categoriesGeneration = 0;
+let categoriesRequest: AbortController | undefined;
+let categoriesPage = 1;
+let categoriesRetryPage = 1;
+
+async function loadCategories(targetPage: number) {
+  categoriesRequest?.abort();
+  const controller = new AbortController();
+  categoriesRequest = controller;
+  const current = ++categoriesGeneration;
+  categoriesRetryPage = targetPage;
+  categories!.hidden = false;
+  categoriesList!.replaceChildren();
+  categoriesPagination!.hidden = true;
+  categoriesRetry!.hidden = true;
+  categoriesStatus!.textContent = t.loading;
+  try {
+    const response = await client.GET("/api/v1/article-categories", {
+      params: { query: { lang, page: targetPage, per_page: 50 } },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+    if (current !== categoriesGeneration) return;
+    if (
+      !response.response.ok ||
+      !response.data ||
+      response.data.meta.page !== targetPage
+    )
+      throw new Error(
+        `Article categories request failed: HTTP ${response.response.status}`,
+      );
+    for (const item of response.data.data) {
+      const row = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = pageUrl(1, item.code);
+      if (item.code === category) link.setAttribute("aria-current", "page");
+      link.textContent = item.name.trim() ? item.name : t.categoryUnnamed;
+      if (item.name_translation.used) link.lang = item.name_translation.used;
+      row.append(link);
+      if (item.name.trim())
+        row.append(
+          referenceOptionLabel(
+            {
+              name: item.name,
+              name_language: item.name_translation.used ?? null,
+              name_fallback:
+                item.name_translation.fallback || item.name_translation.missing,
+            },
+            lang,
+          ).slice(item.name.length),
+        );
+      categoriesList!.append(row);
+    }
+    categoriesPage = targetPage;
+    categoriesStatus!.textContent = response.data.data.length
+      ? ""
+      : t.categoryEmpty;
+    categoriesPageLabel!.textContent = `${t.page} ${targetPage}`;
+    categoriesPrevious!.disabled = targetPage <= 1;
+    categoriesNext!.disabled = !response.data.meta.has_more;
+    categoriesPagination!.hidden =
+      targetPage === 1 && !response.data.meta.has_more;
+  } catch (error) {
+    if (current !== categoriesGeneration) return;
+    console.error("Article categories request failed", error);
+    categoriesStatus!.textContent = t.categoryError;
+    categoriesRetry!.hidden = false;
+  }
+}
+
+categoriesPrevious.addEventListener(
+  "click",
+  () => void loadCategories(categoriesPage - 1),
+);
+categoriesNext.addEventListener(
+  "click",
+  () => void loadCategories(categoriesPage + 1),
+);
+categoriesRetry.addEventListener(
+  "click",
+  () => void loadCategories(categoriesRetryPage),
+);
 
 async function load() {
   activeRequest?.abort();
@@ -87,6 +224,7 @@ async function load() {
   status!.textContent = t.loading;
   try {
     if (slug !== null) {
+      back!.href = pageUrl(page ?? 1, category);
       back!.hidden = false;
       const response = await client.GET("/api/v1/article", {
         params: { query: { slug, lang } },
@@ -129,12 +267,18 @@ async function load() {
       return;
     }
 
-    const rawPage = query.get("page") ?? "1";
-    if (!/^[1-9]\d*$/.test(rawPage) || !Number.isSafeInteger(Number(rawPage)))
-      throw new Error("Invalid article page");
-    const page = Number(rawPage);
+    if (page === null) throw new Error("Invalid article page");
+    categoryFilter!.hidden = category === null;
+    void loadCategories(1);
     const response = await client.GET("/api/v1/articles", {
-      params: { query: { lang, page, per_page: 50 } },
+      params: {
+        query: {
+          lang,
+          page,
+          per_page: 50,
+          ...(category !== null ? { category } : {}),
+        },
+      },
       cache: "no-store",
       signal: controller.signal,
     });
@@ -151,7 +295,7 @@ async function load() {
     for (const article of response.data.data) {
       const item = document.createElement("li");
       const link = document.createElement("a");
-      link.href = articleUrl(article.slug);
+      link.href = articleUrl(article.slug, page);
       link.textContent = article.title;
       link.lang = article.name_language;
       item.append(link);
@@ -177,9 +321,9 @@ async function load() {
     status!.textContent = response.data.data.length ? "" : t.empty;
     pageLabel!.textContent = `${t.page} ${page}`;
     previous!.hidden = page === 1;
-    previous!.href = pageUrl(page - 1);
+    previous!.href = pageUrl(page - 1, category);
     next!.hidden = !response.data.meta.has_more;
-    next!.href = pageUrl(page + 1);
+    next!.href = pageUrl(page + 1, category);
     pagination!.hidden = page === 1 && !response.data.meta.has_more;
   } catch (error) {
     if (currentGeneration !== generation) return;
@@ -192,6 +336,8 @@ void load();
 window.addEventListener("pagehide", () => {
   generation++;
   activeRequest?.abort();
+  categoriesGeneration++;
+  categoriesRequest?.abort();
   detail.hidden = true;
   body.replaceChildren();
   results.replaceChildren();

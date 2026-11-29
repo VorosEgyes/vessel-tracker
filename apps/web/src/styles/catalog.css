@@ -327,6 +327,9 @@ td {
   color: #765b24;
   font-size: 0.8rem;
 }
+.pagination[hidden] {
+  display: none;
+}
 .pagination {
   display: flex;
   justify-content: flex-end;

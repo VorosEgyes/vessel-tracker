@@ -67,6 +67,19 @@ test("invalid or duplicate waterway cannot redirect", async ({ page }) => {
   }
 });
 
+test("an invalid waterway can be corrected without losing the search", async ({
+  page,
+}) => {
+  await page.goto("/en/kereses/?area=wrong&q=Vessel+123");
+  await expect(page.locator("#search-redirect-invalid")).toBeVisible();
+  const form = page.getByRole("search");
+  await expect(form.getByRole("searchbox")).toHaveValue("Vessel 123");
+  await form.locator('select[name="area"]').selectOption("balaton");
+  await form.getByRole("button").click();
+  await page.waitForURL(/\/en\/balaton\/kereses\/\?/);
+  expect(new URL(page.url()).searchParams.get("q")).toBe("Vessel 123");
+});
+
 test("neutral search preserves selection without JavaScript and explains the limitation", async ({
   browser,
   page,

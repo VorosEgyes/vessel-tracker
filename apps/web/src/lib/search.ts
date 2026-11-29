@@ -6,6 +6,7 @@ export const searchMessages = {
     label: "Hajónév vagy azonosító",
     button: "Keresés",
     title: "Hajókeresés",
+    back: "Vissza a kereséshez",
     area: "Vízterület",
     selectArea: "Válassz vízterületet",
     invalidArea: "Válassz érvényes vízterületet a kereséshez.",
@@ -13,6 +14,10 @@ export const searchMessages = {
     loading: "Keresés folyamatban…",
     empty: (q: string) =>
       `Nincs találat a „${q}” keresésre. Próbálj más keresést vagy válts vízterületet.`,
+    suggestions: "Mit tehetsz?",
+    searchTip:
+      "Ellenőrizd a helyesírást, vagy keress a név egy részére vagy azonosítóra.",
+    otherArea: (area: string) => `Keresés a másik vízterületen: ${area}`,
     browse: "Hajókatalógus megtekintése",
     ports: "Kikötők és vízi létesítmények megtekintése",
     correction: "Hiányzó hajó bejelentése",
@@ -31,6 +36,7 @@ export const searchMessages = {
     label: "Vessel name or identifier",
     button: "Search",
     title: "Vessel search",
+    back: "Back to search",
     area: "Waterway",
     selectArea: "Select a waterway",
     invalidArea: "Select a valid waterway to search.",
@@ -38,6 +44,10 @@ export const searchMessages = {
     loading: "Searching…",
     empty: (q: string) =>
       `No results for “${q}”. Try another search or switch waterways.`,
+    suggestions: "What can you do?",
+    searchTip:
+      "Check the spelling, or search for part of the name or an identifier.",
+    otherArea: (area: string) => `Search the other waterway: ${area}`,
     browse: "Browse the vessel catalogue",
     ports: "Browse ports and waterway facilities",
     correction: "Report a missing vessel",
@@ -56,6 +66,7 @@ export const searchMessages = {
     label: "Schiffsname oder Kennung",
     button: "Suchen",
     title: "Schiffssuche",
+    back: "Zurück zur Suche",
     area: "Gewässer",
     selectArea: "Gewässer auswählen",
     invalidArea: "Wählen Sie ein gültiges Gewässer für die Suche.",
@@ -63,6 +74,10 @@ export const searchMessages = {
     loading: "Suche läuft…",
     empty: (q: string) =>
       `Keine Treffer für „${q}“. Ändern Sie die Suche oder das Gewässer.`,
+    suggestions: "Was können Sie tun?",
+    searchTip:
+      "Prüfen Sie die Schreibweise oder suchen Sie nach einem Namensteil oder einer Kennung.",
+    otherArea: (area: string) => `Im anderen Gewässer suchen: ${area}`,
     browse: "Schiffskatalog ansehen",
     ports: "Häfen und Wasseranlagen ansehen",
     correction: "Fehlendes Schiff melden",

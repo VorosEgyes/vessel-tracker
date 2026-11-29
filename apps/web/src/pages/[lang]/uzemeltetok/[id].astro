@@ -1,0 +1,225 @@
+---
+import {
+  areas,
+  languages,
+  messages,
+  referenceOptionLabel,
+  translatedValue,
+  vesselNameLabel,
+  vesselPathForLanguages,
+  vesselTypeLabel,
+  type Language,
+} from "../../../lib/catalog";
+import { vesselPathWithCatalog } from "../../../lib/catalog-navigation";
+import {
+  fetchOperatorFleet,
+  listOperatorsForBuild,
+  operatorCatalogParams,
+  operatorFleetPath,
+  operatorMessages,
+  operatorName,
+} from "../../../lib/operators";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SearchBar from "../../../components/SearchBar.astro";
+import "../../../styles/catalog.css";
+
+export async function getStaticPaths() {
+  const apiUrl = import.meta.env.API_BASE_URL;
+  if (!apiUrl)
+    throw new Error("API_BASE_URL is required to build operator pages");
+  const snapshots = await Promise.all(
+    languages.map(async (lang) => listOperatorsForBuild(apiUrl, lang)),
+  );
+  return snapshots.flatMap((operators, index) =>
+    operators.map((operator) => ({
+      params: { lang: languages[index], id: String(operator.id) },
+      props: {
+        operator,
+        availableLanguages: languages.filter((_, languageIndex) =>
+          snapshots[languageIndex].some((item) => item.id === operator.id),
+        ),
+      },
+    })),
+  );
+}
+
+const lang = Astro.params.lang as Language;
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl)
+  throw new Error("API_BASE_URL is required to build operator pages");
+const operator = operatorName(Astro.props.operator, lang);
+const fleets = await Promise.all(
+  areas.map((area) => fetchOperatorFleet(apiUrl, area, lang, operator.id)),
+);
+const t = messages[lang];
+const labels = operatorMessages[lang];
+const nameLabel = referenceOptionLabel(operator, lang);
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{operator.name} · {labels.fleet} · VESSEL TRACKER</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <SearchBar {lang} />
+      <nav class="languages" aria-label={t.languages}>
+        {
+          Astro.props.availableLanguages.map((language: Language) => (
+            <a
+              data-fleet-language
+              href={operatorFleetPath(language, operator.id)}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main
+      id="operator-fleet"
+      data-lang={lang}
+      data-operator={operator.id}
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <p><a href={`/${lang}/uzemeltetok/`}>{labels.back}</a></p>
+        <h1>
+          <span lang={operator.name_language ?? undefined}>{operator.name}</span
+          >
+        </h1>
+        {
+          nameLabel.slice(operator.name.length) && (
+            <p>{nameLabel.slice(operator.name.length)}</p>
+          )
+        }
+        <h2>{labels.fleet}</h2>
+        <p>{labels.fleetNotice}</p>
+        <noscript><p>{labels.snapshot}</p></noscript>
+      </section>
+      {
+        areas.map((area, index) => {
+          const fleet = fleets[index];
+          const query = operatorCatalogParams(operator.id);
+          const catalogUrl = `/${lang}/${area}/hajok/?operator=${operator.id}`;
+          return (
+            <section
+              class="catalog-panel"
+              data-fleet-area={area}
+              aria-labelledby={`fleet-${area}`}
+            >
+              <h2 id={`fleet-${area}`}>{t[area]}</h2>
+              <p>
+                <a href={catalogUrl}>{labels.catalog}</a>
+              </p>
+              <p data-feedback role="status" aria-live="polite" hidden />
+              <button data-retry type="button" hidden>
+                {labels.retry}
+              </button>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">{t.name}</th>
+                      <th scope="col">{t.type}</th>
+                      <th scope="col">{t.identifier}</th>
+                      <th scope="col">{t.status}</th>
+                      <th scope="col">{t.verification}</th>
+                    </tr>
+                  </thead>
+                  <tbody data-results>
+                    {fleet.data.map((vessel) => (
+                      <tr>
+                        <td class="vessel-name">
+                          {vessel.available_languages.length ? (
+                            <a
+                              lang={vessel.name_language ?? undefined}
+                              href={vesselPathWithCatalog(
+                                vesselPathForLanguages(
+                                  lang,
+                                  vessel.slug,
+                                  vessel.available_languages,
+                                ),
+                                area,
+                                query.toString(),
+                              )}
+                            >
+                              {vessel.name}
+                            </a>
+                          ) : (
+                            <span lang={vessel.name_language ?? undefined}>
+                              {vessel.name}
+                            </span>
+                          )}
+                          {vesselNameLabel(vessel, lang).slice(
+                            vessel.name.length,
+                          )}
+                          {!vessel.available_languages.length &&
+                            ` · ${labels.unavailable}`}
+                        </td>
+                        <td>
+                          <span
+                            lang={vessel.vessel_type_name_language ?? undefined}
+                          >
+                            {vessel.vessel_type_name}
+                          </span>
+                          {vesselTypeLabel(vessel, lang).slice(
+                            vessel.vessel_type_name.length,
+                          )}
+                        </td>
+                        <td>{vessel.identifier ?? t.missing}</td>
+                        <td>{translatedValue(lang, vessel.status)}</td>
+                        <td>
+                          {translatedValue(lang, vessel.verification_level)}
+                          {vessel.verification_source === "stored_stale" &&
+                            ` · ${t.stale}`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p data-empty hidden={fleet.data.length > 0}>
+                {labels.empty}
+              </p>
+              <nav
+                class="pagination"
+                aria-label={`${t[area]} · ${t.page}`}
+                data-pagination
+                hidden
+              >
+                <button data-previous type="button" disabled>
+                  {t.previous}
+                </button>
+                <span data-page>
+                  {t.page} {fleet.meta.page}
+                </span>
+                <button data-next type="button" disabled={!fleet.meta.has_more}>
+                  {t.next}
+                </button>
+              </nav>
+              {fleet.meta.has_more && (
+                <noscript>
+                  <p>{labels.snapshotMore}</p>
+                </noscript>
+              )}
+            </section>
+          );
+        })
+      }
+    </main>
+    <script>
+      import "../../../scripts/operator-fleet";
+    </script>
+    <LanguagePreference />
+  </body>
+</html>

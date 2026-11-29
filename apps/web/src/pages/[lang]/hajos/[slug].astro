@@ -106,7 +106,8 @@ for (const { field, id, name } of portReferences) {
 const availableLanguages = Astro.props.availableLanguages as Language[];
 if (
   vessel.slug !== slug ||
-  !["duna", "balaton"].includes(vessel.operating_area) ||
+  vessel.id !== Astro.props.vesselId ||
+  vessel.operating_area !== Astro.props.area ||
   !availableLanguages.includes(lang)
 )
   throw new Error(`Inconsistent vessel data for ${Astro.props.vesselId}`);
@@ -298,6 +299,24 @@ const displayedFields = new Set([
   ),
 ]);
 const origins = vessel.origins ?? [];
+const recordedValues: Record<string, boolean> = {
+  length_m: vessel.length_m != null,
+  beam_m: vessel.beam_m != null,
+  draught_max_m: vessel.draught_max_m != null,
+  gross_tonnage: vessel.gross_tonnage != null,
+  deadweight_t: vessel.deadweight_t != null,
+  power_kw: vessel.power_kw != null,
+  teu: vessel.teu != null,
+  passenger_capacity: vessel.passenger_capacity != null,
+  has_enclosed_deck: vessel.has_enclosed_deck != null,
+  has_toilet: vessel.has_toilet != null,
+  has_restaurant: vessel.has_restaurant != null,
+  has_reported_accessibility: vessel.has_reported_accessibility != null,
+  build_year: vessel.build_year != null,
+  flag_country_code: vessel.flag_country_code != null,
+  destination: !!vessel.destination?.trim(),
+  destination_eta: vessel.destination_eta != null,
+};
 const otherOrigins = origins.filter(
   (origin) => !displayedFields.has(origin.field_name),
 );
@@ -394,11 +413,13 @@ const vesselJsonLd = JSON.stringify({
             (origin) => origin.field_name === "operating_area",
           )}
           label={detail.areaSources}
+          showMissing
           {lang}
         />
         <h1>{vessel.name}</h1>
         <FieldOrigins
           origins={origins.filter((origin) => origin.field_name === "name")}
+          showMissing={!!vessel.name?.trim()}
           {lang}
         />
         <p>
@@ -420,11 +441,13 @@ const vesselJsonLd = JSON.stringify({
             (origin) => origin.field_name === "vessel_type_code",
           )}
           label={detail.typeCodeSources}
+          showMissing={!!vessel.vessel_type_code?.trim()}
           {lang}
         />
         <FieldOrigins
           origins={origins.filter((origin) => origin.field_name === "status")}
           label={detail.statusSources}
+          showMissing={!!vessel.status?.trim()}
           {lang}
         />
         <p>
@@ -443,6 +466,7 @@ const vesselJsonLd = JSON.stringify({
             (origin) => origin.field_name === "is_passenger_certified",
           )}
           label={detail.certificationSources}
+          showMissing={vessel.is_passenger_certified != null}
           {lang}
         />
         <p>
@@ -551,12 +575,7 @@ const vesselJsonLd = JSON.stringify({
                           origins={origins.filter(
                             (origin) => origin.field_name === key,
                           )}
-                          showMissing={
-                            (key === "length_m" && vessel.length_m != null) ||
-                            (key === "beam_m" && vessel.beam_m != null) ||
-                            (key === "draught_max_m" &&
-                              vessel.draught_max_m != null)
-                          }
+                          showMissing={recordedValues[key] ?? false}
                           {lang}
                         />
                       )}
@@ -566,6 +585,7 @@ const vesselJsonLd = JSON.stringify({
                             (origin) => origin.field_name === "operator_id",
                           )}
                           label={detail.operatorRelationshipSources}
+                          showMissing={vessel.operator_id != null}
                           {lang}
                         />
                       )}
@@ -575,6 +595,7 @@ const vesselJsonLd = JSON.stringify({
                             (origin) => origin.field_name === "home_port_id",
                           )}
                           label={detail.homePortRelationshipSources}
+                          showMissing={vessel.home_port_id != null}
                           {lang}
                         />
                       )}
@@ -585,6 +606,7 @@ const vesselJsonLd = JSON.stringify({
                               origin.field_name === "destination_port_id",
                           )}
                           label={detail.destinationPortRelationshipSources}
+                          showMissing={vessel.destination_port_id != null}
                           {lang}
                         />
                       )}
@@ -613,6 +635,10 @@ const vesselJsonLd = JSON.stringify({
                                   origin.field_name === "draught_reference",
                               )}
                               label={detail.draughtReferenceSources}
+                              showMissing={
+                                vessel.draught_reference != null &&
+                                vessel.draught_reference !== "unknown"
+                              }
                               {lang}
                             />
                             {vessel.draught_reference_text && (
@@ -623,6 +649,7 @@ const vesselJsonLd = JSON.stringify({
                                     "draught_reference_text",
                                 )}
                                 label={detail.draughtReferenceTextSources}
+                                showMissing
                                 {lang}
                               />
                             )}
