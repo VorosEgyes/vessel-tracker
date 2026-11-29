@@ -6,8 +6,44 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.db.session import require_private_parameters
+from duna.services.credentials import LocalCredential
 
 _SESSION_HASH = re.compile(r"[0-9a-f]{64}\Z")
+
+
+async def read_change_credential(
+    factory: async_sessionmaker[AsyncSession], *, user_id: int
+) -> LocalCredential | None:
+    """Read the hash and revision of the authenticated account for verification.
+
+    The restricted role cannot read the email, so the account is addressed by
+    its id. The hash and the revision are read together; this does not verify a
+    password.
+    """
+    if user_id <= 0:
+        raise ValueError("A user id is required")
+    require_private_parameters(factory)
+    async with factory() as session:
+        row = (
+            await session.execute(
+                text("""
+                    SELECT id, password_hash, auth_revision
+                    FROM public.app_user
+                    WHERE id = :user_id AND auth_provider = 'local'
+                      AND status = 'active' AND role IN ('editor', 'admin')
+                """),
+                {"user_id": user_id},
+            )
+        ).one_or_none()
+    if row is None:
+        return None
+    if row.password_hash is None or row.auth_revision < 0:
+        raise RuntimeError("The local credential record is invalid")
+    return LocalCredential(
+        user_id=row.id,
+        password_hash=row.password_hash,
+        auth_revision=row.auth_revision,
+    )
 
 
 async def change_verified_password(

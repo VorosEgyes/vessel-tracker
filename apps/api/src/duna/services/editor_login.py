@@ -34,6 +34,7 @@ from duna.db.session import (
     require_private_parameters,
     require_restricted_system_functions,
 )
+from duna.services.argon2_slot import Argon2Slot
 from duna.services.client_ip import login_client_ip
 from duna.services.credentials import normalize_local_email, read_local_credential
 from duna.services.login_limit import reserve_login_attempt
@@ -218,6 +219,10 @@ async def login_runtime(app: FastAPI, settings: Settings) -> AsyncIterator[None]
     """Keep partial/invalid configuration disabled; dispose all private pools."""
     state = app.state
     state.editor_login = None
+    slot = getattr(state, "argon2_slot", None)
+    if not isinstance(slot, Argon2Slot):
+        slot = Argon2Slot()
+        state.argon2_slot = slot
     engines: list[AsyncEngine] = []
     try:
         if settings.login_enabled:
@@ -292,6 +297,7 @@ async def login_runtime(app: FastAPI, settings: Settings) -> AsyncIterator[None]
                 proxies,
                 await asyncio.to_thread(hash_password, secrets.token_urlsafe(32)),
                 state.admin_session_factory,
+                slot,
             )
     except (ValueError, Argon2Error, SQLAlchemyError, OSError):
         logger.error("Invalid editor login configuration")
@@ -313,6 +319,7 @@ class LoginFlow:
         proxies: list[str],
         dummy_hash: str,
         reader: async_sessionmaker[AsyncSession],
+        slot: Argon2Slot | None = None,
     ) -> None:
         self.sessions = sessions
         self.limiter = limiter
@@ -320,12 +327,17 @@ class LoginFlow:
         self.proxies = proxies
         self.dummy_hash = dummy_hash
         self.reader = reader
-        self.busy = False
+        self.slot = slot if slot is not None else Argon2Slot()
+
+    @property
+    def busy(self) -> bool:
+        """The shared per-worker Argon2 slot is taken."""
+        return self.slot.busy
 
     def _release_verification(self, _job: asyncio.Task[bool]) -> None:
         if not _job.cancelled():
             _job.exception()
-        self.busy = False
+        self.slot.release()
 
     async def authenticate(self, request: Request) -> str:
         """Reserve before lookup, then run at most one bounded Argon2 job per worker.
@@ -378,9 +390,8 @@ class LoginFlow:
                 raise HTTPException(422, "Invalid login request")
             await require_login_connection(self.reader, "vt_session_reader")
             await require_login_connection(self.sessions, "vt_login_session")
-            if self.busy:
+            if not self.slot.acquire():
                 raise _unavailable()
-            self.busy = True
             job: asyncio.Task[bool] | None = None
             try:
                 try:
@@ -412,7 +423,7 @@ class LoginFlow:
                 if job is not None and not job.done():
                     job.add_done_callback(self._release_verification)
                 else:
-                    self.busy = False
+                    self.slot.release()
         except HTTPException:
             raise
         except (

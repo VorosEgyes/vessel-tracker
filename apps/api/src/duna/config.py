@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     feedback_limiter_database_url: SecretStr | None = None
     feedback_limiter_secret: SecretStr | None = None
     feedback_limiter_trusted_proxy_cidrs: str | None = None
+    password_change_database_url: SecretStr | None = None
 
     cors_origins: list[str] = ["http://localhost:4321"]
     login_origins: list[str] = []

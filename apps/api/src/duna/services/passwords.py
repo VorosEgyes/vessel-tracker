@@ -8,12 +8,17 @@ _hasher = PasswordHasher.from_parameters(RFC_9106_LOW_MEMORY)
 _MAX_PASSWORD_BYTES = 1024
 
 
-def hash_password(password: str) -> str:
-    """Hash a new password without silently truncating it."""
+def validate_password(password: str) -> None:
+    """Check the server password policy without spending an Argon2 slot."""
     if len(password) < 12:
         raise ValueError("Password must contain at least 12 characters")
     if len(password.encode("utf-8")) > _MAX_PASSWORD_BYTES:
         raise ValueError("Password is too long")
+
+
+def hash_password(password: str) -> str:
+    """Hash a new password without silently truncating it."""
+    validate_password(password)
     return _hasher.hash(password)
 
 

@@ -40,11 +40,14 @@ from duna.db.session import (
     create_feedback_limiter_engine,
     create_feedback_reader_engine,
     create_feedback_review_engine,
+    create_password_change_engine,
     create_session_factory,
     create_translation_reader_engine,
     healthcheck,
 )
+from duna.services.argon2_slot import Argon2Slot
 from duna.services.editor_login import login_runtime
+from duna.services.password_change_flow import PasswordChangeFlow
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +81,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     feedback_review_engine = None
     translation_reader_engine = None
     limiter_engine = None
+    password_change_engine = None
+    app.state.argon2_slot = Argon2Slot()
+    app.state.password_change = None
     try:
         anon_engine = create_anon_engine()
         app.state.anon_engine = anon_engine
@@ -159,6 +165,40 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app.state.feedback_limiter_session_factory = None
         app.state.feedback_limiter_secret = None
         app.state.feedback_limiter_trusted_proxies = []
+        change_url = settings.password_change_database_url
+        if change_url is not None:
+            try:
+                url = make_url(change_url.get_secret_value())
+                if url.drivername != "postgresql+asyncpg" or not url.username:
+                    raise ValueError("Invalid password change connection")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                    settings.login_session_database_url.get_secret_value()
+                    if settings.login_session_database_url is not None
+                    else None,
+                    settings.login_limiter_database_url.get_secret_value()
+                    if settings.login_limiter_database_url is not None
+                    else None,
+                    settings.feedback_reader_database_url,
+                    settings.feedback_review_database_url.get_secret_value()
+                    if settings.feedback_review_database_url is not None
+                    else None,
+                    settings.translation_reader_database_url.get_secret_value()
+                    if settings.translation_reader_database_url is not None
+                    else None,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("Password change requires a separate login")
+                password_change_engine = create_password_change_engine(
+                    change_url.get_secret_value()
+                )
+                app.state.password_change = PasswordChangeFlow(
+                    create_session_factory(password_change_engine), app.state.argon2_slot
+                )
+            except (ValueError, ArgumentError):
+                logger.error("Invalid password change configuration")
         try:
             configured = (
                 settings.feedback_limiter_database_url is not None
@@ -209,6 +249,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await feedback_review_engine.dispose()
         if limiter_engine is not None:
             await limiter_engine.dispose()
+        if password_change_engine is not None:
+            await password_change_engine.dispose()
         if feedback_reader_engine is not None:
             await feedback_reader_engine.dispose()
         if admin_engine is not None:
@@ -225,6 +267,7 @@ def create_app() -> FastAPI:
         settings.admin_database_url is not None
         or settings.feedback_reader_database_url is not None
         or settings.translation_reader_database_url is not None
+        or settings.password_change_database_url is not None
     ) and "*" in settings.cors_origins:
         raise RuntimeError("Editor authentication requires explicit CORS origins")
 

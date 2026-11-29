@@ -1784,6 +1784,27 @@
         "title": "Page[Waterway]",
         "type": "object"
       },
+      "PasswordChangeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "current_password": {
+            "maxLength": 1024,
+            "title": "Current Password",
+            "type": "string"
+          },
+          "new_password": {
+            "maxLength": 1024,
+            "title": "New Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChangeRequest",
+        "type": "object"
+      },
       "Port": {
         "properties": {
           "available_languages": {
@@ -3968,6 +3989,77 @@
           }
         },
         "summary": "Editor Login",
+        "tags": [
+          "editor authentication"
+        ]
+      }
+    },
+    "/api/admin/v1/password-change": {
+      "post": {
+        "description": "Replace the current password and revoke the session that changed it.\n\nThe session and the CSRF token are verified first, so an account that still\nowes an initial password change may use this endpoint.",
+        "operationId": "change_editor_password_api_admin_v1_password_change_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid editor session or current password"
+          },
+          "403": {
+            "description": "Invalid CSRF token"
+          },
+          "422": {
+            "description": "The new password does not meet the policy"
+          },
+          "503": {
+            "description": "Password change unavailable"
+          }
+        },
+        "summary": "Change Editor Password",
         "tags": [
           "editor authentication"
         ]

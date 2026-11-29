@@ -117,7 +117,7 @@ PostgreSQL-en fut; adatbázis vagy migráció hibája nem sikeres kihagyás.
 
 **Szerkesztői belépés alapjai:** az első helyi admin kötelező
 jelszócsere-jelölést kap; ilyen sessionnel a szerkesztői műveletek
-tiltottak. A jelszócsere végpontja még hiányzik.
+tiltottak. A `POST /api/admin/v1/password-change` végpont ezt feloldja.
 Az első admin létrehozása tranzakciós auditbejegyzést ír a PostgreSQL
 session-szereppel, de közös DB-szerep esetén ez nem azonosítja az operátort.
 A külön bekapcsolható login ellenőrzi a korábban együtt kiolvasott
@@ -138,6 +138,24 @@ A sessionellenőrző kapcsolat elrejti az SQLAlchemy-paramétereket, és
 nem biztonságos SQL-echo vagy DEBUG beállítással a lekérdezés előtt
 hibával leáll. A PostgreSQL, a proxy és a driver naplóinak, valamint a
 driverhiba-üzeneteknek a titokvédelme továbbra is üzemeltetési feladat.
+**A jelszócsere:** a `POST /api/admin/v1/password-change` opt-in végpont
+előbb a sessiont és a sessionhöz kötött CSRF-tokent ellenőrzi, majd a
+jelenlegi jelszót a tárolt Argon2id hashhez; a sikeres csere a külön
+`vt_password_change` szereppel, egy tranzakcióban cseréli a hash-t, törli a
+kötelező csere jelölését, visszavonja a sessiont, és ugyanabban a
+tranzakcióban titokmentes auditot ír. A végpont a `password_change_required`
+jelöléssel is használható, így a kötelező első jelszócsere nem zárja ki a
+fiókot a szerkesztői munkából; a sikeres csere után új bejelentkezés kell,
+mert a session érvénytelen lesz. A jelszó szabálya: legalább 12 karakter és
+legfeljebb 1024 UTF-8 bájt; a nem egyező jelenlegi jelszó 401, a nem
+megfelelő új jelszó 422, a hiányzó vagy hibás CSRF-token 403. Bekapcsolásához
+külön `PASSWORD_CHANGE_DATABASE_URL` kell, amelynek DB-loginje a
+`vt_password_change` szerep tagja, és a login-, limiter- és
+sessionolvasó-kapcsolatoktól külön identitás; konfiguráció nélkül a végpont
+503-at ad. A jelszócsere a loginnal közös, workerenkénti Argon2-helyet
+használja, így egy workeren egyszerre egy natív Argon2-feladat fut; ez a
+hosztonkénti közös korlátot nem helyettesíti. A végpont nem igazolja az éles
+telepítés biztonságát.
 A szerkesztői feedback-lista és -részlet aktív sessionnel és külön,
 csak olvasó adatbázis-szereppel használható. A noindex szerkesztői
 visszajelzésoldal listát, szűrést, lapozást, részletet és az új
@@ -146,7 +164,7 @@ nem HTML-ként jeleníti meg. Az API a számos azonosítók mellett pontos
 szöveges értékeket is ad, amelyeket a nézet a pozitív bigint-tartomány
 veszteségmentes megjelenítésére és lekérésére használ; az API és frontend
 ezen változatait együtt kell telepíteni.
-Jelszócsere és éles beállítás hiányában ez még nem teljes
+Éles beállítás és további íróvégpontok hiányában ez még nem teljes
 szerkesztői munkafolyamat. A lista és részlet
 hibáira is `no-store` érvényes. A session és az olvasás külön kapcsolaton
 fut, így a közben letiltott session már indult olvasása befejeződhet.
@@ -174,9 +192,9 @@ Az új `0016` migráció visszavonása előtt az üzemeltetőnek vissza kell
 vonnia a feedbackolvasó szerep tagságait, újraalkalmazás után pedig
 újra ki kell adnia a szükséges tagságot.
 A jelszócsere
-sessiont visszavonó tranzakciós alapja külön tesztelt, de nincs bekötve;
-a belépési és jelszócsere-endpoint, valamint az auditált admin-letiltás
-még hiányzik. Adatbázis-trigger törli a letiltott fiók sessionjét, így
+sessiont visszavonó tranzakciós alapja külön tesztelt, és a jelszócsere-
+végpontba be van kötve; az auditált admin-letiltás még hiányzik.
+Adatbázis-trigger törli a letiltott fiók sessionjét, így
 az újraengedélyezés nem éleszti fel; a 0012 migráció egyszeri alkalmazása
 minden meglévő sessiont megszüntet.
 Az utolsó teljes alkalmazástesztben 455 teszt sikerült, 5 a helyi
@@ -1402,7 +1420,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; kötelező első jelszócsere, további íróvégpontok és éles telepítési ellenőrzés hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont is elkészült; további íróvégpontok és éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256

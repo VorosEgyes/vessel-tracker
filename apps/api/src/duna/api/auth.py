@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from duna.config import get_settings
 from duna.db.session import get_admin_session
 from duna.services.editor_login import LoginFlow
+from duna.services.password_change_flow import PasswordChangeFlow
 
 _SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 _SESSION_COOKIE = "vt_session"
@@ -37,6 +38,13 @@ class EditorIdentity:
 
 class EditorCsrfToken(BaseModel):
     csrf_token: str
+
+
+class PasswordChangeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(max_length=1024)
+    new_password: str = Field(max_length=1024)
 
 
 def set_editor_session_cookie(response: Response, token: str) -> None:
@@ -190,3 +198,45 @@ async def require_editor_csrf(
 ) -> EditorIdentity:
     """Require both unrestricted editor access and the session-bound CSRF token."""
     return identity
+
+
+def get_password_change_flow(request: Request) -> PasswordChangeFlow:
+    """Return the configured password change flow."""
+    flow: PasswordChangeFlow | None = getattr(request.app.state, "password_change", None)
+    if flow is None:
+        raise HTTPException(status_code=503, detail="Password change is not configured")
+    return flow
+
+
+@router.post(
+    "/password-change",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid editor session or current password"},
+        403: {"description": "Invalid CSRF token"},
+        422: {"description": "The new password does not meet the policy"},
+        503: {"description": "Password change unavailable"},
+    },
+)
+async def change_editor_password(
+    payload: PasswordChangeRequest,
+    response: Response,
+    _identity: Annotated[EditorIdentity, Depends(require_authenticated_csrf)],
+    flow: Annotated[PasswordChangeFlow, Depends(get_password_change_flow)],
+    token: Annotated[str | None, Cookie(alias=_SESSION_COOKIE)] = None,
+) -> None:
+    """Replace the current password and revoke the session that changed it.
+
+    The session and the CSRF token are verified first, so an account that still
+    owes an initial password change may use this endpoint.
+    """
+    if token is None or not _SESSION_TOKEN.fullmatch(token):
+        raise HTTPException(status_code=401, detail="Invalid editor session")
+    session_hash = hashlib.sha256(token.encode("ascii")).hexdigest()
+    await flow.change(
+        user_id=_identity.id,
+        session_hash=session_hash,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+    )
+    response.delete_cookie(_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="lax")

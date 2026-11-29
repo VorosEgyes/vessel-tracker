@@ -54,7 +54,7 @@ ellenőrzésének alapja és a külön `ADMIN_DATABASE_URL` kapcsolat elkészül
 A kapcsolatot egy `NOINHERIT` loginhoz kell konfigurálni, amely kizárólag
 a `vt_session_reader` szerepet veheti fel; konfiguráció hiányában az
 ellenőrzés 503-at ad. A login és egyes szerkesztői végpontok bekötöttek,
-de a kötelező jelszócsere-végpont és az éles telepítés még hiányzik.
+a kötelező jelszócsere-végpont elkészült; az éles telepítés még hiányzik.
 Az ellenőrzés csak olvasó `vt_session_reader` szerepe nem olvashatja a
 jelszóhash-t és nem módosíthatja a sessionmezőket. A hitelesített
 `GET /api/admin/v1/csrf` a sessionhöz kötött CSRF-tokent ad, `no-store`
@@ -84,7 +84,7 @@ auth-revízió továbbra is az aktív helyi fiókhoz tartozik. Az audit ugyanabb
 a tranzakcióban készül, a nyers token csak sikeres commit után tér vissza.
 Letiltáskor az adatbázis törli a sessiont; a letiltást végző jogosult,
 auditált adminművelet még hiányzik. A jelszócsere session-visszavonása
-külön tranzakciós alapban készült el, de még nincs bekötve.
+külön tranzakciós alapban készült el, és a jelszócsere-végpont beköti.
 A `0012` migráció visszavonása eltávolítja a session-visszavonó triggert,
 de a törölt sessionöket nem állítja vissza. A migráció minden alkalmazásakor
 az összes meglévő session megszűnik, mert a korábban letiltott, de már újra
@@ -125,18 +125,20 @@ A migráció visszavonása előtt a folyamatban lévő belépéseket le kell ál
 mert újramigráláskor a revíziók újrakezdődnek. Az adatbázis tulajdonosa
 triggerletiltással megkerülheti ezt a védelmet.
 
-**Jelszócsere-tranzakciós alap:** a még be nem kötött
-`change_verified_password` a sor zárolása után ismét ellenőrzi a session
-lejáratát, a korábban ellenőrzött credentialt és revíziót. Sikeres csere
+**Jelszócsere-tranzakciós alap:** a `change_verified_password` a sor zárolása
+után ismét ellenőrzi a session lejáratát, a korábban ellenőrzött
+credentialt és revíziót. Sikeres csere
 visszavonja a sessiont, törli a kötelező csere jelölését, és ugyanabban a
 tranzakcióban titokmentes auditot ír. A hívónak ellenőriznie kell a régi
 jelszót, és a szerver jelszószabályával kell elkészítenie az új hash-t;
 a függvény ezt önmagában nem igazolja. A külön `vt_password_change`
-szerep és a tranzakciónként ezt felvevő engine elkészült, de nincs bekötve.
+szerep és a tranzakciónként ezt felvevő engine elkészült, és a
+jelszócsere-végpont használja.
 Ez a szerep is minden fióksorra vonatkozik, és nem bizonyít sem
 jelszóellenőrzést, sem auditot. A szerepek tagságát és kapcsolatait külön,
-minimális jogú DB-loginoknak kell adni. A közös Argon2-erőforráskorlát és
-a CSRF-védett endpoint még hiányzik.
+minimális jogú DB-loginoknak kell adni. A végpont a loginnal közös,
+workerenkénti Argon2-helyet használja, így egy workeren egyszerre egy natív
+Argon2-feladat fut; a hosztonkénti közös korlát továbbra is nyitott.
 
 **Session előtti origin-védelem:** a `require_login_origin` kizárólag a
 `LOGIN_ORIGINS` JSON-listában pontosan megadott HTTP(S) origint fogadja el,
@@ -218,8 +220,25 @@ tervben szereplő jelszó nélküli helyi seedet. Az új első admin
 műveletek 403-at adnak, a CSRF-token azonban lekérhető a későbbi
 jelszócsere számára. A `require_authenticated_csrf` dependency az
 ilyen sessiont is ellenőrzi, és változatlanul megköveteli a sessionhöz
-kötött tokent; a leendő jelszócsere-végpontnak erre kell épülnie. A
-jelszócsere-végpont még nincs megvalósítva.
+kötött tokent; a jelszócsere-végpont erre épül.
+
+**A jelszócsere-végpont:** a `POST /api/admin/v1/password-change` a
+`require_authenticated_csrf` védelmet használja, így a
+`password_change_required` jelöléssel rendelkező fiók is használhatja. A
+kérést a `current_password` és a `new_password` mező alkotja; a jelenlegi
+jelszót a tárolt Argon2id hashhez ellenőrzi, az újat a szerver
+jelszószabályával készíti el (legalább 12 karakter, legfeljebb 1024 UTF-8
+bájt). A sikeres csere a `vt_password_change` szerepen, egy tranzakcióban
+cseréli a hash-t, törli a kötelező csere jelölését, visszavonja a sessiont
+és titokmentes auditot ír; a válasz törli a sessioncookie-t. A sikeres
+csere után új bejelentkezés kell. A válaszok: 401 érvénytelen sessionnel
+vagy nem egyező jelenlegi jelszóval, 403 érvénytelen CSRF-tokennel, 422 a
+nem megfelelő új jelszóra, 503 konfiguráció vagy adatbázis-hiba esetén.
+Bekapcsolásához külön `PASSWORD_CHANGE_DATABASE_URL` kell, amelynek
+DB-loginje a `vt_password_change` szerep tagja, és a többi kapcsolattól
+külön identitás; konfiguráció nélkül a végpont 503-at ad. A végpont nem
+bizonyítja a hosztonkénti közös Argon2-korlátot és nem igazolja az éles
+telepítést.
 
 ### 2.1 A session
 
