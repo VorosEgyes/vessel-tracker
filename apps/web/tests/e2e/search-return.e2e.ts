@@ -56,6 +56,93 @@ test("fallback language and special characters preserve the search context", asy
   expect(url.searchParams.get("q")).toBe(query);
 });
 
+test("search links require the built identity and chosen language", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/search?**", async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const vessel = {
+      ...body.data[0],
+      id: 90001,
+      slug: "built-ship",
+      operating_area: "duna",
+      available_languages: ["hu", "en"],
+    };
+    body.data = [
+      { ...vessel, name: "Built ship" },
+      { ...vessel, id: 90002, name: "New ship" },
+      { ...vessel, slug: "changed-ship", name: "Changed slug" },
+      { ...vessel, available_languages: ["de", "en"], name: "New language" },
+      { ...vessel, available_languages: [], name: "No translation" },
+    ];
+    await route.fulfill({ response, json: body });
+  });
+  await page.route("**/vessel-paths.json", (route) =>
+    route.fulfill({
+      json: [{ id: 90001, slug: "built-ship", area: "duna", lang: "en" }],
+    }),
+  );
+  await page.goto("/de/duna/kereses/?q=87654321");
+  const results = page.locator("#search-results");
+  await expect(
+    results.getByRole("link", { name: "Built ship" }),
+  ).toHaveAttribute(
+    "href",
+    /^\/en\/hajos\/built-ship\/\?search_area=duna&search_query=87654321$/,
+  );
+  for (const name of [
+    "New ship",
+    "Changed slug",
+    "New language",
+    "No translation",
+  ])
+    await expect(results.getByRole("link", { name })).toHaveCount(0);
+  await expect(results).toContainText(
+    "Die Detailseite ist im aktuellen Build nicht verfügbar.",
+  );
+  await expect(results).toContainText(
+    "Detailseite nicht verfügbar: kein Name in einer unterstützten Sprache.",
+  );
+});
+
+test("search shows results without links on manifest failure and retries without duplicates", async ({
+  page,
+}) => {
+  let manifestFails = true;
+  await page.route("**/vessel-paths.json", (route) =>
+    manifestFails ? route.fulfill({ status: 503 }) : route.continue(),
+  );
+  await page.goto("/hu/duna/kereses/?q=87654321");
+  await expect(page.locator("#search-results")).toContainText("DUNA TEST");
+  await expect(page.locator("#search-results a")).toHaveCount(0);
+  await expect(page.locator("#search-feedback")).toContainText(
+    "A hajóadatlap-linkek nem ellenőrizhetők",
+  );
+  await expect(page.locator("#search-empty-actions")).toBeHidden();
+  manifestFails = false;
+  await page.locator("#search-retry").click();
+  await expect(page.locator("#search-results a")).toHaveText("DUNA TEST");
+  await expect(page.locator("#search-results tr")).toHaveCount(1);
+  await expect(page.locator("#search-retry")).toBeHidden();
+  await expect(page.locator("#search-feedback")).toHaveText("Találatok: 1.");
+  await expect(page).toHaveURL(/q=87654321/);
+});
+
+test("an empty search does not depend on the vessel manifest", async ({
+  page,
+}) => {
+  let manifestRequests = 0;
+  await page.route("**/vessel-paths.json", (route) => {
+    manifestRequests++;
+    return route.fulfill({ status: 503 });
+  });
+  await page.goto("/hu/duna/kereses/?q=no-such-vessel");
+  await expect(page.locator("#search-empty-actions")).toBeVisible();
+  await expect(page.locator("#search-retry")).toBeHidden();
+  expect(manifestRequests).toBe(0);
+});
+
 test("invalid search contexts fall back to catalogue navigation", async ({
   page,
 }) => {

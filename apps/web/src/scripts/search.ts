@@ -3,13 +3,16 @@ import {
   renderVesselType,
   renderVesselOperator,
   renderVesselName,
-  vesselPathForLanguages,
   type Area,
   type Language,
 } from "../lib/catalog";
 import { searchMessages, searchVessels } from "../lib/search";
 import { vesselPathWithSearch } from "../lib/search-navigation";
 import { correctionMessages, submitCorrection } from "../lib/feedback";
+import {
+  builtCatalogVesselLink,
+  fetchBuiltVesselPaths,
+} from "../lib/port-vessel-links";
 
 const root = document.querySelector<HTMLElement>("#search");
 const results =
@@ -86,6 +89,9 @@ correctionForm.addEventListener("submit", async (event) => {
 
 async function load() {
   retry!.hidden = true;
+  results!.replaceChildren();
+  table!.hidden = true;
+  emptyActions!.hidden = true;
   if ([...q].length < 2) {
     feedback!.textContent = t.prompt;
     return;
@@ -98,6 +104,17 @@ async function load() {
       lang,
       q,
     );
+    let paths: Set<string> | null = null;
+    const needsPaths = data.data.some(
+      (vessel) => vessel.available_languages.length > 0,
+    );
+    if (needsPaths) {
+      try {
+        paths = await fetchBuiltVesselPaths();
+      } catch (error) {
+        console.error("Vessel path manifest unavailable", error);
+      }
+    }
     const rows = document.createDocumentFragment();
     for (const vessel of data.data) {
       if (vessel.operating_area !== area)
@@ -113,24 +130,19 @@ async function load() {
       for (const [index, value] of values.entries()) {
         const cell = document.createElement("td");
         if (index === 0) {
-          if (vessel.available_languages.length) {
-            renderVesselName(
-              cell,
-              vessel,
-              lang,
-              vesselPathWithSearch(
-                vesselPathForLanguages(
-                  lang,
-                  vessel.slug,
-                  vessel.available_languages,
-                ),
-                area,
-                q,
-              ),
-            );
-          } else {
-            renderVesselName(cell, vessel, lang, null);
+          const path = paths
+            ? builtCatalogVesselLink(vessel, area, lang, paths)
+            : null;
+          renderVesselName(
+            cell,
+            vessel,
+            lang,
+            path ? vesselPathWithSearch(path, area, q) : null,
+          );
+          if (!vessel.available_languages.length) {
             cell.append(` · ${t.unavailable}`);
+          } else if (paths && !path) {
+            cell.append(` · ${messages[lang].vesselNotBuilt}`);
           }
         } else if (index === 1) renderVesselType(cell, vessel, lang);
         else if (index === 3) renderVesselOperator(cell, vessel, lang);
@@ -139,12 +151,16 @@ async function load() {
       }
       rows.append(row);
     }
-    results!.append(rows);
+    results!.replaceChildren(rows);
     feedback!.textContent = data.data.length
       ? `${t.found(data.data.length)}${data.meta.has_more ? ` ${t.more}` : ""}`
       : data.meta.area_hint?.has_matches
         ? `${t.empty(q)} ${t.hint}`
         : t.empty(q);
+    if (needsPaths && !paths) {
+      feedback!.textContent += ` ${messages[lang].vesselLinksError}`;
+      retry!.hidden = false;
+    }
     emptyActions!.hidden = data.data.length !== 0;
     table!.hidden = data.data.length === 0;
   } catch (error) {

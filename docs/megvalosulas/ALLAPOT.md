@@ -367,11 +367,11 @@ nevet ellenőrzi; `sort_name` csak hiányzó név helyettesítőjeként egyezhet
 Az ellenőrzés a lapozás előtt, szükség esetén több adatbázis-adagban történik.
 A névfordítás nélküli hajó a statikus és élő katalógusban link nélküli
 névvel és magyarázattal jelenik meg; nem akadályozza a többi találatot,
-és nem kerül a sitemapbe. Az élő katalógus csak az ID, slug, vízterület és
+és nem kerül a sitemapbe. Az élő katalógus és a kereső csak az ID, slug, vízterület és
 választott nyelv szerint a build manifestjében szereplő hajóadatlapra linkel;
 az új vagy megváltozott rekordok link nélkül, jelzéssel jelennek meg.
 Manifesthiba esetén a lista link nélkül, hibaüzenettel és újrapróbálással
-látható. Más élő listák linkjeit ez az ellenőrzés nem érinti.
+látható. Az üzemeltetői flottaoldal linkjeit ez az ellenőrzés nem érinti.
 A katalógus és a globális kereső adatlaplinkje támogatott névnyelveknél
 a kért → angol → magyar sorrendet követi; ha csak német érhető el, azt
 használja. Az API a ténylegesen kiválasztott név nyelvét is visszaadja;
