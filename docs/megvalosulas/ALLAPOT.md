@@ -18,6 +18,13 @@ izolált `just build-frontend` és a `just test-e2e` sikerült; az E2E-ben
 jelzett. Az ideiglenes PostgreSQL nem igazolja az éles PostGIS- és
 `pg_cron`-környezetet; a release- és deployment-kapuk továbbra is nyitottak.
 
+A GitHub CI eldobható PostGIS-adatbázisait külön sémában készíti elő, és
+visszavonja a PostGIS-metaadattáblák alapértelmezett `PUBLIC` jogait:
+ezeket a szűk szerepköröket ellenőrző migrációk különben elutasítják. Az
+előállítás nem éles telepítési eljárás: tényleges környezetben a meglévő
+adatok, függőségek és szerepkörök alapján kell jogosultságokat tervezni,
+és az extensiont nem szabad vakon törölni vagy a CI-scriptet futtatni.
+
 **Replay-előkészítés:** a mérési pozícióbetöltő az SQLite-eredményt
 soronként másolja stagingbe, nem tölti teljes egészében a memóriába.
 Izolált PostgreSQL-teszt ellenőrzi a partíciókat, a deduplikációt és

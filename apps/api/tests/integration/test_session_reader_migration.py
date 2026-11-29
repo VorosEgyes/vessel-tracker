@@ -62,6 +62,11 @@ def test_session_reader_rejects_existing_privileges_and_is_reversible(monkeypatc
                 "has_table_privilege('vt_session_reader', 'vessel', 'UPDATE')",
             ),
             (
+                "GRANT SELECT ON vessel TO PUBLIC",
+                "REVOKE SELECT ON vessel FROM PUBLIC",
+                "has_table_privilege('vt_session_reader', 'vessel', 'SELECT')",
+            ),
+            (
                 "GRANT USAGE ON SCHEMA public TO vt_session_reader",
                 "REVOKE USAGE ON SCHEMA public FROM vt_session_reader",
                 """EXISTS (

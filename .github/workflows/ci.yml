@@ -101,6 +101,10 @@ jobs:
       - run: just check-type-case
 
       # A 8. lepes: a migracio-visszafordithatosag
+      - name: Restrict PostGIS metadata in the disposable database
+        env:
+          PGPASSWORD: postgres
+        run: psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d duna_test -f scripts/ci/prepare_postgis.sql
       - run: just db-migrate
       - run: just test-reversible
         env:
@@ -172,6 +176,10 @@ jobs:
       - uses: pnpm/action-setup@v4
       - run: uv sync --frozen --extra dev
       - run: pnpm install --frozen-lockfile
+      - name: Restrict PostGIS metadata in the disposable database
+        env:
+          PGPASSWORD: postgres
+        run: psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d duna_frontend_test -f scripts/ci/prepare_postgis.sql
       - run: uv run alembic upgrade head
       - name: Seed a vessel for the static build
         env:
