@@ -24,6 +24,7 @@ from starlette.responses import Response
 from duna.api.auth import router as editor_auth_router
 from duna.api.editor_feedback import router as editor_feedback_router
 from duna.api.editor_translations import router as editor_translations_router
+from duna.api.editor_users import router as editor_users_router
 from duna.api.v1.articles import lookup_router as article_lookup_router
 from duna.api.v1.articles import router as articles_router
 from duna.api.v1.content import router as content_router
@@ -43,6 +44,7 @@ from duna.db.session import (
     create_password_change_engine,
     create_session_factory,
     create_translation_reader_engine,
+    create_user_admin_engine,
     healthcheck,
 )
 from duna.services.argon2_slot import Argon2Slot
@@ -82,8 +84,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     translation_reader_engine = None
     limiter_engine = None
     password_change_engine = None
+    user_admin_engine = None
     app.state.argon2_slot = Argon2Slot()
     app.state.password_change = None
+    app.state.user_admin_session_factory = None
     try:
         anon_engine = create_anon_engine()
         app.state.anon_engine = anon_engine
@@ -199,6 +203,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 )
             except (ValueError, ArgumentError):
                 logger.error("Invalid password change configuration")
+        admin_url = settings.user_admin_database_url
+        if admin_url is not None:
+            try:
+                url = make_url(admin_url.get_secret_value())
+                if url.drivername != "postgresql+asyncpg" or not url.username:
+                    raise ValueError("Invalid account administration connection")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                    settings.login_session_database_url.get_secret_value()
+                    if settings.login_session_database_url is not None
+                    else None,
+                    settings.password_change_database_url.get_secret_value()
+                    if settings.password_change_database_url is not None
+                    else None,
+                    settings.feedback_reader_database_url,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("Account administration requires a separate login")
+                user_admin_engine = create_user_admin_engine(admin_url.get_secret_value())
+                app.state.user_admin_session_factory = create_session_factory(user_admin_engine)
+            except (ValueError, ArgumentError):
+                logger.error("Invalid account administration configuration")
         try:
             configured = (
                 settings.feedback_limiter_database_url is not None
@@ -251,6 +279,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await limiter_engine.dispose()
         if password_change_engine is not None:
             await password_change_engine.dispose()
+        if user_admin_engine is not None:
+            await user_admin_engine.dispose()
         if feedback_reader_engine is not None:
             await feedback_reader_engine.dispose()
         if admin_engine is not None:
@@ -268,6 +298,7 @@ def create_app() -> FastAPI:
         or settings.feedback_reader_database_url is not None
         or settings.translation_reader_database_url is not None
         or settings.password_change_database_url is not None
+        or settings.user_admin_database_url is not None
     ) and "*" in settings.cors_origins:
         raise RuntimeError("Editor authentication requires explicit CORS origins")
 
@@ -363,6 +394,7 @@ def create_app() -> FastAPI:
     app.include_router(editor_auth_router, prefix="/api/admin/v1")
     app.include_router(editor_feedback_router, prefix="/api/admin/v1")
     app.include_router(editor_translations_router, prefix="/api/admin/v1")
+    app.include_router(editor_users_router, prefix="/api/admin/v1")
 
     return app
 

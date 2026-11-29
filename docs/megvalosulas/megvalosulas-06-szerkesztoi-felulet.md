@@ -84,7 +84,7 @@ loginidőt, ha a korábban ellenőrzött jelszóhash és vele együtt kiolvasott
 auth-revízió továbbra is az aktív helyi fiókhoz tartozik. Az audit ugyanabban
 a tranzakcióban készül, a nyers token csak sikeres commit után tér vissza.
 Letiltáskor az adatbázis törli a sessiont; a letiltást végző jogosult,
-auditált adminművelet még hiányzik. A jelszócsere session-visszavonása
+auditált adminművelet elkészült. A jelszócsere session-visszavonása
 külön tranzakciós alapban készült el, és a jelszócsere-végpont beköti.
 A `0012` migráció visszavonása eltávolítja a session-visszavonó triggert,
 de a törölt sessionöket nem állítja vissza. A migráció minden alkalmazásakor
@@ -240,6 +240,17 @@ DB-loginje a `vt_password_change` szerep tagja, és a többi kapcsolattól
 külön identitás; konfiguráció nélkül a végpont 503-at ad. A végpont nem
 bizonyítja a hosztonkénti közös Argon2-korlátot és nem igazolja az éles
 telepítést.
+
+**A fiókletiltás:** a `POST /api/admin/v1/users/{user_id}/disable` végpont
+csak az `admin` szerepkörrel és CSRF-tokennel hívható. A külön
+`vt_user_admin` szerep egy tranzakcióban állítja a fiókot `disabled`
+állapotba és ír titokmentes auditot; a `0012` migráció triggerje törli a
+sessiont, a hitelesítési revízió érvénytelenül. A válaszok: 204 a
+letiltáskor, 401 érvénytelen sessionnel, 403 nem admin szerepkörrel vagy
+érvénytelen CSRF-tokennel, 404 ismeretlen fióknál, 409 már letiltott fióknál,
+saját fiók letiltásánál vagy `system` fióknál, 503 konfiguráció vagy
+adatbázis-hiba esetén. Az újraengedélyezés nincs bekötve: ezt az üzemeltető
+a DB-ben végzi. A végpont nem igazolja az éles telepítést.
 
 ### 2.1 A session
 

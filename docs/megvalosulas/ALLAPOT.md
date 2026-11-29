@@ -169,6 +169,17 @@ munkamenet nélküli, a hibás jelszavas és a hibás CSRF-es eseteket is ellen�
 A felület a bejelentkezési eredménytől függetlenül nem tartalmaz hitelesítő
 adatot, és `noindex`.
 
+**A fiókletiltás:** a `POST /api/admin/v1/users/{user_id}/disable` opt-in
+végpont csak `admin` szerepkörrel és CSRF-tokennel hívható. A külön
+`vt_user_admin` szerep egy tranzakcióban állítja a fiókot `disabled`
+állapotba, ír titokmentes auditot, és a `0012` migráció triggerje
+visszavonja a fiók sessionjét; a hitelesítési revízió érvénytelenül. A
+saját fiók, a már letiltott fiók és a `system` fiók letiltása 409-et ad,
+az ismeretlen fiók 404-et. A `0021` migráció hozza létre a szűk szerepet;
+a visszafordítás csak a jogosultságokat vonja vissza, a szerep tagságát az
+üzemeltetőnek kell visszavonnia. Az újraengedélyezés nincs bekötve: ezt az
+üzemeltető a DB-ben végzi. A végpont nem igazolja az éles telepítést.
+
 A szerkesztői feedback-lista és -részlet aktív sessionnel és külön,
 csak olvasó adatbázis-szereppel használható. A noindex szerkesztői
 visszajelzésoldal listát, szűrést, lapozást, részletet és az új
@@ -1433,7 +1444,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont és a bejelentkező felület is elkészült; további íróvégpontok és éles telepítési ellenőrzés hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület és az auditált fiókletiltás is elkészült; további íróvégpontok és éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256

@@ -2646,6 +2646,65 @@ GRANT SELECT (id, auth_provider, status, role, password_hash, auth_revision,
 GRANT INSERT (actor_id, action, entity_type, entity_id, after)
     ON audit_log TO vt_password_change;
 
+-- A fiókletiltas a sessionkiadastol es a jelszocsere szerepetol fuggetlen
+-- szerepet igenyel: csak a statuszt (a trigger oldja a sessiont) irhatja.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_user_admin') THEN
+        CREATE ROLE vt_user_admin NOLOGIN NOINHERIT;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_roles r
+        WHERE r.rolname = 'vt_user_admin'
+          AND (r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+               OR r.rolreplication OR r.rolbypassrls OR r.rolinherit
+               OR EXISTS (
+                   SELECT 1 FROM pg_auth_members m
+                   WHERE m.member = r.oid OR m.roleid = r.oid
+               ))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a
+        WHERE n.nspname = 'public'
+          AND a.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'vt_user_admin')
+          AND a.privilege_type = 'USAGE'
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND has_schema_privilege('vt_user_admin', n.oid, 'CREATE')
+    ) OR EXISTS (
+        SELECT 1 FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
+        WHERE a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = 'vt_user_admin'))
+          AND (d.defaclobjtype IN ('r', 'S')
+               OR (d.defaclobjtype = 'n' AND a.privilege_type = 'CREATE'))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND (
+            (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+              has_table_privilege(
+                'vt_user_admin', c.oid,
+                'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
+              )
+              OR has_any_column_privilege(
+                'vt_user_admin', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'
+              )
+            ))
+            OR (c.relkind = 'S' AND has_sequence_privilege(
+                'vt_user_admin', c.oid, 'USAGE, SELECT, UPDATE'
+            ))
+          )
+    ) THEN
+        RAISE EXCEPTION 'vt_user_admin must be a restricted, unprivileged NOLOGIN role';
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_user_admin;
+GRANT SELECT (id, auth_provider, status, role, session_token_hash, session_expires_at),
+      UPDATE (status, session_token_hash, session_expires_at)
+    ON app_user TO vt_user_admin;
+GRANT INSERT (actor_id, action, entity_type, entity_id, after)
+    ON audit_log TO vt_user_admin;
+
 -- a publikus API csak az olvasást és a anonim írást látja
 -- **Először mindent visszavonunk** — a `GRANT ... ON ALL TABLES`
 -- öröklődne a későbbi migrációkból (a klasszikus hiba).

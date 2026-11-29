@@ -4152,6 +4152,93 @@
         ]
       }
     },
+    "/api/admin/v1/users/{user_id}/disable": {
+      "post": {
+        "description": "Disable an editor account, revoke its session and audit the change.",
+        "operationId": "disable_editor_account_endpoint_api_admin_v1_users__user_id__disable_post",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "User Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or missing administrator role"
+          },
+          "404": {
+            "description": "Account not found"
+          },
+          "409": {
+            "description": "The account cannot be disabled in its current state"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Account administration unavailable"
+          }
+        },
+        "summary": "Disable Editor Account Endpoint",
+        "tags": [
+          "editor accounts"
+        ]
+      }
+    },
     "/api/v1/article": {
       "get": {
         "operationId": "article_by_slug_query_api_v1_article_get",
