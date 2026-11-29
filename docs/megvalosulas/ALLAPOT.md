@@ -28,6 +28,8 @@ A CI külön, eldobható PostGIS-service-en ellenőrzi, hogy az alapértelmezett
 `PUBLIC SELECT` mellett a `0005` migráció elutasít; az előkészített
 adatbázison a migráció sikerét, a metaadatok védelmét és egy geometriai
 függvény működését is ellenőrzi.
+A hiányzó, explicit tesztkönyvtárat a pytest-wrapper kihagyja: például a
+nem létező komponens-tesztkönyvtár nem indítja el a teljes tesztkészletet.
 
 **Replay-előkészítés:** a mérési pozícióbetöltő az SQLite-eredményt
 soronként másolja stagingbe, nem tölti teljes egészében a memóriába.

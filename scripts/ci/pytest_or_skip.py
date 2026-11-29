@@ -16,7 +16,8 @@ többi hibakod atmegy.
 
 **A sorrend:**
 1. a nem letezo utvonalak kiszuresenek (a 4-es exit elkerulese);
-2. ha nem maradt egy utvonal -> a lepes kihagyva (exit 0);
+2. ha megadott utvonalakbol nem maradt egy sem -> a lepes kihagyva;
+   utvonalargumentum nelkul a konfiguralt `testpaths` az alapertelmezett;
 3. a pytest futtatasa -> **csak az 5-ot nyeljuk el**, a tobbi atmegy.
 
 Hasznalat (a justfile-ban):
@@ -44,14 +45,15 @@ _VALUE_FLAGS = {
 }
 
 
-def _split_args(args: list[str]) -> tuple[list[str], list[str]]:
+def _split_args(args: list[str]) -> tuple[list[str], list[str], bool]:
     """A flag-ek es az utvonalak szetvalasztasa.
 
-    Visszaadja: (a flag-ek a veluk egyutt argv-et, a letezo utvonalak).
-    A nem letezo utvonalak a masodik elem listajabol hannak el.
+    Visszaadja a flageket, a letezo utvonalakat es azt, hogy volt-e
+    utvonalargumentum. A hianyzo utvonalak nem kerulnek a listaba.
     """
     flags: list[str] = []
     paths: list[str] = []
+    had_path_arg = False
     i = 0
     while i < len(args):
         arg = args[i]
@@ -68,12 +70,13 @@ def _split_args(args: list[str]) -> tuple[list[str], list[str]]:
             i += 1
             continue
         # egy utvonal
+        had_path_arg = True
         if pathlib.Path(arg).exists():
             paths.append(arg)
         else:
             print(f"a pytest utvonal nem letezik, kihagyva: {arg}")
         i += 1
-    return flags, paths
+    return flags, paths, had_path_arg
 
 
 def _default_paths() -> list[str]:
@@ -97,8 +100,11 @@ def _default_paths() -> list[str]:
 
 
 def main() -> int:
-    flags, paths = _split_args(sys.argv[1:])
+    flags, paths, had_path_arg = _split_args(sys.argv[1:])
     if not paths:
+        if had_path_arg:
+            print("nincs futtathato tesztutvonal -> a lepes kihagyva")
+            return 0
         # a `-k reversible` (a 07 §8.1 8. lepese) utvonal nelkul jonne ->
         # a pytest `testpaths` beallitasat hasznaljuk
         paths = _default_paths()
