@@ -547,6 +547,11 @@
           "csrf_token": {
             "title": "Csrf Token",
             "type": "string"
+          },
+          "password_change_required": {
+            "default": false,
+            "title": "Password Change Required",
+            "type": "boolean"
           }
         },
         "required": [

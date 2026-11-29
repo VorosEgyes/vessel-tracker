@@ -307,6 +307,21 @@ td {
   justify-items: start;
   gap: 0.75rem;
 }
+.editor-form {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+}
+.editor-form input {
+  width: min(100%, 24rem);
+}
+#editor-login-submit,
+#editor-password-submit {
+  background: #176f60;
+  border-color: #176f60;
+  color: white;
+  font-weight: 700;
+}
 #correction-form textarea {
   width: min(100%, 48rem);
   min-height: 8rem;

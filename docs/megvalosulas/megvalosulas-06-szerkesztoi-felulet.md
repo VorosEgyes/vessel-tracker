@@ -75,7 +75,8 @@ tábla- vagy szekvenciajogosultsága van;
 **Bejelentkezés:** a `POST /api/admin/v1/login` opt-in, origin-védett,
 megosztott IP- és fiókalapú limitert, Argon2id-ellenőrzést és auditált
 sessionkiadást használ. Beállításait és kiadási korlátait az
-[állapotdokumentum](ALLAPOT.md) írja le; bejelentkező felület még nincs.
+[állapotdokumentum](ALLAPOT.md) írja le; a bejelentkező felület
+elkészült (`/szerkeszto/bejelentkezes/`).
 
 **A sessionkiadás tranzakciós alapja:** a bekötött
 `issue_verified_session` kizárólag akkor ír új sessionhash-t, lejáratot és

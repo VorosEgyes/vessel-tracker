@@ -1,0 +1,58 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Bejelentkezés · Vessel Tracker</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">VESSEL <span>TRACKER</span></a>
+    </header>
+    <main
+      id="editor-login"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>Szerkesztői bejelentkezés</h1>
+        <p>
+          A szerkesztői felület a bejelentkezés után érhető el. A jelszócsere a
+          belépés után kötelező, ha a fiók még nem váltott jelszót.
+        </p>
+      </section>
+      <section class="catalog-panel" aria-label="Bejelentkezés">
+        <form id="editor-login-form" class="editor-form">
+          <label for="editor-login-email">E-mail-cím</label>
+          <input
+            id="editor-login-email"
+            name="email"
+            type="email"
+            autocomplete="username"
+            maxlength="254"
+            required
+          />
+          <label for="editor-login-password">Jelszó</label>
+          <input
+            id="editor-login-password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="1024"
+            required
+          />
+          <button id="editor-login-submit" type="submit">Bejelentkezés</button>
+          <p id="editor-login-status" role="status" aria-live="polite"></p>
+        </form>
+        <noscript>A bejelentkezéshez JavaScript szükséges.</noscript>
+      </section>
+    </main>
+    <script>
+      import "../../scripts/editor-login";
+    </script>
+  </body>
+</html>

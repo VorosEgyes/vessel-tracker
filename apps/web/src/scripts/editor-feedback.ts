@@ -129,7 +129,7 @@ function showError(code: number, action: () => void, showBack = false) {
 
 function errorMessage(code: number): string {
   if (code === 401)
-    return "Érvényes szerkesztői munkamenet szükséges; a bejelentkezés még nem érhető el.";
+    return "Érvényes szerkesztői munkamenet szükséges; jelentkezz be a szerkesztői felületen.";
   if (code === 403) return "A szerkesztői hozzáférés nem engedélyezett.";
   return "A visszajelzések nem érhetők el. Próbáld újra később.";
 }

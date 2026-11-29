@@ -1,0 +1,72 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Jelszócsere · Vessel Tracker</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">VESSEL <span>TRACKER</span></a>
+    </header>
+    <main
+      id="editor-password"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>Jelszócsere</h1>
+        <p>
+          Az új jelszó legalább 12 karakter hosszú legyen. A sikeres csere
+          megszünteti a munkamenetet, ezután újra be kell jelentkezni.
+        </p>
+      </section>
+      <section class="catalog-panel" aria-label="Jelszócsere">
+        <form id="editor-password-form" class="editor-form">
+          <label for="editor-password-current">Jelenlegi jelszó</label>
+          <input
+            id="editor-password-current"
+            name="current_password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="1024"
+            required
+          />
+          <label for="editor-password-new">Új jelszó</label>
+          <input
+            id="editor-password-new"
+            name="new_password"
+            type="password"
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="1024"
+            required
+          />
+          <label for="editor-password-confirm">Új jelszó újra</label>
+          <input
+            id="editor-password-confirm"
+            name="confirm_password"
+            type="password"
+            autocomplete="new-password"
+            minlength="12"
+            maxlength="1024"
+            required
+          />
+          <button id="editor-password-submit" type="submit">Jelszócsere</button>
+          <p id="editor-password-status" role="status" aria-live="polite"></p>
+        </form>
+        <noscript>A jelszócseréhez JavaScript szükséges.</noscript>
+        <p>
+          <a href="/szerkeszto/bejelentkezes/">Vissza a bejelentkezéshez</a>
+        </p>
+      </section>
+    </main>
+    <script>
+      import "../../scripts/editor-password";
+    </script>
+  </body>
+</html>

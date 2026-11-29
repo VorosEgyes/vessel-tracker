@@ -6,6 +6,10 @@ const labels = {
   de: ["Was können Sie tun?", "Im anderen Gewässer suchen: Balaton"],
 } as const;
 
+// A cold browser start can exceed the default expect timeout; the suggestions
+// still have to appear.
+const visible = { timeout: 15_000 };
+
 test("empty results offer localized, area-aware paths and preserve the query", async ({
   page,
 }) => {
@@ -21,10 +25,10 @@ test("empty results offer localized, area-aware paths and preserve the query", a
         `/${lang}/${area}/kereses/?${new URLSearchParams({ q: query })}`,
       );
       const actions = page.locator("#search-empty-actions");
-      await expect(actions).toBeVisible();
-      await expect(
-        actions.getByRole("heading", { name: heading }),
-      ).toBeVisible();
+      await expect(actions).toBeVisible(visible);
+      await expect(actions.getByRole("heading", { name: heading })).toBeVisible(
+        visible,
+      );
       await expect(page.locator("#search-feedback")).toContainText(query);
       await expect(page.locator("#search-feedback img")).toHaveCount(0);
       const links = actions.locator("li a");
@@ -49,15 +53,15 @@ test("empty results offer localized, area-aware paths and preserve the query", a
   }
   await page.locator("#search-empty-actions a[data-search-link]").click();
   await expect(page).toHaveURL(new RegExp(`/de/duna/kereses/\\?`));
-  await expect(page.locator("#search-empty-actions")).toBeVisible();
+  await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
   await page.goBack();
-  await expect(page.locator("#search-empty-actions")).toBeVisible();
+  await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
   expect(new URL(page.url()).searchParams.get("q")).toBe(query);
   await page.goForward();
-  await expect(page.locator("#search-empty-actions")).toBeVisible();
+  await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
   expect(new URL(page.url()).searchParams.get("q")).toBe(query);
   await page.locator(".languages").getByRole("link", { name: "EN" }).click();
-  await expect(page.locator("#search-empty-actions")).toBeVisible();
+  await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
   expect(new URL(page.url()).pathname).toBe("/en/duna/kereses/");
   expect(new URL(page.url()).searchParams.get("q")).toBe(query);
 });

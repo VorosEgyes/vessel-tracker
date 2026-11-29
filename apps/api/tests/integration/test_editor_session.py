@@ -546,6 +546,40 @@ def test_editor_authentication_sql_exception_hides_session_hash(
     assert token_hash not in response.text
 
 
+def test_csrf_reports_a_pending_password_change(editor_sessions, restricted_login, monkeypatch):
+    monkeypatch.setattr(
+        "duna.db.session.get_settings",
+        lambda: SimpleNamespace(admin_database_url=restricted_login),
+    )
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        engine = create_admin_engine()
+        assert engine is not None
+        app.state.admin_session_factory = create_session_factory(engine)
+        try:
+            yield
+        finally:
+            await engine.dispose()
+
+    app = FastAPI(lifespan=lifespan)
+    app.include_router(auth_router, prefix="/api/admin/v1")
+
+    with TestClient(app) as client:
+        pending = client.get(
+            "/api/admin/v1/csrf",
+            headers={"cookie": f"vt_session={editor_sessions['pending']}"},
+        )
+        assert pending.status_code == 200
+        assert pending.json()["password_change_required"] is True
+        editor = client.get(
+            "/api/admin/v1/csrf",
+            headers={"cookie": f"vt_session={editor_sessions['editor']}"},
+        )
+        assert editor.status_code == 200
+        assert editor.json()["password_change_required"] is False
+
+
 def test_csrf_is_bound_to_an_active_session(editor_sessions, restricted_login, monkeypatch):
     monkeypatch.setattr(
         "duna.db.session.get_settings",

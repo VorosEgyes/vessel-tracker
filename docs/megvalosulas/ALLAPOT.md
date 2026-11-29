@@ -156,6 +156,19 @@ sessionolvasó-kapcsolatoktól külön identitás; konfiguráció nélkül a vé
 használja, így egy workeren egyszerre egy natív Argon2-feladat fut; ez a
 hosztonkénti közös korlátot nem helyettesíti. A végpont nem igazolja az éles
 telepítés biztonságát.
+**A szerkesztői bejelentkező felület:** a `/szerkeszto/bejelentkezes/`
+(noindex) oldal a `POST /api/admin/v1/login` végpontot hívja; siker esetén a
+sessionhöz kötött CSRF-token lekérése után a szerkesztői felületre irányít,
+és a kötelező jelszócserével jelölt fiókot a `/szerkeszto/jelszocsere/`
+oldalra. A jelszócsere sikeresen visszavonja a sessiont, ezért a felület
+visszatér a bejelentkező oldalra. A CSRF-válasz a
+`password_change_required` jelölést is közli, így a felület nem a
+szerkesztői végpontok 403-ából találgat. A hibajelzések (401, 403, 422, 429,
+503) magyarul, külön állapotjelzéssel jelennek meg; a böngészős teszt a
+munkamenet nélküli, a hibás jelszavas és a hibás CSRF-es eseteket is ellenőrzi.
+A felület a bejelentkezési eredménytől függetlenül nem tartalmaz hitelesítő
+adatot, és `noindex`.
+
 A szerkesztői feedback-lista és -részlet aktív sessionnel és külön,
 csak olvasó adatbázis-szereppel használható. A noindex szerkesztői
 visszajelzésoldal listát, szűrést, lapozást, részletet és az új
@@ -1420,7 +1433,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont is elkészült; további íróvégpontok és éles telepítési ellenőrzés hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont és a bejelentkező felület is elkészült; további íróvégpontok és éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256

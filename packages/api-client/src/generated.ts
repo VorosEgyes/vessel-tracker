@@ -836,6 +836,11 @@ export interface components {
         EditorCsrfToken: {
             /** Csrf Token */
             csrf_token: string;
+            /**
+             * Password Change Required
+             * @default false
+             */
+            password_change_required: boolean;
         };
         /** EditorFeedback */
         EditorFeedback: {

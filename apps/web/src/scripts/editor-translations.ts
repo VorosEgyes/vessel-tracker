@@ -77,7 +77,7 @@ function resetView() {
 function showError(code: number) {
   status!.textContent =
     code === 401
-      ? "Érvényes szerkesztői munkamenet szükséges; a bejelentkezés még nem érhető el."
+      ? "Érvényes szerkesztői munkamenet szükséges; jelentkezz be a szerkesztői felületen."
       : code === 403
         ? "A hozzáférés nem engedélyezett; kötelező jelszócsere is szükséges lehet."
         : code === 503

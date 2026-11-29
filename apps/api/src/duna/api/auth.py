@@ -38,6 +38,7 @@ class EditorIdentity:
 
 class EditorCsrfToken(BaseModel):
     csrf_token: str
+    password_change_required: bool = False
 
 
 class PasswordChangeRequest(BaseModel):
@@ -164,7 +165,7 @@ def _csrf_token(session_token: str) -> str:
 @router.get("/csrf")
 async def editor_csrf_token(
     response: Response,
-    _identity: Annotated[EditorIdentity, Depends(get_authenticated_editor)],
+    identity: Annotated[EditorIdentity, Depends(get_authenticated_editor)],
     token: Annotated[str | None, Cookie(alias=_SESSION_COOKIE)] = None,
 ) -> EditorCsrfToken:
     """Issue a session-bound token without exposing the session cookie."""
@@ -172,7 +173,10 @@ async def editor_csrf_token(
         raise HTTPException(status_code=401, detail="Invalid editor session")
     response.headers["Cache-Control"] = "no-store"
     response.headers["Vary"] = "Cookie"
-    return EditorCsrfToken(csrf_token=_csrf_token(token))
+    return EditorCsrfToken(
+        csrf_token=_csrf_token(token),
+        password_change_required=identity.password_change_required,
+    )
 
 
 async def require_authenticated_csrf(
