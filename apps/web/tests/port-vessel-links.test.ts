@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  builtCatalogVesselLink,
   builtPortVesselLink,
   fetchBuiltVesselPaths,
 } from "../src/lib/port-vessel-links";
@@ -35,6 +36,52 @@ it("links only the matching built vessel, area, slug and name language", async (
   ]) {
     expect(builtPortVesselLink({ ...vessel, ...change }, paths)).toBeNull();
   }
+});
+
+it("links catalogue records only when the selected name language was built", async () => {
+  vi.stubGlobal(
+    "fetch",
+    async () =>
+      new Response(
+        JSON.stringify([
+          { id: 7, slug: "ship", area: "duna", lang: "en" },
+          { id: 7, slug: "ship", area: "duna", lang: "hu" },
+        ]),
+      ),
+  );
+  const paths = await fetchBuiltVesselPaths();
+  const vessel = {
+    id: 7,
+    slug: "ship",
+    operating_area: "duna",
+    available_languages: ["en", "hu"] as const,
+  };
+  expect(builtCatalogVesselLink(vessel, "duna", "de", paths)).toBe(
+    "/en/hajos/ship/",
+  );
+  expect(builtCatalogVesselLink(vessel, "duna", "hu", paths)).toBe(
+    "/hu/hajos/ship/",
+  );
+  for (const change of [
+    { id: 8 },
+    { slug: "new-slug" },
+    { operating_area: "balaton" },
+    { available_languages: ["de"] as const },
+    { available_languages: [] },
+  ]) {
+    expect(
+      builtCatalogVesselLink({ ...vessel, ...change }, "duna", "de", paths),
+    ).toBeNull();
+  }
+  expect(builtCatalogVesselLink(vessel, "balaton", "en", paths)).toBeNull();
+  expect(
+    builtCatalogVesselLink(
+      { ...vessel, available_languages: ["de", "en"] },
+      "duna",
+      "de",
+      paths,
+    ),
+  ).toBeNull();
 });
 
 it("rejects malformed or duplicate manifests instead of trusting links", async () => {

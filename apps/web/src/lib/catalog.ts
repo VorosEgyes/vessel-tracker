@@ -57,13 +57,18 @@ export function vesselPathForLanguages(
   slug: string,
   availableLanguages: readonly Language[],
 ): string {
-  const preference: Language[] = [lang, "en", "hu", "de"];
-  const pathLanguage = preference.find((language) =>
-    availableLanguages.includes(language),
-  );
+  const pathLanguage = vesselLanguageForLanguages(lang, availableLanguages);
   if (!pathLanguage)
     throw new Error(`Vessel ${slug} has no available name language`);
   return vesselPath(pathLanguage, slug);
+}
+
+export function vesselLanguageForLanguages(
+  lang: Language,
+  availableLanguages: readonly Language[],
+): Language | undefined {
+  const preference: Language[] = [lang, "en", "hu", "de"];
+  return preference.find((language) => availableLanguages.includes(language));
 }
 
 type CatalogQuery =
@@ -155,6 +160,8 @@ export const messages = {
     empty: "Nincs találat. Próbálj más keresést vagy válts vízterületet.",
     error:
       "A katalógus most nem érhető el. Ellenőrizd a kapcsolatot és próbáld újra.",
+    vesselLinksError: "A hajóadatlap-linkek nem ellenőrizhetők. Próbáld újra.",
+    vesselNotBuilt: "Az adatlap a jelenlegi buildben nem érhető el.",
     loading: "A katalógus betöltése…",
     missing: "Nincs adat",
     nojs: "A szűréshez és lapozáshoz JavaScript szükséges.",
@@ -222,6 +229,8 @@ export const messages = {
     page: "Page",
     empty: "No results. Try another search or switch waterways.",
     error: "The catalogue is unavailable. Check your connection and try again.",
+    vesselLinksError: "Vessel detail links cannot be verified. Try again.",
+    vesselNotBuilt: "The detail page is unavailable in the current build.",
     loading: "Loading catalogue…",
     missing: "No data",
     nojs: "JavaScript is required for filtering and pagination.",
@@ -290,6 +299,9 @@ export const messages = {
     empty: "Keine Treffer. Ändern Sie die Suche oder das Gewässer.",
     error:
       "Der Katalog ist nicht erreichbar. Bitte prüfen Sie die Verbindung und versuchen Sie es erneut.",
+    vesselLinksError:
+      "Die Schiffsdetail-Links können nicht überprüft werden. Bitte versuchen Sie es erneut.",
+    vesselNotBuilt: "Die Detailseite ist im aktuellen Build nicht verfügbar.",
     loading: "Katalog wird geladen…",
     missing: "Keine Daten",
     nojs: "Für Filter und Seitenwechsel ist JavaScript erforderlich.",

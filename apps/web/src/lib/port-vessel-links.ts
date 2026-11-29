@@ -1,4 +1,10 @@
-import { languages, vesselPath } from "./catalog";
+import {
+  languages,
+  vesselLanguageForLanguages,
+  vesselPath,
+  type Area,
+  type Language,
+} from "./catalog";
 
 type PortVessel = {
   id: number;
@@ -49,4 +55,25 @@ export function builtPortVesselLink(vessel: PortVessel, paths: Set<string>) {
   )
     return null;
   return { href: vesselPath(language, vessel.slug), language };
+}
+
+export function builtCatalogVesselLink(
+  vessel: {
+    id: number;
+    slug: string;
+    operating_area: string;
+    available_languages: readonly Language[];
+  },
+  area: Area,
+  lang: Language,
+  paths: Set<string>,
+): string | null {
+  const language = vesselLanguageForLanguages(lang, vessel.available_languages);
+  if (
+    !language ||
+    vessel.operating_area !== area ||
+    !paths.has(key(vessel.id, vessel.slug, vessel.operating_area, language))
+  )
+    return null;
+  return vesselPath(language, vessel.slug);
 }

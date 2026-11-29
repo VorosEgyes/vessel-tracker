@@ -9,7 +9,6 @@ import {
   renderVesselOperator,
   renderVesselName,
   translatedValue,
-  vesselPathForLanguages,
   type Area,
   type Catalog,
   type Language,
@@ -19,6 +18,10 @@ import {
   vesselPathWithCatalog,
 } from "../lib/catalog-navigation";
 import { searchMessages } from "../lib/search";
+import {
+  builtCatalogVesselLink,
+  fetchBuiltVesselPaths,
+} from "../lib/port-vessel-links";
 
 const root = document.querySelector<HTMLElement>("#catalog");
 const form = document.querySelector<HTMLFormElement>("#filters");
@@ -50,7 +53,7 @@ const t = messages[lang];
 const apiBase = root.dataset.apiBase || window.location.origin;
 let requestId = 0;
 
-function render(catalog: Catalog) {
+function render(catalog: Catalog, paths: Set<string> | null) {
   results!.replaceChildren();
   for (const vessel of catalog.data) {
     const row = document.createElement("tr");
@@ -67,24 +70,21 @@ function render(catalog: Catalog) {
       const cell = document.createElement("td");
       if (index === 0) {
         cell.className = "vessel-name";
-        if (vessel.available_languages.length) {
-          renderVesselName(
-            cell,
-            vessel,
-            lang,
-            vesselPathWithCatalog(
-              vesselPathForLanguages(
-                lang,
-                vessel.slug,
-                vessel.available_languages,
-              ),
-              area,
-              window.location.search,
-            ),
-          );
-        } else {
-          renderVesselName(cell, vessel, lang, null);
+        const path = paths
+          ? builtCatalogVesselLink(vessel, area, lang, paths)
+          : null;
+        renderVesselName(
+          cell,
+          vessel,
+          lang,
+          path
+            ? vesselPathWithCatalog(path, area, window.location.search)
+            : null,
+        );
+        if (!vessel.available_languages.length) {
           cell.append(` · ${searchMessages[lang].unavailable}`);
+        } else if (paths && !path) {
+          cell.append(` · ${t.vesselNotBuilt}`);
         }
       } else if (index === 1) {
         renderVesselType(cell, vessel, lang);
@@ -174,15 +174,26 @@ async function load() {
       }
     }
     parseQuery(params, area, lang);
-    const data = await fetchCatalog(
-      apiBase,
-      area,
-      lang,
-      new URLSearchParams(window.location.search),
-    );
+    const [data, paths] = await Promise.all([
+      fetchCatalog(
+        apiBase,
+        area,
+        lang,
+        new URLSearchParams(window.location.search),
+      ),
+      fetchBuiltVesselPaths().catch((error: unknown) => {
+        console.error("Vessel path manifest unavailable", error);
+        return null;
+      }),
+    ]);
     if (current !== requestId) return;
-    render(data);
-    feedback!.hidden = true;
+    render(data, paths);
+    if (paths === null) {
+      feedback!.textContent = t.vesselLinksError;
+      retry!.hidden = false;
+    } else {
+      feedback!.hidden = true;
+    }
   } catch (error) {
     if (current !== requestId) return;
     console.error("Catalogue request failed", error);
