@@ -55,3 +55,50 @@ def test_existing_path_still_runs_when_another_is_missing(tmp_path: Path) -> Non
 
     assert result.returncode == 1
     assert "test_failure" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("node", "flags"),
+    [
+        ("test_selected", []),
+        ("test_selected", ["-k", "selected"]),
+        ("TestGroup::test_case", []),
+        ("test_value[1]", []),
+    ],
+)
+def test_existing_node_id_runs_only_selected_test(
+    tmp_path: Path, node: str, flags: list[str]
+) -> None:
+    test_file = tmp_path / "test_nodes.py"
+    test_file.write_text(
+        "import pytest\n"
+        "def test_selected():\n    pass\n"
+        "def test_other():\n    assert False\n"
+        "class TestGroup:\n    def test_case(self):\n        pass\n"
+        "@pytest.mark.parametrize('value', [1, 2])\n"
+        "def test_value(value):\n    assert value == 1\n",
+        encoding="utf-8",
+    )
+
+    result = _run(f"{test_file}::{node}", *flags)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "1 passed" in result.stdout
+
+
+def test_unknown_node_in_existing_file_is_an_error(tmp_path: Path) -> None:
+    test_file = tmp_path / "test_nodes.py"
+    test_file.write_text("def test_selected():\n    pass\n", encoding="utf-8")
+
+    result = _run(f"{test_file}::test_unknown")
+
+    assert result.returncode == 4
+    assert "not found" in result.stderr
+
+
+def test_missing_file_node_id_does_not_run_default_tests(tmp_path: Path) -> None:
+    result = _run(f"{tmp_path / 'missing.py'}::test_selected", "-k", EXISTING_TEST)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "nincs futtathato tesztutvonal" in result.stdout
+    assert "test session starts" not in result.stdout

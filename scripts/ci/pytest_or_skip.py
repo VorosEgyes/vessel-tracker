@@ -49,7 +49,8 @@ def _split_args(args: list[str]) -> tuple[list[str], list[str], bool]:
     """A flag-ek es az utvonalak szetvalasztasa.
 
     Visszaadja a flageket, a letezo utvonalakat es azt, hogy volt-e
-    utvonalargumentum. A hianyzo utvonalak nem kerulnek a listaba.
+    utvonalargumentum. A pytest node ID-k fajlreszet ellenorzi, de a teljes
+    azonositot tovabbitja; a hianyzo utvonalak nem kerulnek a listaba.
     """
     flags: list[str] = []
     paths: list[str] = []
@@ -71,7 +72,7 @@ def _split_args(args: list[str]) -> tuple[list[str], list[str], bool]:
             continue
         # egy utvonal
         had_path_arg = True
-        if pathlib.Path(arg).exists():
+        if pathlib.Path(arg.partition("::")[0]).exists():
             paths.append(arg)
         else:
             print(f"a pytest utvonal nem letezik, kihagyva: {arg}")
