@@ -1426,6 +1426,64 @@ def test_a_nem_letezo_hajo_404(client: TestClient):
     assert resp.status_code == 404
 
 
+@pytest.mark.parametrize(
+    "resource", ["aliases", "ownership", "certificates", "identifiers", "data-origin"]
+)
+def test_a_nem_letezo_hajo_aleroforrasai_404(client: TestClient, resource: str):
+    resp = client.get(f"/api/v1/vessels/99999999/{resource}")
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "a hajo nem talalhato"}
+
+
+@pytest.fixture(scope="module")
+def empty_vessel():
+    import asyncio
+    from uuid import uuid4
+
+    async def _seed() -> int:
+        engine = create_async_engine(os.environ["DATABASE_URL"])
+        try:
+            async with engine.begin() as conn:
+                result = await conn.execute(
+                    text(
+                        "INSERT INTO vessel "
+                        "(slug, sort_name, vessel_type_code, operating_area, "
+                        "flag_country_code, status, verification_level) "
+                        "VALUES (:slug, 'TEST URES HAJO', "
+                        "(SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1), "
+                        "'duna', (SELECT code FROM country LIMIT 1), 'active', 'name_only') "
+                        "RETURNING id"
+                    ),
+                    {"slug": f"test-ures-hajo-{uuid4().hex}"},
+                )
+                return result.scalar_one()
+        finally:
+            await engine.dispose()
+
+    async def _cleanup(vessel_id: int) -> None:
+        engine = create_async_engine(os.environ["DATABASE_URL"])
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text("DELETE FROM vessel WHERE id = :id"), {"id": vessel_id})
+        finally:
+            await engine.dispose()
+
+    vessel_id = asyncio.run(_seed())
+    try:
+        yield vessel_id
+    finally:
+        asyncio.run(_cleanup(vessel_id))
+
+
+@pytest.mark.parametrize(
+    "resource", ["aliases", "ownership", "certificates", "identifiers", "data-origin"]
+)
+def test_ures_hajo_aleroforrasai_sikeresek(client: TestClient, empty_vessel: int, resource: str):
+    resp = client.get(f"/api/v1/vessels/{empty_vessel}/{resource}")
+    assert resp.status_code == 200
+    assert resp.json()["data"] == []
+
+
 def test_a_kereso_azonosito_egyezes(client: TestClient, seeded_vessel: int):
     """**A pontos azonosító-egyezés** (a F-SRCH-02) -> **a
     `vessel_identifier`-ben** (az ENI) -> **a `meta.total` a PONTOS

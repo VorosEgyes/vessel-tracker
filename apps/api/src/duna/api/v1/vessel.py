@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.db.session import get_session
@@ -168,7 +169,24 @@ async def get_vessel_endpoint(
     return detail
 
 
-@router.get("/{id}/aliases", response_model=Page[VesselAlias])
+class VesselNotFound(BaseModel):
+    detail: str
+
+
+async def _require_vessel(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    vessel_id: int = Path(alias="id"),
+) -> None:
+    if not await vessel_service.exists(session, vessel_id):
+        raise HTTPException(status_code=404, detail="a hajo nem talalhato")
+
+
+@router.get(
+    "/{id}/aliases",
+    response_model=Page[VesselAlias],
+    dependencies=[Depends(_require_vessel)],
+    responses={404: {"model": VesselNotFound, "description": "A hajó nem található"}},
+)
 async def get_vessel_aliases(
     session: Annotated[AsyncSession, Depends(get_session)],
     vessel_id: int = Path(alias="id"),
@@ -185,7 +203,12 @@ async def get_vessel_aliases(
     )
 
 
-@router.get("/{id}/ownership", response_model=Page[OwnershipPeriod])
+@router.get(
+    "/{id}/ownership",
+    response_model=Page[OwnershipPeriod],
+    dependencies=[Depends(_require_vessel)],
+    responses={404: {"model": VesselNotFound, "description": "A hajó nem található"}},
+)
 async def get_vessel_ownership(
     session: Annotated[AsyncSession, Depends(get_session)],
     lang: Annotated[str, Query(description="a nyelv kódja")] = "hu",
@@ -201,7 +224,12 @@ async def get_vessel_ownership(
     )
 
 
-@router.get("/{id}/certificates", response_model=Page[VesselCertDetail])
+@router.get(
+    "/{id}/certificates",
+    response_model=Page[VesselCertDetail],
+    dependencies=[Depends(_require_vessel)],
+    responses={404: {"model": VesselNotFound, "description": "A hajó nem található"}},
+)
 async def get_vessel_certificates(
     session: Annotated[AsyncSession, Depends(get_session)],
     vessel_id: int = Path(alias="id"),
@@ -218,7 +246,12 @@ async def get_vessel_certificates(
     )
 
 
-@router.get("/{id}/identifiers", response_model=Page[VesselIdentifierDetail])
+@router.get(
+    "/{id}/identifiers",
+    response_model=Page[VesselIdentifierDetail],
+    dependencies=[Depends(_require_vessel)],
+    responses={404: {"model": VesselNotFound, "description": "A hajó nem található"}},
+)
 async def get_vessel_identifiers(
     session: Annotated[AsyncSession, Depends(get_session)],
     vessel_id: int = Path(alias="id"),
@@ -235,7 +268,12 @@ async def get_vessel_identifiers(
     )
 
 
-@router.get("/{id}/data-origin", response_model=Page[FieldOrigin])
+@router.get(
+    "/{id}/data-origin",
+    response_model=Page[FieldOrigin],
+    dependencies=[Depends(_require_vessel)],
+    responses={404: {"model": VesselNotFound, "description": "A hajó nem található"}},
+)
 async def get_vessel_data_origin(
     session: Annotated[AsyncSession, Depends(get_session)],
     vessel_id: int = Path(alias="id"),

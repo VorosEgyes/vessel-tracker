@@ -51,6 +51,10 @@ from duna.schemas.vessel import VesselListItem
 MOVING_FRESHNESS_HOURS = 24
 
 
+async def vessel_exists(session: AsyncSession, vessel_id: int) -> bool:
+    return await session.scalar(select(Vessel.id).where(Vessel.id == vessel_id)) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class VesselFilters:
     """A katalóguslista szűrői (a 03 §3.1).

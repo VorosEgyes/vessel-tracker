@@ -372,6 +372,9 @@ A hajóazonosítók és mezőeredetek válaszában a kapcsolt forrás
 | GET | `/api/v1/vessels/{id}/identifiers` | az összes azonosító + eredet | F-DET-02, F-DET-15 |
 | GET | `/api/v1/vessels/{id}/data-origin` | a mezőnkénti eredet | F-DET-15 |
 
+Az öt al-erőforrás nem létező hajónál 404-et ad; létező hajónál az üres
+gyűjtemény sikeres, üres oldal.
+
 Az adatlap `draught_reference` mezője a tárolt `RNW`, `lake_operator`,
 `unknown` vagy `null` értéket adja vissza; a `draught_reference_text` az
 esetleges tárolt szöveg. Hiányzó referencia esetén az API nem következtet

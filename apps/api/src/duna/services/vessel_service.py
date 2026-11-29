@@ -25,7 +25,7 @@ from duna.db.models import Vessel, VesselI18n
 from duna.domain.slug import generate_slug
 from duna.domain.text import normalize_search_text
 from duna.repositories.vessel_detail_repo import get_vessel_detail
-from duna.repositories.vessel_repo import VesselFilters, list_vessels
+from duna.repositories.vessel_repo import VesselFilters, list_vessels, vessel_exists
 from duna.repositories.vessel_sub_repo import (
     list_aliases,
     list_certificates,
@@ -66,6 +66,10 @@ async def get_detail(
 ) -> Data[VesselDetail] | None:
     """A hajóadatlap (a F-DET-01…16)."""
     return await get_vessel_detail(session, vessel_id, lang)
+
+
+async def exists(session: AsyncSession, vessel_id: int) -> bool:
+    return await vessel_exists(session, vessel_id)
 
 
 async def get_aliases(session: AsyncSession, vessel_id: int) -> list[VesselAlias]:

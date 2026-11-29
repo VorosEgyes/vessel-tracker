@@ -1813,6 +1813,11 @@ export interface components {
              */
             vessel_type_name_language: string | null;
         };
+        /** VesselNotFound */
+        VesselNotFound: {
+            /** Detail */
+            detail: string;
+        };
         /** VesselType */
         VesselType: {
             /** Ais Type Code */
@@ -2805,6 +2810,15 @@ export interface operations {
                     "application/json": components["schemas"]["Page_VesselAlias_"];
                 };
             };
+            /** @description A hajó nem található */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselNotFound"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -2834,6 +2848,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_VesselCertDetail_"];
+                };
+            };
+            /** @description A hajó nem található */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselNotFound"];
                 };
             };
             /** @description Validation Error */
@@ -2867,6 +2890,15 @@ export interface operations {
                     "application/json": components["schemas"]["Page_FieldOrigin_"];
                 };
             };
+            /** @description A hajó nem található */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselNotFound"];
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -2896,6 +2928,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_VesselIdentifierDetail_"];
+                };
+            };
+            /** @description A hajó nem található */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselNotFound"];
                 };
             };
             /** @description Validation Error */
@@ -2930,6 +2971,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_OwnershipPeriod_"];
+                };
+            };
+            /** @description A hajó nem található */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselNotFound"];
                 };
             };
             /** @description Validation Error */
