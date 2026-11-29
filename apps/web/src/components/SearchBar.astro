@@ -1,0 +1,26 @@
+---
+import type { Area, Language } from "../lib/catalog";
+import { searchMessages } from "../lib/search";
+
+interface Props {
+  lang: Language;
+  area: Area;
+}
+
+const { lang, area } = Astro.props;
+const t = searchMessages[lang];
+---
+
+<form class="global-search" role="search" action={`/${lang}/${area}/kereses/`}>
+  <label>
+    <span class="sr-only">{t.label}</span>
+    <input
+      type="search"
+      name="q"
+      minlength="2"
+      required
+      placeholder={t.label}
+    />
+  </label>
+  <button type="submit">{t.button}</button>
+</form>

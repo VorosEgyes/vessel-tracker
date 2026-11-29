@@ -1,0 +1,123 @@
+---
+import { messages, type Language } from "../../../lib/catalog";
+import { listPortsForBuild, portPath } from "../../../lib/ports";
+import { formatVesselNumber } from "../../../lib/vessel";
+import {
+  fetchLockDetail,
+  lockMessages,
+  lockPath,
+  lockStaticPaths,
+} from "../../../lib/locks";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SearchBar from "../../../components/SearchBar.astro";
+
+export async function getStaticPaths() {
+  const apiUrl = import.meta.env.API_BASE_URL;
+  if (!apiUrl) throw new Error("API_BASE_URL is required to build lock pages");
+  return lockStaticPaths(apiUrl);
+}
+
+const lang = Astro.params.lang as Language;
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl) throw new Error("API_BASE_URL is required to build lock pages");
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const lock = await fetchLockDetail(apiUrl, Astro.props.lockId, lang);
+const availableLanguages = Astro.props.availableLanguages as Language[];
+if (
+  lock.id !== Astro.props.lockId ||
+  Astro.params.code !== `z-${lock.id}` ||
+  lock.code !== Astro.props.lockCode ||
+  lock.port_id !== Astro.props.portId ||
+  lock.name_language !== lang ||
+  lock.name_fallback ||
+  lock.available_languages.join(",") !== availableLanguages.join(",")
+)
+  throw new Error(`Inconsistent lock data for ${Astro.props.lockId}`);
+
+const portSnapshot = (await listPortsForBuild(apiUrl)).find(
+  ({ port }) => port.id === lock.port_id,
+);
+const port = portSnapshot?.port;
+const t = messages[lang];
+const labels = lockMessages[lang];
+const canonical = new URL(lockPath(lang, lock.id), site).href;
+const alternates = availableLanguages.map((language) => ({
+  language,
+  url: new URL(lockPath(language, lock.id), site).href,
+}));
+const number = (value: string | number | null, unit = "") =>
+  value == null ? t.missing : `${formatVesselNumber(value, lang)}${unit}`;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{lock.name} · VESSEL TRACKER</title>
+    <link rel="canonical" href={canonical} />
+    {
+      alternates.map(({ language, url }) => (
+        <link rel="alternate" hreflang={language} href={url} />
+      ))
+    }
+    <link rel="alternate" hreflang="x-default" href={alternates[0]!.url} />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      {portSnapshot && <SearchBar {lang} area={portSnapshot.area} />}
+      <nav class="languages" aria-label={t.languages}>
+        {
+          availableLanguages.map((language) => (
+            <a
+              href={lockPath(language, lock.id)}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <a class="back-link" href={`/${lang}/zsilipek/`}>{labels.back}</a>
+        <p class="eyebrow">{labels.title}</p>
+        <h1>{lock.name}</h1>
+        <p>{labels.notice}</p>
+      </section>
+      <section class="detail-grid">
+        <div class="detail-panel">
+          <dl>
+            <dt>{labels.port}</dt>
+            <dd>
+              {
+                port?.available_languages.includes(lang) ? (
+                  <a href={portPath(lang, port.id)}>{port.code}</a>
+                ) : (
+                  (port?.code ?? t.missing)
+                )
+              }
+            </dd>
+            <dt>{labels.chambers}</dt><dd>{number(lock.chamber_count)}</dd>
+            <dt>{labels.length}</dt><dd>
+              {number(lock.chamber_length_m, " m")}
+            </dd>
+            <dt>{labels.width}</dt><dd>{number(lock.chamber_width_m, " m")}</dd>
+            <dt>{labels.draught}</dt><dd>{number(lock.max_draft_m, " m")}</dd>
+            <dt>{labels.transit}</dt><dd>
+              {number(lock.avg_transit_min, " min")}
+            </dd>
+          </dl>
+        </div>
+      </section>
+    </main>
+    <LanguagePreference />
+  </body>
+</html>

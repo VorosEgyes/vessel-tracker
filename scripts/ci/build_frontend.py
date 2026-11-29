@@ -47,19 +47,60 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 WEB_DIR = REPO_ROOT / "apps" / "web"
 
 
+def _run_command(command: list[str], env: dict[str, str], timeout: int | None = None) -> None:
+    process = subprocess.Popen(command, cwd=REPO_ROOT, env=env, start_new_session=True)
+    try:
+        result = process.wait(timeout=timeout)
+    except BaseException:
+        # Keep the group leader unreaped until cleanup to prevent PID reuse.
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            print("Warning: no signalable processes remain in the command group", file=sys.stderr)
+        else:
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                try:
+                    os.killpg(process.pid, 0)
+                except ProcessLookupError:
+                    break
+                except PermissionError:
+                    print(
+                        "Warning: no signalable processes remain in the command group",
+                        file=sys.stderr,
+                    )
+                    break
+                time.sleep(0.05)
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                except PermissionError:
+                    print(
+                        "Warning: no signalable processes remain in the command group",
+                        file=sys.stderr,
+                    )
+        process.wait()
+        raise
+    if result:
+        raise subprocess.CalledProcessError(result, command)
+
+
 def _start_pgserver() -> str:
     """Egy ideiglenes PostgreSQL a `pgserver`-rel -> **a
     `DATABASE_URL`**.
 
-    **A `pgdata` egy temp dirben** -> **a `cleanup_mode="stop"`
-    leallitja a szervert a kilepeskor.**
+    **A `pgdata` egy temp dirben** -> a pgserver kilepeskor torli.
     """
     import tempfile
 
     import pgserver
 
     pgdata = pathlib.Path(tempfile.mkdtemp(prefix="vt-web-pgdata-"))
-    server = pgserver.get_server(str(pgdata), cleanup_mode="stop")
+    server = pgserver.get_server(str(pgdata), cleanup_mode="delete")
     url = server.get_uri()
     if url.startswith("postgresql://"):
         url = "postgresql+asyncpg://" + url[len("postgresql://") :]
@@ -118,16 +159,10 @@ def main() -> int:
     """A frontend buildje a valódi API-val."""
     pnpm = shutil.which("pnpm")
     if not pnpm:
-        print("a pnpm nem talalhato -> a frontend build kihagyva")
-        return 0
+        raise RuntimeError("a pnpm nem talalhato: a frontend build nem futtathato")
 
     if not os.environ.get("DATABASE_URL"):
-        try:
-            url = _start_pgserver()
-        except Exception as exc:  # pragma: no cover
-            print(f"a pgserver nem indithato ({exc}) -> a frontend build kihagyva")
-            return 0
-        os.environ["DATABASE_URL"] = url
+        os.environ["DATABASE_URL"] = _start_pgserver()
         print("a ideiglenes PostgreSQL elindult")
 
     _run_migrations()

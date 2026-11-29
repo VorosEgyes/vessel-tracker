@@ -8,7 +8,7 @@
 -- **A terv módosításakor a `just ddl-generate` futtatása kötelező**,
 -- különben a `git diff --exit-code` elbukik a CI-ban.
 
--- a táblák: 71 | az indexek: 64
+-- a táblák: 73 | az indexek: 66
 
 CREATE TABLE language (
     code        char(2) PRIMARY KEY,          -- 'hu', 'de', 'en'
@@ -69,6 +69,8 @@ CREATE TABLE app_user (
     role          text NOT NULL DEFAULT 'editor'
                   CHECK (role IN ('editor','admin')),
     password_hash text,               -- Argon2id; a 'local' providerhez
+    password_change_required boolean NOT NULL DEFAULT false,
+    auth_revision bigint NOT NULL DEFAULT 0 CHECK (auth_revision >= 0),
     session_token_hash text UNIQUE,   -- a session cookie SHA-256-ja
     session_expires_at timestamptz,
     status        text NOT NULL DEFAULT 'active'
@@ -84,6 +86,26 @@ CREATE TABLE app_user (
     -- hiba a belepiteskor nem derul ki.
     CHECK (auth_provider <> 'local' OR password_hash IS NOT NULL)
 );
+;
+CREATE TABLE login_attempt_limit (
+    scope text NOT NULL CHECK (scope IN ('ip', 'account')),
+    key_hash text NOT NULL CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+    attempts integer NOT NULL CHECK (attempts > 0),
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (scope, key_hash)
+);
+CREATE INDEX login_attempt_limit_expiry_idx ON login_attempt_limit (expires_at);
+REVOKE ALL ON login_attempt_limit FROM PUBLIC;
+;
+CREATE TABLE feedback_attempt_limit (
+    key_hash text PRIMARY KEY CHECK (key_hash ~ '^[0-9a-f]{64}$'),
+    attempts timestamptz[] NOT NULL
+        CHECK (cardinality(attempts) BETWEEN 1 AND 5
+               AND array_position(attempts, NULL) IS NULL),
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX feedback_attempt_limit_expiry_idx ON feedback_attempt_limit (expires_at);
+REVOKE ALL ON feedback_attempt_limit FROM PUBLIC;
 ;
 CREATE TABLE country (
     code       char(2) PRIMARY KEY,          -- ISO 3166-1 alpha-2
@@ -420,7 +442,7 @@ CREATE TABLE vessel (
     vessel_type_code        text NOT NULL REFERENCES vessel_type(code),
     operating_area          text NOT NULL DEFAULT 'duna'
                             CHECK (operating_area IN ('duna','balaton')),
-    flag_country_code       char(2) NOT NULL REFERENCES country(code),
+    flag_country_code       char(2) REFERENCES country(code), -- NULL = nem ismert
     operator_id             bigint REFERENCES operator(id),
     home_port_id            bigint REFERENCES port(id),
     -- A CELALLOMAS (a bori reviewer B-C-3 findingje — a blackboard
@@ -469,6 +491,10 @@ CREATE TABLE vessel (
                                'unverified')),
     is_passenger_certified  boolean NOT NULL DEFAULT false,
     passenger_capacity      integer,
+    has_enclosed_deck       boolean, -- NULL = nem ismert
+    has_toilet              boolean, -- NULL = nem ismert
+    has_restaurant          boolean, -- NULL = nem ismert
+    has_reported_accessibility boolean, -- forrás által jelzett; NULL = nem ismert
     source_id               bigint REFERENCES data_source(id),
     valid_from              date,
     valid_to                date,
@@ -1257,11 +1283,8 @@ CREATE TABLE feature_flag (
 CREATE TABLE feedback (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id    bigint REFERENCES app_user(id) ON DELETE SET NULL,
-    -- **A hivatkozott hajo** (a 06-os terv Q1): a F-DET-11 a
-    -- felhasznalo egy KONKRET hajo hibajara vonatkozik — a
-    -- visszajelzesnek meg kell neveznie, melyik hajorol van szo.
-    -- A publikus API a `slug` alapjan tolti be (a slug a
-    -- megfelelo hajot adja meg).
+    -- Konkrét hajóhoz kötött és még nem azonosított hajóról szóló
+    -- észrevétel is tárolható; az utóbbinál a vessel_id NULL.
     vessel_id  bigint REFERENCES vessel(id) ON DELETE SET NULL,
     -- A `subject` a VISSZAJELZES targya (a `category` a tipusa) —
     -- a ketto kulonboztes a 06-os terv Q2-je szerint.
@@ -1363,6 +1386,40 @@ $$;
 CREATE TRIGGER trg_app_user_guard_role
     BEFORE UPDATE OF role ON app_user
     FOR EACH ROW EXECUTE FUNCTION guard_role_change();
+;
+CREATE FUNCTION revoke_disabled_user_session() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.status = 'disabled' THEN
+        NEW.session_token_hash := NULL;
+        NEW.session_expires_at := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER app_user_revoke_disabled_session
+    BEFORE INSERT OR UPDATE ON app_user
+    FOR EACH ROW EXECUTE FUNCTION revoke_disabled_user_session();
+
+CREATE FUNCTION update_auth_revision() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    IF ROW(NEW.email, NEW.auth_provider, NEW.auth_subject, NEW.password_hash,
+           NEW.status, NEW.role, NEW.password_change_required)
+       IS DISTINCT FROM
+       ROW(OLD.email, OLD.auth_provider, OLD.auth_subject, OLD.password_hash,
+           OLD.status, OLD.role, OLD.password_change_required) THEN
+        NEW.auth_revision := OLD.auth_revision + 1;
+    ELSE
+        NEW.auth_revision := OLD.auth_revision;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER zzz_app_user_auth_revision
+    BEFORE UPDATE ON app_user FOR EACH ROW EXECUTE FUNCTION update_auth_revision();
 ;
 -- A vessel_i18n -> vessel.sort_name szinkron (a hajonev nem fordul,
 -- ezért a 'hu' nyelv hivatalos neve az rendezesi kulcs)
@@ -1768,6 +1825,170 @@ BEGIN
 END;
 $$;
 
+-- A sessionellenőrzés külön, írásjog nélküli szerepe (0005 migráció).
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_session_reader') THEN
+        CREATE ROLE vt_session_reader NOLOGIN NOINHERIT;
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_session_reader;
+GRANT SELECT (id, role, locale, status, session_token_hash, session_expires_at,
+              password_change_required)
+    ON app_user TO vt_session_reader;
+
+-- A bejelentkezési limitálás a sessionolvasótól külön szerepet használ.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_login_limiter') THEN
+        CREATE ROLE vt_login_limiter NOLOGIN NOINHERIT;
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_login_limiter;
+GRANT SELECT, INSERT, UPDATE, DELETE ON login_attempt_limit TO vt_login_limiter;
+
+-- A feedback-korlátozás külön, csak a saját tábláját kezelő szerepe.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_feedback_limiter') THEN
+        CREATE ROLE vt_feedback_limiter NOLOGIN NOINHERIT;
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_feedback_limiter;
+GRANT SELECT, INSERT, UPDATE, DELETE ON feedback_attempt_limit TO vt_feedback_limiter;
+
+-- A szerkesztői feedbackolvasás nem használja a széles editor-szerepet.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_feedback_reader') THEN
+        CREATE ROLE vt_feedback_reader NOLOGIN NOINHERIT;
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_feedback_reader;
+GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handled_at)
+    ON feedback TO vt_feedback_reader;
+
+-- A mar ellenorzott credentialre korlatozott sessionkiadas kulon szerepe.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_login_session') THEN
+        CREATE ROLE vt_login_session NOLOGIN NOINHERIT;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_roles r
+        WHERE r.rolname = 'vt_login_session'
+          AND (r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+               OR r.rolreplication OR r.rolbypassrls OR r.rolinherit
+               OR EXISTS (
+                   SELECT 1 FROM pg_auth_members m
+                   WHERE m.member = r.oid OR m.roleid = r.oid
+               ))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a
+        WHERE n.nspname = 'public'
+          AND a.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'vt_login_session')
+          AND a.privilege_type = 'USAGE'
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND has_schema_privilege('vt_login_session', n.oid, 'CREATE')
+    ) OR EXISTS (
+        SELECT 1 FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
+        WHERE a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = 'vt_login_session'))
+          AND (d.defaclobjtype IN ('r', 'S')
+               OR (d.defaclobjtype = 'n' AND a.privilege_type = 'CREATE'))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND (
+            (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+              has_table_privilege(
+                'vt_login_session', c.oid,
+                'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
+              )
+              OR has_any_column_privilege(
+                'vt_login_session', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'
+              )
+            ))
+            OR (c.relkind = 'S' AND has_sequence_privilege(
+              'vt_login_session', c.oid, 'USAGE, SELECT, UPDATE'
+            ))
+          )
+    ) THEN
+        RAISE EXCEPTION 'vt_login_session must be a restricted, unprivileged NOLOGIN role';
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_login_session;
+GRANT SELECT (id, email, auth_provider, status, role, password_hash, auth_revision),
+      UPDATE (session_token_hash, session_expires_at, last_login_at)
+    ON app_user TO vt_login_session;
+GRANT INSERT (actor_id, action, entity_type, entity_id, after)
+    ON audit_log TO vt_login_session;
+
+-- A jelszocsere a sessionkiadastol fuggetlen szerepet igenyel.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_password_change') THEN
+        CREATE ROLE vt_password_change NOLOGIN NOINHERIT;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_roles r
+        WHERE r.rolname = 'vt_password_change'
+          AND (r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+               OR r.rolreplication OR r.rolbypassrls OR r.rolinherit
+               OR EXISTS (
+                   SELECT 1 FROM pg_auth_members m
+                   WHERE m.member = r.oid OR m.roleid = r.oid
+               ))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a
+        WHERE n.nspname = 'public'
+          AND a.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'vt_password_change')
+          AND a.privilege_type = 'USAGE'
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND has_schema_privilege('vt_password_change', n.oid, 'CREATE')
+    ) OR EXISTS (
+        SELECT 1 FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
+        WHERE a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = 'vt_password_change'))
+          AND (d.defaclobjtype IN ('r', 'S')
+               OR (d.defaclobjtype = 'n' AND a.privilege_type = 'CREATE'))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND (
+            (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+              has_table_privilege(
+                'vt_password_change', c.oid,
+                'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
+              )
+              OR has_any_column_privilege(
+                'vt_password_change', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'
+              )
+            ))
+            OR (c.relkind = 'S' AND has_sequence_privilege(
+              'vt_password_change', c.oid, 'USAGE, SELECT, UPDATE'
+            ))
+          )
+    ) THEN
+        RAISE EXCEPTION 'vt_password_change must be a restricted, unprivileged NOLOGIN role';
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_password_change;
+GRANT SELECT (id, auth_provider, status, role, password_hash, auth_revision,
+              session_token_hash, session_expires_at),
+      UPDATE (password_hash, password_change_required, session_token_hash, session_expires_at)
+    ON app_user TO vt_password_change;
+GRANT INSERT (actor_id, action, entity_type, entity_id, after)
+    ON audit_log TO vt_password_change;
+
 -- a publikus API csak az olvasást és a anonim írást látja
 -- **Először mindent visszavonunk** — a `GRANT ... ON ALL TABLES`
 -- öröklődne a későbbi migrációkból (a klasszikus hiba).
@@ -1811,6 +2032,7 @@ GRANT SELECT ON vessel, vessel_i18n, vessel_alias, vessel_identifier,
 -- validátor füsttesztje fogta meg (a prof C-4 findingje).
 GRANT USAGE ON SCHEMA public TO admin_api;
 GRANT USAGE ON SCHEMA public TO public_api;
+GRANT USAGE ON SCHEMA public TO anon;
 --
 -- A `06` §2.1a szerint: a `session_token_hash` és a `session_expires_at`
 -- olvasható, a `password_hash` **nem**.
@@ -1910,6 +2132,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO editor;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
     GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO admin;
+
+-- A loginlimiter nem része a széles táblajogosultságoknak.
+REVOKE ALL ON login_attempt_limit FROM
+    PUBLIC, anon, public_api, admin_api, app_user_role, editor, admin, etl, api_client;
+REVOKE ALL ON feedback_attempt_limit FROM
+    PUBLIC, anon, public_api, admin_api, app_user_role, editor, admin, etl, api_client;
 ;
 -- A WAL-archivum a PITR alapja (a postgresql.conf-ban, nem a DB-ben)
 -- archive_mode = on
@@ -2342,3 +2570,313 @@ VALUES
     ('SOLAS_89', 'hu', 'tanker (további információ nélkül)', NULL),
     ('SOLAS_90', 'hu', 'egyéb hajó', NULL),
     ('SOLAS_99', 'hu', 'egyéb hajó (további információ nélkül)', NULL);
+;
+BEGIN;
+DO $check$
+DECLARE r text;
+BEGIN
+    IF NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
+        RAISE EXCEPTION 'feedback review migration requires a superuser';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'vt_feedback_private') THEN
+        RAISE EXCEPTION 'vt_feedback_private schema already exists';
+    END IF;
+    FOREACH r IN ARRAY ARRAY['vt_feedback_review_owner', 'vt_feedback_review_caller']
+    LOOP
+        IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = r) THEN
+            EXECUTE pg_catalog.format('CREATE ROLE %I NOLOGIN NOINHERIT', r);
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM pg_catalog.pg_roles p
+            WHERE p.rolname = r AND (
+                p.rolcanlogin OR p.rolsuper OR p.rolcreatedb OR p.rolcreaterole
+                OR p.rolreplication OR p.rolbypassrls OR p.rolinherit
+                OR EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m
+                           WHERE m.member = p.oid OR m.roleid = p.oid)
+                OR EXISTS (SELECT 1 FROM pg_catalog.pg_shdepend d
+                           WHERE d.refclassid = 'pg_catalog.pg_authid'::regclass
+                             AND d.refobjid = p.oid AND d.deptype = 'o')
+                OR EXISTS (SELECT 1 FROM pg_catalog.pg_db_role_setting s
+                           WHERE s.setrole = p.oid)
+            )
+        ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_namespace n,
+                LATERAL pg_catalog.aclexplode(n.nspacl) a
+            WHERE a.grantee = (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = r)
+        ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_namespace n
+            WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+              AND pg_catalog.has_schema_privilege(r, n.oid, 'CREATE')
+        ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname NOT LIKE 'pg_%' AND n.nspname <> 'information_schema'
+              AND (
+                (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+                    pg_catalog.has_table_privilege(r, c.oid,
+                        'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                    OR pg_catalog.has_any_column_privilege(r, c.oid,
+                        'SELECT, INSERT, UPDATE, REFERENCES')))
+                OR (c.relkind = 'S' AND pg_catalog.has_sequence_privilege(
+                    r, c.oid, 'USAGE, SELECT, UPDATE'))
+              )
+        ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_default_acl d,
+                LATERAL pg_catalog.aclexplode(d.defaclacl) a
+            WHERE a.grantee IN (0, (SELECT oid FROM pg_catalog.pg_roles WHERE rolname = r))
+              AND (d.defaclobjtype IN ('r', 'S')
+                   OR (d.defaclobjtype = 'n' AND a.privilege_type = 'CREATE'))
+        ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_proc p
+            JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+            WHERE p.prosecdef AND n.nspname NOT LIKE 'pg_%'
+              AND n.nspname <> 'information_schema'
+              AND pg_catalog.has_schema_privilege(r, n.oid, 'USAGE')
+              AND pg_catalog.has_function_privilege(r, p.oid, 'EXECUTE')
+        ) THEN
+            RAISE EXCEPTION 'feedback review roles must be restricted and unprivileged';
+        END IF;
+    END LOOP;
+END
+$check$
+;
+CREATE SCHEMA vt_feedback_private
+;
+REVOKE ALL ON SCHEMA vt_feedback_private FROM PUBLIC
+;
+DO $check$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_namespace n,
+            LATERAL pg_catalog.aclexplode(n.nspacl) a
+        WHERE n.nspname = 'vt_feedback_private' AND a.grantee <> n.nspowner
+    ) THEN
+        RAISE EXCEPTION 'unexpected default schema privileges';
+    END IF;
+END
+$check$
+;
+GRANT USAGE ON SCHEMA vt_feedback_private TO vt_feedback_review_caller
+;
+GRANT USAGE ON SCHEMA public TO vt_feedback_review_owner
+;
+GRANT SELECT (id, session_token_hash, session_expires_at, status, role,
+              password_change_required), UPDATE (session_expires_at)
+ON public.app_user TO vt_feedback_review_owner
+;
+GRANT SELECT (id, status), UPDATE (status, handled_by, handled_at)
+ON public.feedback TO vt_feedback_review_owner
+;
+GRANT INSERT (actor_id, action, entity_type, entity_id, before, after)
+ON public.audit_log TO vt_feedback_review_owner
+;
+CREATE FUNCTION vt_feedback_private.review_feedback(
+    p_session_hash text, p_feedback_id bigint, p_decision text
+) RETURNS text
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER PARALLEL UNSAFE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+    v_actor_id bigint;
+    v_status text;
+    v_authorized boolean;
+    v_changed bigint;
+BEGIN
+    IF p_session_hash IS NULL OR pg_catalog.octet_length(p_session_hash) <> 64
+       OR p_session_hash !~ '^[0-9a-f]{64}$'
+       OR p_feedback_id IS NULL OR p_feedback_id < 1
+       OR p_decision IS NULL OR p_decision NOT IN ('accepted', 'rejected') THEN
+        RAISE EXCEPTION 'Invalid feedback review arguments' USING ERRCODE = '22023';
+    END IF;
+
+    SELECT u.id INTO v_actor_id FROM public.app_user AS u
+    WHERE u.session_token_hash = p_session_hash
+      AND u.session_expires_at > pg_catalog.clock_timestamp()
+      AND u.status = 'active' AND u.role IN ('editor', 'admin')
+      AND NOT u.password_change_required
+    FOR UPDATE;
+    IF v_actor_id IS NULL THEN
+        RETURN 'unauthorized';
+    END IF;
+
+    SELECT f.status INTO v_status FROM public.feedback AS f
+    WHERE f.id = p_feedback_id FOR UPDATE;
+    SELECT EXISTS (
+        SELECT 1 FROM public.app_user AS u
+        WHERE u.id = v_actor_id AND u.session_token_hash = p_session_hash
+          AND u.session_expires_at > pg_catalog.clock_timestamp()
+          AND u.status = 'active' AND u.role IN ('editor', 'admin')
+          AND NOT u.password_change_required
+    ) INTO v_authorized;
+    IF NOT v_authorized THEN
+        RETURN 'unauthorized';
+    END IF;
+    IF v_status IS NULL THEN
+        RETURN 'not_found';
+    END IF;
+    IF v_status <> 'new' THEN
+        RETURN 'already_handled';
+    END IF;
+
+    UPDATE public.feedback AS f
+    SET status = p_decision, handled_by = v_actor_id,
+        handled_at = pg_catalog.clock_timestamp()
+    WHERE f.id = p_feedback_id AND f.status = 'new'
+      AND EXISTS (
+          SELECT 1 FROM public.app_user AS u
+          WHERE u.id = v_actor_id AND u.session_token_hash = p_session_hash
+            AND u.session_expires_at > pg_catalog.clock_timestamp()
+            AND u.status = 'active' AND u.role IN ('editor', 'admin')
+            AND NOT u.password_change_required
+      )
+    RETURNING f.id INTO v_changed;
+    IF v_changed IS NULL THEN
+        RETURN 'unauthorized';
+    END IF;
+    INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, before, after)
+    VALUES (v_actor_id, 'UPDATE', 'feedback', p_feedback_id,
+            pg_catalog.jsonb_build_object('status', 'new'),
+            pg_catalog.jsonb_build_object('status', p_decision));
+    RETURN 'handled';
+END
+$function$
+;
+REVOKE ALL ON FUNCTION vt_feedback_private.review_feedback(text, bigint, text) FROM PUBLIC
+;
+DO $check$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_proc p,
+            LATERAL pg_catalog.aclexplode(p.proacl) a
+        WHERE p.oid = 'vt_feedback_private.review_feedback(text,bigint,text)'::regprocedure
+          AND a.grantee <> p.proowner
+    ) THEN
+        RAISE EXCEPTION 'unexpected default function privileges';
+    END IF;
+END
+$check$
+;
+ALTER FUNCTION vt_feedback_private.review_feedback(text, bigint, text)
+OWNER TO vt_feedback_review_owner
+;
+GRANT EXECUTE ON FUNCTION vt_feedback_private.review_feedback(text, bigint, text)
+TO vt_feedback_review_caller;
+COMMIT;
+;
+BEGIN;
+SELECT pg_catalog.set_config('vt_translation.original_search_path',
+                             pg_catalog.current_setting('search_path'), true);
+SET LOCAL search_path = pg_catalog, pg_temp;
+DO $check$
+DECLARE r text;
+BEGIN
+    IF NOT (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = current_user) THEN
+        RAISE EXCEPTION 'translation gap migration requires a superuser';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_roles
+        WHERE rolname IN ('vt_translation_gap_owner', 'vt_translation_gap_reader')
+    ) OR EXISTS (
+        SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = 'vt_translation_private'
+    ) THEN
+        RAISE EXCEPTION 'translation gap roles and schema must not exist';
+    END IF;
+    CREATE ROLE vt_translation_gap_owner NOLOGIN NOINHERIT;
+    CREATE ROLE vt_translation_gap_reader NOLOGIN NOINHERIT;
+    FOREACH r IN ARRAY ARRAY['vt_translation_gap_owner', 'vt_translation_gap_reader']
+    LOOP
+        IF EXISTS (
+            SELECT 1 FROM pg_catalog.pg_namespace n
+            WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+              AND pg_catalog.has_schema_privilege(r, n.oid, 'CREATE')
+        ) OR pg_catalog.has_database_privilege(r, current_database(), 'CREATE')
+        OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+              AND (
+                (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+                    pg_catalog.has_table_privilege(r, c.oid,
+                        'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                    OR pg_catalog.has_any_column_privilege(r, c.oid,
+                        'SELECT, INSERT, UPDATE, REFERENCES')))
+                OR (c.relkind = 'S' AND pg_catalog.has_sequence_privilege(
+                    r, c.oid, 'USAGE, SELECT, UPDATE'))
+              )
+        ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_default_acl d,
+                LATERAL pg_catalog.aclexplode(d.defaclacl) a
+            WHERE a.grantee = 0 AND
+                (d.defaclobjtype IN ('r', 'S')
+                 OR (d.defaclobjtype = 'n' AND a.privilege_type = 'CREATE'))
+        ) OR EXISTS (
+            SELECT 1 FROM pg_catalog.pg_proc p
+            JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+            WHERE p.prosecdef AND left(n.nspname, 3) <> 'pg_'
+              AND n.nspname <> 'information_schema'
+              AND pg_catalog.has_schema_privilege(r, n.oid, 'USAGE')
+              AND pg_catalog.has_function_privilege(r, p.oid, 'EXECUTE')
+        ) THEN
+            RAISE EXCEPTION 'translation gap roles have excessive public privileges';
+        END IF;
+    END LOOP;
+END
+$check$;
+CREATE SCHEMA vt_translation_private;
+REVOKE ALL ON SCHEMA vt_translation_private FROM PUBLIC;
+DO $check$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_namespace n,
+            LATERAL pg_catalog.aclexplode(n.nspacl) a
+        WHERE n.nspname = 'vt_translation_private' AND a.grantee <> n.nspowner
+    ) THEN
+        RAISE EXCEPTION 'unexpected translation schema privileges';
+    END IF;
+END
+$check$;
+GRANT USAGE ON SCHEMA public TO vt_translation_gap_owner;
+GRANT SELECT (key, domain, source_lang, is_placeholder) ON public.content_key TO vt_translation_gap_owner;
+GRANT SELECT (content_key, lang, text, status, reviewed_by, updated_at) ON public.content_text TO vt_translation_gap_owner;
+GRANT SELECT (code) ON public.language TO vt_translation_gap_owner;
+CREATE VIEW vt_translation_private.gaps WITH (security_barrier = true) AS
+SELECT k.key, k.domain, k.source_lang, k.is_placeholder, l.code AS lang,
+       COALESCE(t.status, 'missing') AS status,
+       (t.reviewed_by IS NOT NULL) AS has_reviewer,
+       CASE WHEN t.content_key IS NULL THEN NULL
+            ELSE pg_catalog.btrim(t.text,
+                U&' \0009\000A\000D\000B\000C\001C\001D\001E\001F\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000') = ''
+       END AS is_empty,
+       CASE WHEN l.code = k.source_lang OR t.content_key IS NULL
+                      OR source.content_key IS NULL THEN NULL
+            ELSE source.updated_at > t.updated_at END AS source_newer
+FROM public.content_key AS k
+CROSS JOIN public.language AS l
+LEFT JOIN public.content_text AS t ON t.content_key = k.key AND t.lang = l.code
+LEFT JOIN public.content_text AS source
+    ON source.content_key = k.key AND source.lang = k.source_lang
+WHERE k.is_placeholder
+   OR t.status IS DISTINCT FROM 'published'
+   OR t.reviewed_by IS NULL
+   OR pg_catalog.btrim(t.text,
+        U&' \0009\000A\000D\000B\000C\001C\001D\001E\001F\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000') = ''
+   OR (l.code <> k.source_lang AND source.updated_at > t.updated_at);
+REVOKE ALL ON vt_translation_private.gaps FROM PUBLIC;
+DO $check$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_catalog.pg_class c,
+            LATERAL pg_catalog.aclexplode(c.relacl) a
+        WHERE c.oid = 'vt_translation_private.gaps'::pg_catalog.regclass
+          AND a.grantee <> c.relowner
+    ) THEN
+        RAISE EXCEPTION 'unexpected translation view privileges';
+    END IF;
+END
+$check$;
+ALTER VIEW vt_translation_private.gaps OWNER TO vt_translation_gap_owner;
+GRANT USAGE ON SCHEMA vt_translation_private TO vt_translation_gap_reader;
+GRANT SELECT ON vt_translation_private.gaps TO vt_translation_gap_reader;
+SELECT pg_catalog.set_config('search_path',
+                            pg_catalog.current_setting('vt_translation.original_search_path'), true);
+COMMIT;

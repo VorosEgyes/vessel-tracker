@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = pathlib.Path(__file__).parent
 # A validalt terv. **A V-N-1 finding szerint a hardcoded utvonal
@@ -36,8 +37,7 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_PLAN = _REPO_ROOT / "docs" / "megvalosulas" / "megvalosulas-02-adatbazis-ddl.md"
 PLAN = DEFAULT_PLAN
 
-# A PGDATA a script melle (a .gitignore kizárja) → a repo szennyezetlen marad
-PGDATA = HERE / "pgdata"
+PGDATA: pathlib.Path | None = None
 
 
 # a psql binary — a main() allitja be (a find_psql() kereses)
@@ -170,21 +170,25 @@ def psql_tuples(sql: str) -> list[str]:
     fejlecet, az elvalaszto sort es a gyakorlo sort — a kimenet
     tiszta adat (soronkent egy elem, a tabulaktorral elvalasztva).
     """
+    if PGDATA is None:
+        raise RuntimeError("The validation database has not been started")
     env = dict(os.environ)
     env.update({"PGHOST": str(PGDATA), "PGUSER": "postgres", "PGDATABASE": "postgres"})
     cmd = [str(PSQL), "-v", "ON_ERROR_STOP=1", "-t", "-A", "-F", "|", "-c", sql]
     r = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if r.returncode != 0:
-        return []
+        raise RuntimeError(f"HIBA a lekerdezesnel: {r.stderr[-800:]}")
     return [line.strip() for line in r.stdout.strip().splitlines() if line.strip()]
 
 
 def psql(
     sql: str | None = None, args: list[str] | None = None, stdin_text: str | None = None
 ) -> subprocess.CompletedProcess:
+    if PGDATA is None:
+        raise RuntimeError("The validation database has not been started")
     env = dict(os.environ)
     env.update({"PGHOST": str(PGDATA), "PGUSER": "postgres", "PGDATABASE": "postgres"})
-    cmd = [str(PSQL), "-v", "ON_ERROR_STOP=1"]
+    cmd = [str(PSQL), "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose"]
     if stdin_text is not None:
         cmd += ["-f", "-"]
     elif args:
@@ -194,8 +198,13 @@ def psql(
     return subprocess.run(cmd, capture_output=True, text=True, env=env, input=stdin_text)
 
 
+def expect_sql_error(result: subprocess.CompletedProcess, sqlstate: str) -> None:
+    if result.returncode == 0 or not re.search(rf"ERROR:\s+{re.escape(sqlstate)}:", result.stderr):
+        raise RuntimeError(f"HIBA: a vart SQLSTATE {sqlstate}; kapott: {result.stderr[-800:]}")
+
+
 def main() -> int:
-    global PLAN
+    global PLAN, PGDATA
     ap = argparse.ArgumentParser()
     ap.add_argument(
         "--no-gis", action="store_true", help="a geometria/GiST/trgm reszeket text-re csereli"
@@ -240,33 +249,12 @@ def main() -> int:
     print(f"  tabla: {n_tables} | index: {n_indexes} | FK: {n_fks} | CHECK: {n_checks}")
     print(f"  GIS preprocesszor: {'igen (text)' if args.no_gis else 'nem'}")
 
-    # --- a postgres szerver inditasa ---
-    # A script korabban egy KULSERVEREN futott, amit nem inditott el
-    # -> a "connection to server ... failed" hiba. Most a pgserver
-    # maga inditja el a klust (a --keep a smoke teszt miatt kell,
-    # kulonben a schema utan eldobjuk).
-    if not PGDATA.exists():
-        PGDATA.mkdir(parents=True, exist_ok=True)
+    # Each invocation owns a fresh cluster; never reuse or remove a shared path.
     try:
         import pgserver
 
-        # **A `cleanup_mode` (a 2026-11-24-i javitas):**
-        # - a `--keep` NELKUL a `pgdata`-t a futas UTAN TÖRÖLJUK
-        #   (`delete`) -> **a validator MASKOLATLANUL futtathato**;
-        # - a `--keep` eseten a `stop` (a sEMA MEGMARAD a debughoz).
         cleanup_mode = "stop" if args.keep else "delete"
-
-        # **A `pgdata` TORLOSE a futas ELOTT** (a 2026-11-24-i
-        # javitas): egy korábbi `--keep`-es futas utan megmaradt
-        # `pgdata`-ban a `public` sema **NEM a `postgres` user
-        # tulajdona** -> a `DROP SCHEMA public CASCADE` +
-        # `CREATE SCHEMA public` utan a `language` tabla nem latszik
-        # -> "relation language does not exist". **A tiszta `pgdata`
-        # minden futasnak kell.**
-        if PGDATA.exists() and not args.keep:
-            shutil.rmtree(PGDATA)
-
-        # a pgserver a PGDATA-ban inditja a PostgreSQL-t
+        PGDATA = pathlib.Path(tempfile.mkdtemp(prefix="vt-ddl-validate-"))
         pgserver.get_server(str(PGDATA), cleanup_mode=cleanup_mode)
         print(f"--- a postgres elindult: {PGDATA} (cleanup: {cleanup_mode}) ---")
     except ModuleNotFoundError as exc:
@@ -311,7 +299,10 @@ def main() -> int:
     }
     for label, q in checks.items():
         out = psql(sql=q)
-        print(f"  {label}: {out.stdout.strip() or out.stderr.strip()[:100]}")
+        if out.returncode != 0:
+            print(f"HIBA: a {label} ellenőrzése sikertelen: {out.stderr[-800:]}", file=sys.stderr)
+            return 1
+        print(f"  {label}: {out.stdout.strip()}")
 
     # A funkcionalis fust MINDIG fut (a 2026-11-24-i javítás):
     # korabban a "--keep" kapcsolotol fuggott, pedig a "--keep" csak
@@ -322,8 +313,7 @@ def main() -> int:
     smoke_test()
 
     if not args.keep:
-        psql(sql=reset)
-        print("  (a schema eldobva)")
+        print("  (az ideiglenes adatbazist a folyamat kilepeskor torli)")
     return 0
 
 
@@ -376,8 +366,7 @@ INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, or
 """
     )
     if r.returncode != 0:
-        print("  HIBA a seednel:", r.stderr[-800:])
-        return
+        raise RuntimeError(f"HIBA a seednel: {r.stderr[-800:]}")
     print("  a referencia seed: OK")
 
     # a masodik hajo (kulon ENI-vel) — a duplikalt ENI teszt kulon all
@@ -388,7 +377,7 @@ INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_coun
 """
     )
     if r.returncode != 0:
-        print("  HIBA: a masodik hajo beszurasa:", r.stderr.strip().splitlines()[-1][:80])
+        raise RuntimeError(f"HIBA: a masodik hajo beszurasa: {r.stderr[-800:]}")
     else:
         print("  a masodik hajo beszurva: OK")
 
@@ -399,10 +388,8 @@ INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_coun
     VALUES (244660002, '11111111', 'test-hajo-3', 'ERI_8444','duna','HU');
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: a partial unique index NEM mukodott (duplikalt ENI bejutott)")
-    else:
-        print("  a partial unique index (ENI): OK ->", r.stderr.strip().splitlines()[-1][:70])
+    expect_sql_error(r, "23505")
+    print("  a partial unique index (ENI): OK ->", r.stderr.strip().splitlines()[-1][:70])
 
     # A MEZONKENYI KONFLIKTUS tarolhato (C-1): ket forras, egy mező
     r = psql(
@@ -414,13 +401,15 @@ INSERT INTO vessel_data_origin (vessel_id, field_name, origin, value_snapshot, i
 """
     )
     if r.returncode != 0:
-        print("  HIBA: a konfliktus nem tarolhato:", r.stderr.strip().splitlines()[-1][:80])
+        raise RuntimeError(f"HIBA: a konfliktus nem tarolhato: {r.stderr[-800:]}")
     else:
-        out = psql(
-            sql="SELECT origin_count, array_length(origins,1) FROM vessel_data_origin_conflicts WHERE vessel_id=1 AND field_name='length_m';"
+        rows = psql_tuples(
+            "SELECT origin_count, array_length(origins,1) FROM vessel_data_origin_conflicts "
+            "WHERE vessel_id=1 AND field_name='length_m';"
         )
-        row = " | ".join(out.stdout.strip().splitlines()[-2:]) if out.stdout.strip() else "?"
-        print(f"  a mezonkenyi konfliktus: OK -> {row}")
+        if rows != ["2|2"]:
+            raise RuntimeError(f"HIBA: a mezonkenyi konfliktus hibas: {rows}")
+        print(f"  a mezonkenyi konfliktus: OK -> {rows[0]}")
 
     # A BIZONYOSSAGI SZINT szarmaztatott (H-10): a badge nem hazudhat
     r = psql(sql="SELECT computed_verification_level FROM vessel_verification WHERE vessel_id=1;")
@@ -433,7 +422,7 @@ INSERT INTO vessel_data_origin (vessel_id, field_name, origin, value_snapshot, i
     if lvl in ("ais_identified", "ais_partial"):
         print(f"  a vessel_verification nezet: OK -> {lvl}")
     else:
-        print(f"  HIBA: a vessel_verification nezet ures vagy hibas -> {lvl!r}")
+        raise RuntimeError(f"HIBA: a vessel_verification nezet ures vagy hibas -> {lvl!r}")
 
     # **A BIZONYOSSAGI SZINT mind az 5 erteke elerheto** (a 05 §8.2
     # badge-tablazata; a 2026-11-24-i javitas): a `name_only` (a
@@ -468,13 +457,13 @@ RETURNING id;
         if ulvl == "unverified":
             print(f"  a vessel_verification nezet (ures sort_name): OK -> {ulvl}")
         else:
-            print(
-                f"  HIBA: a vessel_verification nezet ures sort_name-nel nem 'unverified' -> {ulvl!r}"
+            raise RuntimeError(
+                f"HIBA: a vessel_verification nezet ures sort_name-nel nem 'unverified' -> {ulvl!r}"
             )
         # a takaritas: a hajo torlese (a fustteszt utan)
         psql(sql=f"DELETE FROM vessel WHERE id={tmp_id};")
     else:
-        print("  HIBA: a fustteszt-hajo letrehozasa nem sikerult")
+        raise RuntimeError(f"HIBA: a fustteszt-hajo letrehozasa nem sikerult: {r.stderr[-800:]}")
 
     # az AZONOSITO-SZINKRON (M-5) ket iranyban:
     #   vessel -> vessel_identifier (a BEFORE UPDATE trigger)
@@ -487,8 +476,9 @@ RETURNING id;
         s = ln.strip()
         if s and s != "(1 row)" and not s.startswith("-"):
             val = s
-    ok = "OK" if val == "87654321" else "HIBA"
-    print(f"  az azonosito-szinkron (a seed utan): {ok} -> vessel.eni = {val!r}")
+    if val != "87654321":
+        raise RuntimeError(f"HIBA: az azonosito-szinkron (a seed utan): {val!r}")
+    print(f"  az azonosito-szinkron (a seed utan): OK -> vessel.eni = {val!r}")
 
     # A vessel_identifier -> vessel irany: az UPDATE a vessel_identifier-en
     # a BEFORE UPDATE triggeren keresztul a vessel oszlopaira kerul
@@ -499,7 +489,7 @@ WHERE vessel_id = 1 AND identifier_type = 'eni' AND valid_to IS NULL;
 """
     )
     if r.returncode != 0:
-        print("  HIBA: a vessel_identifier UPDATE:", r.stderr.strip().splitlines()[-1][:80])
+        raise RuntimeError(f"HIBA: a vessel_identifier UPDATE: {r.stderr[-800:]}")
     else:
         out = psql(sql="SELECT eni FROM vessel WHERE id=1;")
         vv = ""
@@ -507,8 +497,9 @@ WHERE vessel_id = 1 AND identifier_type = 'eni' AND valid_to IS NULL;
             s = ln.strip()
             if s and s != "(1 row)" and not s.startswith("-"):
                 vv = s
-        ok = "OK" if vv == "33333333" else "HIBA"
-        print(f"  az azonosito-szinkron (a trigger hatasa): {ok} -> vessel.eni = {vv!r}")
+        if vv != "33333333":
+            raise RuntimeError(f"HIBA: az azonosito-szinkron (a trigger hatasa): {vv!r}")
+        print(f"  az azonosito-szinkron (a trigger hatasa): OK -> vessel.eni = {vv!r}")
 
     # A ROLE-VEDelem (V-N-7 / P1-13): a szerkeszto nem emelheti
     # magat adminna
@@ -517,11 +508,9 @@ WHERE vessel_id = 1 AND identifier_type = 'eni' AND valid_to IS NULL;
 UPDATE app_user SET role = 'admin' WHERE id = 2;
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: a role-vedelem NEM mukodott (szerkeszto admin lett)")
-    else:
-        msg = " | ".join(r.stderr.strip().splitlines()[-2:])[:90]
-        print(f"  a role-vedelem: OK -> {msg}")
+    expect_sql_error(r, "P0001")
+    msg = " | ".join(r.stderr.strip().splitlines()[-2:])[:90]
+    print(f"  a role-vedelem: OK -> {msg}")
 
     # A DB-SZEREPKOR (a 06 §2.1a / a prof C-4 findingje):
     # a public_api NEM olvashatja az app_user-t (a session-hash nem
@@ -533,11 +522,9 @@ SET ROLE public_api;
 SELECT count(*) FROM app_user;
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: a public_api OLVASNI TUDJA az app_user-t (a session-hash nyilanos!)")
-    else:
-        msg = " | ".join(r.stderr.strip().splitlines()[-2:])[:90]
-        print(f"  a public_api nem olvashatja az app_user-t: OK -> {msg}")
+    expect_sql_error(r, "42501")
+    msg = " | ".join(r.stderr.strip().splitlines()[-2:])[:90]
+    print(f"  a public_api nem olvashatja az app_user-t: OK -> {msg}")
 
     r = psql(
         stdin_text="""
@@ -546,8 +533,7 @@ SELECT count(*) FROM app_user;
 """
     )
     if r.returncode != 0:
-        print("  HIBA: az admin_api NEM olvashatja az app_user-t:")
-        print("     ", " | ".join(r.stderr.strip().splitlines()[-3:])[:300])
+        raise RuntimeError(f"HIBA: az admin_api nem olvashatja az app_user-t: {r.stderr[-800:]}")
     else:
         # a password_hash viszont TOGATVA marad
         r2 = psql(
@@ -556,11 +542,9 @@ SET ROLE admin_api;
 SELECT password_hash FROM app_user LIMIT 1;
 """
         )
-        if r2.returncode == 0:
-            print("  HIBA: az admin_api olvashatja a password_hash-et!")
-        else:
-            msg = " | ".join(r2.stderr.strip().splitlines()[-2:])[:90]
-            print(f"  az admin_api a sessiont olvassa, a password_hash-ot nem: OK -> {msg}")
+        expect_sql_error(r2, "42501")
+        msg = " | ".join(r2.stderr.strip().splitlines()[-2:])[:90]
+        print(f"  az admin_api a sessiont olvassa, a password_hash-ot nem: OK -> {msg}")
 
     r = psql(
         stdin_text="""
@@ -568,10 +552,8 @@ SET ROLE admin_api;
 SELECT count(*) FROM ais_message_raw;
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: az admin_api olvashatja az ais_message_raw-ot!")
-    else:
-        print("  az admin_api nem olvashatja a nyers AIS-t: OK")
+    expect_sql_error(r, "42501")
+    print("  az admin_api nem olvashatja a nyers AIS-t: OK")
 
     # A ROUTE CARGO_TYPES trigger (P1-17): az ismeretlen kodo elbukik
     r = psql(
@@ -580,11 +562,9 @@ INSERT INTO route (code, origin_port_id, dest_port_id, cargo_types)
     VALUES ('RT-TEST', 1, 1, ARRAY['NEM_LETEZO_KOD']);
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: a cargo_types trigger NEM mukodott (ismeretlen kod bejutott)")
-    else:
-        msg = " | ".join(r.stderr.strip().splitlines()[-2:])[:90]
-        print(f"  a cargo_types trigger: OK -> {msg}")
+    expect_sql_error(r, "P0001")
+    msg = " | ".join(r.stderr.strip().splitlines()[-2:])[:90]
+    print(f"  a cargo_types trigger: OK -> {msg}")
 
     # A feedback status CHECK (P1-16)
     r = psql(
@@ -593,22 +573,18 @@ INSERT INTO feedback (category, body, status, handled_at)
     VALUES ('other', 'teszt', 'accepted', NULL);
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: a feedback status CHECK NEM mukodott")
-    else:
-        print("  a feedback status CHECK: OK")
+    expect_sql_error(r, "23514")
+    print("  a feedback status CHECK: OK")
 
     # a slug egyediseg (a mély link, F-CAT-07)
     r = psql(
         stdin_text="""
 INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_country_code)
-    VALUES (244660002, '87654321', 'test-hajo', 'ERI_8444','duna','HU');
+    VALUES (244660002, '99991111', 'test-hajo', 'ERI_8444','duna','HU');
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: a slug unique constraint NEM mukodott")
-    else:
-        print("  a slug unique constraint: OK")
+    expect_sql_error(r, "23505")
+    print("  a slug unique constraint: OK")
 
     # a CHECK constraint: a draught_reference csak 'RNW' lehet
     r = psql(
@@ -616,10 +592,8 @@ INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_coun
 UPDATE vessel SET draught_reference = 'MLWS' WHERE id = 1;
 """
     )
-    if r.returncode == 0:
-        print("  HIBA: a draught_reference CHECK NEM mukodott")
-    else:
-        print("  a draught_reference CHECK: OK")
+    expect_sql_error(r, "23514")
+    print("  a draught_reference CHECK: OK")
 
     # az upsert a position tablan
     r = psql(
@@ -635,11 +609,12 @@ ON CONFLICT (vessel_id, ts) DO UPDATE
 """
     )
     if r.returncode != 0:
-        print("  HIBA az upsertnel:", r.stderr[-500:])
+        raise RuntimeError(f"HIBA az upsertnel: {r.stderr[-500:]}")
     else:
-        out = psql(sql="SELECT sog_mps FROM position WHERE vessel_id=1;")
-        v = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else "?"
-        print(f"  a position upsert: OK (sog_mps={v} -> az utolso nyer)")
+        rows = psql_tuples("SELECT sog_mps = 9.9 FROM position WHERE vessel_id=1;")
+        if rows != ["t"]:
+            raise RuntimeError(f"HIBA: a position upsert hibas eredmenyt adott: {rows}")
+        print("  a position upsert: OK (sog_mps=9.9 -> az utolso nyer)")
 
     # a particiok letrejonnek es a TTL funkcio torli a regeket
     r = psql(
@@ -654,16 +629,18 @@ INSERT INTO ais_message_raw (received_at, raw_nmea, msg_type, msg_hash)
 """
     )
     if r.returncode != 0:
-        print("  HIBA a particionnel:", r.stderr[-500:])
+        raise RuntimeError(f"HIBA a particionnel: {r.stderr[-500:]}")
     else:
-        out = psql(sql="SELECT count(*) FROM ais_message_raw;")
-        n = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else "?"
-        out = psql(sql="SELECT drop_expired_partitions('ais_message_raw', 14);")
-        d = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else "?"
-        out = psql(sql="SELECT count(*) FROM ais_message_raw;")
-        n2 = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else "?"
+        before = psql_tuples("SELECT count(*) FROM ais_message_raw;")
+        dropped = psql_tuples("SELECT drop_expired_partitions('ais_message_raw', 14);")
+        after = psql_tuples("SELECT count(*) FROM ais_message_raw;")
+        if before != ["1"] or after != ["0"] or len(dropped) != 1 or int(dropped[0]) < 1:
+            raise RuntimeError(
+                f"HIBA: a particio TTL eredmenye hibas: {before}, {dropped}, {after}"
+            )
         print(
-            f"  a particio + TTL: OK (sorok a TTL elott: {n} -> eldobott particio: {d} -> sorok utan: {n2})"
+            f"  a particio + TTL: OK (sorok: {before[0]} -> {after[0]}, "
+            f"eldobott particiok: {dropped[0]})"
         )
 
     # az audit trigger
@@ -673,25 +650,32 @@ UPDATE vessel SET length_m = 111.0 WHERE id = 1;
 """
     )
     if r.returncode != 0:
-        print("  HIBA az audit trigger-nel:", r.stderr[-500:])
+        raise RuntimeError(f"HIBA az audit trigger-nel: {r.stderr[-500:]}")
     else:
-        out = psql(sql="SELECT count(*) FROM audit_log;")
-        a = out.stdout.strip().splitlines()[-1] if out.stdout.strip() else "?"
-        out = psql(
-            sql="SELECT action, before->>'length_m' AS old_len, after->>'length_m' AS new_len FROM audit_log ORDER BY id DESC LIMIT 1;"
+        rows = psql_tuples(
+            "SELECT action = 'UPDATE' AND (before->>'length_m')::numeric = 110 "
+            "AND (after->>'length_m')::numeric = 111 FROM audit_log ORDER BY id DESC LIMIT 1;"
         )
-        row = " | ".join(out.stdout.strip().splitlines()[-2:]) if out.stdout.strip() else "?"
-        print(f"  az audit trigger: OK ({a} sor) -> {row}")
+        if rows != ["t"]:
+            raise RuntimeError(f"HIBA: az audit trigger hibas eredmenyt adott: {rows}")
+        print("  az audit trigger: OK (length_m: 110 -> 111)")
 
     # a fuggveny letezik
-    out = psql(
-        sql="SELECT proname FROM pg_proc WHERE proname IN ('set_updated_at','audit_row_change','drop_expired_partitions','sync_vessel_sort_name','sync_vessel_identifiers','sync_vessel_from_identifiers') ORDER BY proname;"
+    fns = psql_tuples(
+        "SELECT proname FROM pg_proc WHERE proname IN "
+        "('set_updated_at','audit_row_change','drop_expired_partitions',"
+        "'sync_vessel_sort_name','sync_vessel_identifiers','sync_vessel_from_identifiers') "
+        "ORDER BY proname;"
     )
-    fns = [
-        line
-        for line in out.stdout.strip().splitlines()
-        if line and not line.startswith("(") and "---" not in line and line.strip()
-    ]
+    if set(fns) != {
+        "set_updated_at",
+        "audit_row_change",
+        "drop_expired_partitions",
+        "sync_vessel_sort_name",
+        "sync_vessel_identifiers",
+        "sync_vessel_from_identifiers",
+    }:
+        raise RuntimeError(f"HIBA: hianyzo adatbazis-fuggvenyek: {fns}")
     # --- a referenciaadatok seed ellenorzese (a 2026-11-22, a
     # meresi adat utan) ---
     # A schema a seed nelkul hasznalhatatlan: a `vessel_type_i18n`
@@ -717,7 +701,7 @@ SELECT
             r[0],
         )
     else:
-        print("  a referenciaadatok: HIBA (a seed nem futott?)")
+        raise RuntimeError("HIBA: a referenciaadatok nem olvashatok")
 
     r = psql_tuples(
         "SELECT count(*) FROM vessel_type_i18n WHERE lang='hu' AND name IS NOT NULL AND name != '';"

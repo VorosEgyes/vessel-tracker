@@ -7,6 +7,7 @@ import {
   referenceOptionLabel,
   translatedValue,
   vesselPath,
+  vesselPathForLanguages,
   vesselStatuses,
   verificationLevels,
 } from "../src/lib/catalog";
@@ -23,8 +24,35 @@ import {
   originLabel,
   vesselStaticPaths,
 } from "../src/lib/vessel";
+import {
+  fetchPortPage,
+  listPortsForBuild,
+  portPath,
+  portTypeLabel,
+} from "../src/lib/ports";
 
 describe("catalogue", () => {
+  it("uses the same language preference for detail links as vessel names", () => {
+    expect(vesselPathForLanguages("de", "ship", ["hu", "en"])).toBe(
+      "/en/hajos/ship/",
+    );
+    expect(vesselPathForLanguages("de", "ship", ["hu"])).toBe(
+      "/hu/hajos/ship/",
+    );
+    expect(vesselPathForLanguages("hu", "ship", ["de", "en"])).toBe(
+      "/en/hajos/ship/",
+    );
+    expect(vesselPathForLanguages("hu", "ship", ["de"])).toBe(
+      "/de/hajos/ship/",
+    );
+    expect(vesselPathForLanguages("de", "ship", ["hu", "en", "de"])).toBe(
+      "/de/hajos/ship/",
+    );
+    expect(() => vesselPathForLanguages("hu", "ship", [])).toThrow(
+      "no available name language",
+    );
+  });
+
   it("labels fallback and untranslated reference options without changing their values", () => {
     for (const lang of ["hu", "en", "de"] as const) {
       expect(
@@ -96,6 +124,230 @@ describe("catalogue", () => {
       page: 2,
       per_page: 50,
     });
+  });
+
+  it("keeps and validates inclusive Balaton passenger bounds", () => {
+    const params = new URLSearchParams("min_passengers=0&max_passengers=120");
+    expect(parseQuery(params, "balaton", "hu")).toMatchObject({
+      min_passengers: 0,
+      max_passengers: 120,
+    });
+    const context = catalogContext("balaton", params.toString());
+    expect(catalogReturnPath("hu", "duna", context.toString())).toBe(
+      "/hu/balaton/hajok?min_passengers=0&max_passengers=120",
+    );
+    for (const raw of ["-1", "1.5", "1e2", "2147483648", "abc"]) {
+      expect(() =>
+        parseQuery(
+          new URLSearchParams({ min_passengers: raw }),
+          "balaton",
+          "hu",
+        ),
+      ).toThrow();
+    }
+    expect(() =>
+      parseQuery(
+        new URLSearchParams("min_passengers=120&max_passengers=80"),
+        "balaton",
+        "hu",
+      ),
+    ).toThrow();
+    expect(() => parseQuery(params, "duna", "hu")).toThrow();
+  });
+
+  it("preserves Balaton amenity filters including false and rejects invalid values", () => {
+    const params = new URLSearchParams(
+      "has_enclosed_deck=true&has_toilet=false&has_restaurant=true&has_reported_accessibility=false",
+    );
+    expect(parseQuery(params, "balaton", "hu")).toMatchObject({
+      has_enclosed_deck: true,
+      has_toilet: false,
+      has_restaurant: true,
+      has_reported_accessibility: false,
+    });
+    expect(
+      catalogReturnPath(
+        "hu",
+        "duna",
+        catalogContext("balaton", params.toString()).toString(),
+      ),
+    ).toBe(
+      "/hu/balaton/hajok?has_enclosed_deck=true&has_toilet=false&has_restaurant=true&has_reported_accessibility=false",
+    );
+    expect(() => parseQuery(params, "duna", "hu")).toThrow();
+    expect(() =>
+      parseQuery(new URLSearchParams("has_toilet=unknown"), "balaton", "hu"),
+    ).toThrow();
+    expect(() =>
+      parseQuery(
+        new URLSearchParams("has_restaurant=unknown"),
+        "balaton",
+        "hu",
+      ),
+    ).toThrow();
+    expect(() =>
+      parseQuery(
+        new URLSearchParams("has_reported_accessibility=unknown"),
+        "balaton",
+        "hu",
+      ),
+    ).toThrow();
+    expect(() =>
+      parseQuery(
+        new URLSearchParams("has_reported_accessibility=false"),
+        "duna",
+        "hu",
+      ),
+    ).toThrow();
+  });
+
+  it("preserves exact nonempty type codes in catalogue requests and return links", async () => {
+    const type = " cargo /+ ";
+    const query = new URLSearchParams({ type });
+    expect(parseQuery(query, "duna", "hu").type).toBe(type);
+    const fetcher: typeof fetch = async (request) => {
+      const url = new URL(
+        request instanceof Request ? request.url : String(request),
+      );
+      expect(url.searchParams.get("type")).toBe(type);
+      return Response.json({ data: [], meta: { page: 1, has_more: false } });
+    };
+    await fetchCatalog("https://example.test", "duna", "hu", query, fetcher);
+    const detailUrl = vesselPathWithCatalog(
+      "/hu/hajos/test/",
+      "duna",
+      `?${query}`,
+    );
+    const returnPath = catalogReturnPath(
+      "hu",
+      "duna",
+      detailUrl.slice(detailUrl.indexOf("?")),
+    );
+    expect(
+      new URL(returnPath, "https://example.test").searchParams.get("type"),
+    ).toBe(type);
+    expect(
+      parseQuery(new URLSearchParams({ type: "   " }), "duna", "hu").type,
+    ).toBe("   ");
+    expect(
+      parseQuery(new URLSearchParams({ type: "" }), "duna", "hu").type,
+    ).toBeUndefined();
+  });
+});
+
+describe("port list", () => {
+  it("uses safe IDs even for arbitrary or case-colliding port codes", async () => {
+    expect(portPath("hu", 123)).toBe("/hu/kikotok/p-123/");
+    expect(() => portPath("hu", -1)).toThrow("Invalid port ID");
+    const fetcher: typeof fetch = async (request) => {
+      const url = new URL(
+        request instanceof Request ? request.url : String(request),
+      );
+      if (url.pathname.endsWith("/waterways"))
+        return Response.json({
+          data: [
+            { id: 1, code: "DUNA" },
+            { id: 2, code: "BALATON" },
+          ],
+          meta: { page: 1, has_more: false },
+        });
+      const id = Number(url.searchParams.get("waterway_id"));
+      return Response.json({
+        data: [{ id, waterway_id: id, code: id === 1 ? "PT 1/" : "pt 1/" }],
+        meta: { page: 1, has_more: false },
+      });
+    };
+    const entries = await listPortsForBuild("https://example.test", fetcher);
+    expect(entries.map(({ port }) => portPath("hu", port.id))).toEqual([
+      "/hu/kikotok/p-1/",
+      "/hu/kikotok/p-2/",
+    ]);
+  });
+
+  it("resolves the selected waterway across pages and requests one port page", async () => {
+    const fetcher: typeof fetch = async (request) => {
+      const url = new URL(
+        request instanceof Request ? request.url : String(request),
+      );
+      const page = Number(url.searchParams.get("page"));
+      if (url.pathname.endsWith("/waterways"))
+        return Response.json({
+          data: [{ id: page, code: page === 1 ? "DUNA" : "BALATON" }],
+          meta: { page, has_more: page === 1 },
+        });
+      expect(url.searchParams.get("waterway_id")).toBe("2");
+      expect(url.searchParams.get("lang")).toBe("de");
+      expect(page).toBe(2);
+      return Response.json({
+        data: [{ id: 8, waterway_id: 2 }],
+        meta: { page, has_more: false },
+      });
+    };
+    expect(
+      (await fetchPortPage("https://example.test", "balaton", "de", 2, fetcher))
+        .data,
+    ).toHaveLength(1);
+    expect(portTypeLabel("de", "marina")).toBe("Marina");
+    expect(portTypeLabel("en", "unknown")).toBe("unknown");
+  });
+
+  it("rejects failed, malformed or wrong-waterway results", async () => {
+    const fetcher =
+      (portResponse: Response): typeof fetch =>
+      async (request) => {
+        const url = new URL(
+          request instanceof Request ? request.url : String(request),
+        );
+        return url.pathname.endsWith("/waterways")
+          ? Response.json({
+              data: [{ id: 1, code: "DUNA" }],
+              meta: { page: 1, has_more: false },
+            })
+          : portResponse;
+      };
+    await expect(
+      fetchPortPage(
+        "https://example.test",
+        "duna",
+        "hu",
+        1,
+        fetcher(new Response(null, { status: 503 })),
+      ),
+    ).rejects.toThrow("HTTP 503");
+    await expect(
+      fetchPortPage(
+        "https://example.test",
+        "duna",
+        "hu",
+        1,
+        fetcher(
+          Response.json({
+            data: [{ id: 1, waterway_id: 2 }],
+            meta: { page: 1, has_more: false },
+          }),
+        ),
+      ),
+    ).rejects.toThrow("Invalid port page");
+    await expect(
+      fetchPortPage(
+        "https://example.test",
+        "duna",
+        "hu",
+        1,
+        fetcher(Response.json({ data: [], meta: { page: 1, has_more: true } })),
+      ),
+    ).rejects.toThrow("Invalid port page");
+    await expect(
+      fetchPortPage(
+        "https://example.test",
+        "balaton",
+        "hu",
+        1,
+        fetcher(
+          Response.json({ data: [], meta: { page: 1, has_more: false } }),
+        ),
+      ),
+    ).rejects.toThrow("Missing or ambiguous waterway");
   });
 });
 
@@ -282,6 +534,8 @@ describe("catalogue query and translations", () => {
       expect(url.searchParams.get("page")).toBe("3");
       expect(url.searchParams.get("type")).toBe("cargo");
       expect(url.searchParams.get("operator")).toBe("7");
+      expect(url.searchParams.get("moving")).toBe("false");
+      expect(url.searchParams.get("section")).toBe("5");
       return Response.json({
         data: [],
         meta: { page: 3, total: 0, per_page: 50, has_more: false },
@@ -292,7 +546,7 @@ describe("catalogue query and translations", () => {
       "duna",
       "hu",
       new URLSearchParams(
-        "status=inactive&verification=ais_partial&page=3&type=cargo&operator=7",
+        "status=inactive&verification=ais_partial&page=3&type=cargo&operator=7&moving=false&section=5",
       ),
       fetcher,
     );
@@ -310,6 +564,27 @@ describe("catalogue query and translations", () => {
     );
     expect(all.status).toBeUndefined();
     expect(all.verification).toBeUndefined();
+    expect(
+      parseQuery(new URLSearchParams("moving=true"), "duna", "hu").moving,
+    ).toBe(true);
+    expect(
+      parseQuery(new URLSearchParams("moving=false"), "duna", "hu").moving,
+    ).toBe(false);
+    expect(
+      parseQuery(new URLSearchParams("moving=invalid"), "duna", "hu").moving,
+    ).toBeUndefined();
+    expect(
+      parseQuery(new URLSearchParams("section=5&basin=7"), "duna", "hu")
+        .section,
+    ).toBe(5);
+    expect(
+      parseQuery(new URLSearchParams("section=5&basin=7"), "balaton", "hu")
+        .basin,
+    ).toBe(7);
+    expect(
+      parseQuery(new URLSearchParams("section=9007199254740992"), "duna", "hu")
+        .section,
+    ).toBeUndefined();
     for (const operator of ["0", "-1", "1.5", "1e2", "9007199254740992", ""]) {
       expect(
         parseQuery(new URLSearchParams({ operator }), "duna", "hu").operator,
@@ -338,9 +613,18 @@ describe("catalogue query and translations", () => {
       const page = Number(url.searchParams.get("page"));
       return Response.json({
         data: [
-          url.pathname.endsWith("operators")
-            ? { id: page, name: `operator ${page}` }
-            : { code: `type-${page}`, name: `type ${page}` },
+          url.pathname.endsWith("waterways")
+            ? {
+                id: page,
+                code: page === 1 ? "DUNA" : "BALATON",
+                name: `waterway ${page}`,
+              }
+            : url.pathname.endsWith("river-sections") ||
+                url.pathname.endsWith("basins")
+              ? { id: page, waterway_id: page, name: `location ${page}` }
+              : url.pathname.endsWith("operators")
+                ? { id: page, name: `operator ${page}` }
+                : { code: `type-${page}`, name: `type ${page}` },
         ],
         meta: { page, has_more: page === 1 },
       });
@@ -348,6 +632,7 @@ describe("catalogue query and translations", () => {
     const options = await fetchCatalogOptions(
       "https://example.test",
       "de",
+      "duna",
       fetcher,
     );
     expect(options.types.map((item) => item.code)).toEqual([
@@ -355,45 +640,69 @@ describe("catalogue query and translations", () => {
       "type-2",
     ]);
     expect(options.operators.map((item) => item.id)).toEqual([1, 2]);
+    expect(options.locations.map((item) => item.id)).toEqual([1]);
+    const balaton = await fetchCatalogOptions(
+      "https://example.test",
+      "de",
+      "balaton",
+      fetcher,
+    );
+    expect(balaton.locations.map((item) => item.id)).toEqual([2]);
     await expect(
       fetchCatalogOptions(
         "https://example.test",
         "hu",
+        "duna",
         async () => new Response(null, { status: 503 }),
       ),
     ).rejects.toThrow("HTTP 503");
     await expect(
-      fetchCatalogOptions("https://example.test", "hu", async () =>
+      fetchCatalogOptions("https://example.test", "hu", "duna", async () =>
         Response.json({ data: [], meta: { page: 1, has_more: true } }),
       ),
     ).rejects.toThrow("pagination");
     const empty = await fetchCatalogOptions(
       "https://example.test",
       "hu",
-      async () =>
-        Response.json({ data: [], meta: { page: 1, has_more: false } }),
+      "duna",
+      async (request) => {
+        const url = new URL(
+          request instanceof Request ? request.url : String(request),
+        );
+        return Response.json({
+          data: url.pathname.endsWith("waterways")
+            ? [{ id: 1, code: "DUNA" }]
+            : [],
+          meta: { page: 1, has_more: false },
+        });
+      },
     );
-    expect(empty).toEqual({ types: [], operators: [] });
+    expect(empty).toEqual({ types: [], operators: [], locations: [] });
     await expect(
-      fetchCatalogOptions("https://example.test", "hu", async () =>
+      fetchCatalogOptions("https://example.test", "hu", "duna", async () =>
         Response.json({ data: [], meta: { page: 2, has_more: false } }),
       ),
     ).rejects.toThrow("pagination");
     await expect(
-      fetchCatalogOptions("https://example.test", "hu", async (request) => {
-        const url = new URL(
-          request instanceof Request ? request.url : String(request),
-        );
-        const page = Number(url.searchParams.get("page"));
-        return Response.json({
-          data: [
-            url.pathname.endsWith("operators")
-              ? { id: 1 }
-              : { code: "repeated" },
-          ],
-          meta: { page, has_more: page === 1 },
-        });
-      }),
+      fetchCatalogOptions(
+        "https://example.test",
+        "hu",
+        "duna",
+        async (request) => {
+          const url = new URL(
+            request instanceof Request ? request.url : String(request),
+          );
+          const page = Number(url.searchParams.get("page"));
+          return Response.json({
+            data: [
+              url.pathname.endsWith("operators")
+                ? { id: 1 }
+                : { code: "repeated" },
+            ],
+            meta: { page, has_more: page === 1 },
+          });
+        },
+      ),
     ).rejects.toThrow("Repeated");
   });
 

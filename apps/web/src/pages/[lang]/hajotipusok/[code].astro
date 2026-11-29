@@ -1,0 +1,123 @@
+---
+import {
+  areas,
+  languages,
+  messages,
+  type Language,
+} from "../../../lib/catalog";
+import {
+  listVesselTypesForBuild,
+  vesselTypeMessages,
+  vesselTypePath,
+  vesselTypeSlug,
+} from "../../../lib/vessel-types";
+import { vesselMessages } from "../../../lib/vessel";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+
+export async function getStaticPaths() {
+  const apiUrl = import.meta.env.API_BASE_URL;
+  if (!apiUrl)
+    throw new Error("API_BASE_URL is required to build vessel types");
+  return (await listVesselTypesForBuild(apiUrl)).flatMap((snapshot) =>
+    languages
+      .filter((lang) => snapshot.names[lang])
+      .map((lang) => ({
+        params: { lang, code: vesselTypeSlug(snapshot.type.code) },
+        props: snapshot,
+      })),
+  );
+}
+
+const lang = Astro.params.lang as Language;
+const { type, names } = Astro.props;
+const available = languages.filter((language) => names[language]);
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const t = messages[lang];
+const labels = vesselTypeMessages[lang];
+const canonical = new URL(vesselTypePath(lang, type.code), site).href;
+const filter = new URLSearchParams({ type: type.code }).toString();
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{names[lang]} · VESSEL TRACKER</title>
+    <link rel="canonical" href={canonical} />
+    {
+      available.map((language) => (
+        <link
+          rel="alternate"
+          hreflang={language}
+          href={new URL(vesselTypePath(language, type.code), site).href}
+        />
+      ))
+    }
+    <link
+      rel="alternate"
+      hreflang="x-default"
+      href={new URL(vesselTypePath(available[0]!, type.code), site).href}
+    />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <nav class="languages" aria-label={t.languages}>
+        {
+          available.map((language) => (
+            <a
+              href={vesselTypePath(language, type.code)}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">{labels.title}</p>
+        <h1>{names[lang]}</h1>
+        <p>{labels.notice}</p>
+        {
+          type.code ? (
+            <nav aria-label={labels.catalog}>
+              {areas.map((area) => (
+                <p>
+                  <a href={`/${lang}/${area}/hajok/?${filter}`}>
+                    {labels.catalog}: {t[area]}
+                  </a>
+                </p>
+              ))}
+            </nav>
+          ) : (
+            <p>{labels.emptyCode}</p>
+          )
+        }
+        <p><a href={`/${lang}/hajotipusok/`}>{labels.title}</a></p>
+      </section>
+      <section class="detail-grid">
+        <div class="detail-panel">
+          <dl>
+            <dt>{labels.code}</dt><dd>{type.code || t.missing}</dd>
+            <dt>{labels.propulsion}</dt><dd>
+              {
+                type.is_self_propelled
+                  ? vesselMessages[lang].selfPropelled
+                  : vesselMessages[lang].notSelfPropelled
+              }
+            </dd>
+          </dl>
+        </div>
+      </section>
+    </main>
+    <LanguagePreference />
+  </body>
+</html>

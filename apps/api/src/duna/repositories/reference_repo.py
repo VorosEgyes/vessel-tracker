@@ -6,6 +6,8 @@ from typing import Any, Literal
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.domain.text import NAME_WHITESPACE
+
 ReferenceKind = Literal[
     "ports",
     "locks",
@@ -96,19 +98,43 @@ QUERIES: dict[ReferenceKind, ReferenceQuery] = {
 def _base_query(kind: ReferenceKind) -> str:
     spec = QUERIES[kind]
     # Identifiers here come exclusively from the static QUERIES map.
+    nonblank = (
+        "AND trim(t.name, :name_whitespace) <> '' "
+        if kind in {"ports", "locks", "vessel-types"}
+        else ""
+    )
     translation = (
         f"SELECT t.{spec.name_column} FROM {spec.translation_table} t "
         f"WHERE t.{spec.translation_key} = r.{spec.key} AND t.{spec.name_column} IS NOT NULL "
-        "AND t.lang IN (:lang, 'en', 'hu') "
+        f"{nonblank}AND t.lang IN (:lang, 'en', 'hu') "
         "ORDER BY CASE WHEN t.lang = :lang THEN 0 WHEN t.lang = 'en' THEN 1 ELSE 2 END "
         "LIMIT 1"
     )
     language = translation.replace(f"SELECT t.{spec.name_column}", "SELECT t.lang", 1)
     columns = ", ".join(f"r.{col.strip()}" for col in spec.columns.split(","))
+    availability = ""
+    if kind in {"ports", "locks"}:
+        availability = "".join(
+            f", EXISTS (SELECT 1 FROM {spec.translation_table} p "
+            f"WHERE p.{spec.translation_key} = r.{spec.key} "
+            f"AND p.lang = '{language_code}' AND p.{spec.name_column} IS NOT NULL "
+            f"AND trim(p.{spec.name_column}, :name_whitespace) <> '') AS has_name_{language_code}"
+            for language_code in ("hu", "en", "de")
+        )
     return (
         f"SELECT {columns}, COALESCE(({translation}), r.{spec.fallback_column}) AS name, "
-        f"({language}) AS name_language FROM {spec.table} r"
+        f"({language}) AS name_language{availability} FROM {spec.table} r"
     )
+
+
+def _localized_item(row: Any, kind: ReferenceKind, lang: str) -> dict[str, Any]:
+    item = dict(row)
+    item["name_fallback"] = item["name_language"] != lang
+    if kind in {"ports", "locks"}:
+        item["available_languages"] = [
+            language for language in ("hu", "en", "de") if item.pop(f"has_name_{language}")
+        ]
+    return item
 
 
 async def list_reference(
@@ -136,7 +162,13 @@ async def list_reference(
             " AND lower(p.name) LIKE :q ESCAPE '!'))"
         )
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-    params = dict(filters, lang=lang, limit=per_page, offset=(page - 1) * per_page)
+    params = dict(
+        filters,
+        lang=lang,
+        limit=per_page,
+        offset=(page - 1) * per_page,
+        name_whitespace=NAME_WHITESPACE,
+    )
     if "q" in filters:
         value = (
             str(filters["q"])
@@ -153,9 +185,7 @@ async def list_reference(
     ).scalar_one()
     sql = f"{_base_query(kind)}{where} ORDER BY r.{spec.key} LIMIT :limit OFFSET :offset"
     rows = (await session.execute(text(sql), params)).mappings().all()
-    items = [dict(row) for row in rows]
-    for item in items:
-        item["name_fallback"] = item["name_language"] != lang
+    items = [_localized_item(row, kind, lang) for row in rows]
     if kind == "routes" and items:
         statement = text(
             "SELECT route_id, seq, port_id, typical_offset_h FROM route_stop "
@@ -181,7 +211,8 @@ async def get_reference(
     row = (
         (
             await session.execute(
-                text(f"{_base_query(kind)} WHERE r.id = :id"), {"id": object_id, "lang": lang}
+                text(f"{_base_query(kind)} WHERE r.id = :id"),
+                {"id": object_id, "lang": lang, "name_whitespace": NAME_WHITESPACE},
             )
         )
         .mappings()
@@ -189,8 +220,7 @@ async def get_reference(
     )
     if row is None:
         return None
-    item = dict(row)
-    item["name_fallback"] = item["name_language"] != lang
+    item = _localized_item(row, kind, lang)
     if kind == "ports":
         for key, sql in {
             "berths": "SELECT id, code, length_m, depth_m, max_draft_m, unload_rate_t_h FROM berth WHERE port_id = :id ORDER BY id",
@@ -200,11 +230,163 @@ async def get_reference(
                 dict(r) for r in (await session.execute(text(sql), {"id": object_id})).mappings()
             ]
         lock_sql = f"{_base_query('locks')} WHERE r.port_id = :id ORDER BY r.id"
-        locks = (await session.execute(text(lock_sql), {"id": object_id, "lang": lang})).mappings()
-        item["locks"] = [dict(r, name_fallback=r["name_language"] != lang) for r in locks]
+        locks = (
+            await session.execute(
+                text(lock_sql),
+                {"id": object_id, "lang": lang, "name_whitespace": NAME_WHITESPACE},
+            )
+        ).mappings()
+        item["locks"] = [_localized_item(r, "locks", lang) for r in locks]
     else:
         sql = "SELECT id, status, valid_from, valid_to, note, source FROM lock_status WHERE lock_id = :id ORDER BY valid_from DESC, id DESC"
         item["statuses"] = [
             dict(r) for r in (await session.execute(text(sql), {"id": object_id})).mappings()
         ]
     return item
+
+
+async def list_port_operators(
+    session: AsyncSession, port_id: int, lang: str, page: int, per_page: int
+) -> tuple[list[dict[str, Any]], int, dict[str, Any]] | None:
+    grouped = """
+        SELECT v.operator_id,
+               MAX(CASE WHEN v.home_port_id = :id THEN 1 ELSE 0 END) AS is_home,
+               MAX(CASE WHEN v.destination_port_id = :id THEN 1 ELSE 0 END) AS is_destination
+        FROM vessel v
+        WHERE v.home_port_id = :id OR v.destination_port_id = :id
+        GROUP BY v.operator_id
+    """
+    params = {
+        "id": port_id,
+        "lang": lang,
+        "whitespace": NAME_WHITESPACE,
+        "limit": per_page,
+        "offset": (page - 1) * per_page,
+    }
+    translation = """
+        SELECT oi.display_name FROM operator_i18n oi
+        WHERE oi.operator_id = g.operator_id
+          AND oi.display_name IS NOT NULL AND trim(oi.display_name, :whitespace) <> ''
+        ORDER BY CASE WHEN oi.lang = :lang THEN 0 WHEN oi.lang = 'en' THEN 1
+                      WHEN oi.lang = 'hu' THEN 2 ELSE 3 END, oi.lang
+        LIMIT 1
+    """
+    language = translation.replace("SELECT oi.display_name", "SELECT oi.lang", 1)
+    sql = f"""
+        WITH grouped AS ({grouped}),
+        page AS (
+            SELECT * FROM grouped
+            ORDER BY CASE WHEN operator_id IS NULL THEN 1 ELSE 0 END, operator_id
+            LIMIT :limit OFFSET :offset
+        )
+        SELECT p.code AS port_code, p.waterway_id,
+               (SELECT count(*) FROM grouped) AS total,
+               g.operator_id, g.is_home, g.is_destination,
+               COALESCE(({translation}), o.legal_name) AS name,
+               ({language}) AS name_language
+        FROM port p
+        LEFT JOIN page g ON 1 = 1
+        LEFT JOIN operator o ON o.id = g.operator_id
+        WHERE p.id = :id
+        ORDER BY CASE WHEN g.operator_id IS NULL THEN 1 ELSE 0 END, g.operator_id
+    """
+    rows = (await session.execute(text(sql), params)).mappings().all()
+    if not rows:
+        return None
+    first = rows[0]
+    return (
+        [
+            {
+                "operator_id": row["operator_id"],
+                "name": row["name"],
+                "name_language": row["name_language"],
+                "name_fallback": row["name"] is not None and row["name_language"] != lang,
+                "relations": [
+                    relation
+                    for relation, present in (
+                        ("home", row["is_home"]),
+                        ("destination", row["is_destination"]),
+                    )
+                    if present
+                ],
+            }
+            for row in rows
+            if row["is_home"] is not None
+        ],
+        first["total"],
+        {"code": first["port_code"], "waterway_id": first["waterway_id"]},
+    )
+
+
+async def list_port_vessels(
+    session: AsyncSession, port_id: int, lang: str, page: int, per_page: int
+) -> tuple[list[dict[str, Any]], int, dict[str, Any]] | None:
+    translation = """
+        SELECT vi.name FROM vessel_i18n vi
+        WHERE vi.vessel_id = v.id AND trim(vi.name, :whitespace) <> ''
+        ORDER BY CASE WHEN vi.lang = :lang THEN 0 WHEN vi.lang = 'en' THEN 1
+                      WHEN vi.lang = 'hu' THEN 2 ELSE 3 END, vi.lang
+        LIMIT 1
+    """
+    language = translation.replace("SELECT vi.name", "SELECT vi.lang", 1)
+    sql = f"""
+        WITH matching AS (
+            SELECT id, slug, sort_name, operating_area,
+                   CASE WHEN home_port_id = :id THEN 1 ELSE 0 END AS is_home,
+                   CASE WHEN destination_port_id = :id THEN 1 ELSE 0 END AS is_destination
+            FROM vessel WHERE home_port_id = :id OR destination_port_id = :id
+        ),
+        page AS (SELECT * FROM matching ORDER BY id LIMIT :limit OFFSET :offset)
+        SELECT p.code AS port_code, p.waterway_id,
+               (SELECT count(*) FROM matching) AS total,
+               v.id, v.slug, v.operating_area, v.is_home, v.is_destination,
+               COALESCE(({translation}),
+                        CASE WHEN trim(v.sort_name, :whitespace) <> '' THEN v.sort_name END,
+                        v.slug) AS name,
+               ({language}) AS name_language
+        FROM port p LEFT JOIN page v ON 1 = 1
+        WHERE p.id = :id ORDER BY v.id
+    """
+    rows = (
+        (
+            await session.execute(
+                text(sql),
+                {
+                    "id": port_id,
+                    "lang": lang,
+                    "whitespace": NAME_WHITESPACE,
+                    "limit": per_page,
+                    "offset": (page - 1) * per_page,
+                },
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if not rows:
+        return None
+    first = rows[0]
+    return (
+        [
+            {
+                "id": row["id"],
+                "slug": row["slug"],
+                "operating_area": row["operating_area"],
+                "name": row["name"],
+                "name_language": row["name_language"],
+                "name_fallback": row["name_language"] != lang,
+                "relations": [
+                    relation
+                    for relation, present in (
+                        ("home", row["is_home"]),
+                        ("destination", row["is_destination"]),
+                    )
+                    if present
+                ],
+            }
+            for row in rows
+            if row["id"] is not None
+        ],
+        first["total"],
+        {"code": first["port_code"], "waterway_id": first["waterway_id"]},
+    )

@@ -1,0 +1,98 @@
+---
+import {
+  areas,
+  languages,
+  messages,
+  type Language,
+} from "../../../lib/catalog";
+import { listPortsForBuild, portMessages } from "../../../lib/ports";
+import { searchMessages } from "../../../lib/search";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const t = messages[lang];
+const ports = portMessages[lang];
+const search = searchMessages[lang];
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl) throw new Error("API_BASE_URL is required to build port pages");
+const builtPorts = (await listPortsForBuild(apiUrl)).map(({ port }) => ({
+  id: port.id,
+  code: port.code,
+  waterway_id: port.waterway_id,
+  available_languages: port.available_languages,
+}));
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{ports.title}</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              data-ports-language
+              href={`/${language}/kikotok/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main
+      id="ports"
+      data-lang={lang}
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>{ports.title}</h1>
+        <p>{ports.notice}</p>
+        <nav class="area-tabs" aria-label={search.area}>
+          {
+            areas.map((area) => (
+              <a data-ports-area={area} href={`/${lang}/kikotok/?area=${area}`}>
+                {t[area]}
+              </a>
+            ))
+          }
+        </nav>
+      </section>
+      <section class="catalog-panel" aria-label={ports.title}>
+        <p id="ports-feedback" role="status"></p>
+        <noscript>{ports.nojs}</noscript>
+        <ul id="ports-results"></ul>
+        <nav id="ports-pagination" aria-label={ports.page} hidden>
+          <a id="ports-previous" hidden>{t.previous}</a>
+          <span id="ports-page"></span>
+          <a id="ports-next" hidden>{t.next}</a>
+        </nav>
+      </section>
+    </main>
+    <script
+      type="application/json"
+      id="built-ports"
+      set:html={JSON.stringify(builtPorts).replace(/</g, "\\u003c")}
+    />
+    <script>
+      import "../../../scripts/ports";
+    </script>
+    <LanguagePreference />
+  </body>
+</html>

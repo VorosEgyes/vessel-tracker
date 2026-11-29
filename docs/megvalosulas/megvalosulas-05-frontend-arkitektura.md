@@ -19,9 +19,21 @@
 > **Megvalósítási állapot (2026-11-27):** az alábbi terv nagy része
 > továbbra is célállapot, nem kész funkció. A jóváhagyott első változat
 > statikus, buildkor API-ból betöltött katalógust és böngészőből indított,
-> élő API-s keresést, típus-, üzemeltető-, állapot- és tárolt bizonyossági szűrést, rendezést és
+> élő API-s keresést, típus-, üzemeltető-, állapot-, mozgás-, hazai vízterület-
+> és tárolt bizonyossági szűrést, rendezést és
 > lapozást használ. A bizonyosság szűrése a tárolt érték alapján történik,
-> amely eltérhet a megjelenített számított értéktől. Hat oldal készült
+> amely eltérhet a megjelenített számított értéktől.
+> A „mozgás nem igazolt” választás a hiányzó vagy elavult AIS-adatot nem
+> állítja bizonyított álló helyzetnek.
+> A Duna-oldal hazai folyószakaszt, a Balaton-oldal hazai medencét kínál;
+> a választék buildkor az adott vízterület referenciaadataiból készül.
+> A katalógus és az adatlap fejlécében külön globális név- és pontos
+> azonosítókereső is van; találati oldala az aktuális területen keres,
+> legfeljebb 100 találatot jelenít meg, és nem indexelendő.
+> A katalógus és a kereső a hajónév tényleges API-beli nyelvét jelzi,
+> akkor is, ha az nem támogatott oldalnyelv; az ismeretlen törzsnév
+> nyelvét nem találja ki. Adatlaplink csak támogatott névnyelvhez készül.
+> Hat katalógusoldal készült
 > (`hu`/`en`/`de` × `duna`/`balaton`), valamint egy választó kezdőlap.
 > A statikus hajóadatlap első, részleges változata is elkészült; a rebuild-hook
 > és az automatikus telepítés még hiányzik. Az abszolút canonical URL-hez a
@@ -31,7 +43,27 @@
 > robots.txt is elkészült.
 > A típus, üzemeltető és honos kikötő nevénél az API metaadata jelzi a
 > ténylegesen használt nyelvet vagy a hiányzó fordítást; ez nem fedi le az
-> összes adatlapmezőt.
+> összes adatlapmezőt. A honos és célkikötő neve a buildben ténylegesen
+> létező, a név nyelvének megfelelő kikötőoldalra mutat, máskülönben nem
+> link. A szabad szöveges célállomás külön marad; a kikötőhöz kötött
+> zsiliphivatkozás nem jelenti azt, hogy a hajó áthalad a zsilipen.
+> A dunai folyószakaszok buildkori adatlapjai a hazai szakaszra szűrt
+> katalógushoz kapcsolódnak; a szűréshez JavaScript kell. Az adatlap,
+> a canonical, a hreflang és a sitemap csak tényleges, nem üres
+> névfordításra készül. A lista a hiányzó fordítást nyelvjelölt másik
+> változattal helyettesíti. Az adatok nem aktuális hajózási tájékoztatást
+> jelentenek, és a build alatti több API-lekérés nem tranzakciós pillanatkép.
+> A hajótípusok statikus oldala a tényleges kódból képzett, ütközésre
+> ellenőrzött SHA-256 útvonalat használja. A névfordítások és a sitemap
+> a szakaszoldalak szabályát követik. A két terület katalógusára mutató
+> szűrőlinkek JavaScriptet igényelnek; üres kódra nem állítható be szűrő,
+> ezért az adatlap külön jelzi és nem linkel. A hajóadatlap az API-ból
+> kapott pontos típuskód és névnyelv alapján, az egyező buildkori névre
+> és ténylegesen generált változatra linkel.
+> A buildkori üzemeltetőválasztó mindkét terület katalógusára kínál
+> azonosító szerinti szűrőlinket; nem következtet flottaméretre vagy arra,
+> hogy egy adott területen van találat. A választó `noindex`, a szűréshez
+> JavaScript kell, üres fordításnál a hivatalos név jelenik meg jelöléssel.
 > A buildkori adatlap az újraépítésig elavulhat; az élő listában új hajó
 > linkje addig 404 lehet. A build ellenőrzése teszt-API-val történt, nem éles
 > adatbázissal. Lásd a [frontend README-t](../../apps/web/README.md) és
@@ -197,6 +229,14 @@ alapján csak **első látogatáskor** ajánlunk nyelvet (a F-INTL-03).
 
 ### 3.2 A nyelv kiválasztása (a middleware)
 
+> **Jelenlegi statikus megvalósítás:** az alábbi middleware csak terv.
+> A fejléc és a kezdőoldal nyelvi linkjére adott explicit választást
+> kliensoldal menti egyéves, `SameSite=Lax` `site_lang` sütibe; HTTPS-en
+> `Secure` is beállított. A kezdőoldal a mentett, ennek hiányában az első
+> támogatott böngészőnyelvet ajánlja, de nem irányít át. A konkrét nyelvi
+> URL elsőbbséget élvez; JavaScript nélkül a linkek működnek, de a mentés
+> és az ajánlás nem. Sessionlocale- és `?lang=`-elsőbbség nincs bekötve.
+
 > **A `F-USR-01` szerint** (a funkcióleírás §4.9) **a nyelvválasztó a
 > fejlécben van, és a választás megmarad a böngészőben** → **a
 > `site_lang` süti 1 évig él** (`maxAge`) → **a `F-INTL-03` szerint
@@ -280,45 +320,24 @@ TypeScript típusát a `App.Locals` interface adja.
 
 ### 3.3 A formázás (a F-INTL-06, a 09. fejezet)
 
-**A `Intl` API beépített** — nem kell könyvtár:
+Az adatlap a `src/lib/vessel.ts` formázóit használja a statikus buildben.
+A `hu-HU`, `de-DE` és `en-GB` beállítások szerint jeleníti meg a számokat
+és dátumokat; a dátumok UTC-ben, napeltolódás nélkül formázódnak. A
+decimális szövegek egészrésze `BigInt`-tel csoportosul, a tört számjegyei
+változatlanok: nincs pontatlan `Number`-konverzió vagy kerekítés.
+Az MMSI, ENI és más azonosítók nem kapnak számformázást.
+Az üzemeltető országa és a hajó lobogója külön API-mezőkben kapott
+országkódokból nyelvhelyes névként és kóddal jelenik meg; nem
+következtetjük egyiket a másikból.
+Ismeretlen név esetén csak a nyilvántartott kód látható.
 
-```ts
-// src/lib/format.ts
-const LOCALE: Record<string, string> = {
-  hu: 'hu-HU', de: 'de-DE', en: 'en-GB',
-};
-
-/** A szamformazas a nyelv szerint (a 09. fejezet). */
-export function formatNumber(value: number | string, lang: string): string {
-  // A 03-as terv M-4 findingje szerint a `numeric` mezok STRING-kent
-  // jonnek vissza (a pontossag megorese a deadweight_t-nel) — ezert
-  // a format string-bol epul, nem number-bol -> nincs pontossagveszteseg.
-  const n = typeof value === 'string' ? Number(value) : value;
-  if (!Number.isFinite(n)) return '—';
-  return new Intl.NumberFormat(LOCALE[lang] ?? 'hu-HU').format(n);
-}
-
-/** A datumrend a nyelv szerint. */
-export function formatDate(d: Date, lang: string): string {
-  return new Intl.DateTimeFormat(LOCALE[lang] ?? 'hu-HU', {
-    year: 'numeric', month: 'short', day: 'numeric',
-  }).format(d);
-}
-
-/** A mertekegyseg: a 09. fejezet szerint a hajomerek SI-alapuan
- *  tarolva, a megjelenites a nyelvtol fugo (km/h, t, m; a nemzet-
- *  kozi felhasznaloknak kn, nm, ft). */
-export function formatLength(meters: number | string, lang: string): string {
-  const unit = lang === 'en' ? 'ft' : 'm';
-  const m = typeof meters === 'string' ? Number(meters) : meters;
-  const value = lang === 'en' ? m * 3.28084 : m;
-  return `${formatNumber(Math.round(value * 10) / 10, lang)} ${unit}`;
-}
-```
-
-**A tárolás SI-alapú, a megjelenítés a kliensoldali.** A 02-es terv
+**A tárolás és az R1 megjelenítés SI-alapú.** A külön választható
+mértékegység-rendszer az F-USR-02 szerint R2. A 02-es terv
 sémája a hosszt `length_m`-ben, a merülést `draught_max_m`-ben tárolja
 — **nincs mértékegység-konverzió a DB-ben**.
+Az adatlap a tárolt merülési referenciát és annak opcionális szövegét
+mutatja; hiányzó referencia esetén nem állítja, hogy RNW. A hossz és a
+szélesség AIS-forrásainál külön jelzi, hogy az érték konvojméret is lehet.
 
 > **A `prof` reviewer H-2 findingje (a 05–09-es swarm review-ból):**
 > a `03` – API-terv szerint a `numeric` mezők **`string`-ként** jönnek
@@ -459,6 +478,8 @@ a `hu`/`en`/`de` és `x-default` linkeket. A hajólista API `available_languages
 mezője jelzi a ténylegesen létező hajónév-fordításokat; csak ezekre épül
 adatlap-útvonal, nyelvváltó, `hreflang` és sitemap-bejegyzés. A `x-default`
 az első létező nyelvi URL-re mutat.
+A sitemap minden tényleges nyelvi URL-t egyszer sorol fel; az `x-default`
+alternatíva nem hoz létre külön, duplikált URL-bejegyzést.
 
 ### 4.3 A JSON-LD
 
@@ -689,7 +710,7 @@ betöltése (300 hajós lista) < 800 ms p95*".
 
 Az alábbi példa a tervezett teljes szűrőkészletet szemlélteti. Jelenleg a
 katalógus útvonala `/{lang}/{area}/hajok/`, a keresés, a típus, üzemeltető,
-állapot és tárolt bizonyosság szerinti szűrés, a rendezés és a lapozás
+állapot, mozgás, hazai vízterület és tárolt bizonyosság szerinti szűrés, a rendezés és a lapozás
 működik; a többi tervezett szűrő nincs mind megvalósítva. A típus- és
 üzemeltetőválaszték a buildkori referencia-API-adatokból készül; a más
 nyelvű nevet és annak nyelvét, illetve a hiányzó fordítást az opciók jelzik.
@@ -737,6 +758,62 @@ Nincs találat a "xyz" keresésre.
 **A „küldj egy korrekciót" link** a `POST /api/v1/feedback` űrlapjára
 megy (a F-DET-11).
 
+Jelenleg a keresett szöveg, a másik terület jelzése, az aktuális
+hajókatalógus és a kikötők listájának linkje valósult meg. A
+`/{lang}/kikotok/?area=duna|balaton` lista JavaScript mellett az élő
+referencia-API-t használja, lapozott, és csak a megadott vízúthoz közvetlenül
+rendelt, valamennyi típusú, aktív és inaktív helyet mutatja. A típus és az
+állapot látható; a hiányos adatokra, mellékágak kimaradására és
+névfordítási fallbackre figyelmeztet. A kikötőazonosítóra épülő statikus
+adatlap csak a tényleges névfordítások nyelvén készül; a canonical,
+hreflang és sitemap is ezeket követi. Az URL a stabil numerikus azonosítót
+használja, mert a kikötőkód tetszőleges szöveg lehet. Az élő lista csak a
+buildben meglévő, azonos kódú és vízútú adatlapokra linkel; az új kikötők
+és fordítások a következő buildig nem kapnak linket. Az adatlap az API törzsadatait
+mutatja, és élő, lapozott listában a kapcsolódó hajók ismert üzemeltetőit
+a hazai és célkikötő viszony elkülönítésével, valamint a kapcsolódó hajók
+tételes listáját. A hajólista nem linkel adatlapokra, mert a live rekordokhoz
+nem garantált a statikus buildben meglévő megfelelő oldal. Ez nem igazol valós
+kikötőforgalmat; az ismeretlen üzemeltetők közös csoportja több különböző
+üzemeltetőt is jelenthet. A listák JavaScriptet igényelnek, és API-hiba esetén
+nem üres találatként jelennek meg; a sikertelen lap újrapróbálható.
+Ez nem teljes kikötőkatalógus.
+Az üres keresési állapotból hajóhoz nem kötött korrekció is küldhető.
+A keresőkifejezés nem kerül automatikusan a visszajelzésbe vagy a
+Referer fejlécbe; a felhasználó maga adja meg az azonosításhoz szükséges
+adatokat. A keresés közben az API továbbra is megkapja a keresőkifejezést.
+
+A build egy összegyűjtött kikötőlista-pillanatképet használ az útvonalakhoz,
+listamanifesztumhoz és sitemaphez, de a lapozott API-lekérés nem adatbázis-
+pillanatkép. A build alatt a törzsadatok módosítását ezért kerülni kell; az
+adatlapok inkonzisztens identitás vagy nyelvek esetén hibával leállítják a buildet.
+A nyelvenként külön lekért adatok állapotváltozása nem minden esetben
+észlelhető, ezért az adatlapok egyéb mezői is eltérhetnek módosítás közben.
+
+**Zsilipadatlap:** a `/{lang}/zsilipek/z-{id}/` oldalak a tényleges
+névfordításokra készülnek. A kikötőadatlap és a dunai hajóadatlap csak a
+buildben azonosított, megfelelő nyelvi oldalra linkel; a hajóhoz a hazai
+vagy célkikötő kapcsolata alapján társított zsilip nem bizonyít áthaladást.
+Az oldal a buildkori méreteket tartalmazza, aktuális zsilipállapotot nem.
+A közös, lapozva összegyűjtött buildlista itt sem tranzakciós pillanatkép.
+Az önálló `/{lang}/zsilipek/` lista mindhárom nyelven, JavaScript nélkül
+használható. Saját nyelvű adatlapra linkel, ennek hiányában ténylegesen
+generált fallback oldalra, látható nyelvjelzéssel. Fordítás nélküli rekord
+kóddal és adathiánnyal jelenik meg, link nélkül; üres lista külön jelzett.
+Az adatlap visszalinkje az adatlap nyelvű listára vezet. A lista buildkori,
+nem mutat aktuális zsilipállapotot és nem igazol hajóáthaladást.
+`noindex`, a sitemap nem tartalmazza; a meglévő adatlap-SEO változatlan.
+Build alatt a törzsadatok módosítását továbbra is kerülni kell.
+
+**Cikkek jelenlegi felülete:** a `/{lang}/cikkek/` oldalsablon a
+publikált cikkek lapozott listáját és a `slug` query-paraméterrel kért
+cikket az élő API-ból tölti. A nyelvi fallback látható; a Markdown
+feldolgozása után az engedélyezett HTML és URL-ek szűrtek. A statikus
+sablon nem tartalmazza a cikkek törzsét; távozáskor a kliens törli az
+adatokat, visszatéréskor új lekérés indul, és a régi függő válasz nem
+írhatja felül az újat. JavaScript szükséges, az oldalak `noindex`
+jelölésűek: a keresőmotoroknak szánt statikus cikkoldal még hiányzik.
+
 ---
 
 ## 8. A hajóadatlap (a F-DET-01…16)
@@ -765,6 +842,12 @@ A beállítás hiányában
 az API 503-at jelez, a felület nem állítja, hogy a beküldés sikerült.
 IP-címenként legfeljebb öt beküldés engedélyezett egy órán belül,
 folyamatonkénti memóriában; több API-workerhez megosztott tároló szükséges.
+A felület csak a várt 201-es, azonosítót és `new` állapotot tartalmazó
+választ jelzi sikernek, és nem törli a küldés közben módosított szöveget.
+
+A balatoni azonosítóblokk a nemzeti lajstromszámokat külön kiemeli az
+érvényességi időkkel és forrással; több rekordból nem választja ki
+önkényesen az aktuálisat. A dunai blokkban az ENI és az MMSI kerül előre.
 
 A jelenlegi adatlap a `vessel.updated_at` időpontját a hajó törzsadatának
 módosításaként, UTC-ben mutatja; ez nem jelzi a pozíció vagy a kapcsolódó

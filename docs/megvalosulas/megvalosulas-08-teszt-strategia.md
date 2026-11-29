@@ -1,17 +1,12 @@
 # Implementációs terv – 08: teszt-stratégia
 
-**Verzió:** 0.4 (2026-11-28 — **a teljes mérhető rész élesedett**:
-**122 unit + 5 property + 51 integrációs** teszt → **a `just check`
-EXIT 0** → **a domain 100%**, az **ingest 92%**, az alkalmazásréteg
-**89%** coverage → **a `duna/ingest/` réteg** (a frame-validáció, a
-normalizált rekord, a havi partíciók) → **a `scripts/dev/`** (a
-mérési betöltés + az előnézet) → **a `run_integration.py`** (a
-`pgserver` a DB nélküli fejlesztői kapuhoz). A §2.1a a jelenlegi
-állapotot mutatja. A korábbi v0.1 (terv-draft, swarm review előtt) a
-törzse.)
+**Verzió:** 0.4 — tesztstratégiai terv. A tényleges parancsokat a
+[`justfile`](../../justfile) és a workflow-k, az ismert korlátokat az
+[állapot](ALLAPOT.md) tartalmazza. Korábbi tesztszám vagy coverage nem
+igazolja a jelenlegi commitot és a release-t.
 **Dátum:** 2026-11-23
 **Kapcsolódó dokumentumok:**
-[`../README.md`](../README.md) (adatbázis-terv) ·
+[`../../README.md`](../../README.md) (adatbázis-terv) ·
 [`megvalosulas-01-stack-es-struktura.md`](megvalosulas-01-stack-es-struktura.md) (a stack, a struktúra) ·
 [`megvalosulas-02-adatbazis-ddl.md`](megvalosulas-02-adatbazis-ddl.md) (a séma, a constraint-ek) ·
 [`megvalosulas-03-api-specifikacio.md`](megvalosulas-03-api-specifikacio.md) (az API-szerződés) ·
@@ -87,41 +82,18 @@ findingje)** — **a `07` §3.1 `justfile`-ja a kanonikus**:
 > kilépési feltétel** (a §6.1).
 > **A `just check-release`** = a `check` + az e2e + a teljesítmény + a
 > regresszió.
+> A hiányzó vagy hibás e2e-, teljesítmény- vagy mérési regressziós teszt
+> hibát ad, nem jelent sikeres release-kaput. Az első tizenhárom e2e-teszt
+> már fut, de nem fedi le az összes tervezett forgatókönyvet.
 
 
-### 2.1a A jelenlegi állapot (2026-11-24) — a mérhető rész
+### 2.1a Tényleges ellenőrzés
 
-**A `~400` unit teszt egy TERVEZETI becslés — a valós állapot:**
-
-| A szint | A terv becslése | **A valós (2026-11-24)** | A megjegyzés |
-|---|---|---|---|
-| **unit** | ~400 | **50** | a `duna/domain/verification.py` (a bizonyossági szint, 20 teszt) + a `duna/ingest/decoder.py` (a 6 bites kódolás, a pozíció, a statikus és a 21-es üzenet, 30 teszt) → **a `domain/` és az `ingest/` réteg is 100%-os coverage** |
-| property | ~40 | **5** | a `hypothesis` a dev-függőségek között van → **a 6 bites round-trip teszt** (a GPSD armorra) + **a `pyais` referencia-összevetés** (a `04` §11 Q6) |
-| komponens | ~80 | **0** | a service-ek még nincsenek |
-| integrációs | ~60 | **51** | **a `GET /api/v1/vessels` valódi PostgreSQL-lel** (a `03` §3.1) → **a `just test-integration`** → **a `DATABASE_URL` hiányában kihagyja magát** |
-| e2e | ~25 | **0** | a frontend még nincs |
-| teljesítmény | ~6 | **0** | a `locust` a dev-függőségek között van |
-| regresszió | 1 | **0** | a mérési adat megvan, a replay még nincs |
-
-**A mérhető rész működik:**
-- a `just test-unit` → **50 teszt, zöld**;
-- a `just test-domain` → **100% coverage** a `domain/`-en (a 90%-os
-  küszöbön — a `08` §8.1);
-- a `just test` → **a mérhető részen** (a `domain/` + az `ingest/`) →
-  **a 85%-os küszöbön** → **a teljes `duna` 85% a RELEASE-KAPU**
-  (a `just test-app`, a `just check-release`) → **a `08` §2.1a
-  „a `just test` → 98%" sora a mérhető részre vonatkozik**;
-- a `just test-integration` → **32 teszt** valódi PostgreSQL-lel →
-  **az alkalmazásréteg 89%-os coverage-ja** (a 70%-os küszöbön —
-  a rétegenkénti gate, a §8.1);
-- a `just ddl-validate` → **a 22 füstteszt-pont zöld** (a `02` §12);
-- a **`just check` → EXIT 0** (a teljes minőségi kapu).
-
-> **A `~400` unit teszt a teljes R1-re vonatkozik** (a `domain/`,
-> az `ingest/`, az `api/`, a `repositories/`, a `services/` együtt) →
-> **a 20 a kezdet.** A sorrend: a `domain/` (a legtisztább, a
-> legjobban tesztelhető) → az `ingest/` (a mérési adattal) → az
-> `api/` (a `testcontainers`-szel).
+A fejlesztői kapu `just check`; `DATABASE_URL` nélkül az integrációs
+runner eldobható PostgreSQL-t indít. A frontend build és az E2E külön
+ellenőrzendő. A release-kapu `just check-release`, amely a mérési
+regressziót és a teljesítményt is tartalmazza. A konkrét futtatás kimenete
+az irányadó, nem a történeti tesztszámok.
 
 ### 2.2 A piramis aránya
 
@@ -316,6 +288,19 @@ async def test_problem_detail_is_rfc9457(client):
 ### 4.5 Az e2e tesztek (a böngésző)
 
 **A Playwright** — a `05` – frontend-terv szerint.
+Az első tizennégy böngészős ellenőrzés a `just test-e2e` paranccsal fut:
+izolált PostgreSQL-t, teszthajót, helyi API-t és ideiglenes könyvtárban
+statikus buildet indít, a meglévő `apps/web/dist` és a közös Playwright-eredmények
+módosítása nélkül. A feedbacket külön, korlátozott DB-szereppel ténylegesen
+menti, majd ellenőrzi a rekordokat és a beküldési korlátozást.
+Előfeltétel a `pnpm --filter @vessel-tracker/web exec playwright install
+chromium`; a CI a pushokra telepíti a Chromiumot, és az image build nem
+előzheti meg a sikeres böngészőkaput. PR-nél ez a kapu kimarad. A teszt a
+katalógusszűrést, köztük a mozgást és a területhez tartozó szakaszt/medencét,
+a német adatlap indexelhetőségét/sitemapjét, a név- és
+ENI-keresést, területváltást, a tényleges merülési referencia és AIS-méret
+figyelmeztetés megjelenítését, visszajelzési és API-hibákat, valamint három oldal 360 px-es
+axe-vizsgálatát ellenőrzi. Ez nem igazolja a teljes WCAG-megfelelést.
 
 | A forgatókönyv | A NFR |
 |---|---|
@@ -332,6 +317,30 @@ async def test_problem_detail_is_rfc9457(client):
 
 **A `locust`** — a `09` – üzemeltetés terv szerint a **p95** a
 mérőszám (nem az átlag).
+
+**Jelenlegi API-diagnosztika:** a `just test-perf-api` saját ideiglenes
+PostgreSQL-en és helyi API-n 300 teszthajót készít, majd 5 felhasználóval
+20 másodpercig terhel. A listára, adatra és keresésre külön legalább 20
+mintát, nulla hibát vagy félbeszakítást és rendre 800/400/200 ms alatti
+API-p95-öt követel. A végső számlálók a felhasználók leállása után készülnek,
+a p95 a kerekítés nélküli egyedi időkből számolódik.
+
+A külön `just test-perf-moving` diagnosztika ugyanilyen izolált környezetben
+75 frissen mozgó, valamint 225 álló, régi vagy pozíció nélküli hajóval
+külön méri a `moving=true` és `moving=false` listákat. Mindkét esetben
+ellenőrzi a visszaadott oldalt, a teljes találatszámot, legalább 20 mintát,
+a hibamentességet és a 800 ms alatti API-p95-öt. Ez nem release-kapu.
+
+A `just test-perf` ugyanezt az izolált környezetet használja, és a párhuzamos
+terhelés alatt oldalanként 30 hideg Chromium-contextussal méri a katalógus,
+az adatlap és a keresés p95-jét a fenti szigorú határokhoz. A keresésnél
+a mérés képkockánként vár egyetlen találati sorra és a megfelelő linkre,
+majd ellenőrzi a link szövegét; így a ritkábban ismételt assertion
+várakozása kevésbé torzítja az időt. A változtatás a határt nem módosítja.
+A helyi mérés
+szintetikus adatokkal és hiányzó PostgreSQL-bővítmények helyettesítésével
+futott; nem igazolja a production infrastruktúra vagy a mérési adathalmaz
+teljesítményét.
 
 ```python
 # apps/api/tests/performance/catalog.py (a locust file)
@@ -351,7 +360,7 @@ class CatalogUser(HttpUser):
         self.client.get("/api/v1/search?q=duna&area=duna")
 ```
 
-> **A teljesítményteszt a CI-ban hetente fut** (a PR-en nem — a 8
+> **A teljesítményteszt a CI-ban hetente és kézi indításkor fut** (a PR-en nem — a 8
 > perc túl hosszú minden pushra) → a `07` – CI/CD terv Q6 nyitott
 > kérdéséhez.
 
@@ -467,6 +476,15 @@ mérete korlátlanul ne nőjön**:
 | **4 — a frontend** | a **3 kritikus e2e** zöld | a Playwright |
 | **5 — a tartalom** | a fordítási hiánylista ismert és dokumentált | a `content_key` riport |
 | **6 — a kiadás** | **a mérési adatok rendben** | a `04` §8 mérési riport |
+
+**Fordítási riport:** a `DATABASE_URL`-lel futtatott `just content-report`
+JSON-ban felsorolja minden tartalmi kulcs és nyelv hiányzó, draft vagy review
+fordításait, a placeholder kulcsokat és a bíráló nélküli publikált
+fordításokat is. A `has_reviewer` csak a DB-ben nyilvántartott jelölést
+jelenti, nem bizonyítja az ellenőrzés minőségét; a riport sem szöveget,
+sem bírálóazonosítót nem ír ki.
+Az üres lista csak a DB-ben nyilvántartott kulcsokra vonatkozik. A riport nem
+váltja ki az éles tartalom ellenőrzését és a hiányok szerkesztői elfogadását.
 
 ### 6.2 A release-gate (a `release-terv` 9. fejezete)
 

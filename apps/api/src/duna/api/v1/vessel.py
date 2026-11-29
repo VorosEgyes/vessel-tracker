@@ -42,6 +42,17 @@ async def list_vessels_endpoint(
     operator_id: Annotated[int | None, Query(alias="operator")] = None,
     status: Annotated[str | None, Query()] = None,
     verification: Annotated[str | None, Query()] = None,
+    section: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    basin: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    home_section: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    home_basin: Annotated[int | None, Query(ge=1, le=9223372036854775807)] = None,
+    min_passengers: Annotated[int | None, Query(ge=0, le=2147483647)] = None,
+    max_passengers: Annotated[int | None, Query(ge=0, le=2147483647)] = None,
+    has_enclosed_deck: Annotated[bool | None, Query()] = None,
+    has_toilet: Annotated[bool | None, Query()] = None,
+    has_restaurant: Annotated[bool | None, Query()] = None,
+    has_reported_accessibility: Annotated[bool | None, Query()] = None,
+    moving: Annotated[bool | None, Query()] = None,
     sort: Annotated[Literal["name", "type", "operator", "length", "updated_at"], Query()] = "name",
     order: Annotated[Literal["asc", "desc"], Query()] = "asc",
     page: Annotated[int, Query(ge=1)] = 1,
@@ -61,6 +72,17 @@ async def list_vessels_endpoint(
         "operator",
         "status",
         "verification",
+        "section",
+        "basin",
+        "home_section",
+        "home_basin",
+        "min_passengers",
+        "max_passengers",
+        "has_enclosed_deck",
+        "has_toilet",
+        "has_restaurant",
+        "has_reported_accessibility",
+        "moving",
         "sort",
         "order",
         "page",
@@ -71,6 +93,25 @@ async def list_vessels_endpoint(
         raise HTTPException(
             status_code=422, detail=f"nem tamogatott szurok: {', '.join(sorted(unsupported))}"
         )
+    if (min_passengers is not None or max_passengers is not None) and area != "balaton":
+        raise HTTPException(
+            status_code=422, detail="az utaskapacitas-szuro csak a Balatonon elerheto"
+        )
+    if (
+        has_enclosed_deck is not None
+        or has_toilet is not None
+        or has_restaurant is not None
+        or has_reported_accessibility is not None
+    ) and area != "balaton":
+        raise HTTPException(status_code=422, detail="a szolgaltatasszuro csak a Balatonon elerheto")
+    if (
+        min_passengers is not None
+        and max_passengers is not None
+        and min_passengers > max_passengers
+    ):
+        raise HTTPException(
+            status_code=422, detail="az utaskapacitas minimuma nagyobb a maximumnal"
+        )
     filters = VesselFilters(
         area=area,
         lang=lang,
@@ -79,6 +120,17 @@ async def list_vessels_endpoint(
         operator_id=operator_id,
         status=status,
         verification=verification,
+        section=section,
+        basin=basin,
+        home_section=home_section,
+        home_basin=home_basin,
+        min_passengers=min_passengers,
+        max_passengers=max_passengers,
+        has_enclosed_deck=has_enclosed_deck,
+        has_toilet=has_toilet,
+        has_restaurant=has_restaurant,
+        has_reported_accessibility=has_reported_accessibility,
+        moving=moving,
         sort=sort,
         order=order,
         page=page,

@@ -10,14 +10,23 @@
     "lint": "ASTRO_TELEMETRY_DISABLED=1 astro check",
     "typecheck": "ASTRO_TELEMETRY_DISABLED=1 astro check",
     "format:check": "prettier --plugin prettier-plugin-astro --check 'src/**/*.{ts,astro,css}' 'tests/**/*.ts' '*.json' '*.mjs'",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@vessel-tracker/api-client": "workspace:*",
-    "astro": "5.18.2"
+    "astro": "5.18.2",
+    "rehype-sanitize": "6.0.0",
+    "rehype-stringify": "10.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "unified": "11.0.5"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
+    "@axe-core/playwright": "4.10.2",
+    "@playwright/test": "1.61.1",
     "@types/node": "22.19.15",
     "prettier": "3.8.1",
     "prettier-plugin-astro": "0.14.1",

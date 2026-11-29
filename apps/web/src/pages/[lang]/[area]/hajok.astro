@@ -10,10 +10,21 @@ import {
   vesselStatuses,
   verificationLevels,
   vesselPathForLanguages,
+  vesselTypeLabel,
+  vesselOperatorLabel,
+  vesselNameLabel,
   type Area,
   type Language,
 } from "../../../lib/catalog";
 import "../../../styles/catalog.css";
+import SearchBar from "../../../components/SearchBar.astro";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import { articleMessages } from "../../../lib/articles";
+import { sectionMessages } from "../../../lib/sections";
+import { vesselTypeMessages } from "../../../lib/vessel-types";
+import { operatorMessages } from "../../../lib/operators";
+import { searchMessages } from "../../../lib/search";
+import { lockMessages } from "../../../lib/locks";
 
 export async function getStaticPaths() {
   return languages.flatMap((lang) =>
@@ -28,7 +39,7 @@ const apiUrl = import.meta.env.API_BASE_URL;
 if (!apiUrl) throw new Error("API_BASE_URL is required to build the catalogue");
 const [catalog, options] = await Promise.all([
   fetchCatalog(apiUrl, area, lang, new URLSearchParams()),
-  fetchCatalogOptions(apiUrl, lang),
+  fetchCatalogOptions(apiUrl, lang, area),
 ]);
 const site = Astro.site;
 if (!site) throw new Error("SITE_URL is required to build SEO metadata");
@@ -65,7 +76,8 @@ const alternatePaths = Object.fromEntries(
       <a class="brand" href={`/${lang}/duna/hajok`}
         >VESSEL <span>TRACKER</span></a
       >
-      <nav class="languages" aria-label="Languages">
+      <SearchBar {lang} {area} />
+      <nav class="languages" aria-label={t.languages}>
         {
           languages.map((language) => (
             <a
@@ -101,6 +113,21 @@ const alternatePaths = Object.fromEntries(
             ))
           }
         </nav>
+        <p><a href={`/${lang}/cikkek/`}>{articleMessages[lang].title}</a></p>
+        <p>
+          <a href={`/${lang}/hajotipusok/`}>{vesselTypeMessages[lang].title}</a>
+        </p>
+        <p>
+          <a href={`/${lang}/uzemeltetok/`}>{operatorMessages[lang].title}</a>
+        </p>
+        <p><a href={`/${lang}/zsilipek/`}>{lockMessages[lang].listTitle}</a></p>
+        {
+          area === "duna" && (
+            <p>
+              <a href={`/${lang}/szakaszok/`}>{sectionMessages[lang].title}</a>
+            </p>
+          )
+        }
       </section>
       <section class="catalog-panel" aria-label={t.title}>
         <form id="filters" class="filters" action="">
@@ -116,11 +143,13 @@ const alternatePaths = Object.fromEntries(
             <select name="type">
               <option value="">{t.all}</option>
               {
-                options.types.map((item) => (
-                  <option value={item.code}>
-                    {referenceOptionLabel(item, lang)}
-                  </option>
-                ))
+                options.types
+                  .filter((item) => item.code !== "")
+                  .map((item) => (
+                    <option value={item.code}>
+                      {referenceOptionLabel(item, lang)}
+                    </option>
+                  ))
               }
             </select>
           </label>
@@ -160,6 +189,87 @@ const alternatePaths = Object.fromEntries(
             </select>
           </label>
           <label
+            >{t.movement}
+            <select name="moving">
+              <option value="">{t.all}</option>
+              <option value="true">{t.moving}</option>
+              <option value="false">{t.notMoving}</option>
+            </select>
+          </label>
+          <label
+            >{area === "duna" ? t.section : t.basin}
+            <select name={area === "duna" ? "section" : "basin"}>
+              <option value="">{t.all}</option>
+              {
+                options.locations.map((item) => (
+                  <option value={String(item.id)}>
+                    {referenceOptionLabel(item, lang)}
+                  </option>
+                ))
+              }
+            </select>
+          </label>
+          {
+            area === "balaton" && (
+              <>
+                <label>
+                  {t.minPassengers}
+                  <input
+                    name="min_passengers"
+                    type="text"
+                    inputmode="numeric"
+                    pattern="[0-9]*"
+                  />
+                </label>
+                <label>
+                  {t.maxPassengers}
+                  <input
+                    name="max_passengers"
+                    type="text"
+                    inputmode="numeric"
+                    pattern="[0-9]*"
+                  />
+                </label>
+                <label>
+                  {t.enclosedDeck}
+                  <select name="has_enclosed_deck">
+                    <option value="">{t.all}</option>
+                    <option value="true">{t.yes}</option>
+                    <option value="false">{t.no}</option>
+                  </select>
+                </label>
+                <label>
+                  {t.toilet}
+                  <select name="has_toilet">
+                    <option value="">{t.all}</option>
+                    <option value="true">{t.yes}</option>
+                    <option value="false">{t.no}</option>
+                  </select>
+                </label>
+                <label>
+                  {t.restaurant}
+                  <select name="has_restaurant">
+                    <option value="">{t.all}</option>
+                    <option value="true">{t.yes}</option>
+                    <option value="false">{t.no}</option>
+                  </select>
+                </label>
+                <label>
+                  {t.reportedAccessibility}
+                  <select
+                    name="has_reported_accessibility"
+                    aria-describedby="accessibility-note"
+                  >
+                    <option value="">{t.all}</option>
+                    <option value="true">{t.yes}</option>
+                    <option value="false">{t.no}</option>
+                  </select>
+                </label>
+                <p id="accessibility-note">{t.accessibilityNote}</p>
+              </>
+            )
+          }
+          <label
             >{t.sort}
             <select name="sort">
               <option value="name">{t.name}</option>
@@ -195,19 +305,49 @@ const alternatePaths = Object.fromEntries(
                 catalog.data.map((vessel) => (
                   <tr>
                     <td class="vessel-name">
-                      <a
-                        href={vesselPathForLanguages(
-                          lang,
-                          vessel.slug,
-                          vessel.available_languages,
-                        )}
-                      >
-                        {vessel.name}
-                      </a>
+                      {vessel.available_languages.length ? (
+                        <a
+                          lang={vessel.name_language ?? undefined}
+                          href={vesselPathForLanguages(
+                            lang,
+                            vessel.slug,
+                            vessel.available_languages,
+                          )}
+                        >
+                          {vessel.name}
+                        </a>
+                      ) : (
+                        <span lang={vessel.name_language ?? undefined}>
+                          {vessel.name}
+                        </span>
+                      )}
+                      {vesselNameLabel(vessel, lang).slice(vessel.name.length)}
+                      {!vessel.available_languages.length &&
+                        ` · ${searchMessages[lang].unavailable}`}
                     </td>
-                    <td>{vessel.vessel_type_name}</td>
+                    <td>
+                      <span
+                        lang={vessel.vessel_type_name_language ?? undefined}
+                      >
+                        {vessel.vessel_type_name}
+                      </span>
+                      {vesselTypeLabel(vessel, lang).slice(
+                        vessel.vessel_type_name.length,
+                      )}
+                    </td>
                     <td>{vessel.identifier ?? t.missing}</td>
-                    <td>{vessel.operator_name ?? t.missing}</td>
+                    <td>
+                      <span
+                        lang={
+                          vessel.operator_name_translation?.used ?? undefined
+                        }
+                      >
+                        {vessel.operator_name ?? t.missing}
+                      </span>
+                      {vesselOperatorLabel(vessel, lang).slice(
+                        (vessel.operator_name ?? t.missing).length,
+                      )}
+                    </td>
                     <td>{translatedValue(lang, vessel.status)}</td>
                     <td>
                       {translatedValue(lang, vessel.verification_level)}
@@ -234,5 +374,6 @@ const alternatePaths = Object.fromEntries(
     <script>
       import "../../../scripts/catalog";
     </script>
+    <LanguagePreference />
   </body>
 </html>

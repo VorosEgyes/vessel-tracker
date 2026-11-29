@@ -1,0 +1,112 @@
+---
+import { languages, messages, type Language } from "../../../lib/catalog";
+import {
+  listSectionsForBuild,
+  sectionMessages,
+  sectionPath,
+} from "../../../lib/sections";
+import { formatVesselNumber } from "../../../lib/vessel";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SearchBar from "../../../components/SearchBar.astro";
+
+export async function getStaticPaths() {
+  const apiUrl = import.meta.env.API_BASE_URL;
+  if (!apiUrl)
+    throw new Error("API_BASE_URL is required to build river sections");
+  return (await listSectionsForBuild(apiUrl)).flatMap((snapshot) =>
+    languages
+      .filter((lang) => snapshot.names[lang])
+      .map((lang) => ({
+        params: { lang, code: `s-${snapshot.section.id}` },
+        props: snapshot,
+      })),
+  );
+}
+
+const lang = Astro.params.lang as Language;
+const { section, names } = Astro.props;
+const available = languages.filter((language) => names[language]);
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const t = messages[lang];
+const labels = sectionMessages[lang];
+const number = (value: string | number) => formatVesselNumber(value, lang);
+const canonical = new URL(sectionPath(lang, section.id), site).href;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{names[lang]} · VESSEL TRACKER</title>
+    <link rel="canonical" href={canonical} />
+    {
+      available.map((language) => (
+        <link
+          rel="alternate"
+          hreflang={language}
+          href={new URL(sectionPath(language, section.id), site).href}
+        />
+      ))
+    }
+    <link
+      rel="alternate"
+      hreflang="x-default"
+      href={new URL(sectionPath(available[0]!, section.id), site).href}
+    />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <SearchBar {lang} area="duna" />
+      <nav class="languages" aria-label={t.languages}>
+        {
+          available.map((language) => (
+            <a
+              href={sectionPath(language, section.id)}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <p class="eyebrow">{labels.title}</p>
+        <h1>{names[lang]}</h1>
+        <p>{labels.notice}</p>
+        <p>
+          <a href={`/${lang}/duna/hajok/?section=${section.id}`}
+            >{labels.catalog}</a
+          >
+        </p>
+        <p><a href={`/${lang}/szakaszok/`}>{labels.title}</a></p>
+      </section>
+      <section class="detail-grid">
+        <div class="detail-panel">
+          <dl>
+            <dt>{labels.country}</dt><dd>{section.country_code}</dd>
+            <dt>{labels.range}</dt><dd>
+              {number(section.km_from)} – {number(section.km_to)} km
+            </dd>
+            <dt>{labels.draught}</dt><dd>
+              {
+                section.max_draft_m == null
+                  ? t.missing
+                  : `${number(section.max_draft_m)} m`
+              }
+            </dd>
+          </dl>
+        </div>
+      </section>
+    </main>
+    <LanguagePreference />
+  </body>
+</html>

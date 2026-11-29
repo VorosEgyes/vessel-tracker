@@ -57,12 +57,12 @@ db-migrate:
     # **A lepes KIHAGYASA, nem hiba** (a 07 §3.1) ha nincs
     # `alembic.ini` (az alkalmazaskod meg nincs a repoban) vagy nincs
     # `DATABASE_URL` (a CI-ben a PostgreSQL service adja, a 07 §4.2).
-    if [ ! -f alembic.ini ]; then echo "az alembic.ini nincs a repoban -> a db-migrate kihagyva"; elif [ -z "$${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a db-migrate kihagyva"; else {{UV}} alembic upgrade head; fi
+    if [ ! -f alembic.ini ]; then echo "az alembic.ini nincs a repoban -> a db-migrate kihagyva"; elif [ -z "${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a db-migrate kihagyva"; else {{UV}} alembic upgrade head; fi
 
 # a migracio VISSZAFORDITASA (a 07 §8.1 8. lepese: a
 # visszafordithatosag) -> a `just test-reversible` tesztje
 db-migrate-down:
-    if [ ! -f alembic.ini ]; then echo "az alembic.ini nincs a repoban -> a db-migrate-down kihagyva"; elif [ -z "$${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a db-migrate-down kihagyva"; else {{UV}} alembic downgrade base; fi
+    if [ ! -f alembic.ini ]; then echo "az alembic.ini nincs a repoban -> a db-migrate-down kihagyva"; elif [ -z "${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a db-migrate-down kihagyva"; else {{UV}} alembic downgrade base; fi
 
 # a referenciaadat-seed (a 02 §12)
 db-seed:
@@ -160,15 +160,23 @@ test-integration:
 
 # az e2e tesztek (a playwright)
 test-e2e:
-    if [ -d apps/web/tests/e2e ]; then pnpm --filter ./apps/web test:e2e; else echo "a bongeszos e2e tesztek meg nincsenek a repoban -> a test-e2e kihagyva"; fi
+    {{UV}} python scripts/ci/run_e2e.py
 
-# a teljesítményteszt (a locust; a F-NF-01: a p95 < 800 ms)
+# izolált böngészős és API-teljesítménykapu (F-NF-01–03)
 test-perf:
-    if [ -f tests/perf/locustfile.py ]; then {{UV}} locust -f tests/perf/locustfile.py --headless; else echo "a perf-locustfile meg nincs a repoban -> a test-perf kihagyva"; fi
+    {{UV}} python scripts/ci/run_perf_api.py --browser
+
+# izolált API-diagnosztika; nem helyettesíti a böngészős release-kaput
+test-perf-api:
+    {{UV}} python scripts/ci/run_perf_api.py
+
+# külön mozgásszűrős API-diagnosztika; nem release-kapu
+test-perf-moving:
+    {{UV}} python scripts/ci/run_perf_api.py --moving
 
 # az adat-regresszió (a mérési adat a baseline, a 08 §7)
 test-regression:
-    {{UV}} python scripts/ci/pytest_or_skip.py {{TESTS}}/regression
+    if [ -d {{TESTS}}/regression ]; then {{UV}} python -m pytest {{TESTS}}/regression; else echo "HIBA: a meresi regresszios teszt hianyzik" >&2; exit 1; fi
 
 # az API-tesztek (a testcontainers DB-vel)
 test-api:
@@ -199,9 +207,10 @@ test:
 # **a `just check-release` futtatja** -> **a `just check` (a
 # fejlesztoi kapu) NEM** -> **a mostani allapotban az alkalmazas
 # meg nincs kész -> a release-kapu meg nem teljesitheto** ->
-# **a `just test-app` a `check-release` resze.**
+# **a `just test-app` a `check-release` resze.** Adatbazis nelkul
+# ideiglenes, migralt PostgreSQL-t indit, nem hagyja ki az integraciot.
 test-app:
-    {{UV}} python scripts/ci/pytest_or_skip.py {{TESTS}}/unit {{TESTS}}/property {{TESTS}}/component {{TESTS}}/integration --cov=duna --cov-report=term-missing --cov-fail-under={{COVERAGE_MIN}}
+    paths=({{TESTS}}/unit {{TESTS}}/property {{TESTS}}/integration); if [ -d {{TESTS}}/component ]; then paths+=({{TESTS}}/component); fi; {{UV}} python scripts/ci/run_integration.py "${paths[@]}" --cov=duna --cov-report=term-missing --cov-fail-under={{COVERAGE_MIN}}
 
 # a domain réteg 90%-os küszöbe (a 08 §8.1) — a kiemelt modulok
 # (a domain/ es az ingest/) szigorubb hatart kapnak, mint a teljes
@@ -216,7 +225,7 @@ test-ingest:
     # `DATABASE_URL`) -> **az ingest modulok DB-resze is merheto**
     # (a `partitions.py` a `position` particiokat hozza) ->
     # **a gate MINDIG ervenyes** (a 08 §8.1).
-    {{UV}} python scripts/ci/run_integration.py {{TESTS}}/unit {{TESTS}}/property {{TESTS}}/integration/test_partitions.py --cov=duna.ingest --cov-report=term-missing --cov-fail-under=90
+    {{UV}} python scripts/ci/run_integration.py {{TESTS}}/unit {{TESTS}}/property {{TESTS}}/integration/test_partitions.py {{TESTS}}/integration/test_ingest_raw_store.py --cov=duna.ingest --cov-report=term-missing --cov-fail-under=90
 
 # a migráció-visszafordíthatóság (a 07 §8.1 8. lépése)
 # **A MODELLEK ELLENORZESE** (a 03 §5.1a) -> **a `db/models.py` a
@@ -224,13 +233,23 @@ test-ingest:
 # CI elkapja** -> **a DB-bol olvasunk** (nem a fajlbol) -> **a
 # migracio utáni valos allapotot ellenorizzuk**
 models-check:
-    if [ -z "$${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a models-check kihagyva"; else {{UV}} python scripts/ci/check_models.py; fi
+    {{UV}} python scripts/ci/check_models.py
+
+# a nem publikalt vagy hianyzo forditasok listaja (JSON)
+content-report:
+    {{UV}} python scripts/ci/report_content_translations.py
+
+vessel-quality-report:
+    {{UV}} python scripts/ci/report_vessel_quality.py
+
+reference-translation-report:
+    {{UV}} python scripts/ci/report_reference_translations.py
 
 test-reversible:
     # **a migracio VISSZAFORDITATOSAGA** (a 07 §8.1 8. lepese) ->
     # a `db-migrate` -> a `db-migrate-down` -> a `db-migrate` ciklus,
     # **a tabla szamanak ellenorzesevel**
-    if [ ! -f alembic.ini ]; then echo "az alembic.ini nincs a repoban -> a test-reversible kihagyva"; elif [ -z "$${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a test-reversible kihagyva"; else {{UV}} python scripts/ci/check_reversible.py; fi
+    {{UV}} python scripts/ci/check_reversible.py
 
 # A KAPUK
 

@@ -3,6 +3,11 @@
 Astro statikus katalógus magyar, angol és német nyelven, külön Duna- és
 Balaton-oldalakkal. A kezdő lista buildkor az API-ból készül; a keresés,
 a rendezés és a lapozás a böngészőből az élő API-t használja.
+A katalógus és az adatlap fejlécében külön globális kereső működik névre vagy
+pontos azonosítóra, az aktuális vízterületre korlátozva. A találati oldalon
+terület és nyelv váltható a keresés megtartásával. Legfeljebb 100 találat
+jelenik meg; ha továbbiak vannak, a felület pontosabb keresést kér. A
+keresőoldal nem indexelendő, és JavaScriptet igényel.
 A katalógus állapot és tárolt bizonyosság szerint is szűrhető; a kiválasztott
 szűrők az URL-ben maradnak lapozás és visszalépés közben. A bizonyossági
 szűrő a tárolt szintre vonatkozik, amely eltérhet a listában látható

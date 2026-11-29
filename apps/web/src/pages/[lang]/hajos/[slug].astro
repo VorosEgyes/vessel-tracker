@@ -1,5 +1,6 @@
 ---
 import {
+  languages,
   messages,
   translatedValue,
   vesselPath,
@@ -7,15 +8,36 @@ import {
   type Language,
 } from "../../../lib/catalog";
 import {
+  aliasTypeLabel,
   fetchVessel,
+  formatCountry,
+  formatRiverKilometer,
   formatTimestamp,
+  formatVesselDate,
+  formatVesselNumber,
   identifierTypeLabel,
   originLabel,
   vesselMessages,
   vesselStaticPaths,
 } from "../../../lib/vessel";
+import {
+  fetchPortDetail,
+  listPortsForBuild,
+  portPath,
+} from "../../../lib/ports";
+import {
+  listLocksForBuild,
+  lockPath,
+  resolveLockLink,
+} from "../../../lib/locks";
+import {
+  listVesselTypesForBuild,
+  vesselTypePath,
+} from "../../../lib/vessel-types";
 import FieldOrigins from "../../../components/FieldOrigins.astro";
 import TranslationNotice from "../../../components/TranslationNotice.astro";
+import SearchBar from "../../../components/SearchBar.astro";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
 import "../../../styles/catalog.css";
 
 export async function getStaticPaths() {
@@ -35,6 +57,52 @@ const site = Astro.site;
 if (!site) throw new Error("SITE_URL is required to build SEO metadata");
 const { vessel, aliases, identifiers, certificates, translations } =
   await fetchVessel(apiUrl, Astro.props.vesselId, lang);
+const typeLanguage = languages.find(
+  (language) => language === translations.vessel_type_name?.used,
+);
+const builtType = (await listVesselTypesForBuild(apiUrl)).find(
+  ({ type }) => type.code === vessel.vessel_type_code,
+);
+if (
+  typeLanguage &&
+  builtType?.names[typeLanguage] &&
+  vessel.vessel_type_name !== builtType.names[typeLanguage]
+)
+  throw new Error(
+    `Inconsistent vessel type name for ${vessel.vessel_type_code}`,
+  );
+const typeLink =
+  typeLanguage &&
+  vessel.vessel_type_name?.trim() &&
+  builtType?.names[typeLanguage]
+    ? vesselTypePath(typeLanguage, vessel.vessel_type_code)
+    : null;
+const portReferences = [
+  {
+    field: "home_port_name",
+    id: vessel.home_port_id,
+    name: vessel.home_port_name,
+  },
+  {
+    field: "destination_port_name",
+    id: vessel.destination_port_id,
+    name: vessel.destination_port_name,
+  },
+] as const;
+const builtPorts = portReferences.some(({ id }) => id != null)
+  ? await listPortsForBuild(apiUrl)
+  : [];
+const portLinks: Record<string, { href: string; language: Language }> = {};
+for (const { field, id, name } of portReferences) {
+  const language = languages.find(
+    (candidate) => candidate === translations[field]?.used,
+  );
+  if (!name?.trim() || id == null || !language) continue;
+  const match = builtPorts.find(
+    ({ port }) => port.id === id && port.available_languages.includes(language),
+  );
+  if (match) portLinks[field] = { href: portPath(language, id), language };
+}
 const availableLanguages = Astro.props.availableLanguages as Language[];
 if (
   vessel.slug !== slug ||
@@ -43,33 +111,126 @@ if (
 )
   throw new Error(`Inconsistent vessel data for ${Astro.props.vesselId}`);
 const area = vessel.operating_area as Area;
+const operatorLink =
+  vessel.operator_id != null &&
+  Number.isSafeInteger(vessel.operator_id) &&
+  vessel.operator_id > 0 &&
+  vessel.operator_name?.trim()
+    ? `/${lang}/${area}/hajok/?operator=${vessel.operator_id}`
+    : null;
+const associatedLocks: { id: number; name: string; language: Language }[] = [];
+if (area === "duna") {
+  const ids = [
+    ...new Set(portReferences.map(({ id }) => id).filter((id) => id != null)),
+  ];
+  const matchedPorts = builtPorts.filter(({ port }) => ids.includes(port.id));
+  const details = await Promise.all(
+    matchedPorts.map(({ port }) => fetchPortDetail(apiUrl, port.id, lang)),
+  );
+  const lockSnapshot = details.some((port) => port.locks.length)
+    ? await listLocksForBuild(apiUrl)
+    : [];
+  for (const [index, port] of details.entries()) {
+    const snapshot = matchedPorts[index]!.port;
+    if (
+      port.id !== snapshot.id ||
+      port.code !== snapshot.code ||
+      port.waterway_id !== snapshot.waterway_id ||
+      port.available_languages.join(",") !==
+        snapshot.available_languages.join(",")
+    )
+      throw new Error(`Inconsistent port data for ${snapshot.id}`);
+    for (const lock of port.locks) {
+      if (lock.port_id !== port.id)
+        throw new Error(`Inconsistent lock membership for port ${port.id}`);
+      if (associatedLocks.some((item) => item.id === lock.id)) continue;
+      const link = await resolveLockLink(apiUrl, lock, lockSnapshot);
+      if (link) associatedLocks.push(link);
+    }
+  }
+}
 const value = (item: string | number | null | undefined, unit = "") =>
   item == null || item === "" ? t.missing : `${item}${unit}`;
+const number = (item: string | number | null | undefined, unit = "") =>
+  item == null || item === ""
+    ? t.missing
+    : `${formatVesselNumber(item, lang)}${unit}`;
+const nationalRegistrations = identifiers.filter(
+  (identifier) => identifier.identifier_type === "national_reg_no",
+);
 const fields = [
   {
     title: detail.identifiers,
-    items: [
-      ["mmsi", "MMSI", value(vessel.mmsi)],
-      ["eni", "ENI", value(vessel.eni)],
-      ["imo", "IMO", value(vessel.imo)],
-      ["callsign", detail.callsign, value(vessel.callsign)],
-    ],
+    items:
+      area === "balaton"
+        ? [
+            ["callsign", detail.callsign, value(vessel.callsign)],
+            ["eni", "ENI", value(vessel.eni)],
+            ["mmsi", "MMSI", value(vessel.mmsi)],
+            ["imo", "IMO", value(vessel.imo)],
+          ]
+        : [
+            ["eni", "ENI", value(vessel.eni)],
+            ["mmsi", "MMSI", value(vessel.mmsi)],
+            ["imo", "IMO", value(vessel.imo)],
+            ["callsign", detail.callsign, value(vessel.callsign)],
+          ],
   },
   {
     title: detail.technical,
     items: [
-      ["length_m", t.length, value(vessel.length_m, " m")],
-      ["beam_m", detail.beam, value(vessel.beam_m, " m")],
-      ["draught_max_m", detail.draught, value(vessel.draught_max_m, " m")],
-      ["gross_tonnage", detail.grossTonnage, value(vessel.gross_tonnage)],
-      ["deadweight_t", detail.deadweight, value(vessel.deadweight_t, " t")],
-      ["power_kw", detail.power, value(vessel.power_kw, " kW")],
-      ["teu", detail.teu, value(vessel.teu, " TEU")],
+      ["length_m", t.length, number(vessel.length_m, " m")],
+      ["beam_m", detail.beam, number(vessel.beam_m, " m")],
+      ["draught_max_m", detail.draught, number(vessel.draught_max_m, " m")],
+      ["gross_tonnage", detail.grossTonnage, number(vessel.gross_tonnage)],
+      ["deadweight_t", detail.deadweight, number(vessel.deadweight_t, " t")],
+      ["power_kw", detail.power, number(vessel.power_kw, " kW")],
+      ["teu", detail.teu, number(vessel.teu, " TEU")],
       [
         "passenger_capacity",
         detail.passengers,
-        value(vessel.passenger_capacity),
+        number(vessel.passenger_capacity),
       ],
+      ...(area === "balaton"
+        ? [
+            [
+              "has_enclosed_deck",
+              t.enclosedDeck,
+              vessel.has_enclosed_deck == null
+                ? t.missing
+                : vessel.has_enclosed_deck
+                  ? t.yes
+                  : t.no,
+            ],
+            [
+              "has_toilet",
+              t.toilet,
+              vessel.has_toilet == null
+                ? t.missing
+                : vessel.has_toilet
+                  ? t.yes
+                  : t.no,
+            ],
+            [
+              "has_restaurant",
+              t.restaurant,
+              vessel.has_restaurant == null
+                ? t.missing
+                : vessel.has_restaurant
+                  ? t.yes
+                  : t.no,
+            ],
+            [
+              "has_reported_accessibility",
+              t.reportedAccessibility,
+              vessel.has_reported_accessibility == null
+                ? t.missing
+                : vessel.has_reported_accessibility
+                  ? t.yes
+                  : t.no,
+            ],
+          ]
+        : []),
       ["build_year", detail.built, value(vessel.build_year)],
     ],
   },
@@ -77,16 +238,36 @@ const fields = [
     title: detail.operator,
     items: [
       ["operator_name", t.operator, value(vessel.operator_name)],
+      [
+        null,
+        detail.operatorCountry,
+        formatCountry(vessel.operator_country_code, lang),
+      ],
       ["home_port_name", detail.homePort, value(vessel.home_port_name)],
-      [null, detail.flag, value(vessel.flag_country_name)],
+      [
+        vessel.flag_country_code ? "flag_country_code" : null,
+        detail.flag,
+        vessel.flag_country_code
+          ? formatCountry(vessel.flag_country_code, lang)
+          : value(vessel.flag_country_name),
+      ],
       ["destination", detail.destination, value(vessel.destination)],
-      [null, detail.eta, formatTimestamp(vessel.destination_eta, lang)],
+      [
+        "destination_port_name",
+        detail.destinationPort,
+        value(vessel.destination_port_name),
+      ],
+      [
+        "destination_eta",
+        detail.eta,
+        formatTimestamp(vessel.destination_eta, lang),
+      ],
     ],
   },
   {
     title: detail.location,
     items: [
-      [null, detail.location, value(vessel.location_text)],
+      ["location_text", detail.location, value(vessel.location_text)],
       [
         null,
         detail.positionTime,
@@ -97,8 +278,23 @@ const fields = [
 ];
 const displayedFields = new Set([
   "name",
+  "operator_id",
+  "vessel_type_code",
+  "home_port_id",
+  "destination_port_id",
+  "operating_area",
+  "status",
+  "is_passenger_certified",
+  ...(vessel.draught_max_m != null
+    ? [
+        "draught_reference",
+        ...(vessel.draught_reference_text ? ["draught_reference_text"] : []),
+      ]
+    : []),
   ...fields.flatMap((group) =>
-    group.items.map(([key]) => key).filter((key) => key !== null),
+    group.items
+      .map(([key]) => key)
+      .filter((key) => key !== null && key !== "location_text"),
   ),
 ]);
 const origins = vessel.origins ?? [];
@@ -112,6 +308,9 @@ const alternateUrls = Object.fromEntries(
     new URL(vesselPath(language, slug), site).href,
   ]),
 );
+const defaultLanguage = languages.find((language) =>
+  availableLanguages.includes(language),
+)!;
 const vesselJsonLd = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "Vehicle",
@@ -151,7 +350,11 @@ const vesselJsonLd = JSON.stringify({
         />
       ))
     }
-    <link rel="alternate" hreflang="x-default" href={alternateUrls.hu} />
+    <link
+      rel="alternate"
+      hreflang="x-default"
+      href={alternateUrls[defaultLanguage]}
+    />
     <script type="application/ld+json" set:html={vesselJsonLd} />
   </head>
   <body>
@@ -159,7 +362,8 @@ const vesselJsonLd = JSON.stringify({
       <a class="brand" href={`/${lang}/duna/hajok`}
         >VESSEL <span>TRACKER</span></a
       >
-      <nav class="languages" aria-label="Languages">
+      <SearchBar {lang} {area} />
+      <nav class="languages" aria-label={t.languages}>
         {
           availableLanguages.map((language) => (
             <a
@@ -185,19 +389,44 @@ const vesselJsonLd = JSON.stringify({
       <a class="back-link" href={`/${lang}/${area}/hajok`}>← {detail.back}</a>
       <section class="intro">
         <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
+        <FieldOrigins
+          origins={origins.filter(
+            (origin) => origin.field_name === "operating_area",
+          )}
+          label={detail.areaSources}
+          {lang}
+        />
         <h1>{vessel.name}</h1>
         <FieldOrigins
           origins={origins.filter((origin) => origin.field_name === "name")}
           {lang}
         />
         <p>
-          <span lang={translations.vessel_type_name?.used ?? undefined}
-            >{value(vessel.vessel_type_name)}</span
-          >
+          <span lang={translations.vessel_type_name?.used ?? undefined}>
+            {
+              typeLink ? (
+                <a href={typeLink}>{value(vessel.vessel_type_name)}</a>
+              ) : (
+                value(vessel.vessel_type_name)
+              )
+            }
+          </span>
           <TranslationNotice info={translations.vessel_type_name} {lang} /> · {
             translatedValue(lang, vessel.status)
           }
         </p>
+        <FieldOrigins
+          origins={origins.filter(
+            (origin) => origin.field_name === "vessel_type_code",
+          )}
+          label={detail.typeCodeSources}
+          {lang}
+        />
+        <FieldOrigins
+          origins={origins.filter((origin) => origin.field_name === "status")}
+          label={detail.statusSources}
+          {lang}
+        />
         <p>
           {detail.role}: {
             vessel.is_self_propelled
@@ -209,6 +438,13 @@ const vesselJsonLd = JSON.stringify({
               : detail.notPassengerCertified
           }
         </p>
+        <FieldOrigins
+          origins={origins.filter(
+            (origin) => origin.field_name === "is_passenger_certified",
+          )}
+          label={detail.certificationSources}
+          {lang}
+        />
         <p>
           {t.verification}: {translatedValue(lang, vessel.verification_level)}
           {
@@ -225,40 +461,201 @@ const vesselJsonLd = JSON.stringify({
       </section>
       <div class="detail-grid">
         {
-          fields.map((group) => (
+          fields.map((group, index) => (
             <section class="detail-panel">
               <h2>{group.title}</h2>
+              {index === 1 && area === "balaton" && (
+                <p>{t.accessibilityNote}</p>
+              )}
               <dl>
+                {index === 0 && area === "balaton" && (
+                  <div>
+                    <dt>{detail.national_reg_no}</dt>
+                    <dd>
+                      {nationalRegistrations.length ? (
+                        <ul>
+                          {nationalRegistrations.map((identifier) => (
+                            <li>
+                              {identifier.value} ({detail.validFrom}:{" "}
+                              {formatVesselDate(identifier.valid_from, lang)};{" "}
+                              {detail.validTo}:{" "}
+                              {identifier.valid_to
+                                ? formatVesselDate(identifier.valid_to, lang)
+                                : detail.notClosed}
+                              ; {detail.origin}:{" "}
+                              {originLabel(identifier.origin, lang)};{" "}
+                              {detail.source}: {value(identifier.source_name)}
+                              {identifier.source_code &&
+                                ` (${identifier.source_code})`}
+                              )
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        t.missing
+                      )}
+                    </dd>
+                  </div>
+                )}
                 {group.items.map(([key, label, text]) => (
                   <div>
                     <dt>{label}</dt>
                     <dd>
-                      <span
-                        lang={
-                          key
-                            ? (translations[key]?.used ?? undefined)
-                            : undefined
-                        }
-                      >
-                        {text}
-                      </span>
-                      {key && (
+                      {key === "location_text" &&
+                      vessel.location_parts.length ? (
+                        vessel.location_parts.map((part, index) => (
+                          <>
+                            {index > 0 && ", "}
+                            <span lang={part.translation?.used ?? undefined}>
+                              {part.kind === "river_km" && part.text != null
+                                ? formatRiverKilometer(part.text, lang)
+                                : value(part.text)}
+                            </span>
+                            <TranslationNotice
+                              info={part.translation ?? undefined}
+                              {lang}
+                            />
+                          </>
+                        ))
+                      ) : key && portLinks[key] ? (
+                        <a
+                          href={portLinks[key].href}
+                          hreflang={portLinks[key].language}
+                        >
+                          <span lang={portLinks[key].language}>{text}</span>
+                        </a>
+                      ) : key === "operator_name" && operatorLink ? (
+                        <a href={operatorLink}>
+                          <span
+                            lang={translations.operator_name?.used ?? undefined}
+                          >
+                            {text}
+                          </span>
+                        </a>
+                      ) : (
+                        <span
+                          lang={
+                            key
+                              ? (translations[key]?.used ?? undefined)
+                              : undefined
+                          }
+                        >
+                          {text}
+                        </span>
+                      )}
+                      {key && key !== "location_text" && (
                         <TranslationNotice info={translations[key]} {lang} />
                       )}
-                      {key && (
+                      {key && key !== "location_text" && (
                         <FieldOrigins
                           origins={origins.filter(
                             (origin) => origin.field_name === key,
                           )}
+                          showMissing={
+                            (key === "length_m" && vessel.length_m != null) ||
+                            (key === "beam_m" && vessel.beam_m != null) ||
+                            (key === "draught_max_m" &&
+                              vessel.draught_max_m != null)
+                          }
                           {lang}
                         />
                       )}
+                      {key === "operator_name" && (
+                        <FieldOrigins
+                          origins={origins.filter(
+                            (origin) => origin.field_name === "operator_id",
+                          )}
+                          label={detail.operatorRelationshipSources}
+                          {lang}
+                        />
+                      )}
+                      {key === "home_port_name" && (
+                        <FieldOrigins
+                          origins={origins.filter(
+                            (origin) => origin.field_name === "home_port_id",
+                          )}
+                          label={detail.homePortRelationshipSources}
+                          {lang}
+                        />
+                      )}
+                      {key === "destination_port_name" && (
+                        <FieldOrigins
+                          origins={origins.filter(
+                            (origin) =>
+                              origin.field_name === "destination_port_id",
+                          )}
+                          label={detail.destinationPortRelationshipSources}
+                          {lang}
+                        />
+                      )}
+                      {(key === "length_m" || key === "beam_m") &&
+                        origins.some(
+                          (origin) =>
+                            origin.field_name === key &&
+                            origin.origin === "ais",
+                        ) && <p>{detail.aisDimensionWarning}</p>}
+                      {key === "draught_max_m" &&
+                        vessel.draught_max_m != null && (
+                          <>
+                            <p>
+                              {detail.draughtReference}:{" "}
+                              {
+                                detail.draughtReferences[
+                                  vessel.draught_reference ?? "unknown"
+                                ]
+                              }
+                              {vessel.draught_reference_text &&
+                                ` (${vessel.draught_reference_text})`}
+                            </p>
+                            <FieldOrigins
+                              origins={origins.filter(
+                                (origin) =>
+                                  origin.field_name === "draught_reference",
+                              )}
+                              label={detail.draughtReferenceSources}
+                              {lang}
+                            />
+                            {vessel.draught_reference_text && (
+                              <FieldOrigins
+                                origins={origins.filter(
+                                  (origin) =>
+                                    origin.field_name ===
+                                    "draught_reference_text",
+                                )}
+                                label={detail.draughtReferenceTextSources}
+                                {lang}
+                              />
+                            )}
+                          </>
+                        )}
                     </dd>
                   </div>
                 ))}
               </dl>
             </section>
           ))
+        }
+        {
+          associatedLocks.length > 0 && (
+            <section class="detail-panel">
+              <h2>{detail.portLocks}</h2>
+              <p>{detail.portLocksNotice}</p>
+              <ul>
+                {associatedLocks.map((lock) => (
+                  <li>
+                    <a
+                      href={lockPath(lock.language, lock.id)}
+                      lang={lock.language}
+                    >
+                      {lock.name}
+                    </a>
+                    {lock.language !== lang &&
+                      ` · ${t.fallbackLanguage}: ${lock.language.toUpperCase()}`}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
         }
         <section class="detail-panel">
           <h2>{detail.identifierRecords}</h2>
@@ -279,15 +676,23 @@ const vesselJsonLd = JSON.stringify({
                       </div>
                       <div>
                         <dt>{detail.source}</dt>
-                        <dd>{value(identifier.source_name)}</dd>
+                        <dd>
+                          {value(identifier.source_name)}
+                          {identifier.source_code &&
+                            ` (${identifier.source_code})`}
+                        </dd>
                       </div>
                       <div>
                         <dt>{detail.validFrom}</dt>
-                        <dd>{value(identifier.valid_from)}</dd>
+                        <dd>{formatVesselDate(identifier.valid_from, lang)}</dd>
                       </div>
                       <div>
                         <dt>{detail.validTo}</dt>
-                        <dd>{identifier.valid_to ?? detail.notClosed}</dd>
+                        <dd>
+                          {identifier.valid_to
+                            ? formatVesselDate(identifier.valid_to, lang)
+                            : detail.notClosed}
+                        </dd>
                       </div>
                     </dl>
                   </li>
@@ -313,11 +718,13 @@ const vesselJsonLd = JSON.stringify({
                       </div>
                       <div>
                         <dt>{detail.issuedAt}</dt>
-                        <dd>{value(certificate.issued_at)}</dd>
+                        <dd>{formatVesselDate(certificate.issued_at, lang)}</dd>
                       </div>
                       <div>
                         <dt>{detail.expiresAt}</dt>
-                        <dd>{value(certificate.expires_at)}</dd>
+                        <dd>
+                          {formatVesselDate(certificate.expires_at, lang)}
+                        </dd>
                       </div>
                       <div>
                         <dt>{detail.documentRef}</dt>
@@ -340,8 +747,9 @@ const vesselJsonLd = JSON.stringify({
               <ul>
                 {aliases.map((alias) => (
                   <li>
-                    {alias.name} ({value(alias.valid_from)} –{" "}
-                    {value(alias.valid_to)})
+                    {alias.name} · {aliasTypeLabel(alias.name_type, lang)} (
+                    {formatVesselDate(alias.valid_from, lang)} –{" "}
+                    {formatVesselDate(alias.valid_to, lang)})
                   </li>
                 ))}
               </ul>
@@ -355,8 +763,20 @@ const vesselJsonLd = JSON.stringify({
               <ul>
                 {vessel.ownership.map((period) => (
                   <li>
-                    {value(period.operator_name)} ({period.valid_from} –{" "}
-                    {period.valid_to ?? detail.current})
+                    <span
+                      lang={period.operator_name_translation.used ?? undefined}
+                    >
+                      {value(period.operator_name)}
+                    </span>
+                    <TranslationNotice
+                      info={period.operator_name_translation}
+                      {lang}
+                    />{" "}
+                    ({formatVesselDate(period.valid_from, lang)} –{" "}
+                    {period.valid_to
+                      ? formatVesselDate(period.valid_to, lang)
+                      : detail.current}
+                    )
                   </li>
                 ))}
               </ul>
@@ -398,5 +818,6 @@ const vesselJsonLd = JSON.stringify({
     <script>
       import "../../../scripts/vessel-navigation";
     </script>
+    <LanguagePreference />
   </body>
 </html>

@@ -2,8 +2,11 @@
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel
+
+from duna.schemas.common import Page
 
 
 class LocalizedName(BaseModel):
@@ -21,6 +24,7 @@ class Port(LocalizedName):
     country_code: str
     river_km: Decimal | None
     is_active: bool
+    available_languages: list[Literal["hu", "en", "de"]]
 
 
 class Lock(LocalizedName):
@@ -34,6 +38,7 @@ class Lock(LocalizedName):
     operator_id: int | None
     avg_transit_min: int | None
     river_km: Decimal | None
+    available_languages: list[Literal["hu", "en", "de"]]
 
 
 class Waterway(LocalizedName):
@@ -127,6 +132,33 @@ class PortDetail(Port):
     berths: list[Berth]
     terminals: list[Terminal]
     locks: list[Lock]
+
+
+class PortOperator(BaseModel):
+    """A missing operator ID represents potentially multiple unknown operators."""
+
+    operator_id: int | None
+    name: str | None
+    name_language: str | None
+    name_fallback: bool
+    relations: list[Literal["home", "destination"]]
+
+
+class PortOperatorPage(Page[PortOperator]):
+    port_code: str
+    waterway_id: int
+
+
+class PortVessel(LocalizedName):
+    id: int
+    slug: str
+    operating_area: str
+    relations: list[Literal["home", "destination"]]
+
+
+class PortVesselPage(Page[PortVessel]):
+    port_code: str
+    waterway_id: int
 
 
 class LockStatus(BaseModel):

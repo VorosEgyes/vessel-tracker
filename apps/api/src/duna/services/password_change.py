@@ -1,0 +1,76 @@
+"""Atomic password replacement for an already authenticated local account."""
+
+import re
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from duna.db.session import require_private_parameters
+
+_SESSION_HASH = re.compile(r"[0-9a-f]{64}\Z")
+
+
+async def change_verified_password(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    user_id: int,
+    verified_password_hash: str,
+    verified_auth_revision: int,
+    session_hash: str,
+    new_password_hash: str,
+) -> bool:
+    """Replace a verified credential and revoke the current session atomically.
+
+    The caller must verify the old password against a hash and revision read together,
+    and must generate the new hash from a validated password using the server policy.
+    """
+    if (
+        user_id <= 0
+        or verified_auth_revision < 0
+        or not verified_password_hash
+        or not new_password_hash
+        or new_password_hash == verified_password_hash
+        or not _SESSION_HASH.fullmatch(session_hash)
+    ):
+        raise ValueError("Valid verified credentials, a session hash and a new hash are required")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        locked = await session.scalar(
+            text("SELECT id FROM public.app_user WHERE id = :user_id FOR UPDATE"),
+            {"user_id": user_id},
+        )
+        if locked is None:
+            return False
+        changed = await session.scalar(
+            text("""
+                UPDATE public.app_user
+                SET password_hash = :new_password_hash, password_change_required = false,
+                    session_token_hash = NULL, session_expires_at = NULL
+                WHERE id = :user_id AND auth_provider = 'local' AND status = 'active'
+                  AND role IN ('editor', 'admin')
+                  AND password_hash = :verified_password_hash
+                  AND auth_revision = :verified_auth_revision
+                  AND session_token_hash = :session_hash
+                  AND session_expires_at > clock_timestamp()
+                RETURNING id
+            """),
+            {
+                "user_id": user_id,
+                "verified_password_hash": verified_password_hash,
+                "verified_auth_revision": verified_auth_revision,
+                "session_hash": session_hash,
+                "new_password_hash": new_password_hash,
+            },
+        )
+        if changed is None:
+            return False
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:user_id, 'UPDATE', 'app_user', :user_id,
+                        jsonb_build_object('operation', 'password_change'))
+            """),
+            {"user_id": user_id},
+        )
+    return True

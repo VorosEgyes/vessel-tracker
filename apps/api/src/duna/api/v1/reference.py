@@ -6,7 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.db.session import get_session
-from duna.schemas.common import Data, Page
+from duna.repositories.reference_repo import list_port_operators, list_port_vessels
+from duna.schemas.common import Data, Page, PageMeta
 from duna.schemas.reference import (
     Basin,
     CargoType,
@@ -15,6 +16,10 @@ from duna.schemas.reference import (
     Operator,
     Port,
     PortDetail,
+    PortOperator,
+    PortOperatorPage,
+    PortVessel,
+    PortVesselPage,
     RiverSection,
     Route,
     VesselType,
@@ -76,6 +81,50 @@ async def port_detail(
     if result is None:
         raise HTTPException(status_code=404, detail="a kikoto nem talalhato")
     return result
+
+
+@router.get("/ports/{id}/operators", response_model=PortOperatorPage)
+async def port_operators(
+    session: Session,
+    port_id: int = Path(alias="id", ge=1, le=9223372036854775807),
+    lang: Language = "hu",
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
+) -> PortOperatorPage:
+    if (page - 1) * per_page > 9223372036854775807:
+        raise HTTPException(status_code=422, detail="a lapeltolas tul nagy")
+    result = await list_port_operators(session, port_id, lang, page, per_page)
+    if result is None:
+        raise HTTPException(status_code=404, detail="a kikoto nem talalhato")
+    items, total, port = result
+    return PortOperatorPage(
+        data=[PortOperator.model_validate(item) for item in items],
+        meta=PageMeta(page=page, per_page=per_page, total=total, has_more=page * per_page < total),
+        port_code=port["code"],
+        waterway_id=port["waterway_id"],
+    )
+
+
+@router.get("/ports/{id}/vessels", response_model=PortVesselPage)
+async def port_vessels(
+    session: Session,
+    port_id: int = Path(alias="id", ge=1, le=9223372036854775807),
+    lang: Language = "hu",
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
+) -> PortVesselPage:
+    if (page - 1) * per_page > 9223372036854775807:
+        raise HTTPException(status_code=422, detail="a lapeltolas tul nagy")
+    result = await list_port_vessels(session, port_id, lang, page, per_page)
+    if result is None:
+        raise HTTPException(status_code=404, detail="a kikoto nem talalhato")
+    items, total, port = result
+    return PortVesselPage(
+        data=[PortVessel.model_validate(item) for item in items],
+        meta=PageMeta(page=page, per_page=per_page, total=total, has_more=page * per_page < total),
+        port_code=port["code"],
+        waterway_id=port["waterway_id"],
+    )
 
 
 @router.get("/locks", response_model=Page[Lock])

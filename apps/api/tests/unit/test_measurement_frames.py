@@ -66,17 +66,36 @@ def test_loader_reports_invalid_and_decode_errors_and_processes_single_frame(
         )
 
     engine = MagicMock()
+    engine.begin.return_value.__enter__.return_value.scalar.return_value = 123
+    connect = sqlite3.connect
+
+    class StreamingCursor(sqlite3.Cursor):
+        def fetchall(self):
+            raise AssertionError("static messages must not be materialized")
+
+    class StreamingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=(), /):
+            return self.cursor(factory=StreamingCursor).execute(sql, parameters)
+
+    monkeypatch.setattr(
+        sqlite3,
+        "connect",
+        lambda *args, **kwargs: connect(*args, factory=StreamingConnection, **kwargs),
+    )
     monkeypatch.setattr(sa, "create_engine", lambda _: engine)
     monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
     monkeypatch.setattr(decoder, "decode_static", decode)
+    find_or_create = MagicMock(return_value=123)
+    monkeypatch.setattr(loader, "_find_or_create_vessel", find_or_create)
+    monkeypatch.setattr(loader, "_guard_existing_identifiers", lambda *_args, **_kwargs: None)
     assert loader.load_measurement(database, "postgresql://test") == 1
     captured = capsys.readouterr()
     assert "2 rekordban hibás fragmentum" in captured.err
     assert "2 rekordban nincs teljes frame" in captured.err
     assert "1 dekódolási hiba" in captured.err
     execute = engine.begin.return_value.__enter__.return_value.execute
-    assert execute.call_count == 4
-    event_parameters = execute.call_args_list[0].args[1]
+    assert execute.call_count == 3
+    event_parameters = execute.call_args_list[2].args[1]
     assert event_parameters == [
         {
             "entity_id": 40,
@@ -91,7 +110,43 @@ def test_loader_reports_invalid_and_decode_errors_and_processes_single_frame(
             "detail": "parser_error: invalid or incomplete AIS frame",
         },
     ]
-    assert execute.call_args_list[1].args[1]["sort_name"] == "latest"
+    assert find_or_create.call_args.kwargs["name"] == "LATEST"
+    assert execute.call_args_list[0].args[1]["vessel_id"] == 123
+
+    execute.reset_mock()
+    assert loader.load_measurement(database, "postgresql://test", limit=2) == 1
+    captured = capsys.readouterr()
+    assert "1 rekordban hibás fragmentum" in captured.err
+    assert "0 dekódolási hiba" in captured.err
+    assert execute.call_args_list[2].args[1] == [
+        {"entity_id": 40, "detail": "parser_error: invalid or incomplete AIS frame"}
+    ]
+
+
+def test_static_quality_events_are_written_in_batches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as conn:
+        conn.executescript(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea);"
+        )
+        conn.execute("INSERT INTO ais_state (mmsi) VALUES (1)")
+        conn.executemany(
+            "INSERT INTO ais_message VALUES (?, 1, 5, ?)",
+            [(i, "invalid") for i in range(1, 1002)],
+        )
+    batches: list[list[dict[str, object]]] = []
+    monkeypatch.setattr(sa, "create_engine", lambda _: MagicMock())
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+    monkeypatch.setattr(
+        loader, "_record_quality_events", lambda _conn, events: batches.append(list(events))
+    )
+
+    assert loader.load_measurement(database, "postgresql://test") == 0
+    assert [len(batch) for batch in batches] == [500, 500, 1]
+    assert {event["entity_id"] for batch in batches for event in batch} == set(range(1, 1002))
 
 
 def test_preview_shows_successful_loader_warnings(

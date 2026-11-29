@@ -1,0 +1,104 @@
+---
+import {
+  areas,
+  languages,
+  messages,
+  referenceOptionLabel,
+  type Language,
+} from "../../../lib/catalog";
+import {
+  listOperatorsForBuild,
+  operatorMessages,
+} from "../../../lib/operators";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import "../../../styles/catalog.css";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl)
+  throw new Error("API_BASE_URL is required to build operator pages");
+const operators = await listOperatorsForBuild(apiUrl, lang);
+const t = messages[lang];
+const labels = operatorMessages[lang];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{labels.title} · VESSEL TRACKER</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              href={`/${language}/uzemeltetok/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>{labels.title}</h1>
+        <p>{labels.notice}</p>
+        {
+          operators.length ? (
+            <ul>
+              {operators.map((operator) => {
+                const named = operator.name.trim()
+                  ? operator
+                  : {
+                      ...operator,
+                      name:
+                        operator.legal_name.trim() ||
+                        `${t.missing} (${operator.id})`,
+                      name_language: null,
+                      name_fallback: true,
+                    };
+                const label = referenceOptionLabel(named, lang);
+                return (
+                  <li>
+                    <span lang={named.name_language ?? undefined}>
+                      {named.name}
+                    </span>
+                    {label.slice(named.name.length)}
+                    <ul>
+                      {areas.map((area) => (
+                        <li>
+                          <a
+                            href={`/${lang}/${area}/hajok/?operator=${operator.id}`}
+                          >
+                            {labels.catalog}: {t[area]}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p>{t.missing}</p>
+          )
+        }
+      </section>
+    </main>
+    <LanguagePreference />
+  </body>
+</html>

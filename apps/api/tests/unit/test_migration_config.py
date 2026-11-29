@@ -2,8 +2,12 @@
 
 import hashlib
 import importlib.util
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
+import pgserver
 import pytest
 
 MIGRATION = (
@@ -92,3 +96,73 @@ def test_frozen_transforms_preserve_original_validator_behavior():
         (initial_schema._strip_crypto, validator.strip_crypto),
     ):
         assert migration_transform(original) == validator_transform(original)
+
+
+@pytest.mark.parametrize("keep", [False, True])
+def test_ddl_validator_uses_unique_owned_cluster(monkeypatch, tmp_path, keep):
+    validator_spec = importlib.util.spec_from_file_location(
+        "validator", MIGRATION.parents[2] / "tools" / "validate_ddl.py"
+    )
+    assert validator_spec is not None and validator_spec.loader is not None
+    validator = importlib.util.module_from_spec(validator_spec)
+    validator_spec.loader.exec_module(validator)
+
+    legacy = tmp_path / "pgdata"
+    legacy.mkdir()
+    sentinel = legacy / "existing-data"
+    sentinel.write_text("preserve")
+    started = []
+    monkeypatch.setattr(validator, "HERE", tmp_path)
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(validator, "find_psql", lambda: Path("/psql"))
+    monkeypatch.setattr(
+        pgserver, "get_server", lambda path, cleanup_mode: started.append((path, cleanup_mode))
+    )
+    monkeypatch.setattr(
+        validator, "psql", lambda **kwargs: subprocess.CompletedProcess([], 0, stdout="", stderr="")
+    )
+    monkeypatch.setattr(validator, "smoke_test", lambda: None)
+    monkeypatch.setattr(sys, "argv", ["validate_ddl.py", *(["--keep"] if keep else [])])
+
+    assert validator.main() == 0
+    assert validator.main() == 0
+    assert len({path for path, _ in started}) == 2
+    assert all(Path(path).parent == tmp_path for path, _ in started)
+    assert all(mode == ("stop" if keep else "delete") for _, mode in started)
+    assert sentinel.read_text() == "preserve"
+
+
+def test_ddl_smoke_seed_failure_is_not_reported_as_success(monkeypatch):
+    validator_spec = importlib.util.spec_from_file_location(
+        "validator", MIGRATION.parents[2] / "tools" / "validate_ddl.py"
+    )
+    assert validator_spec is not None and validator_spec.loader is not None
+    validator = importlib.util.module_from_spec(validator_spec)
+    validator_spec.loader.exec_module(validator)
+    monkeypatch.setattr(
+        validator,
+        "psql",
+        lambda **kwargs: subprocess.CompletedProcess([], 1, stdout="", stderr="seed failed"),
+    )
+    with pytest.raises(RuntimeError, match="seed failed"):
+        validator.smoke_test()
+
+
+def test_ddl_smoke_rejects_unexpected_sql_failures():
+    validator_spec = importlib.util.spec_from_file_location(
+        "validator", MIGRATION.parents[2] / "tools" / "validate_ddl.py"
+    )
+    assert validator_spec is not None and validator_spec.loader is not None
+    validator = importlib.util.module_from_spec(validator_spec)
+    validator_spec.loader.exec_module(validator)
+
+    validator.expect_sql_error(
+        subprocess.CompletedProcess([], 1, stdout="", stderr="ERROR:  23505: duplicate key"),
+        "23505",
+    )
+    for result in (
+        subprocess.CompletedProcess([], 0, stdout="", stderr=""),
+        subprocess.CompletedProcess([], 1, stdout="", stderr="ERROR:  42501: permission denied"),
+    ):
+        with pytest.raises(RuntimeError, match="23505"):
+            validator.expect_sql_error(result, "23505")

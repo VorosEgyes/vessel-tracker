@@ -1,17 +1,12 @@
 # Implementációs terv – 03: API-specifikáció (OpenAPI v1)
 
-**Verzió:** 0.8 (a **21 R1-es végpont valós kód**: a katalóguslista, a
-hajóadatlap + 5 al-végpont, a globális kereső, a content-fallback, **a
-11 referenciavégpont**; **a service réteg** a §5.1 szerint; **a
-`duna/domain/slug.py`**; **a `duna/ingest/` réteg** (a frame-validáció,
-a normalizált rekord, a havi partíciók); **a `scripts/dev/`** (a
-mérési betöltés + az előnézet); **a `just check` zöld**, a domain
-100%, az ingest 92%, az alkalmazásréteg 89%, **a 51 integrációs teszt valódi
-PostgreSQL-lel)
+**Verzió:** 0.8 — történeti API-terv; aktuális szerződés:
+[`../api/v1/openapi.json`](../api/v1/openapi.json), aktuális állapot:
+[`ALLAPOT.md`](ALLAPOT.md). A korábbi teszt- és coverage-eredmények nem
+igazolják a jelenlegi kiadást.
 **Dátum:** 2026-11-22
-**A pinnelt séma:** `megvalosulas-02-adatbazis-ddl.md` **v1.3** (71 tábla,
-150 index, 121 FK, 28 trigger — **a `home_river_section_id` +
-`home_basin_id` oszlopokkal**) — **a `03` ezen áll**
+**Sémaviszony:** a 02-es terv az alap-DDL forrása; a későbbi migrációk
+is módosítják a tényleges sémát.
 **Kapcsolódó dokumentumok:**
 [`../../README.md`](../../README.md) (adatbázis-terv v1.3) ·
 [`megvalosulas-01-stack-es-struktura.md`](megvalosulas-01-stack-es-struktura.md) (stack + struktúra) ·
@@ -34,16 +29,16 @@ PostgreSQL-lel)
 | | **Az R1 belső API** | **Az R5 B2B API** |
 |---|---|---|
 | Kiknek | a saját weboldalnak (a `web` Astro SSR) | külső fejlesztőknek |
-| Hitelesítés | **nincs** (a hálózaton belül) | kulcs + hatókör + kvóta |
+| Hitelesítés | nyilvános olvasás; szerkesztői végpontok külön sessionnel | tervezett kulcs + hatókör + kvóta |
 | Verziózás | `/api/v1/` | `/api/v1/` (a saját verziózás, lásd §3) |
-| Rate limit | nincs | **van** (kvótánként) |
+| Rate limit | a nyilvános feedback korlátozott | tervezett kvóták |
 | Stabilitási garancia | **nincs** — R2–R5 alatt szabad változni | **van** — a F-NF-15 szerint visszafelé kompatibilis |
 | Publikálódás | **soha** (a `release-terv` 3.3: „Az R1 API belső célra készül") | a docsban, a `docs/api/` alatt |
 
-**A kettő ugyanazt a kódot használja** (ugyanazok a routerek, ugyanazok a
-service-ek) — **de a B2B réteg nem R1-ben jelenik meg**. Az R1-ben a
-`/api/v1/` útvonalak a `web` szerveren belül vannak, és **a `web` nem
-proxyzza ki őket a publikus internetre**.
+A B2B réteg nem R1-ben jelenik meg; közös kódbázisa nem kész tény.
+A statikus web egyes felületei böngészőből kérik a `/api/v1/` API-t,
+ezért az API-hálózati kitettség és proxy konfigurációja telepítési
+döntés, nem feltételezhető kizárólag belső hozzáférés.
 
 **Amit ez a terv NEM fed le:**
 - a **B2B API részletes specifikációja** (a kulcskezelés, a kvóták, a
@@ -60,17 +55,9 @@ proxyzza ki őket a publikus internetre**.
 
 ### 2.0a A tervverziók szinkronja (a `preshaz` reviewer H-1 findingje után)
 
-**A `02` – DDL-terv és a `03` – API-terv szorosan kötött.**
-
-| A szabály | |
-|---|---|
-| **A pin** | a `03` fejlécében rögzített séma-verzió — **a `02` minden módosítása a `03` felülvizsgálatát igényli** |
-| **A CI-ellenőrzés** | a `03` fejlécének pinje egyezik a `02` fejlécének verziójával → különben a build elbukik |
-| **A `03` nyitott kérdései** | a `02` verzióját rögzítik (melyik séma-verzióra vonatkoznak) |
-| **A `04` – parser terv** | a `02` **v1.3**-ra épül (a `position` és a `vessel` mezők változásai) |
-
-**A `docs/megvalosulas/README.md`** a sorozat állapotát mutatja — a
-verziók ott is frissülnek.
+A sémát érintő változásnál az API-szerződést és klienst is ellenőrizni
+kell. A tervfejlécek verzióazonosságára itt nem feltételezünk CI-kaput;
+a tényleges ellenőrzéseket a `justfile` és a workflow-k határozzák meg.
 
 ### 2.1 A JSON-forma
 
@@ -324,6 +311,10 @@ jön).
 | **A hibakódok stabilak** | a `type` URI és a hibakódok változatlanok |
 | **A válaszidő** | a katalógus-lekérdezés p95 < 300 ms — **a valós forrás: a README 5.7 (SLO) és a F-NF-01…03**, nem a 9. fejezet (a `preshaz` reviewer H-3 findingje után — a README 9. fejezete a megvalósítási fázisokat tartalmazza) |
 
+A hajóazonosítók és mezőeredetek válaszában a kapcsolt forrás
+`source_name` és `source_code` mezője nyilvános; kapcsolat nélkül mindkettő
+`null`. A részletbe ágyazott mezőeredet ugyanezt az adatot adja vissza.
+
 ---
 
 ## 3. A belső API végpontjai (R1)
@@ -381,6 +372,29 @@ jön).
 | GET | `/api/v1/vessels/{id}/identifiers` | az összes azonosító + eredet | F-DET-02, F-DET-15 |
 | GET | `/api/v1/vessels/{id}/data-origin` | a mezőnkénti eredet | F-DET-15 |
 
+Az adatlap `draught_reference` mezője a tárolt `RNW`, `lake_operator`,
+`unknown` vagy `null` értéket adja vissza; a `draught_reference_text` az
+esetleges tárolt szöveg. Hiányzó referencia esetén az API nem következtet
+RNW-re a hajó területe alapján.
+A `destination_eta` a ténylegesen tárolt időpontot vagy `null` értéket adja.
+Az adatlap és az `/ownership` minden üzemeltetői időszaka külön
+`operator_name_translation` objektumban adja meg a kért és a tényleges
+nyelvet, valamint a fallback és hiány jelzését. Az üres vagy csak
+whitespace-et tartalmazó nevek nem számítanak fordításnak.
+A `location_text` mellett a `location_parts` a vízút, folyókilométer,
+szakasz és medence ténylegesen ismert részeit külön adja meg. A helynevek
+részenkénti fordítási metaadatot kapnak, a kilométer nem; ismert kapcsolat
+hiányzó neve `null` és fordításhiányként jelölt. Helyneveknél a kért,
+angol, magyar sorrendet követi; üres fordítást nem használ.
+A `river_km` rész `text` mezője az egészre kerekített értéket és a ` km`
+utótagot tartalmazza (például `1642 km`); a frontend ezt a részt
+nyelvhelyesen formázza. Ismeretlen folyókilométernél ilyen rész nincs.
+
+A publikált cikkek listája és részlete a kategória kódja mellett
+`category_name` és `category_name_translation` mezőt is ad. Csak nem üres,
+publikált kategóriafordítás választható a kért → angol → magyar láncból;
+ha nincs ilyen, a név a kategóriakód, a metaadat fordításhiányt jelez.
+
 > **Az `/aliases` szűrője** (a `prof` reviewer M-8 findingje után): a
 > végpont a **történeti** neveket adja → a szűrő
 > **`valid_to IS NOT NULL`** (a lezárt időtartomány = a történet).
@@ -394,9 +408,8 @@ jön).
 
 **A `GET /api/v1/vessels` szűrői (mind a query stringben):**
 
-Az alábbi táblázat a célállapotot írja le. A jelenlegi API a `moving`,
-`section`, `basin`, `home_section`, `home_basin` és `season` szűrőket
-még nem valósítja meg; ezekre és más ismeretlen paraméterekre 422-es
+Az alábbi táblázat a célállapotot írja le. A jelenlegi API a `season`
+szűrőt még nem valósítja meg; erre és más ismeretlen paraméterekre 422-es
 választ ad, nem hagyja őket figyelmen kívül.
 
 | Paraméter | Típus | F-CAT / F-SRCH | Példa |
@@ -412,11 +425,43 @@ választ ad, nem hagyja őket figyelmen kívül.
 | `basin` | integer (a `basin.id`) | F-CAT-08 | `1` |
 | `home_section` | integer (a `river_section.id`) — a hajó **Hazai szakasz**-a | F-CAT-08 | `3` |
 | `home_basin` | integer (a `basin.id`) — a hajó **medence**-je | F-CAT-08 | `1` |
+| `min_passengers`, `max_passengers` | nemnegatív integer — a balatoni utaskapacitás befoglaló alsó és felső határa | F-CAT-08 | `80`, `120` |
+| `has_enclosed_deck`, `has_toilet` | boolean — a balatoni zárt fedélzet és WC megléte | F-CAT-08 | `true` |
+| `has_restaurant` | boolean — balatoni fedélzeti étterem megléte | F-CAT-08 | `true` |
+| `has_reported_accessibility` | boolean — forrás által jelzett általános balatoni akadálymentesség | F-CAT-08 | `true` |
 | `season` | `in_season` \| `out_of_season` | F-CAT-05 (Balaton) | `in_season` |
 | `sort` | `name` \| `type` \| `operator` \| `length` \| `updated_at` | F-CAT-02 | `name` |
 | `order` | `asc` \| `desc` | F-CAT-02 | `asc` |
 | `page` | integer ≥ 1, **default 1** | F-CAT-02 | `1` |
 | `per_page` | integer 1…200, **default 50** | F-CAT-02 | `50` |
+
+A `has_reported_accessibility` csak `area=balaton` mellett használható; true
+és false kizárja az ismeretlen (NULL) értéket. A hajóadatlap ugyanennek a
+mezőnek az értékét és forrását mutatja. Ez forrás által közölt általános
+állítás, nem bizonyít konkrét fogyatékossági típusnak való megfelelést vagy
+aktuális elérhetőséget.
+
+A `q` a név részletére vagy aktív `vessel_identifier` pontos értékére,
+valamint a hajó törzsadatában tárolt pontos ENI-, MMSI- és IMO-értékre,
+illetve a hozzárendelt célkikötő pontos, öt karakteres UN/LOCODE-jára
+illeszkedik; utóbbinál a kis- és nagybetű egyenértékű. A szabad szöveges
+célállomást és az otthoni kikötőt nem kezeli célkikötőként; a tárolt
+célkikötő nem feltétlenül aktuális. Más szűrőkkel együttesen működik.
+Kereséskor `meta.total` `null`, a lapozást a `has_more` jelzi.
+Ha a `q` `%` vagy `_` jelet tartalmaz, ezek szó szerint szerepelnek a
+keresésben. Az API a megjelenített és az eredeti magyar névben vizsgálja
+az egyezést, az írásjeleket megőrizve, a szokásos latin ékezeteket és a
+betűméretet figyelmen kívül hagyva. A `sort_name` csak használható név
+hiányában helyettesít; a pontos azonosító továbbra is találat. Az előszűrt
+jelöltek ellenőrzése a lapozás előtt, több adatbázis-adagban is történhet;
+nagy adathalmazon a teljesítmény még nem igazolt.
+Az utaskapacitás-határok egymástól függetlenül is használhatók, maximumuk
+2147483647; a minimum nem lehet nagyobb a maximumnál. Ezek a szűrők csak
+`balaton` területtel érvényesek, hibás értéknél 422 jár. Ismeretlen
+kapacitás szűréskor nem találat, szűrés nélkül továbbra is szerepelhet.
+A szolgáltatásszűrők is csak `balaton` területtel érvényesek; a `true` és
+`false` kizárólag a megfelelő ismert értéket találja meg, `null` értéket
+egyik sem. Az adatlap a három értéket visszaadja, ismeretlen esetben `null`.
 
 > **A `verification` szűrő a TÁROLT értékre épül** (a `vessel.verification_level`),
 > **nem** a számítottra (a `vessel_verification.computed_verification_level`
@@ -479,6 +524,9 @@ választ ad, nem hagyja őket figyelmen kívül.
 > **A `section` és a `basin` szűrő mostantól a `home_*` oszlopokra
 > épül** — a `position`-ön alapuló szűrés helyett. (A `position`
 > TTL-je miatt a katalógus-szűrés nem épülhetett volna a pozíciókra.)
+> Az azonos mezőre vonatkozó `section` és `home_section`, illetve `basin`
+> és `home_basin` paraméterek együtt is megadhatók; eltérő értékeknél az
+> eredmény üres. A null mező egyik konkrét azonosítóra sem illeszkedik.
 >
 > A `home_*` oszlopok a **`02` v1.3** részei → a `03` fejlécének
 > séma-pinje a `02` **v1.3**-ra mutat (a §2.0a szerint).
@@ -494,10 +542,15 @@ választ ad, nem hagyja őket figyelmen kívül.
 > moving=true  ⇔  status = 'active'
 >              ∧  last_position_ts IS NOT NULL
 >              ∧  last_position_ts > now() - interval '24 hours'
+>              ∧  legutóbbi pozíció ts > now() - interval '24 hours'
 >              ∧  sog_mps > 0        (a vessel_last_position nézetből)
 >
 > moving=false ⇔  a fenti feltételek bármelyike nem teljesül
 > ```
+>
+> A nézet időbélyegét is ellenőrizzük: a denormalizált `last_position_ts`
+> és a tényleges legutóbbi rekord eltérhet, ezért az előbbi önmagában nem
+> bizonyítja, hogy a sebesség friss.
 >
 > **A `status` értékei és a jelentésük:**
 >
@@ -524,16 +577,24 @@ választ ad, nem hagyja őket figyelmen kívül.
 > pozíció, a sebesség, az 5+ napos állóhelyzet, a kézi kizáró lista) —
 > ezek **a `vessel.status`-ba** írnak, nem külön flagbe.
 >
-> **Az indexelhetőség:** a `moving` a `vessel.last_position_ts`-re
-> épül (a `02` §6.3a denormalizált mező) → **indexelhető**; a
-> `sog_mps` a `vessel_last_position` nézetből jön (a nézet a
-> `vessel`-re néz → a `sog_mps` szűrés **nem** indexelhető, de a
-> 24 órás `last_position_ts` szűrés igen → a `sog_mps` csak a már
-> szűkített halmazon fut).
+> **Teljesítménykorlát:** a `last_position_ts` denormalizált mező, de
+> a jelenlegi sémában nincs rá külön index; a legfrissebb sebesség a
+> `vessel_last_position` nézetből származik. A jelenlegi általános
+> teljesítménykapu nem méri külön a mozgásszűrős lekérdezést. A külön
+> `just test-perf-moving` szintetikus diagnosztika mindkét szűrőt méri;
+> nagyobb valós adathalmazon a lekérdezés ideje továbbra sincs igazolva.
 >
 > **A `season` szűrő** a `vessel_service_period` táblából számít: a
 > `season_start`/`season_end` és a `service_status` alapján a
 > `service_status='seasonal'` hajók esetén.
+>
+> **Megvalósítási nyitott kérdés:** a séma megengedi a hiányzó dátumokat,
+> több és ellentmondó periódust, valamint a `year_round` és `suspended`
+> státuszt. Ezek besorolása, a dátumhatárok befoglalása, az éves ismétlődés,
+> az évhatár és a balatoni naptári nap időzónája nincs definiálva. Amíg ez
+> nincs egyértelműen rögzítve, a nem ismert szezon nem sorolható be
+> biztonságosan szezonon kívüliként; a végpont ezért 422-vel elutasítja
+> a szűrőt.
 
 ### 3.2 A kereső
 
@@ -569,6 +630,14 @@ GET /api/v1/search?q=12345678&area=duna
    nem talál Balaton-hajót
 
 **A `q` minimális hossza 2 karakter** — 1 karakterre **422**.
+
+A `%` és `_` jelek szó szerint keresendők, nem SQL-helyettesítők.
+Ilyen lekérdezésnél az API az eredeti kiválasztott névben vagy hívójelben
+vizsgálja az egyezést; az írásjeleket megtartva kisbetűsít és a szokásos
+latin ékezeteket eltávolítja. Hiányzó névfordításnál a megjelenített
+`sort_name` használható, de az abból korábban elvesztett írásjelek nem
+állíthatók helyre. Az előszűrt jelöltek ellenőrzése több adagban történhet;
+nagy adathalmazon a teljesítménye még nem igazolt.
 
 > **Az azonosítók elérhetősége — a mérési adat korlátja**
 > (a `bori` reviewer B-C-1 findingje, a 05–09-es swarm review-ból).
@@ -612,11 +681,35 @@ jelzi a felhasznált fordítást, a `name_fallback` a visszaesést; ha
 nincs kért, angol vagy magyar fordítás, a kód vagy a hivatalos név
 szerepel. A kikötőlista `q` paramétere névre, kódra és UN/LOCODE-ra
 keres. Az ismeretlen paraméterek 422-es választ eredményeznek.
+A kikötőlista és -adatlap `available_languages` mezője azokat a támogatott
+`hu`/`en`/`de` nyelveket tartalmazza, amelyeken tényleges névfordítás van;
+az üres vagy csak whitespace nevű fordításokat a kikötőknél a fallback és
+a nyelvlista is kihagyja. Az üres lista nem azonos a fallbackként
+visszaadott kóddal.
+A zsilipek tényleges `available_languages` listája is a nem üres
+névfordításokra épül. A zsilipek és a hajóadatlap honos kikötőjének névlekérdezése is kihagyja
+az üres és csak whitespace fordításokat.
+Az üzemeltető-kapcsolatok végpontja a `home_port_id` és
+`destination_port_id` alapján üzemeltetőnként egy sort és külön
+`home`/`destination` jelöléseket ad. A `null` üzemeltetőazonosító több
+ismeretlen üzemeltető gyűjtőcsoportja; a lista nem tényleges forgalom.
+A `port_code` és `waterway_id` a statikus adatlap identitásának
+összevetésére szolgál. Egy válasz azonos adatbázis-pillanatképet használ,
+de két külön lapkérés közben az adatok változhatnak.
+A `/ports/{id}/vessels` ugyanezekből a kapcsolatokból hajónként deduplikált,
+azonosító szerint rendezett listát ad; mindkét kapcsolat egyidejűleg is
+szerepelhet. A hajó neve a kért, angol, magyar, majd más elérhető nyelv
+szerint választott, a whitespace-only nevek kimaradnak. Fordítás nélkül
+a rendezési név, annak hiányában a slug jelenik meg. A válasz ugyanúgy
+tartalmazza a kikötő azonosítására szolgáló mezőket, és a lap és a teljes
+darabszám egy SQL-pillanatképből származik.
 
 | Method | Path | Leírás |
 |---|---|---|
 | GET | `/api/v1/ports` | a kikötők listája (szűrés: `waterway_id`, `port_type`, `country_code`, `q`) |
 | GET | `/api/v1/ports/{id}` | egy kikötő (a `berth`, a `terminal`, a `lock` együtt) |
+| GET | `/api/v1/ports/{id}/operators` | a hajók hazai és célkikötő-kapcsolatából csoportosított, lapozott üzemeltetők |
+| GET | `/api/v1/ports/{id}/vessels` | az ezekkel a kikötőkapcsolatokkal rendelkező hajók lapozott listája |
 | GET | `/api/v1/locks` | a zsilipek listája |
 | GET | `/api/v1/locks/{id}` | egy zsilip (a `lock_status` idősorral) |
 | GET | `/api/v1/waterways` | a vízutak |
@@ -672,11 +765,49 @@ keres. Az ismeretlen paraméterek 422-es választ eredményeznek.
 | GET | `/api/v1/content/{key}` | egy tartalmi kulcs fordítása — **csak `status='published'`** | F-NF-01…15 |
 | GET | `/api/v1/articles` | a blog cikkei (lapozva, `status=published` csak) | F-H-01… |
 | GET | `/api/v1/articles/{slug}` | egy cikk | |
+| GET | `/api/v1/article?slug=…` | egy cikk tetszőleges sluggal | |
 | GET | `/api/v1/notices` | a hivatalos ertesitések — **R3** (a F-CNT-03 prioritása S) | |
 | GET | `/api/v1/events` | az események — **R3** (a F-CNT-04 prioritása S) | |
 | GET | `/api/v1/gauges` | a vízállás-mérő pontok — **R3** (a mérőpontok nem az R1-es funkciólista része) | |
 
+**Megvalósult cikk-API:** mindkét végpont csak `published` státuszú
+cikket ad vissza. Egy nyelvi változat akkor használható, ha a címe és a
+Markdown-törzse is tartalmaz nem whitespace karaktert. A választás a kért
+nyelv → angol → magyar láncot követi; ha egyik sem használható, a cikk
+azon a nyelven nem jelenik meg, illetve a részlet 404. Az
+`available_languages` a ténylegesen használható hu/en/de változatokat,
+a `name_language` és `name_fallback` a kiválasztott változatot jelzi.
+Az összes szöveges mező ugyanabból a fordításból származik. A lista
+`page`/`per_page` szerint lapozott, egy lekérdezésből számított teljes
+darabszámmal; `published_at` szerint csökkenő, azonos dátumnál ID szerint
+csökkenő, dátum nélkül a végén rendezett. A dátum önmagában nem
+időzített publikálási kapu. Tetszőleges slug biztonságos lekéréséhez a
+`/article` végpont `slug` query-paraméterét kell használni: a séma
+pontszegmenseket is enged, amelyeket a böngésző az URL-útvonalban
+normalizálna. A `/articles/{slug}` az egyszerű útvonalakon is elérhető.
+
+A séma nem tartalmaz fordításonkénti státuszt: publikált cikknél minden
+fenti feltételnek megfelelő fordítás nyilvános, így külön fordítási
+piszkozat nem tárolható biztonságosan ugyanazon a rekordon. A `body_md`
+nyers Markdown, nem biztonságos HTML: megjelenítés előtt a renderelőnek
+tiltania vagy tisztítania kell a nem biztonságos HTML-t és URL-eket.
+Az API cikkválaszai és hibái `Cache-Control: no-store` fejlécet kapnak.
+Az aktuális frontend csak üres statikus oldalsablont telepít; a tartalmat
+élőben, cache nélkül kéri. A kliens az oldal elhagyásakor törli a tartalmat,
+BFCache-visszatéréskor újra kéri. A már megnyitott oldal nem figyeli
+folyamatosan a visszavonást, a proxyknak pedig tiszteletben kell tartaniuk
+a `no-store` fejlécet. Indexelhető statikus SEO és publikálás-visszavonási
+deploy-folyamat még nem készült.
+
 ### 3.5 A visszajelzés (F-DET-11)
+
+**Jelenlegi megvalósítás:** a `vessel_id` kötelező mező; pozitív azonosítónál
+létező hajóra kell mutatnia, explicit `null` értéknél nem kapcsolódik
+azonosított hajóhoz. A `subject` és `category` jelenleg csak
+`data_correction`, a szöveg 3–2000 karakter. A hajóhoz kötött és nem kötött
+észrevételek ugyanazt a workerfolyamatonkénti kvótát használják. A
+keresőoldal csak a felhasználó által külön beírt szöveget küldi el a
+visszajelzésben, Referer nélkül; maga a keresés elküldi a keresőkifejezést.
 
 > **A `POST /feedback` teljes szerződése** (a `prof` reviewer M-7
 > findingje után):
@@ -1045,9 +1176,13 @@ class VesselListItem(BaseModel):
     id: int
     slug: str
     name: str = Field(description="a kért vagy fallback nyelven visszaadott hajónév")
+    name_language: str | None
+    name_fallback: bool
     available_languages: list[Literal["hu", "en", "de"]] = Field(
         description="azok a nyelvek, amelyeken a hajónév ténylegesen elérhető")
-    vessel_type_name: str = Field(description="a tipus neve (fordul)")
+    vessel_type_name: str = Field(description="a típus fordított neve vagy kódja")
+    vessel_type_name_language: Literal["hu", "en", "de"] | None
+    vessel_type_name_fallback: bool
     identifier: str | None = Field(
         default=None,
         description="""a teruletenkenti azonosito: a Dunan az ENI,
@@ -1056,6 +1191,7 @@ class VesselListItem(BaseModel):
     identifier_type: str | None = Field(
         default=None, description="'eni' | 'national_reg_no' | 'callsign' | …")
     operator_name: str | None = Field(default=None, description="az uzemelteto neve (fordul)")
+    operator_name_translation: TranslationFallback | None
     operating_area: str = Field(description="'duna' | 'balaton'")
     status: str = Field(description="'active' | 'excluded' | 'inactive' | 'scrapped'")
     verification_level: str = Field(
@@ -1071,10 +1207,28 @@ class VesselListItem(BaseModel):
 |---|---|---|
 | `id`, `slug`, `status`, `operating_area` | `vessel` | — |
 | `name` | `vessel_i18n.name` | `LEFT JOIN vessel_i18n ON (vessel_id, lang)` |
+| `name_language`, `name_fallback` | a kiválasztott hajónév nyelve és eltérése a kért nyelvtől | törzsbeli `sort_name` esetén ismeretlen nyelv és fallback |
 | `vessel_type_name` | `vessel_type_i18n.name` | `JOIN vessel_type` → `LEFT JOIN vessel_type_i18n` |
+| `vessel_type_name_language`, `vessel_type_name_fallback` | kiválasztott fordítás nyelve és eltérése a kért nyelvtől | ugyanaz a fordítás, mint a típusnévnél |
 | `operator_name` | `operator_i18n.display_name` | `LEFT JOIN operator` → `LEFT JOIN operator_i18n` |
+| `operator_name_translation` | a kiválasztott üzemeltetőnév nyelve és fordítási állapota | `null`, ha nincs üzemeltetőkapcsolat |
 | `identifier`, `identifier_type` | `vessel_identifier` | `LEFT JOIN` a területnek megfelelő típusra (`Duna` → `eni`, `Balaton` → `national_reg_no` \| `callsign`) |
 | `verification_level` | `vessel.verification_level` | — (a tárolt érték, a §3.1 megjegyzésével) |
+
+A hajónév a nem üres kért nyelvű, majd angol, magyar és egyéb nyelvű
+értékekből választ. Ha nincs ilyen, a `sort_name` marad, ismeretlen
+nyelvvel. Az `available_languages` csak a ténylegesen létező támogatott
+`hu`/`en`/`de` neveket tartalmazza; a kiválasztott név más nyelvű is lehet.
+A katalógus és a keresés ugyanazokat a névmezőket adja vissza.
+A típusnév a nem üres kért nyelvű, majd angol, végül magyar fordításból
+választ. Ha egyik sem áll rendelkezésre, a típuskódot adja vissza
+`vessel_type_name_language: null` és `vessel_type_name_fallback: true`
+mellett. A katalógus és a keresés ugyanazt a szabályt használja.
+Az üzemeltetőnév a kért, majd angol, magyar és egyéb rendelkezésre álló,
+nem üres fordításból választ; ha van üzemeltető, de nincs név,
+`operator_name_translation.missing` igaz. Üzemeltetőkapcsolat hiányakor
+maga a metaadat `null`. Az adatlap és a történet a korábbi névválasztást
+megtartja.
 
 **A `meta.total` a szűrés utáni teljes darabszám** — nem a teljes
 tábláé.
@@ -1164,6 +1318,13 @@ class VesselDetail(BaseModel):
         default="computed",
         description="a badge forrasa; a 'stored_stale' az elterest jelzi")
     status: str
+    vessel_type_code: str              # a típus pontos azonosítója
+    operator_id: int | None            # az üzemeltető azonosítója
+    operator_country_code: str | None  # az üzemeltető országa, nem a hajó lobogója
+    home_port_id: int | None           # a honos kikötő azonosítója
+    destination_port_id: int | None    # a célkikötő azonosítója
+    destination_port_name: str | None  # a célkikötő lokalizált neve
+    flag_country_code: str | None      # a hajó lobogójának országkódja
     length_m: Decimal | None
     # …
     origins: list[FieldOrigin] = Field(
@@ -1375,7 +1536,9 @@ hivatkozó rögzíti.
 
 **A `GET /api/v1/content/{key}` CSAK a `status='published'` sorokat
 szolgálja ki** — a nem publikált (`draft`, `review`) fordítás **nem
-látható** a publikus API-n.
+látható** a publikus API-n. Az üres vagy csak whitespace-ből álló publikált
+szöveg sem használható: a fallback-lánc a következő nyelvvel folytatódik.
+Ha nincs használható publikált szöveg a láncban, a válasz 404.
 
 **A nem publikált kulcs → 404 `not-found`** (nem 403 — a publikus API
 nem árulja el, hogy a kulcs létezik-e csak a szerkesztőknek).
@@ -1385,7 +1548,8 @@ tehát a szűrés egy `WHERE`-be megy:
 
 ```sql
 SELECT text FROM content_text
-WHERE content_key = :key AND lang = :lang AND status = 'published';
+WHERE content_key = :key AND lang = :lang AND status = 'published'
+  AND btrim(text, :whitespace) <> '';
 ```
 
 **A `Q4` (a 404 vs. a 200+fallback) külön kérdés:** a Q4 a *fordítás*

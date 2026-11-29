@@ -1,0 +1,56 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Fordítási hiánylista · Vessel Tracker</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">VESSEL <span>TRACKER</span></a>
+    </header>
+    <main
+      id="editor-translations"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>Fordítási hiánylista</h1>
+        <p>
+          Csak a tartalomkulcsok és tartalomszövegek metaadatai láthatók,
+          szövegek nélkül. Ez nem a referencia-fordítások teljes szerkesztése. A
+          forrás újabb időbélyege nem bizonyít tartalmi elavulást, a lektor
+          jelölése nem igazol fordítási minőséget.
+        </p>
+        <p>
+          Érvényes szerkesztői munkamenet és konfigurált olvasóvégpont
+          szükséges. A bejelentkezés még nem érhető el. A lapozás közben változó
+          adatok miatt sorok kimaradhatnak vagy ismétlődhetnek.
+        </p>
+        <a href="/szerkeszto/visszajelzesek/">Visszajelzések</a>
+      </section>
+      <section class="catalog-panel" aria-label="Fordítási hiányok">
+        <button id="translation-refresh" type="button"
+          >Frissítés az első oldalról</button
+        >
+        <p id="translation-status" role="status"></p>
+        <button id="translation-retry" type="button" hidden>Újrapróbálás</button
+        >
+        <noscript>A hiánylista megjelenítéséhez JavaScript szükséges.</noscript>
+        <ul id="translation-list"></ul>
+        <nav id="translation-pagination" aria-label="Lapozás" hidden>
+          <button id="translation-previous" type="button">Előző</button>
+          <span id="translation-page"></span>
+          <button id="translation-next" type="button">Következő</button>
+        </nav>
+      </section>
+    </main>
+    <script>
+      import "../../scripts/editor-translations";
+    </script>
+  </body>
+</html>

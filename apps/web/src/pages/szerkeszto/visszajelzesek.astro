@@ -1,0 +1,74 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Visszajelzések · Vessel Tracker</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">VESSEL <span>TRACKER</span></a>
+    </header>
+    <main
+      id="editor-feedback"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>Visszajelzések</h1>
+        <p>
+          Az új visszajelzések kezelhetők, ha a szerkesztői munkamenet és a
+          kezelővégpont be van állítva. A bejelentkezés még nem érhető el.
+        </p>
+        <a href="/szerkeszto/forditasok/">Fordítási hiánylista</a>
+      </section>
+      <section class="catalog-panel" aria-label="Visszajelzések">
+        <form id="feedback-filter">
+          <label>
+            Állapot
+            <select name="status">
+              <option value="">Mind</option>
+              <option value="new">Új</option>
+              <option value="accepted">Elfogadott</option>
+              <option value="rejected">Elutasított</option>
+            </select>
+          </label>
+          <button type="submit">Szűrés</button>
+        </form>
+        <p id="editor-feedback-status" role="status"></p>
+        <button id="editor-feedback-retry" type="button" hidden
+          >Újrapróbálás</button
+        >
+        <button id="editor-feedback-back" type="button" hidden
+          >Vissza a listához</button
+        >
+        <noscript
+          >A visszajelzések megjelenítéséhez JavaScript szükséges.</noscript
+        >
+        <ul id="editor-feedback-list"></ul>
+        <article id="editor-feedback-detail" hidden>
+          <h2 id="editor-feedback-title"></h2>
+          <p id="editor-feedback-meta"></p>
+          <p id="editor-feedback-body"></p>
+          <div id="editor-feedback-actions" hidden>
+            <button id="editor-feedback-accept" type="button">Elfogadás</button>
+            <button id="editor-feedback-reject" type="button">Elutasítás</button
+            >
+          </div>
+        </article>
+        <nav id="editor-feedback-pagination" aria-label="Lapozás" hidden>
+          <button id="editor-feedback-previous" type="button">Előző</button>
+          <span id="editor-feedback-page"></span>
+          <button id="editor-feedback-next" type="button">Következő</button>
+        </nav>
+      </section>
+    </main>
+    <script>
+      import "../../scripts/editor-feedback";
+    </script>
+  </body>
+</html>

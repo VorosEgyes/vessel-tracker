@@ -1,5 +1,9 @@
 import { areas, languages, vesselPath } from "./catalog";
 import { listAllVessels } from "./vessel";
+import { listPortsForBuild, portPath } from "./ports";
+import { listLocksForBuild, lockPath } from "./locks";
+import { listSectionsForBuild, sectionPath } from "./sections";
+import { listVesselTypesForBuild, vesselTypePath } from "./vessel-types";
 
 export const sitemapChunkSize = 45_000;
 
@@ -8,6 +12,8 @@ export interface SitemapUrl {
   alternates: Array<{ language: string; location: string }>;
 }
 
+const sitemapSnapshots = new Map<string, Promise<SitemapUrl[]>>();
+
 export function splitSitemapUrls(urls: SitemapUrl[]) {
   const chunks: SitemapUrl[][] = [];
   for (let offset = 0; offset < urls.length; offset += sitemapChunkSize)
@@ -15,10 +21,25 @@ export function splitSitemapUrls(urls: SitemapUrl[]) {
   return chunks;
 }
 
-export async function getSitemapUrls(site: URL, apiBaseUrl: string) {
-  const vessels = (
-    await Promise.all(areas.map((area) => listAllVessels(apiBaseUrl, area)))
-  ).flat();
+export function getSitemapUrls(site: URL, apiBaseUrl: string) {
+  const key = JSON.stringify([site.href, apiBaseUrl]);
+  let snapshot = sitemapSnapshots.get(key);
+  if (!snapshot) {
+    snapshot = collectSitemapUrls(site, apiBaseUrl);
+    sitemapSnapshots.set(key, snapshot);
+  }
+  return snapshot;
+}
+
+async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
+  const [vesselLists, ports, locks, sections, types] = await Promise.all([
+    Promise.all(areas.map((area) => listAllVessels(apiBaseUrl, area))),
+    listPortsForBuild(apiBaseUrl),
+    listLocksForBuild(apiBaseUrl),
+    listSectionsForBuild(apiBaseUrl),
+    listVesselTypesForBuild(apiBaseUrl),
+  ]);
+  const vessels = vesselLists.flat();
   const seenSlugs = new Set<string>();
 
   const catalogUrls = areas.flatMap((area) =>
@@ -49,8 +70,7 @@ export async function getSitemapUrls(site: URL, apiBaseUrl: string) {
     const availableLanguages = languages.filter((language) =>
       vessel.available_languages.includes(language),
     );
-    if (!availableLanguages.length)
-      throw new Error(`Vessel ${vessel.id} has no available name language`);
+    if (!availableLanguages.length) return [];
     const alternates = [
       ...availableLanguages.map((language) => ({
         language,
@@ -62,13 +82,96 @@ export async function getSitemapUrls(site: URL, apiBaseUrl: string) {
           .href,
       },
     ];
-    return alternates.map(({ location }) => ({
-      location,
+    return availableLanguages.map((language) => ({
+      location: new URL(vesselPath(language, vessel.slug), site).href,
       alternates,
     }));
   });
 
-  return [...catalogUrls, ...vesselUrls];
+  const portUrls = ports.flatMap(({ port }) => {
+    const available = languages.filter((lang) =>
+      port.available_languages.includes(lang),
+    );
+    if (!available.length) return [];
+    const alternates = [
+      ...available.map((language) => ({
+        language,
+        location: new URL(portPath(language, port.id), site).href,
+      })),
+      {
+        language: "x-default",
+        location: new URL(portPath(available[0]!, port.id), site).href,
+      },
+    ];
+    return available.map((language) => ({
+      location: new URL(portPath(language, port.id), site).href,
+      alternates,
+    }));
+  });
+  const lockUrls = locks.flatMap((lock) => {
+    const available = languages.filter((lang) =>
+      lock.available_languages.includes(lang),
+    );
+    if (!available.length) return [];
+    const alternates = [
+      ...available.map((language) => ({
+        language,
+        location: new URL(lockPath(language, lock.id), site).href,
+      })),
+      {
+        language: "x-default",
+        location: new URL(lockPath(available[0]!, lock.id), site).href,
+      },
+    ];
+    return available.map((language) => ({
+      location: new URL(lockPath(language, lock.id), site).href,
+      alternates,
+    }));
+  });
+  const sectionUrls = sections.flatMap(({ section, names }) => {
+    const available = languages.filter((lang) => names[lang]);
+    if (!available.length) return [];
+    const alternates = [
+      ...available.map((language) => ({
+        language,
+        location: new URL(sectionPath(language, section.id), site).href,
+      })),
+      {
+        language: "x-default",
+        location: new URL(sectionPath(available[0]!, section.id), site).href,
+      },
+    ];
+    return available.map((language) => ({
+      location: new URL(sectionPath(language, section.id), site).href,
+      alternates,
+    }));
+  });
+  const typeUrls = types.flatMap(({ type, names }) => {
+    const available = languages.filter((lang) => names[lang]);
+    if (!available.length) return [];
+    const alternates = [
+      ...available.map((language) => ({
+        language,
+        location: new URL(vesselTypePath(language, type.code), site).href,
+      })),
+      {
+        language: "x-default",
+        location: new URL(vesselTypePath(available[0]!, type.code), site).href,
+      },
+    ];
+    return available.map((language) => ({
+      location: new URL(vesselTypePath(language, type.code), site).href,
+      alternates,
+    }));
+  });
+  return [
+    ...catalogUrls,
+    ...vesselUrls,
+    ...portUrls,
+    ...lockUrls,
+    ...sectionUrls,
+    ...typeUrls,
+  ];
 }
 
 export function sitemapUrlSet(urls: SitemapUrl[]) {

@@ -45,9 +45,9 @@ def db_columns() -> dict[str, dict[str, bool]]:
     """
     import sqlalchemy as sa
 
-    from duna.config import get_settings
+    from duna.config import Settings
 
-    settings = get_settings()
+    settings = Settings()
     engine = sa.create_engine(settings.sync_database_url, poolclass=sa.pool.NullPool)
     try:
         with engine.connect() as conn:
@@ -114,10 +114,26 @@ def model_tables() -> dict[str, dict[str, bool]]:
 
 def main() -> int:
     """A modellek ellenőrzése."""
-    if not os.environ.get("DATABASE_URL"):
-        print("a DATABASE_URL nincs beallitva -> a models-check kihagyva")
-        return 0
+    original_url = os.environ.get("DATABASE_URL")
+    if not original_url:
+        if __package__:
+            from .run_integration import _run_migrations, _start_pgserver
+        else:
+            from run_integration import _run_migrations, _start_pgserver
 
+        try:
+            os.environ["DATABASE_URL"] = _start_pgserver()
+            _run_migrations()
+            return _check_models()
+        finally:
+            if original_url is None:
+                os.environ.pop("DATABASE_URL", None)
+            else:
+                os.environ["DATABASE_URL"] = original_url
+    return _check_models()
+
+
+def _check_models() -> int:
     db = db_columns()
     models = model_tables()
 

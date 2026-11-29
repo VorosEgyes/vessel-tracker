@@ -43,16 +43,193 @@ munka minőségétől függ.
 
 ## 2. A hitelesítés (a 03-as terv §3.2.2)
 
+**Megvalósítási állapot:** az aktív, le nem járt `vt_session` cookie
+ellenőrzésének alapja és a külön `ADMIN_DATABASE_URL` kapcsolat elkészült.
+A kapcsolatot egy `NOINHERIT` loginhoz kell konfigurálni, amely kizárólag
+a `vt_session_reader` szerepet veheti fel; konfiguráció hiányában az
+ellenőrzés 503-at ad. Ez még
+nem jelent működő bejelentkezést, sessionkiadást vagy szerkesztői végpontot.
+Az ellenőrzés csak olvasó `vt_session_reader` szerepe nem olvashatja a
+jelszóhash-t és nem módosíthatja a sessionmezőket. A hitelesített
+`GET /api/admin/v1/csrf` a sessionhöz kötött CSRF-tokent ad, `no-store`
+cache-fejléccel; a `require_editor_csrf` dependency az `X-CSRF-Token`
+fejlécet ellenőrzi. Az admin íróvégpontokra ezt majd külön rá kell kötni:
+ilyen végpont még nincs. A token alapja a titkos, 32 véletlen bájtos
+sessioncookie; a belépés és a login-CSRF külön megoldást igényel. Az
+admin kapcsolat mellett wildcard CORS-konfiguráció nem engedélyezett.
+Az `admin_api` továbbra is más
+felhasználók sessionmezőit is módosíthatja: éles adminfunkció előtt ezt
+a külön írási jogosultsági tervben kezelni kell.
+A kapcsolat minden új tranzakció elején felveszi a `vt_session_reader` szerepet,
+így commit és rollback után sem használja a login többletjogait.
+A migráció elutasítja a már létező szerepet, ha emelt szerepattribútuma,
+szereptagsága, közvetlen `public` séma-USAGE joga vagy meglévő felhasználói
+tábla- vagy szekvenciajogosultsága van;
+így a downgrade nem von el korábban kiosztott ilyen jogosultságokat.
+
+**A bejelentkezés következő feltételei:** a session előtti login-CSRF külön
+védelmet igényel; a sessionhöz kötött token erre nem alkalmas. A helyi
+jelszavas belépéshez Argon2id-ellenőrzés, megosztott IP- és fiókalapú
+próbálkozáskorlátozás, valamint külön, szűk login-DB-jog és az ellenőrzéshez
+kötött tranzakciós sessionkiadás szükséges. A jelszóváltozás és letiltás
+nem versenyezhet a sessionkiadással. A statikus frontend és az adminfelület
+eltérő útvonalterveit a bekötés előtt egyeztetni kell.
+
+**A sessionkiadás önálló tranzakciós alapja:** a még be nem kötött
+`issue_verified_session` kizárólag akkor ír új sessionhash-t, lejáratot és
+loginidőt, ha a korábban ellenőrzött jelszóhash és vele együtt kiolvasott
+auth-revízió továbbra is az aktív helyi fiókhoz tartozik. Az audit ugyanabban
+a tranzakcióban készül, a nyers token csak sikeres commit után tér vissza.
+Letiltáskor az adatbázis törli a sessiont; a letiltást végző jogosult,
+auditált adminművelet még hiányzik. A jelszócsere session-visszavonása
+külön tranzakciós alapban készült el, de még nincs bekötve.
+A `0012` migráció visszavonása eltávolítja a session-visszavonó triggert,
+de a törölt sessionöket nem állítja vissza. A migráció minden alkalmazásakor
+az összes meglévő session megszűnik, mert a korábban letiltott, de már újra
+aktív fiókok régi sessionjei állapotból nem különböztethetők meg.
+Visszavonás alatt a
+fiókállapot-változtatásokat és a sessionhasználatot le kell állítani,
+vagy más módon kell garantálni a letiltott sessionök visszavonását.
+A letiltás előtt már hitelesített, folyamatban lévő kérés még befejeződhet;
+a későbbi érzékeny írásoknak a jogosultságot saját tranzakciójukban kell
+ellenőrizniük.
+A hívónak előbb ténylegesen ellenőriznie kell a jelszót. A külön
+`vt_login_session` szerep csak a helyi credential kereséséhez és a
+sessionkiadáshoz szükséges oszlopjogokat kapja. A `read_local_credential`
+a bootstrapéval közös email-normalizálás után együtt olvassa ki a hash-t és
+a revíziót, de jelszót nem ellenőriz. Hiányzó vagy hibás fióknál a későbbi
+loginfolyamatnak az időzítési különbségeket is kezelnie kell.
+A külön `set_editor_session_cookie` segéd kizárólag érvényes formátumú
+tokent fogad, host-only, `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax`
+sessioncookie-t állít és `Cache-Control: no-store` fejlécet ad. Böngészőoldali
+lejáratot nem állít; a szerveroldali lejárat az irányadó. Csak a sikeres
+sessiontranzakció után használható, és még nincs végpontra kötve.
+A `create_login_session_engine` minden tranzakcióban felveszi ezt a
+szerepet, de a külön adatbázis-kapcsolat még nincs az alkalmazásba bekötve.
+A leendő DB-login ne legyen tulajdonos vagy superuser, és ne rendelkezzen
+más, a kapcsolat által elérhető többletjoggal. A szerep minden fióksorra
+vonatkozik, és önmagában nem kényszeríti ki sem a jelszóellenőrzést,
+sem az auditot. A függvény csak kikapcsolt SQL-echo és rejtett
+hibaparaméterek és kikapcsolt SQL DEBUG-naplózás mellett engedi a hívást;
+az SQL DEBUG-ot futó credentialművelet alatt sem szabad bekapcsolni, mert
+az eredménysorok jelszóhash-t tartalmazhatnak. Ez az alap önmagában nem
+loginvégpont.
+A migráció nem fogad el korábbi szereptagokat vagy más meglévő adatbázisjogot;
+visszavonás és újraalkalmazás előtt az üzemeltetőnek a szereptagságokat is
+vissza kell vonnia.
+Az auth-revíziót a hitelesítési mezők változásakor trigger növeli; a
+letiltás–újraengedélyezés is érvényteleníti a korábban kiolvasott revíziót.
+A migráció visszavonása előtt a folyamatban lévő belépéseket le kell állítani,
+mert újramigráláskor a revíziók újrakezdődnek. Az adatbázis tulajdonosa
+triggerletiltással megkerülheti ezt a védelmet.
+
+**Jelszócsere-tranzakciós alap:** a még be nem kötött
+`change_verified_password` a sor zárolása után ismét ellenőrzi a session
+lejáratát, a korábban ellenőrzött credentialt és revíziót. Sikeres csere
+visszavonja a sessiont, törli a kötelező csere jelölését, és ugyanabban a
+tranzakcióban titokmentes auditot ír. A hívónak ellenőriznie kell a régi
+jelszót, és a szerver jelszószabályával kell elkészítenie az új hash-t;
+a függvény ezt önmagában nem igazolja. A külön `vt_password_change`
+szerep és a tranzakciónként ezt felvevő engine elkészült, de nincs bekötve.
+Ez a szerep is minden fióksorra vonatkozik, és nem bizonyít sem
+jelszóellenőrzést, sem auditot. A szerepek tagságát és kapcsolatait külön,
+minimális jogú DB-loginoknak kell adni. A közös Argon2-erőforráskorlát és
+a CSRF-védett endpoint még hiányzik.
+
+**Session előtti origin-védelem:** a `require_login_origin` kizárólag a
+`LOGIN_ORIGINS` JSON-listában pontosan megadott HTTP(S) origint fogadja el,
+egyetlen `Origin` fejléccel. Üres vagy érvénytelen konfiguráció 503-at,
+hiányzó vagy eltérő fejléc 403-at ad. A listában a böngésző által küldött
+origin szerepeljen útvonal és wildcard nélkül (például
+`["https://editor.example.org"]`); a `CORS_ORIGINS` nem helyettesíti.
+Ez még nincs loginvégpontra kötve, és nem helyettesíti a többi védelmet.
+
+**A próbálkozáskorlátozás alapja elkészült, de még nincs loginhoz kötve.**
+A PostgreSQL-ben közösen tárolt, 15 perces ablak fiókonként 10,
+IP-címenként 60 próbálkozást enged, és legfeljebb 10 000 aktív számlálót
+tart nyilván. A lefoglalás külön tranzakcióban, jelszóellenőrzés előtt
+commitálódik; megtelt kapacitás vagy adatbázishiba nem kerülhető meg.
+Az IP és a normalizált fiók helyett legalább 32 bájtos, titkos,
+véletlenszerű kulccsal képzett HMAC kerül tárolásra. A `vt_login_limiter`
+kizárólag a limitáló táblához kap jogot, nem olvashat jelszót.
+Bekötés előtt a kulcs minden worker számára azonos, biztonságos beállítása,
+a megbízható kliens-IP és az erőforrás-korlátozott Argon2 még szükséges.
+Az Argon2 korlátja csak akkor biztonságos, ha megszakított kérés vagy
+DB-kapcsolatvesztés után sem szabadul fel hely, amíg a számítás valóban
+fut. A PostgreSQL advisory lock vagy lejáró lease önmagában nem biztosít
+ilyen memóriahatárt. Lehetséges megoldás egy hosztonként közös, védett
+koordinátor fix számú számolófolyamattal és várakozósor nélkül; ehhez az
+árva folyamatok leállítását és az újraindítás előtti bevárásukat az
+üzemeltetési felügyeletnek is garantálnia kell. Több hosztnál külön
+hosztbudget, gördülő deploy esetén átfedési tartalék szükséges. A megoldás
+még nincs megvalósítva.
+
+Alternatívaként helyi Linux-fájlrendszeren hosztonként közös, operátor által
+védett, előre létrehozott `flock`-slotok használhatók, de csak közös inode-ok
+és egységes slotkészlet mellett. A runtime nem cserélheti a fájlokat vagy a
+könyvtárbejegyzéseket; a tulajdonost, jogokat, ACL-eket, szimbolikus és
+hardlinkeket is ellenőrizni kell. Az eltérő mount vagy slotszám nem biztonságos;
+átállításkor minden érintett worker és bootstrap leállítása és a futó
+számítások bevárása szükséges. A szabad slotot nemblokkolóan, külön megnyitott
+FD-vel kell foglalni, és csak a tényleges számítás végén szabad elengedni.
+A workerenkénti beküldések is korlátozottak legyenek; megszakított kérés vagy
+DB-hiba nem szabadíthatja fel korábban a slotot, és nem adhat ki sessiont.
+Executorindítás után a fork nem engedhető, mert a zárolt FD örökölhető.
+Minden Argon2-hívónak, a bootstrapet is beleértve, együtt kell működnie.
+A slotkorlát önmagában nem RSS- vagy cgroup-memóriagarancia: a hosztbudgetet
+valós terhelésméréssel és tartalékkal kell meghatározni. Ez csak terv, nem
+megvalósított vagy üzemeltetésileg igazolt védelem.
+
+Az önálló `login_client_ip` segítő csak konfigurált proxyhálózatból érkező
+kapcsolatnál használja az egyetlen `X-Forwarded-For` fejlécet; a láncot
+jobbról balra az első nem megbízható címig értelmezi. Hibás vagy hiányzó
+proxyfejlécet elutasít. Ez még nincs bekötve: előfeltétel, hogy az ASGI
+alkalmazás a tényleges socket-peer címet kapja (az ASGI szerver automatikus
+proxyfejléc-feldolgozását ki kell kapcsolni), valamint a megbízható proxyk
+a bejövő láncot a valós kapcsolat alapján tisztítsák vagy bővítsék. A
+proxyhálózatokba nem kerülhetnek klienscímek; különben az IP nem megbízható.
+
+Az Argon2id jelszókezelési alap az RFC 9106 kis memóriaigényű profilját
+használja; új jelszóhoz legalább 12 karaktert, legfeljebb 1024 UTF-8 bájtot
+enged. A megadottnál nagyobb költségű vagy más algoritmusú hash hibát jelez.
+Ez önmagában nem jelent működő bejelentkezést.
+
+Az első helyi admin külön, operátori PostgreSQL-kapcsolattal és interaktív
+terminálból hozható létre:
+
+```sh
+export VT_BOOTSTRAP_DATABASE_URL='postgresql+psycopg://...'
+uv run python scripts/bootstrap_local_admin.py --email admin@example.org
+```
+
+A parancs kétszer, rejtve kéri be a jelszót, nem hoz létre sessiont, és
+tranzakciós zárolással megakadályozza, hogy már létező emberi admin mellett
+új első fiók készüljön. A kapcsolathoz operátori jogosultság kell; ne a runtime
+API-szerepet használjuk. A létrehozással azonos tranzakcióban egy jelszó és
+hash nélküli auditbejegyzés rögzíti az eseményt és a PostgreSQL `session_user`
+szerepet; az alkalmazásbeli `actor_id` üres. Közösen használt DB-szerep
+esetén ez nem azonosítja az egyes operátorokat. Audithiba esetén a
+fióklétrehozás visszagördül. Az emailt ASCII kisbetűssé alakítja: a leendő
+bejelentkezésnek ugyanezt a szabályt kell követnie. A séma tiltja a korábbi
+tervben szereplő jelszó nélküli helyi seedet. Az új első admin
+`password_change_required` jelölést kap; ilyen sessionnel a szerkesztői
+műveletek 403-at adnak, a CSRF-token azonban lekérhető a későbbi
+jelszócsere számára. A `require_authenticated_csrf` dependency az
+ilyen sessiont is ellenőrzi, és változatlanul megköveteli a sessionhöz
+kötött tokent; a leendő jelszócsere-végpontnak erre kell épülnie. A
+jelszócsere-végpont még nincs megvalósítva.
+
 ### 2.1 A session
 
 **A session a `app_user` táblában** (a 02-es terv §4.1a):
 
 | Oszlop | A szerepe |
 |---|---|
-| `session_token_hash` | a cookieban a token **SHA-256**-a (a nyers token soha nem tárolódik) |
+| `session_token_hash` | a cookieban lévő token **SHA-256 hex hash-e** (a nyers token nem tárolódik a DB-ben) |
 | `session_expires_at` | a lejárati idő |
 | `role` | `editor` vagy `admin` — a `guard_role_change` trigger védi (a V-N-7 finding) |
 | `locale` | a szerkesztő preferált nyelve |
+| `password_change_required` | kötelező jelszócsere esetén a szerkesztői műveletek tiltása |
 
 **A belépés:** email + jelszó → az `Argon2id` hash ellenőrzése →
 egy **32 bájtos véletlen token** → a token SHA-256-ja a DB-be →
@@ -62,7 +239,7 @@ a token a `HttpOnly`, `Secure`, `SameSite=Lax` sütiben.
 # apps/api/services/auth_service.py
 def create_session(user_id: int) -> str:
     raw = secrets.token_urlsafe(32)
-    token_hash = hashlib.sha256(raw.encode()).digest()
+    token_hash = hashlib.sha256(raw.encode()).hexdigest()
     expires = datetime.now(UTC) + timedelta(days=7)
     db.execute(
         "UPDATE app_user SET session_token_hash = :h, "
@@ -79,7 +256,7 @@ def current_user(request) -> AppUser | None:
     token = request.cookies.get("vt_session")
     if not token:
         return None
-    token_hash = hashlib.sha256(token.encode()).digest()
+    token_hash = hashlib.sha256(token.encode()).hexdigest()
     row = db.fetchone(
         "SELECT id, email, role, locale, unit_system FROM app_user "
         "WHERE session_token_hash = :h AND session_expires_at > now() "
@@ -97,36 +274,41 @@ session-hash-e … így nem publikus"*.
 
 → **a `current_user` a `public_api` kapcsolattal NEM futhat.**
 
-**A megoldás: egy szűk `admin_api` szerepkör** — a `02` v1.6
-migrációja:
+**A megoldás: külön `vt_session_reader` szerepkör** — a 0005 migráció
+`NOLOGIN NOINHERIT` szerepkört hoz létre, amely csak az ellenőrzéshez
+szükséges mezőket olvashatja:
 
 ```sql
--- A 0009_admin_role.sql migrációban
-CREATE ROLE admin_api LOGIN PASSWORD :'admin_password';
-
-GRANT USAGE ON SCHEMA public TO admin_api;
-GRANT SELECT ON app_user TO admin_api;         -- a session azonosítása
-GRANT SELECT, UPDATE ON app_user TO admin_api; -- a session írása (a belépés)
+CREATE ROLE vt_session_reader NOLOGIN NOINHERIT;
+GRANT USAGE ON SCHEMA public TO vt_session_reader;
+GRANT SELECT (id, role, locale, status, session_token_hash, session_expires_at,
+              password_change_required)
+    ON app_user TO vt_session_reader;
 ```
 
-**A `public_api` változatlan marad** → a hajóadatok továbbra sem
-olvashatók közvetlenül a publikus kapcsolatból.
+**A `public_api` változatlan marad**: az `app_user` továbbra sem
+olvasható a publikus kapcsolatból.
 
-**A `current_user` az `admin_api` kapcsolatot használja** → a
-`db.fetchone` a `db.admin` poolon fut:
+**A sessionellenőrzés a külön kapcsolaton fut**, amely minden tranzakció
+elején felveszi a `vt_session_reader` szerepet:
 
-```python
-row = db.admin.fetchone(   # az admin_api szerepkör
-    "SELECT id, email, role, locale, unit_system FROM app_user "
-    "WHERE session_token_hash = :h AND session_expires_at > now() "
-    "AND status = 'active'",
-    {"h": token_hash},
-)
+```sql
+SELECT id, role, locale, password_change_required FROM app_user
+WHERE session_token_hash = :h AND session_expires_at > now()
+  AND status = 'active' AND role IN ('editor', 'admin');
 ```
 
-> **A döntés:** a `06` a **szűk `admin_api` szerepkör** mellett dönt
-> (a `public_api` kivételes bővítése helyett) → **a `02` v1.6
-> migrációja ezt hozza létre**.
+A sessionellenőrző SQLAlchemy-engine elrejti a paramétereket a saját
+SQL-naplójában és kivételeiben. A függőség a lekérdezés előtt elutasítja
+a nem rejtett paramétereket, az SQL-echo-t és az SQL DEBUG-naplózást;
+konfigurációs hiba esetén 503-as választ ad. Futó művelet alatt se
+kapcsolják be a DEBUG-naplózást. Ez nem védi a PostgreSQL-, proxy- vagy
+driveroldali naplókat és hibaüzeneteket: ezek titokvédelme külön
+üzemeltetési követelmény.
+
+> A sessionkiadáshoz és a szerkesztéshez külön, átgondolt írási
+> jogosultság szükséges; a meglévő `admin_api` erre még nem tekinthető
+> élesítésre kész megoldásnak.
 
 ### 2.1b Az egy-session korlát (a `prof` reviewer H-3 findingje)
 
@@ -258,38 +440,148 @@ GROUP BY ck.key, ck.domain;
 | GET | `/api/admin/v1/feedback/{id}` | egy visszajelzés (a kapcsolódó hajóval) |
 | PATCH | `/api/admin/v1/feedback/{id}` | a státusz váltása (`accepted`/`rejected`) + a kezelő |
 
-**A `handled_by` és a `handled_at`** a `PATCH`-ben töltődik ki — a
-`feedback.status` CHECK-je megköveteli (a P1-16 finding).
+A két `GET` megvalósult: aktív, jelszócserére nem kötelezett editor-
+vagy admin-session kell hozzájuk. A lista opcionális `status` szűrővel
+és legfeljebb 100 elemes, csökkenő ID szerinti lapokkal kérhető;
+`meta.total` nincs kiszámítva. A lapok között a beszúrás vagy státuszváltás
+eltolhatja a találatokat; a külön lekérések nem alkotnak pillanatképet.
+Az offset PostgreSQL `bigint`-határát meghaladó kérés 422-es választ kap.
+A külön `FEEDBACK_READER_DATABASE_URL`
+kapcsolat csak a `vt_feedback_reader` szereppel olvassa a szükséges
+feedback-oszlopokat; hiányzó konfigurációnál 503 a válasz. A teljes
+adminútvonal a hibákkal együtt `Cache-Control: no-store` fejlécet kap.
+A törölt és eleve meg nem adott hajókapcsolat egyaránt `null`, az
+észrevétel szövegét kizárólag szövegként szabad megjeleníteni.
+A session ellenőrzése és a feedback olvasása külön
+kapcsolaton történik, ezért a közben letiltott session már megkezdett
+olvasása befejeződhet. A megfelelő TLS, proxy, CORS és adatvédelmi
+naplózás üzemeltetési követelmény.
 
-**A visszajelzésből egy hajóadat-módosítás** — a „kérek egy
-korrekciót" link a hajóoldalon → a visszajelzés **egy konkrét hajóra**
-mutat. **A `feedback` sémában nincs `vessel_id` oszlop!** — a 03-as
-terv Q-je, ez a terv megoldja:
+A `/szerkeszto/visszajelzesek/` oldalon lista, státuszszűrő,
+lapozás és részlet érhető el; az új észrevételek részletén elfogadás és
+elutasítás is indítható. Az oldal `noindex`, a kérések sessioncookie-t
+használnak, nem gyorsítótárazhatók és nem küldenek Referert; az észrevétel
+szövegként jelenik meg. A tervben szereplő React-sziget helyett a meglévő
+projektmintát követő Astro és natív TypeScript valósítja meg a nézetet.
+Az API a meglévő számos `id` és `vessel_id` mellett pontos szöveges
+`id_text` és `vessel_id_text` mezőt is ad. A felület ezekkel dolgozik,
+így a PostgreSQL pozitív bigint-tartományában a JavaScript kerekítése
+nem módosítja az azonosítót. A részlet útvonalparamétere a generált
+kliensben egész szám vagy szöveg lehet, a HTTP-útvonal továbbra is
+decimális azonosítót vár; az érvénytelen és tartományon kívüli érték 422.
+Az OpenAPI a szöveges ágon a felső bigint-határt leírásban adja meg;
+azt a szerver külön ellenőrzi, nem a séma mintája.
+Az API és a frontend ezen verzióit együtt kell telepíteni.
+A bejelentkezés továbbra sem készült el. A
+`PATCH` tölti ki a `handled_by` és `handled_at` mezőket; a jelenlegi
+adatbázis-ellenőrzés a státusz és a `handled_at` összhangját követeli meg.
 
-**A megoldás:** a `feedback.body` szabad szöveg, de a **hajó azonosítója
-a `body` elején**, egy kulcs-érték formában:
+**A státuszkezelés:** a
+`review_feedback` csak aktív, le nem járt, jelszócserére nem kötelezett
+editor- vagy admin-sessionnel, `new` állapotból enged `accepted` vagy
+`rejected` átmenetet. A felhasználósor és az észrevétel zárolása után újra
+ellenőrzi a sessiont; a kezelőt, az időt és a kizárólag státuszt tartalmazó
+auditot ugyanabban a tranzakcióban írja. Versengő döntés nem írja felül az
+elsőt; audit- vagy commit-hibánál a státuszváltozás is visszagördül. A
+tranzakció a `vt_feedback_private.review_feedback` SECURITY DEFINER
+függvényben fut: külön NOLOGIN tulajdonosa a szükséges oszlopjogokat, külön
+NOLOGIN hívója kizárólag a függvény végrehajtási jogát kapja. Az alkalmazás
+a `create_feedback_review_engine` kapcsolaton tranzakciónként a hívó szerepet
+veszi fel, és az eredményt csak commit után adja vissza. A DB-login nem lehet
+superuser, táblatulajdonos vagy a függvény tulajdonosának tagja; nem lehet
+más közvetlen vagy felvehető jogosultsága sem, amely ezt a határt megkerüli.
+A széles meglévő `editor` és `admin` DB-szerep nem ilyen login.
 
-```
-vessel: 12345678 (ENI)
-A hajó neve "TESZTHAJO" helyett "TESZTHÁJÓ" legyen.
-```
+A `PATCH` alapértelmezésben kikapcsolt; a `FEEDBACK_REVIEW_DATABASE_URL`
+explicit beállítása kapcsolja be. Az URL `postgresql+asyncpg` legyen,
+az összes többi alkalmazáskapcsolattól eltérő, kizárólag
+`vt_feedback_review_caller` tagságú `LOGIN NOINHERIT` felhasználóval,
+ADMIN OPTION nélkül. A rendszer a login és a felvett szerep tényleges
+tábla-, oszlop-, szekvencia-, séma- és adatbázisjogait, tagságait, valamint
+más elérhető SECURITY DEFINER függvényeket is ellenőrzi a tranzakcióban;
+hibás konfiguráció, túlzott jog, SQL-naplózási vagy adatbázishiba esetén
+503. Az ellenőrzés PostgreSQL 16 vagy újabb tagsági szemantikát igényel.
+A séma, függvény és szerepek változtatását kizárólag megbízható DB-admin
+végezheti, beleértve a más adatbázisokbeli jogosultságok ellenőrzését.
 
-**A `POST /api/v1/feedback` a `vessel_id`-t nem tudja** — a publikus
-API nem ad hozzáférést a belső azonosítókhoz (a F-NF-11).
+A kérés `{"decision":"accepted"}` vagy `{"decision":"rejected"}` és a
+sessionhöz kötött `X-CSRF-Token` fejléc; sikere 204 üres válasszal.
+Hiányzó, lejárt vagy visszavont session 401, hibás CSRF vagy kötelező
+jelszócsere 403, nem létező feedback 404, korábban kezelt feedback 409,
+hibás döntés vagy azonosító 422. Az azonosító pozitív PostgreSQL bigint.
+A cookie hashét kizárólag a szerver számolja, és a DB-függvény újra
+ellenőrzi; audit vagy commit hibájánál nincs sikeres válasz.
 
-**A javasolt séma-módosítás** a 02-es tervhez:
+A felület minden döntés előtt friss, sessionhöz kötött CSRF-tokent kér;
+a döntés közben mindkét gomb tiltott. A 204 és 409 választ követően a
+részletet újra lekéri, és csak az ellenőrzött státuszt jeleníti meg.
+Hálózati vagy egyéb bizonytalan hibánál az írást nem ismétli automatikusan:
+új döntés csak sikeres, hitelesített részletlekérés után lehetséges, mert a
+szerver már commitálhatott. Ez a lekérés önmagában nem bizonyítja, hogy az
+elveszett válaszú írás a szerveren már befejeződött: az még a lekérés után is
+commitálhat. Az első döntést a DB-tranzakció védi; egy későbbi döntés ezért
+409-et is kaphat, amely után az oldal ismét lekéri az aktuális állapotot.
+A későbbi nézetet nem módosíthatja régi válasz,
+és folyamatban lévő döntésnél ugyanarra az elemre sem kínál új kezelést.
+Ha a kezelővégpont nincs konfigurálva, az olvasás megmarad, az íráshiba
+látható. A token és az észrevétel szövege nem kerül a konzolnaplóba;
+az észrevétel kizárólag szövegként jelenik meg.
 
-```sql
-ALTER TABLE feedback ADD COLUMN vessel_id bigint
-    REFERENCES vessel(id) ON DELETE SET NULL;
-ALTER TABLE feedback ADD COLUMN subject text
-    CHECK (subject IN ('data_correction','translation','map','source',
-                       'feature','other'));
-```
+**Fordítási hiánylista API:** a `GET /api/admin/v1/translation-gaps`
+aktív, jelszócserére nem kötelezett szerkesztőnek a CLI hiánylista
+metaadatait adja, szöveg nélkül. Rendezés `key, lang`; `page` és
+`per_page` (1–100, alapértelmezés 50), túl nagy offset 422.
+Az offsetes oldalak külön kérések: közben változó adatoknál nem képeznek
+közös pillanatképet. A válaszok és hibák `no-store`, hiányzó session 401,
+jelszócsere 403, nem konfigurált vagy nem biztonságos kapcsolat 503.
+A külön `TRANSLATION_READER_DATABASE_URL` alapból kikapcsolt; külön
+`LOGIN NOINHERIT` felhasználó szükséges, kizárólag a
+`vt_translation_gap_reader` szerep felvételének jogával. A kapcsolat
+eredeti és felvett szerepének effektív jogait minden lekérés ellenőrzi;
+PostgreSQL 16 vagy újabb tagsági szemantika kell. A `0020` owner szerep
+szöveget olvashat, ezért azt alkalmazáslogin nem kaphatja meg. A nézet,
+szerepek, grantok és más adatbázisok adminisztrációja megbízható DB-admin
+határ; a PostgreSQL/proxy/driver naplóinak titokvédelme és az éles
+konfiguráció külön release-kapu. A magyar, noindex
+`/szerkeszto/forditasok/` nézet a generált klienssel, credential include,
+no-store és no-referrer kéréssel oldalanként legfeljebb 50 metaadatsort
+jelenít meg. A kulcs, domain és nyelvek is szövegként kerülnek a DOM-ba,
+adat nem kerül konzolnaplóba. Betöltés, üres oldal, 401/403/503 és egyéb
+hibák külön jelzést kapnak; új kérés abortálja a régit, késői válasz nem
+módosíthat új nézetet. Oldalelhagyáskor a metaadatok törlődnek, bfcache-ből
+visszatérve új lekérés történik. Ez csak a `content_key`/`content_text`
+hiánylista, nem referencia-fordítások teljes szerkesztése. Login még nincs;
+az időbélyeg és lektorjelölés nem igazol tartalmi elavulást vagy minőséget.
 
-**A `subject` a kategóriát,** a `vessel_id` a **hivatkozott hajót**
-tartja. A publikus API a `vessel_id`-t a `slug` alapján kitölti
-(a kliens a hajóoldalon kattint).
+A `0017` migráció superusert igényel, és megszakad, ha a szerepeknek
+előzetes tagságuk, szerepkörbeállításuk, veszélyes tulajdonuk vagy táblajoguk, írható sémájuk,
+veszélyes alapértelmezett ACL-jük vagy elérhető más SECURITY DEFINER
+függvényük van, illetve ha a védett séma már létezik. A létrehozás és a
+PUBLIC-végrehajtás visszavonása egy tranzakció. A DB-szerepek klaszterszintűek:
+az üzemeltetőnek a más adatbázisokban meglévő jogokat és a későbbi
+grantokat is külön ellenőriznie kell. Downgrade előtt az íróforgalmat meg
+kell állítani, a futó tranzakciókat befejeztetni és a szereptagságokat
+visszavonni. A migráció a szerepeket megtartja; újraalkalmazás után a
+szükséges hívói tagságot külön kell kiosztani. A tulajdonos, séma,
+függvény, adattáblák és triggerjeik adminisztrációja megbízható határ.
+
+A sessionhash bearer-titok: kiszivárgása és DB-hívói jog együtt másik
+session nevében is használható. A rejtett SQLAlchemy-paraméterek és az
+alkalmazás általános hibaüzenetei nem védik a PostgreSQL-, proxy- és
+driveroldali naplókat; ezek paramétervédelme, a TLS, a telepítés és a
+megfelelő hozzáférés-korlátozás továbbra is üzemeltetési release-kapu.
+Futó művelet alatt SQL DEBUG-naplózás nem kapcsolható be. Bejelentkezés
+és biztonságos éles telepítés nélkül ez nem kész munkafolyamat.
+A lezárt észrevételek módosításának vagy újranyitásának üzleti szabálya
+továbbra is nyitott.
+
+A megvalósított publikus `POST /api/v1/feedback` kötelező `vessel_id`
+mezője meglévő hajó azonosítója vagy explicit `null`. Az utóbbi a
+kereső üres találati állapotából küldött, még nem azonosított hajóra
+vonatkozó észrevételt támogatja. A `body` szabad szöveg, a `subject`
+és a `category` külön mezők. Hajó törlésekor a kapcsolat `null` lesz,
+ezért az ilyen visszajelzés kezelésekor az eredeti kapcsolat nem állítható
+helyre pusztán ebből a mezőből.
 
 ### 3.4 Az üzemeltetői önbevallás (a F-ADM-08)
 
@@ -362,6 +654,10 @@ terv §5.3).
 
 ### 3.6 A tömeges import (a F-ADM-07)
 
+**Terv, nem működő endpointok:** jelenleg csak az alábbi önálló,
+DB-írás nélküli elővalidátor készült el. A HTTP/offline munkafolyamat,
+az engedélyezés és a commit még nyitott.
+
 | Method | Path | Leírás |
 |---|---|---|
 | POST | `/api/admin/v1/imports` | egy CSV feltöltése (a validáció előnézete) |
@@ -379,22 +675,92 @@ eni,name,hajotipus_code,operator_legal_name,length_m,beam_m,draught_max_m
 12345678,TESZTHAJO,INLAND_CARGO,Example Kft,110.0,11.5,6.2
 ```
 
-**A validáció során:**
-- az ENI **duplikált** a DB-ben → hiba
+**A tervezett validáció során:**
+- egy ENI több CSV-rekordban, vagy több hajóhoz kapcsolódó/inkonzisztens
+  DB-azonosító → ütközés; nincs automatikus felülírás
 - az ENI **hiányzik** → hiba (a hajószám önmagában nem elég az
   azonosításhoz — a Duna-katalógusban az ENI kötelező)
 - a `hajotipus_code` **nem létezik** a `vessel_type`-ban → hiba
 - a `length_m` **nem szám** vagy negatív → hiba
-- a `vessel` **már létezik** az ENI-vel → **frissítés** (nem hiba)
+- egyetlen konzisztens, az ENI-hez tartozó meglévő `vessel` →
+  frissítési jelölt; jóváhagyás és azonosítóellenőrzés szükséges
 
 **Az import a `vessel_service_period`/`vessel_ownership` érintése nélkül**
 — az import a statikus adatokat tölti be, a történetet nem módosítja.
 
-**A CSV feldolgozása a `job_run` táblába ír** (a `job_name =
+**A tervezett CSV feldolgozása a `job_run` táblába írna** (a `job_name =
 'import-csv'`) — a hosszú importok nyomon követhetők.
 
 **A 10 000 soros limit** — a memória és a futásidő korlátja. Felette
 a felhasználó fel kell bontja a fájlt.
+
+#### Önálló CSV-elővalidátor (megvalósult, nem import)
+
+```sh
+python scripts/validate_vessel_csv.py hajok.csv
+```
+
+A macOS/Linux CLI kizárólag helyi, reguláris UTF-8 fájlt olvas (UTF-8 BOM
+megengedett), DB-kapcsolat és írás nélkül; `job_run`/audit sort sem ír.
+A stdout egy JSON-objektum: `scope=structural_value_prevalidation_only`,
+`status`, `records_checked`, rendezett `errors`, `pending_checks`.
+Siker esetén a `status=prevalidation_passed` **nem** megbízhatósági,
+importálhatósági vagy teljes dry-run igazolás.
+
+Az exit code **0** a strukturális/érték-elővalidáció hibamentessége,
+**1** az elutasítás (üres fájl/fejléc utáni nulla rekord is),
+**2** a fájlmegnyitási/olvasási vagy CLI-használati hiba.
+A fájlhibák is strukturált JSON-t adnak; hibás CLI-argumentumoknál
+az argparse használati üzenete kerül stderrre.
+Az eredmény nem tartalmaz fájlnevet, nyers cellát vagy normalizált adatot.
+Az `errors` mezői: `record_index`, `field`, `code`; a fejléc indexe 0,
+az adatrekordoké 1-től indul, fájlszintű hibánál az index `null`,
+nem mezőspecifikus hibánál a `field` is `null`.
+
+A fejléc **pontosan a fenti hét oszlop a megadott sorrendben**;
+extra, hiányzó, ismételt vagy átrendezett oszlop elutasított.
+Vessző az elválasztó, dupla idézőjel az idézés, `""` az escape;
+LF/CRLF/CR és idézett sortörés támogatott. Hibás UTF-8, idézés,
+rekordszerkezet és NUL cellakarakter explicit hibát ad.
+A név és típuskód nem lehet whitespace-only; a típuskód létezését
+nem ellenőrzi. Az ENI környező whitespace eltávolítása után nyolc ASCII
+számjegy, nem `00000000`; a vezető nulla megmarad az egyezésvizsgálatban.
+Minden ismételt ENI összes előfordulását jelzi, strukturálisan hibás,
+de felismerhető ENI-oszlopú rekord esetén is, ha a fájl előzetes
+lexikai és méretellenőrzése sikerült. Egy rekord legfeljebb 128 oszlopot
+tartalmazhat; e határ felett a feldolgozás `column_limit` hibával korán
+leáll, hogy a hibás sor se foglalhasson korlátlan memóriát. A ténylegesen
+elfogadott oszlopszám továbbra is pontosan hét.
+
+A méretek opcionálisak, környező whitespace nélkül értelmezett,
+véges nemnegatív decimális értékek: csak számjegyek, opcionálisan pont
+és 1–2 tizedesjegy. Előjel, exponens, NaN/Infinity és automatikus
+kerekítés nem megengedett. Maximumok a tárolási típus szerint:
+`length_m=9999.99`, `beam_m=999.99`, `draught_max_m=99.99`.
+Üres opcionális cella nem törlési utasítás.
+
+Korlátok: **20 MB = 20 000 000 nyers bájt** (BOM-mal együtt),
+**10 000 logikai adatrekord** fejléc nélkül, **4096 dekódolt karakter
+cellánként** (idézésjelölők nélkül). Az üres/hibás rekord is számít;
+az idézett cella sortörése nem külön rekord. A §7.2 korábbi 50 000-es
+tervjavaslata ellentmondott a §3.6 10 000-es határának; az elővalidátor
+a szigorúbb 10 000-et követi, a 20 MB-os fájlméretet megtartva.
+Limit- vagy lexikai hiba a teljes bemenet elutasítása, nem csonkolt siker;
+a bájtlimitnél legfeljebb 20 000 001 bájtot olvas. A korlátos bemenetet
+memóriában vizsgálja, nem DB-batch-import. Először teljes lexikai
+ellenőrzés fut; annak hibájánál `records_checked=0`, akkor is, ha
+a hibajelzés későbbi rekordra mutat.
+
+Hátravan a DB-/aktív és történeti azonosítóütközés, referenciakód,
+operátorfeloldás, névnyelv, mező-/azonosítóeredet, audit,
+engedélyezés és szerkesztői jóváhagyás. Ezeket a CLI nem találgatja.
+A meglévő ENI csak frissítési jelölt, nem automatikus felülírás;
+a DB egyedi indexei és kanonikus `vessel_identifier` tárolója miatt a
+„duplikált ENI” nem azonos egyetlen konzisztens meglévő hajóval.
+A Q7 azonosítótábla-kizárását, az editorial mezőeredet és az azonosító
+eltérő origin-készletét, valamint a történetmegőrzést a tényleges
+import előtt rendezni kell. A `job_run` nem helyettesíti az aktorhoz
+kötött, tranzakciós auditot. A HTTP/offline terveltérés sem lezárt.
 
 ---
 
@@ -571,9 +937,11 @@ el nem mentett mezőket (a memóriából) — a kettő összevonva.
 | `map.legend.locks` | ui | ✅ | ❌ | ✅ | 1 hiányzik |
 | `notice.water_level.restriction` | content | ✅ | ✅ | ✅ | **elavult** (a hu 2026-06-01 óta) |
 
-**Az „elavult" jelölés:** a `content_text.updated_at` a
-`content_key.source_lang` fordításához képest — ha a forrásnyelv
-újabb, a fordítás **elavult**.
+**Lehetséges elavulás jelzése:** ha a `content_key.source_lang` fordításának
+`content_text.updated_at` értéke újabb a célfordításénál, a CLI-riport
+`source_newer` jelzést ad. Ez nem bizonyít tartalmi elavulást: a séma az
+időbélyeget nem tartja automatikusan karban, és státuszváltás is módosíthatja.
+Hiányzó forrás vagy cél és a forrásnyelv esetén a jelzés `null`.
 
 **A szűrés:** a hiányzó / az elavult / a `status='draft'` /
 a `status='review'` — mindegyikre külön fül.
@@ -673,13 +1041,16 @@ soronkénti `INSERT` 1000 sorra > 10 másodperc). A `psycopg` +
 **A tömeges import limitje (a `bori` reviewer B-H-3 és a `prof`
 reviewer M-10 findingje):**
 
+Az alábbi feldolgozási mód és batchméret továbbra is terv; a ténylegesen
+elkészült offline elővalidátor korlátait és működését lásd a §3.6-ban.
+
 | A limit | Az érték | Miért |
 |---|---|---|
-| **a sorok száma** | **50 000 sor** | a mérési adat 30 napja ~3 500 hajó → a teljes mérés importálható |
+| **a sorok száma** | **10 000 rekord** | a §3.6 szigorúbb korlátja; a korábbi 50 000-es javaslat nem irányadó az elővalidátorban |
 | **a fájlméret** | **20 MB** | a 2 GB-os VPS (a `09` – üzemeltetés-terv §8.1) |
 | **a feldolgozás** | **a szerveroldalon, batchenként** (2 000 sor/batch) | **nem** a böngésző memóriájában |
 
-**A böngésző csak a fájlt küldi el** (`multipart/form-data`) → **a
+**A korábbi HTTP-tervben** a böngésző csak a fájlt küldi el (`multipart/form-data`) → **a
 validáció és a beszúrás a szerveren történik** → **a `09` §8.3
 szerint a `statement_timeout` (5 s) **batchre** vonatkozik, nem a
 teljes importra.
@@ -700,7 +1071,7 @@ teljes importra.
 | Q5 | A kérelmek (`claims`) külön táblát kapjanak? | **nem** — a `feedback` táblában van (`category='data_correction'`) | nyitva |
 | Q6 | A szerkesztői felület a saját nyelvén működjön, vagy mindhármon egyszerre? | **mindhármon egyszerre** (a forrás + a fordítás) | **lezárva** |
 | Q7 | A CSV import a `position`/`vessel_identifier` adatait is kezelje? | **nem** — az import a statikus vessel-adatokra vonatkozik | nyitva |
-| Q8 | **Milyen DB-szerepkörrel olvassa a `session`-t?** | **a szűk `admin_api` szerepkör** (a `02` – DDL-terv v1.6) — a `public_api` nem olvashatja az `app_user`-t | **lezárva** (a `prof` reviewer C-4 findingje — a §2.1a) |
+| Q8 | **Milyen DB-szerepkörrel olvassa a `session`-t?** | a csak olvasó `vt_session_reader`; a `public_api` nem olvashatja az `app_user`-t | **lezárva** (§2.1a); a külön írási jogosultság tervezése még nyitott |
 | Q9 | **A több eszközös munkát hogyan?** | **R1-ben egy session** (a `02` v1.5 sémája egy `session_token_hash` oszlop) → a második belépés kiléptezi az elsőt | **lezárva** (a `prof` reviewer H-3 findingje — a §2.1b; a több eszközös munka a `session_token_hash` → `app_user_session` átalakítás, **R2**) |
 | Q10 | **A célállomás mező a szerkesztőben?** | **igen** — a `vessel.destination` (a mérésben 100%-ban üres) | **lezárva** (a `bori` reviewer B-C-3 findingje — a §4.2) |
 

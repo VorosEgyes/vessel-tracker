@@ -3,6 +3,7 @@ import {
   areas,
   fetchCatalog,
   languages,
+  locales,
   type Area,
   type Language,
 } from "./catalog";
@@ -56,21 +57,49 @@ export const vesselMessages = {
     notPassengerCertified: "Nincs személyhajó-engedély",
     beam: "Szélesség",
     draught: "Merülés",
+    draughtReference: "Merülés referenciája",
+    draughtReferences: {
+      RNW: "RNW",
+      lake_operator: "Üzemeltetői adat, balatoni referencia",
+      unknown: "Ismeretlen",
+    },
+    aisDimensionWarning: "Az AIS-forrású méret konvojméretet is jelenthet.",
     grossTonnage: "Bruttó űrtartalom",
     deadweight: "Hordképesség",
     teu: "Konténerkapacitás",
     passengers: "Utaskapacitás",
     built: "Építési év",
     operator: "Üzemeltető és út",
+    operatorRelationshipSources: "Az üzemeltetőkapcsolat forrásai",
+    typeCodeSources: "A hajótípuskód forrásai",
+    homePortRelationshipSources: "A honos kikötő kapcsolatának forrásai",
+    destinationPortRelationshipSources: "A célkikötő kapcsolatának forrásai",
+    areaSources: "A vízterület forrásai",
+    statusSources: "Az állapot forrásai",
+    certificationSources: "A személyhajó-engedély forrásai",
+    draughtReferenceSources: "A merülési referencia forrásai",
+    draughtReferenceTextSources: "A merülési referencia szövegének forrásai",
+    operatorCountry: "Üzemeltető országa",
     homePort: "Honos kikötő",
     flag: "Lobogó",
     destination: "Célállomás",
+    destinationPort: "Célkikötő",
+    portLocks: "A kapcsolódó kikötők zsilipei",
+    portLocksNotice:
+      "A kikötői kapcsolat nem bizonyítja, hogy a hajó áthalad a zsilipen.",
     eta: "Várható érkezés",
     history: "Hajótörténet",
     formerNames: "Korábbi nevek",
+    aliasTypes: {
+      former: "Korábbi név",
+      official: "Hivatalos név",
+      shipyard: "Gyári név",
+    },
     ownership: "Üzemeltetői időszakok",
     current: "jelenleg",
     sources: "Adatforrások",
+    missingOrigin: "Az adat aktuális eredete nincs megadva.",
+    missingSource: "A pontos forrás nincs megadva.",
     otherSources: "További mezők forrásai",
     observed: "Megfigyelés ideje",
     snapshot: "Forrás szerinti érték",
@@ -123,21 +152,50 @@ export const vesselMessages = {
     notPassengerCertified: "Not passenger certified",
     beam: "Beam",
     draught: "Draught",
+    draughtReference: "Draught reference",
+    draughtReferences: {
+      RNW: "RNW",
+      lake_operator: "Operator-provided lake reference",
+      unknown: "Unknown",
+    },
+    aisDimensionWarning: "An AIS-derived dimension may describe a convoy.",
     grossTonnage: "Gross tonnage",
     deadweight: "Deadweight",
     teu: "Container capacity",
     passengers: "Passenger capacity",
     built: "Year built",
     operator: "Operator and voyage",
+    operatorRelationshipSources: "Sources for the operator relationship",
+    typeCodeSources: "Sources for the vessel type code",
+    homePortRelationshipSources: "Sources for the home port relationship",
+    destinationPortRelationshipSources:
+      "Sources for the destination port relationship",
+    areaSources: "Sources for the waterway area",
+    statusSources: "Sources for the status",
+    certificationSources: "Sources for passenger certification",
+    draughtReferenceSources: "Sources for the draught reference",
+    draughtReferenceTextSources: "Sources for the draught reference text",
+    operatorCountry: "Operator country",
     homePort: "Home port",
     flag: "Flag",
     destination: "Destination",
+    destinationPort: "Destination port",
+    portLocks: "Locks at associated ports",
+    portLocksNotice:
+      "The port association does not establish that the vessel passes through a lock.",
     eta: "Estimated arrival",
     history: "Vessel history",
     formerNames: "Former names",
+    aliasTypes: {
+      former: "Former name",
+      official: "Official name",
+      shipyard: "Shipyard name",
+    },
     ownership: "Operator periods",
     current: "present",
     sources: "Data sources",
+    missingOrigin: "The current origin of this value is not recorded.",
+    missingSource: "The specific source is not recorded.",
     otherSources: "Sources for other fields",
     observed: "Observed",
     snapshot: "Source value",
@@ -192,21 +250,50 @@ export const vesselMessages = {
     notPassengerCertified: "Nicht für Fahrgastbetrieb zertifiziert",
     beam: "Breite",
     draught: "Tiefgang",
+    draughtReference: "Tiefgangsbezug",
+    draughtReferences: {
+      RNW: "RNW",
+      lake_operator: "Betreiberangabe, Seebezug",
+      unknown: "Unbekannt",
+    },
+    aisDimensionWarning:
+      "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
     grossTonnage: "Bruttoraumzahl",
     deadweight: "Tragfähigkeit",
     teu: "Containerkapazität",
     passengers: "Fahrgastkapazität",
     built: "Baujahr",
     operator: "Betreiber und Fahrt",
+    operatorRelationshipSources: "Quellen der Betreiberzuordnung",
+    typeCodeSources: "Quellen des Schiffstypcodes",
+    homePortRelationshipSources: "Quellen der Heimathafenzuordnung",
+    destinationPortRelationshipSources: "Quellen der Zielhafenzuordnung",
+    areaSources: "Quellen des Fahrtgebiets",
+    statusSources: "Quellen des Status",
+    certificationSources: "Quellen der Fahrgastzulassung",
+    draughtReferenceSources: "Quellen des Tiefgangsbezugs",
+    draughtReferenceTextSources: "Quellen des Tiefgangsbezugstextes",
+    operatorCountry: "Land des Betreibers",
     homePort: "Heimathafen",
     flag: "Flagge",
     destination: "Fahrtziel",
+    destinationPort: "Zielhafen",
+    portLocks: "Schleusen an zugeordneten Häfen",
+    portLocksNotice:
+      "Die Hafenzuordnung belegt keine Durchfahrt des Schiffes durch eine Schleuse.",
     eta: "Voraussichtliche Ankunft",
     history: "Schiffsgeschichte",
     formerNames: "Frühere Namen",
+    aliasTypes: {
+      former: "Früherer Name",
+      official: "Offizieller Name",
+      shipyard: "Werftname",
+    },
     ownership: "Betreiberzeiträume",
     current: "heute",
     sources: "Datenquellen",
+    missingOrigin: "Die aktuelle Herkunft dieses Wertes ist nicht erfasst.",
+    missingSource: "Die genaue Quelle ist nicht erfasst.",
     otherSources: "Quellen weiterer Felder",
     observed: "Beobachtet",
     snapshot: "Quellenwert",
@@ -361,6 +448,73 @@ export function originLabel(origin: string, lang: Language): string {
   return Object.hasOwn(labels, origin) ? labels[origin] : origin;
 }
 
+export function aliasTypeLabel(type: string, lang: Language): string {
+  const labels: Record<string, string> = vesselMessages[lang].aliasTypes;
+  return Object.hasOwn(labels, type) ? labels[type] : type;
+}
+
+export function formatCountry(
+  code: string | null | undefined,
+  lang: Language,
+): string {
+  if (!code) return messagesForMissing(lang);
+  if (!/^[A-Z]{2}$/.test(code))
+    throw new Error(`Invalid country code: ${code}`);
+  const name = new Intl.DisplayNames(locales[lang], {
+    type: "region",
+    fallback: "none",
+  }).of(code);
+  return name ? `${name} (${code})` : code;
+}
+
+export function formatVesselNumber(
+  value: string | number,
+  lang: Language,
+): string {
+  if (typeof value === "number" && !Number.isSafeInteger(value))
+    throw new Error(`Invalid vessel number: ${value}`);
+  const text = String(value);
+  const match = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!match) throw new Error(`Invalid vessel number: ${text}`);
+  const formatter = new Intl.NumberFormat(locales[lang], { useGrouping: true });
+  const sign = match[1]
+    ? (formatter.formatToParts(-1).find((part) => part.type === "minusSign")
+        ?.value ?? "-")
+    : "";
+  const whole = formatter.format(BigInt(match[2]!));
+  const fraction = match[3];
+  if (fraction === undefined) return sign + whole;
+  const decimal = formatter
+    .formatToParts(1.1)
+    .find((part) => part.type === "decimal")?.value;
+  if (!decimal) throw new Error(`Missing decimal separator for ${lang}`);
+  return `${sign}${whole}${decimal}${fraction}`;
+}
+
+export function formatRiverKilometer(text: string, lang: Language): string {
+  const match = /^(-?\d+) km$/.exec(text);
+  if (!match) throw new Error(`Invalid river kilometer: ${text}`);
+  return `${formatVesselNumber(match[1]!, lang)} km`;
+}
+
+export function formatVesselDate(
+  value: string | null | undefined,
+  lang: Language,
+): string {
+  if (!value) return messagesForMissing(lang);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value))
+    throw new Error(`Invalid date: ${value}`);
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== value)
+    throw new Error(`Invalid date: ${value}`);
+  return new Intl.DateTimeFormat(locales[lang], {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
 export function formatTimestamp(
   value: string | null | undefined,
   lang: Language,
@@ -369,7 +523,7 @@ export function formatTimestamp(
   const date = new Date(value);
   if (Number.isNaN(date.valueOf()))
     throw new Error(`Invalid timestamp: ${value}`);
-  return `${new Intl.DateTimeFormat(lang, {
+  return `${new Intl.DateTimeFormat(locales[lang], {
     dateStyle: "medium",
     timeStyle: "short",
     timeZone: "UTC",

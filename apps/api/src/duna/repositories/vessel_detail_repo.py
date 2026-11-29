@@ -14,7 +14,7 @@ findingje) → **a `str()` konverzió a `VesselDetail` feltöltésekor.**
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,14 +22,16 @@ from sqlalchemy.sql import Select
 
 from duna.db.models import (
     Country,
+    Operator,
     Vessel,
     VesselType,
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
+from duna.domain.text import NAME_WHITESPACE
 from duna.repositories.expressions import operator_name, port_name, vessel_name, vessel_type_name
 from duna.repositories.vessel_sub_repo import list_data_origins, list_ownership
 from duna.schemas.common import Data, ObjectMeta, TranslationFallback
-from duna.schemas.vessel import VesselDetail
+from duna.schemas.vessel import LocationPart, VesselDetail
 
 
 def _decimal_to_str(value: Decimal | None) -> str | None:
@@ -62,28 +64,43 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             Vessel.operating_area,
             Vessel.updated_at,
             VesselType.is_self_propelled,
+            Vessel.vessel_type_code,
             func.coalesce(vessel_type_name(lang), Vessel.vessel_type_code).label(
                 "vessel_type_name"
             ),
             operator_name(lang).label("operator_name"),
-            port_name(lang).label("home_port_name"),
+            Operator.country_code.label("operator_country_code"),
+            port_name(lang, Vessel.home_port_id).label("home_port_name"),
+            port_name(lang, Vessel.destination_port_id).label("destination_port_name"),
             vessel_type_name(lang, return_language=True).label("vessel_type_language"),
             operator_name(lang, return_language=True).label("operator_language"),
-            port_name(lang, return_language=True).label("home_port_language"),
+            port_name(lang, Vessel.home_port_id, return_language=True).label("home_port_language"),
+            port_name(lang, Vessel.destination_port_id, return_language=True).label(
+                "destination_port_language"
+            ),
             Vessel.operator_id,
             Vessel.home_port_id,
+            Vessel.destination_port_id,
+            Vessel.flag_country_code,
             Country.name_local.label("flag_country_name"),
             Vessel.build_year,
             Vessel.length_m,
             Vessel.beam_m,
             Vessel.draught_max_m,
+            Vessel.draught_reference,
+            Vessel.draught_reference_text,
             Vessel.gross_tonnage,
             Vessel.deadweight_t,
             Vessel.power_kw,
             Vessel.teu,
             Vessel.passenger_capacity,
+            Vessel.has_enclosed_deck,
+            Vessel.has_toilet,
+            Vessel.has_restaurant,
+            Vessel.has_reported_accessibility,
             Vessel.is_passenger_certified,
             Vessel.destination,
+            Vessel.destination_eta,
             VESSEL_VERIFICATION.c.computed_verification_level.label("computed_verification_level"),
             VESSEL_VERIFICATION.c.is_stale.label("is_stale"),
             VESSEL_LAST_POSITION.c.ts.label("last_position_ts"),
@@ -92,6 +109,7 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             VESSEL_LAST_POSITION.c.basin_id.label("basin_id"),
         )
         .outerjoin(Country, Country.code == Vessel.flag_country_code)
+        .outerjoin(Operator, Operator.id == Vessel.operator_id)
         .join(VesselType, VesselType.code == Vessel.vessel_type_code)
         .outerjoin(
             VESSEL_VERIFICATION,
@@ -121,41 +139,83 @@ async def get_vessel_detail(
     origins = await list_data_origins(session, vessel_id)
     ownership = await list_ownership(session, vessel_id, lang)
     location_text = None
+    location_parts: list[LocationPart] = []
     if row.last_position_ts is not None:
         location = (
             await session.execute(
                 text("""
-                    SELECT
-                      (SELECT wi.name FROM waterway_i18n wi
-                       WHERE wi.waterway_id = COALESCE(rs.waterway_id, b.waterway_id)
-                       ORDER BY CASE WHEN wi.lang = :lang THEN 0
-                                     WHEN wi.lang = 'en' THEN 1
-                                     WHEN wi.lang = 'hu' THEN 2 ELSE 3 END, wi.lang
-                       LIMIT 1) AS waterway_name,
-                      (SELECT ri.name FROM river_section_i18n ri
-                       WHERE ri.river_section_id = rs.id
-                       ORDER BY CASE WHEN ri.lang = :lang THEN 0
-                                     WHEN ri.lang = 'en' THEN 1
-                                     WHEN ri.lang = 'hu' THEN 2 ELSE 3 END, ri.lang
-                       LIMIT 1) AS section_name,
-                      (SELECT bi.name FROM basin_i18n bi
-                       WHERE bi.basin_id = b.id
-                       ORDER BY CASE WHEN bi.lang = :lang THEN 0
-                                     WHEN bi.lang = 'en' THEN 1
-                                     WHEN bi.lang = 'hu' THEN 2 ELSE 3 END, bi.lang
-                       LIMIT 1) AS basin_name
+                    WITH waterway_names AS (
+                      SELECT *, row_number() OVER (PARTITION BY waterway_id
+                        ORDER BY CASE WHEN lang = :lang THEN 0
+                                      WHEN lang = 'en' THEN 1 ELSE 2 END) AS rank
+                      FROM waterway_i18n
+                      WHERE lang IN (:lang, 'en', 'hu') AND trim(name, :whitespace) <> ''
+                        AND waterway_id = COALESCE(
+                          (SELECT waterway_id FROM river_section WHERE id = :section_id),
+                          (SELECT waterway_id FROM basin WHERE id = :basin_id))
+                    ), section_names AS (
+                      SELECT *, row_number() OVER (PARTITION BY river_section_id
+                        ORDER BY CASE WHEN lang = :lang THEN 0
+                                      WHEN lang = 'en' THEN 1 ELSE 2 END) AS rank
+                      FROM river_section_i18n
+                      WHERE lang IN (:lang, 'en', 'hu') AND trim(name, :whitespace) <> ''
+                        AND river_section_id = :section_id
+                    ), basin_names AS (
+                      SELECT *, row_number() OVER (PARTITION BY basin_id
+                        ORDER BY CASE WHEN lang = :lang THEN 0
+                                      WHEN lang = 'en' THEN 1 ELSE 2 END) AS rank
+                      FROM basin_i18n
+                      WHERE lang IN (:lang, 'en', 'hu') AND trim(name, :whitespace) <> ''
+                        AND basin_id = :basin_id
+                    )
+                    SELECT COALESCE(rs.waterway_id, b.waterway_id) AS waterway_id,
+                           rs.id AS section_id, b.id AS basin_id,
+                           wi.name AS waterway_name, wi.lang AS waterway_language,
+                           ri.name AS section_name, ri.lang AS section_language,
+                           bi.name AS basin_name, bi.lang AS basin_language
                     FROM (SELECT 1) base
                     LEFT JOIN river_section rs ON rs.id = :section_id
                     LEFT JOIN basin b ON b.id = :basin_id
+                    LEFT JOIN waterway_names wi
+                      ON wi.waterway_id = COALESCE(rs.waterway_id, b.waterway_id) AND wi.rank = 1
+                    LEFT JOIN section_names ri ON ri.river_section_id = rs.id AND ri.rank = 1
+                    LEFT JOIN basin_names bi ON bi.basin_id = b.id AND bi.rank = 1
                 """),
-                {"lang": lang, "section_id": row.river_section_id, "basin_id": row.basin_id},
+                {
+                    "lang": lang,
+                    "section_id": row.river_section_id,
+                    "basin_id": row.basin_id,
+                    "whitespace": NAME_WHITESPACE,
+                },
             )
         ).one()
-        parts = [location.waterway_name]
+
+        def place(kind: Literal["waterway", "section", "basin"]) -> LocationPart | None:
+            if getattr(location, f"{kind}_id") is None:
+                return None
+            used = getattr(location, f"{kind}_language")
+            return LocationPart(
+                kind=kind,
+                text=getattr(location, f"{kind}_name"),
+                translation=TranslationFallback(
+                    requested=lang,
+                    used=used,
+                    fallback=used is not None and used != lang,
+                    missing=used is None,
+                ),
+            )
+
+        waterway = place("waterway")
+        if waterway is not None:
+            location_parts.append(waterway)
         if row.last_river_km is not None:
-            parts.append(f"{row.last_river_km:.0f} km")
-        parts.extend([location.section_name, location.basin_name])
-        location_text = ", ".join(part for part in parts if part) or None
+            location_parts.append(
+                LocationPart(kind="river_km", text=f"{row.last_river_km:.0f} km", translation=None)
+            )
+        for part in (place("section"), place("basin")):
+            if part is not None:
+                location_parts.append(part)
+        location_text = ", ".join(part.text for part in location_parts if part.text) or None
 
     detail = VesselDetail(
         id=row.id,
@@ -171,22 +231,37 @@ async def get_vessel_detail(
         operating_area=row.operating_area,
         updated_at=row.updated_at,
         is_self_propelled=row.is_self_propelled,
+        vessel_type_code=row.vessel_type_code,
         vessel_type_name=row.vessel_type_name,
+        operator_id=row.operator_id,
         operator_name=row.operator_name,
+        operator_country_code=row.operator_country_code,
+        home_port_id=row.home_port_id,
         home_port_name=row.home_port_name,
+        destination_port_id=row.destination_port_id,
+        destination_port_name=row.destination_port_name,
+        flag_country_code=row.flag_country_code,
         flag_country_name=row.flag_country_name,
         build_year=row.build_year,
         length_m=_decimal_to_str(row.length_m),
         beam_m=_decimal_to_str(row.beam_m),
         draught_max_m=_decimal_to_str(row.draught_max_m),
+        draught_reference=row.draught_reference,
+        draught_reference_text=row.draught_reference_text,
         gross_tonnage=_decimal_to_str(row.gross_tonnage),
         deadweight_t=_decimal_to_str(row.deadweight_t),
         power_kw=row.power_kw,
         teu=row.teu,
         passenger_capacity=row.passenger_capacity,
+        has_enclosed_deck=row.has_enclosed_deck,
+        has_toilet=row.has_toilet,
+        has_restaurant=row.has_restaurant,
+        has_reported_accessibility=row.has_reported_accessibility,
         is_passenger_certified=row.is_passenger_certified,
         destination=row.destination,
+        destination_eta=row.destination_eta,
         location_text=location_text,
+        location_parts=location_parts,
         last_position_ts=row.last_position_ts,
         last_river_km=_decimal_to_str(row.last_river_km),
         origins=origins,
@@ -197,6 +272,8 @@ async def get_vessel_detail(
         languages["operator_name"] = row.operator_language
     if row.home_port_id is not None:
         languages["home_port_name"] = row.home_port_language
+    if row.destination_port_id is not None:
+        languages["destination_port_name"] = row.destination_port_language
     return Data[VesselDetail](
         data=detail,
         meta=ObjectMeta(

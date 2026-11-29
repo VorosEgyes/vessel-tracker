@@ -16,11 +16,13 @@ saját loopon) → **nincs leak, nincs cross-loop hiba.**
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncGenerator
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import Request
-from sqlalchemy import text
+from sqlalchemy import event, text
+from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -53,9 +55,116 @@ def create_anon_engine() -> AsyncEngine | None:
     return create_async_engine(database_url, echo=False, pool_pre_ping=True)
 
 
+def create_admin_engine() -> AsyncEngine | None:
+    """Create the separately configured connection for editor sessions."""
+    database_url = get_settings().admin_database_url
+    if database_url is None:
+        return None
+    return _create_private_role_engine(database_url, "vt_session_reader")
+
+
+def create_login_session_engine(database_url: str) -> AsyncEngine:
+    """Create a separate, restricted connection for verified-session issuance."""
+    return _create_private_role_engine(database_url, "vt_login_session")
+
+
+def create_password_change_engine(database_url: str) -> AsyncEngine:
+    """Create a separate, restricted connection for local password changes."""
+    return _create_private_role_engine(database_url, "vt_password_change")
+
+
+def create_feedback_limiter_engine(database_url: str) -> AsyncEngine:
+    """Create a restricted connection for shared feedback attempt reservations."""
+    return _create_private_role_engine(database_url, "vt_feedback_limiter")
+
+
+def create_feedback_reader_engine(database_url: str) -> AsyncEngine:
+    """Create a restricted connection for editor feedback reads."""
+    return _create_private_role_engine(database_url, "vt_feedback_reader")
+
+
+def create_feedback_review_engine(database_url: str) -> AsyncEngine:
+    """Create a restricted connection for atomic feedback decisions."""
+    return _create_private_role_engine(database_url, "vt_feedback_review_caller")
+
+
+def create_translation_reader_engine(database_url: str) -> AsyncEngine:
+    """Create a restricted connection for translation gap metadata."""
+    return _create_private_role_engine(database_url, "vt_translation_gap_reader")
+
+
+def _create_private_role_engine(
+    database_url: str,
+    role: Literal[
+        "vt_login_session",
+        "vt_password_change",
+        "vt_feedback_limiter",
+        "vt_feedback_reader",
+        "vt_feedback_review_caller",
+        "vt_session_reader",
+        "vt_translation_gap_reader",
+    ],
+) -> AsyncEngine:
+    role_statement = {
+        "vt_login_session": "SET LOCAL ROLE vt_login_session",
+        "vt_password_change": "SET LOCAL ROLE vt_password_change",
+        "vt_feedback_limiter": "SET LOCAL ROLE vt_feedback_limiter",
+        "vt_feedback_reader": "SET LOCAL ROLE vt_feedback_reader",
+        "vt_feedback_review_caller": "SET LOCAL ROLE vt_feedback_review_caller",
+        "vt_session_reader": "SET LOCAL ROLE vt_session_reader",
+        "vt_translation_gap_reader": "SET LOCAL ROLE vt_translation_gap_reader",
+    }[role]
+    engine = create_async_engine(database_url, echo=False, hide_parameters=True, pool_pre_ping=True)
+
+    @event.listens_for(engine.sync_engine, "begin")
+    def set_private_role(conn: Connection) -> None:
+        conn.exec_driver_sql(role_statement)
+
+    return engine
+
+
 def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
     """A session-gyár (a `AsyncSession`-höz)."""
     return async_sessionmaker(engine, expire_on_commit=False)
+
+
+def require_private_parameters(factory: async_sessionmaker[AsyncSession]) -> None:
+    """Reject engines that could expose sensitive parameters through SQL logs."""
+    engine = factory.kw.get("bind")
+    if (
+        not isinstance(engine, AsyncEngine)
+        or not engine.sync_engine.hide_parameters
+        or engine.echo
+        or engine.sync_engine.logger.isEnabledFor(logging.DEBUG)
+    ):
+        raise ValueError(
+            "Private operations require hidden parameters and no echo or SQL DEBUG logging"
+        )
+
+
+async def require_restricted_system_functions(session: AsyncSession) -> None:
+    """Reject access to system functions whose initial ACL excluded PUBLIC."""
+    unsafe = await session.scalar(
+        text("""
+            SELECT EXISTS (
+                SELECT 1
+                FROM pg_catalog.pg_proc p
+                JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+                JOIN pg_catalog.pg_init_privs i
+                  ON i.classoid = 'pg_catalog.pg_proc'::pg_catalog.regclass
+                 AND i.objoid = p.oid AND i.objsubid = 0 AND i.privtype = 'i'
+                WHERE n.nspname = 'pg_catalog'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM pg_catalog.aclexplode(i.initprivs) a
+                      WHERE a.grantee = 0 AND a.privilege_type = 'EXECUTE'
+                  )
+                  AND (pg_catalog.has_function_privilege(session_user, p.oid, 'EXECUTE')
+                    OR pg_catalog.has_function_privilege(current_user, p.oid, 'EXECUTE'))
+            )
+        """)
+    )
+    if unsafe is not False:
+        raise ValueError("Access to restricted system functions is not permitted")
 
 
 async def get_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
@@ -83,6 +192,38 @@ async def get_anon_session(request: Request) -> AsyncGenerator[AsyncSession, Non
         )
     async with factory() as session:
         await session.execute(text("SET LOCAL ROLE anon"))
+        yield session
+
+
+async def get_admin_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
+    """Yield a session restricted to the read-only session verification role."""
+    from fastapi import HTTPException
+
+    factory: async_sessionmaker[AsyncSession] | None = getattr(
+        request.app.state, "admin_session_factory", None
+    )
+    if factory is None:
+        raise HTTPException(status_code=503, detail="Editor authentication is not configured")
+    try:
+        require_private_parameters(factory)
+    except ValueError:
+        logging.getLogger(__name__).error("Unsafe editor authentication logging configuration")
+        raise HTTPException(status_code=503, detail="Editor authentication unavailable") from None
+    async with factory() as session:
+        yield session
+
+
+async def get_feedback_reader_session(request: Request) -> AsyncGenerator[AsyncSession, None]:
+    """Yield a separate feedback-only read session."""
+    from fastapi import HTTPException
+
+    factory: async_sessionmaker[AsyncSession] | None = getattr(
+        request.app.state, "feedback_reader_session_factory", None
+    )
+    if factory is None:
+        raise HTTPException(status_code=503, detail="Editor feedback reading is not configured")
+    require_private_parameters(factory)
+    async with factory() as session:
         yield session
 
 

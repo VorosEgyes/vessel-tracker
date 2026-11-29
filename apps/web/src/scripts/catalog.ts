@@ -2,7 +2,12 @@ import {
   fetchCatalog,
   catalogFormFields,
   messages,
+  PassengerCapacityError,
+  AmenityFilterError,
   parseQuery,
+  renderVesselType,
+  renderVesselOperator,
+  renderVesselName,
   translatedValue,
   vesselPathForLanguages,
   type Area,
@@ -10,6 +15,7 @@ import {
   type Language,
 } from "../lib/catalog";
 import { vesselPathWithCatalog } from "../lib/catalog-navigation";
+import { searchMessages } from "../lib/search";
 
 const root = document.querySelector<HTMLElement>("#catalog");
 const form = document.querySelector<HTMLFormElement>("#filters");
@@ -56,14 +62,29 @@ function render(catalog: Catalog) {
       const cell = document.createElement("td");
       if (index === 0) {
         cell.className = "vessel-name";
-        const link = document.createElement("a");
-        link.href = vesselPathWithCatalog(
-          vesselPathForLanguages(lang, vessel.slug, vessel.available_languages),
-          area,
-          window.location.search,
-        );
-        link.textContent = value;
-        cell.append(link);
+        if (vessel.available_languages.length) {
+          renderVesselName(
+            cell,
+            vessel,
+            lang,
+            vesselPathWithCatalog(
+              vesselPathForLanguages(
+                lang,
+                vessel.slug,
+                vessel.available_languages,
+              ),
+              area,
+              window.location.search,
+            ),
+          );
+        } else {
+          renderVesselName(cell, vessel, lang, null);
+          cell.append(` · ${searchMessages[lang].unavailable}`);
+        }
+      } else if (index === 1) {
+        renderVesselType(cell, vessel, lang);
+      } else if (index === 3) {
+        renderVesselOperator(cell, vessel, lang);
       } else {
         cell.textContent = value;
       }
@@ -79,42 +100,60 @@ function render(catalog: Catalog) {
 
 async function load() {
   const current = ++requestId;
-  const query = parseQuery(
-    new URLSearchParams(window.location.search),
-    area,
-    lang,
-  );
-  for (const name of catalogFormFields) {
-    const field = form!.elements.namedItem(name);
-    if (
-      field instanceof HTMLInputElement ||
-      field instanceof HTMLSelectElement
-    ) {
-      const selected = String(query[name] ?? "");
-      if (
-        field instanceof HTMLSelectElement &&
-        (name === "type" || name === "operator")
-      ) {
-        field.querySelector("option[data-unlisted]")?.remove();
-        if (
-          selected &&
-          !Array.from(field.options).some((option) => option.value === selected)
-        ) {
-          const option = document.createElement("option");
-          option.value = selected;
-          option.textContent = `${selected} · ${t.unlisted}`;
-          option.dataset.unlisted = "true";
-          field.append(option);
-        }
-      }
-      field.value = selected;
-    }
-  }
   feedback!.hidden = false;
   feedback!.textContent = t.loading;
   previous!.disabled = true;
   next!.disabled = true;
   try {
+    const params = new URLSearchParams(window.location.search);
+    const displayParams = new URLSearchParams(params);
+    displayParams.delete("min_passengers");
+    displayParams.delete("max_passengers");
+    displayParams.delete("has_enclosed_deck");
+    displayParams.delete("has_toilet");
+    displayParams.delete("has_restaurant");
+    displayParams.delete("has_reported_accessibility");
+    const query = parseQuery(displayParams, area, lang);
+    for (const name of catalogFormFields) {
+      const field = form!.elements.namedItem(name);
+      if (
+        field instanceof HTMLInputElement ||
+        field instanceof HTMLSelectElement
+      ) {
+        const selected =
+          name === "min_passengers" ||
+          name === "max_passengers" ||
+          name === "has_enclosed_deck" ||
+          name === "has_toilet" ||
+          name === "has_restaurant" ||
+          name === "has_reported_accessibility"
+            ? (params.get(name) ?? "")
+            : String(query[name] ?? "");
+        if (
+          field instanceof HTMLSelectElement &&
+          (name === "type" ||
+            name === "operator" ||
+            name === "section" ||
+            name === "basin")
+        ) {
+          field.querySelector("option[data-unlisted]")?.remove();
+          if (
+            selected &&
+            !Array.from(field.options).some(
+              (option) => option.value === selected,
+            )
+          ) {
+            const option = document.createElement("option");
+            option.value = selected;
+            option.textContent = `${selected} · ${t.unlisted}`;
+            option.dataset.unlisted = "true";
+            field.append(option);
+          }
+        }
+        field.value = selected;
+      }
+    }
+    parseQuery(params, area, lang);
     const data = await fetchCatalog(
       apiBase,
       area,
@@ -127,7 +166,12 @@ async function load() {
   } catch (error) {
     if (current !== requestId) return;
     console.error("Catalogue request failed", error);
-    feedback!.textContent = t.error;
+    feedback!.textContent =
+      error instanceof PassengerCapacityError
+        ? t.capacityError
+        : error instanceof AmenityFilterError
+          ? t.amenityError
+          : t.error;
     results!.replaceChildren();
     empty!.hidden = true;
   }
@@ -149,8 +193,9 @@ form.addEventListener("submit", (event) => {
   const params = new URLSearchParams();
   for (const name of catalogFormFields) {
     const value = data.get(name);
-    if (typeof value === "string" && value.trim())
-      params.set(name, value.trim());
+    if (typeof value !== "string") continue;
+    const normalized = name === "type" ? value : value.trim();
+    if (normalized) params.set(name, normalized);
   }
   navigate(params);
 });

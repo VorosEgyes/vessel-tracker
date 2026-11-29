@@ -11,6 +11,7 @@ magát** (nem hiba).
 
 import os
 from datetime import datetime
+from uuid import uuid4
 
 import pytest
 from fastapi import Request
@@ -73,11 +74,15 @@ def seeded_vessel() -> int:
                 text(
                     "INSERT INTO vessel (mmsi, eni, slug, sort_name, vessel_type_code,"
                     " operating_area, flag_country_code, status, verification_level,"
-                    " length_m, beam_m, destination) VALUES (243070510, '87654321',"
+                    " length_m, beam_m, draught_max_m, draught_reference,"
+                    " draught_reference_text, destination, destination_eta)"
+                    " VALUES (243070510, '87654321',"
                     " 'test-hajo', 'TEST HAJO',"
                     " (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),"
                     " 'duna', (SELECT code FROM country LIMIT 1), 'active', 'name_only',"
-                    " 85.5, 11.2, 'Budapest') ON CONFLICT (slug) DO NOTHING"
+                    " 85.5, 11.2, 2.5, 'RNW', 'RNW reference', 'Budapest',"
+                    " '2026-12-01 10:30:00+00')"
+                    " ON CONFLICT (slug) DO NOTHING"
                 )
             )
             await conn.execute(
@@ -297,6 +302,166 @@ def test_a_area_szuro_kotelezo(client: TestClient):
     assert resp.status_code == 422
 
 
+def test_catalog_section_and_basin_filters(client: TestClient, seeded_vessel: int):
+    import sqlalchemy as sa
+
+    url = sa.engine.make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    with engine.begin() as conn:
+        original = conn.execute(
+            text("SELECT home_river_section_id, home_basin_id FROM vessel WHERE id = :id"),
+            {"id": seeded_vessel},
+        ).one()
+        section = conn.scalar(text("SELECT id FROM river_section ORDER BY id LIMIT 1"))
+        basin = conn.scalar(text("SELECT id FROM basin ORDER BY id LIMIT 1"))
+        assert section is not None and basin is not None
+        conn.execute(
+            text(
+                "UPDATE vessel SET home_river_section_id = :section, home_basin_id = :basin "
+                "WHERE id = :id"
+            ),
+            {"section": section, "basin": basin, "id": seeded_vessel},
+        )
+    try:
+        for key, value in (
+            ("section", section),
+            ("home_section", section),
+            ("basin", basin),
+            ("home_basin", basin),
+        ):
+            response = client.get("/api/v1/vessels", params={"area": "duna", key: value})
+            assert response.status_code == 200
+            assert seeded_vessel in [item["id"] for item in response.json()["data"]]
+            for invalid in ("not-an-integer", "9223372036854775808"):
+                assert (
+                    client.get("/api/v1/vessels", params={"area": "duna", key: invalid}).status_code
+                    == 422
+                )
+        conflict = client.get(
+            "/api/v1/vessels",
+            params={"area": "duna", "section": section, "home_section": section + 1000000},
+        )
+        assert conflict.status_code == 200
+        assert conflict.json()["data"] == []
+        assert conflict.json()["meta"]["total"] == 0
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE vessel SET home_river_section_id = :section, "
+                    "home_basin_id = :basin WHERE id = :id"
+                ),
+                {"section": original[0], "basin": original[1], "id": seeded_vessel},
+            )
+        engine.dispose()
+
+
+def test_catalog_moving_filter_uses_fresh_active_positive_speed(client: TestClient):
+    import sqlalchemy as sa
+
+    url = sa.engine.make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    slug = f"moving-test-{uuid4().hex}"
+    with engine.begin() as conn:
+        vessel_id = conn.scalar(
+            text("""
+                INSERT INTO vessel (slug, sort_name, vessel_type_code, operating_area,
+                                    flag_country_code, status)
+                VALUES (:slug, :slug, (SELECT code FROM vessel_type LIMIT 1), 'duna',
+                        (SELECT code FROM country LIMIT 1), 'active')
+                RETURNING id
+            """),
+            {"slug": slug},
+        )
+    try:
+        cases = [
+            ("active", "23 hours 59 minutes", 1, True),
+            ("active", "24 hours 1 minute", 1, False),
+            ("inactive", "1 minute", 1, False),
+            ("active", None, 1, False),
+            ("active", "1 minute", 0, False),
+            ("active", "1 minute", None, False),
+        ]
+        for status, age, speed, expected in cases:
+            with engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "UPDATE vessel SET status = :status, "
+                        "last_position_ts = now() - CAST(:age AS interval) WHERE id = :id"
+                    ),
+                    {"status": status, "age": age, "id": vessel_id},
+                )
+                conn.execute(text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
+                conn.execute(
+                    text(
+                        "INSERT INTO position (vessel_id, ts, sog_mps) "
+                        "VALUES (:id, now() - interval '1 hour', 1)"
+                    ),
+                    {"id": vessel_id},
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO position (vessel_id, ts, sog_mps) VALUES (:id, now(), :speed)"
+                    ),
+                    {"id": vessel_id, "speed": speed},
+                )
+            for moving in (True, False):
+                response = client.get(
+                    "/api/v1/vessels",
+                    params={"area": "duna", "q": slug[-32:], "moving": moving},
+                )
+                assert response.status_code == 200
+                assert (vessel_id in [item["id"] for item in response.json()["data"]]) == (
+                    moving == expected
+                )
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE vessel SET last_position_ts = now() WHERE id = :id"), {"id": vessel_id}
+            )
+            conn.execute(text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
+            conn.execute(
+                text(
+                    "INSERT INTO position (vessel_id, ts, sog_mps) "
+                    "VALUES (:id, now() - interval '25 hours', 1)"
+                ),
+                {"id": vessel_id},
+            )
+        for moving in (True, False):
+            response = client.get(
+                "/api/v1/vessels", params={"area": "duna", "q": slug[-32:], "moving": moving}
+            )
+            assert response.status_code == 200
+            assert (vessel_id in [item["id"] for item in response.json()["data"]]) is not moving
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
+        for moving in (True, False):
+            response = client.get(
+                "/api/v1/vessels", params={"area": "duna", "q": slug[-32:], "moving": moving}
+            )
+            assert response.status_code == 200
+            assert (vessel_id in [item["id"] for item in response.json()["data"]]) is not moving
+    finally:
+        with engine.begin() as conn:
+            conn.execute(text("DELETE FROM vessel WHERE id = :id"), {"id": vessel_id})
+        engine.dispose()
+
+
+def test_catalog_filters_work_with_public_api_role(client: TestClient, seeded_vessel: int):
+    async def public_role_session(request: Request):
+        async with request.app.state.session_factory() as session:
+            await session.execute(text("SET LOCAL ROLE public_api"))
+            assert await session.scalar(text("SELECT current_user")) == "public_api"
+            yield session
+
+    app.dependency_overrides[get_session] = public_role_session
+    try:
+        for filters in ({"section": 1}, {"basin": 1}, {"moving": True}, {"moving": False}):
+            response = client.get("/api/v1/vessels", params={"area": "duna", **filters})
+            assert response.status_code == 200
+    finally:
+        app.dependency_overrides.pop(get_session)
+
+
 def test_a_lapazas_bolto(client: TestClient, seeded_vessel: int):
     """**A lapozás** (a F-CAT-02) → **a `per_page=1` és a `page=2`
     más elemet ad**."""
@@ -371,16 +536,216 @@ def test_az_adatlap_visszaadja_a_hajot(client: TestClient, seeded_vessel: int):
     detail = body["data"]
     assert detail["id"] == seeded_vessel
     assert detail["slug"] == "test-hajo"
+    types = client.get("/api/v1/vessel-types", params={"per_page": 200}).json()["data"]
+    assert any(item["code"] == detail["vessel_type_code"] for item in types)
+    assert "operator_id" in detail
     assert detail["name"] == "TESZTHAJO"
     assert detail["status"] == "active"
     assert detail["operating_area"] == "duna"
     assert detail["destination"] == "Budapest"
 
 
+def test_catalogue_search_accepts_exact_identifier(client: TestClient, seeded_vessel: int):
+    response = client.get("/api/v1/vessels", params={"area": "duna", "q": "87654321"})
+    assert response.status_code == 200
+    assert seeded_vessel in [item["id"] for item in response.json()["data"]]
+    assert response.json()["meta"]["total"] is None
+    other_area = client.get("/api/v1/vessels", params={"area": "balaton", "q": "87654321"})
+    assert seeded_vessel not in [item["id"] for item in other_area.json()["data"]]
+
+
+@pytest.mark.asyncio
+async def test_balaton_capacity_filter_api(seeded_vessel: int):
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+                    await session.execute(
+                        text(
+                            "UPDATE vessel SET operating_area = 'balaton', passenger_capacity = 80, "
+                            "has_enclosed_deck = true, has_toilet = false, has_restaurant = true "
+                            "WHERE id = :id"
+                        ),
+                        {"id": seeded_vessel},
+                    )
+
+                    async def override_session():
+                        yield session
+
+                    app.dependency_overrides[get_session] = override_session
+                    try:
+                        async with AsyncClient(
+                            transport=ASGITransport(app=app), base_url="http://test"
+                        ) as client:
+                            for minimum, maximum, expected in ((80, 80, True), (81, 120, False)):
+                                response = await client.get(
+                                    "/api/v1/vessels",
+                                    params={
+                                        "area": "balaton",
+                                        "min_passengers": minimum,
+                                        "max_passengers": maximum,
+                                    },
+                                )
+                                assert response.status_code == 200
+                                assert (
+                                    seeded_vessel
+                                    in [item["id"] for item in response.json()["data"]]
+                                ) is expected
+                            for params in (
+                                {"area": "balaton", "min_passengers": -1},
+                                {"area": "balaton", "max_passengers": 2147483648},
+                                {"area": "balaton", "min_passengers": 100, "max_passengers": 80},
+                                {"area": "duna", "min_passengers": 0},
+                                {"area": "duna", "has_toilet": "false"},
+                                {"area": "duna", "has_enclosed_deck": "true"},
+                                {"area": "duna", "has_restaurant": "true"},
+                                {"area": "duna", "has_reported_accessibility": "false"},
+                                {"has_reported_accessibility": "true"},
+                                {"area": "balaton", "has_toilet": "invalid"},
+                                {"area": "balaton", "has_restaurant": "unknown"},
+                                {"area": "balaton", "has_reported_accessibility": "unknown"},
+                            ):
+                                response = await client.get("/api/v1/vessels", params=params)
+                                assert response.status_code == 422
+                            for toilet, expected in (("false", True), ("true", False)):
+                                response = await client.get(
+                                    "/api/v1/vessels",
+                                    params={
+                                        "area": "balaton",
+                                        "q": "87654321",
+                                        "has_enclosed_deck": "true",
+                                        "has_toilet": toilet,
+                                    },
+                                )
+                                assert response.status_code == 200
+                                assert (
+                                    seeded_vessel
+                                    in [item["id"] for item in response.json()["data"]]
+                                ) is expected
+                            detail = await client.get(f"/api/v1/vessels/{seeded_vessel}")
+                            assert detail.json()["data"]["has_enclosed_deck"] is True
+                            assert detail.json()["data"]["has_toilet"] is False
+                            assert detail.json()["data"]["has_restaurant"] is True
+                            for value, expected in (("true", True), ("false", False)):
+                                response = await client.get(
+                                    "/api/v1/vessels",
+                                    params={
+                                        "area": "balaton",
+                                        "q": "87654321",
+                                        "has_restaurant": value,
+                                    },
+                                )
+                                assert response.status_code == 200
+                                assert (
+                                    seeded_vessel
+                                    in [item["id"] for item in response.json()["data"]]
+                                ) is expected
+                            await session.execute(
+                                text("UPDATE vessel SET has_restaurant = NULL WHERE id = :id"),
+                                {"id": seeded_vessel},
+                            )
+                            for value in ("true", "false"):
+                                response = await client.get(
+                                    "/api/v1/vessels",
+                                    params={
+                                        "area": "balaton",
+                                        "q": "87654321",
+                                        "has_restaurant": value,
+                                    },
+                                )
+                                assert seeded_vessel not in [
+                                    item["id"] for item in response.json()["data"]
+                                ]
+                            detail = await client.get(f"/api/v1/vessels/{seeded_vessel}")
+                            assert detail.json()["data"]["has_restaurant"] is None
+                            for stored in (True, False, None):
+                                await session.execute(
+                                    text(
+                                        "UPDATE vessel SET has_reported_accessibility = :value "
+                                        "WHERE id = :id"
+                                    ),
+                                    {"id": seeded_vessel, "value": stored},
+                                )
+                                for value in (True, False):
+                                    response = await client.get(
+                                        "/api/v1/vessels",
+                                        params={
+                                            "area": "balaton",
+                                            "q": "87654321",
+                                            "min_passengers": 80,
+                                            "has_reported_accessibility": str(value).lower(),
+                                        },
+                                    )
+                                    assert response.status_code == 200
+                                    assert (
+                                        seeded_vessel
+                                        in [item["id"] for item in response.json()["data"]]
+                                    ) is (stored is value)
+                                detail = await client.get(f"/api/v1/vessels/{seeded_vessel}")
+                                assert detail.json()["data"]["has_reported_accessibility"] is stored
+                    finally:
+                        del app.dependency_overrides[get_session]
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_catalogue_search_by_destination_unlocode_postgresql(seeded_vessel: int):
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+                    port_id = await session.scalar(
+                        text("""
+                            INSERT INTO port (code, unlocode, port_type, waterway_id, country_code)
+                            VALUES (:code, 'ZZQ9Z', 'public_port',
+                                    (SELECT id FROM waterway WHERE code = 'DUNA'), 'HU')
+                            RETURNING id
+                        """),
+                        {"code": f"SEARCH-{uuid4().hex}"},
+                    )
+                    await session.execute(
+                        text("UPDATE vessel SET destination_port_id = :port WHERE id = :vessel"),
+                        {"port": port_id, "vessel": seeded_vessel},
+                    )
+
+                    async def override_session():
+                        yield session
+
+                    app.dependency_overrides[get_session] = override_session
+                    try:
+                        async with AsyncClient(
+                            transport=ASGITransport(app=app), base_url="http://test"
+                        ) as client:
+                            for area, expected in (("duna", True), ("balaton", False)):
+                                response = await client.get(
+                                    "/api/v1/vessels", params={"area": area, "q": "zzq9z"}
+                                )
+                                assert response.status_code == 200
+                                assert (
+                                    seeded_vessel
+                                    in [item["id"] for item in response.json()["data"]]
+                                ) is expected
+                    finally:
+                        del app.dependency_overrides[get_session]
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
 def test_feedback_submission_is_validated_and_rate_limited(client: TestClient, seeded_vessel: int):
     app.state.feedback_attempts.clear()
     app.dependency_overrides[get_anon_session] = anon_role_session
     try:
+        schema = app.openapi()["components"]["schemas"]["FeedbackCreated"]
+        assert {"id", "status"} <= set(schema["required"])
         for _ in range(5):
             response = client.post(
                 "/api/v1/feedback",
@@ -433,8 +798,60 @@ def test_feedback_rejects_unknown_vessels_and_invalid_payloads(
             json={"vessel_id": seeded_vessel, "body": "x" * 2001},
         )
         assert oversized.status_code == 422
+        missing_id = client.post("/api/v1/feedback", json={"body": "Missing explicit ID"})
+        assert missing_id.status_code == 422
     finally:
         del app.dependency_overrides[get_anon_session]
+
+
+def test_unlinked_feedback_is_persisted_and_shares_the_rate_limit(
+    client: TestClient, seeded_vessel: int
+):
+    import asyncio
+
+    app.state.feedback_attempts.clear()
+    app.dependency_overrides[get_anon_session] = anon_role_session
+    try:
+        response = client.post(
+            "/api/v1/feedback", json={"vessel_id": None, "body": "  Missing Danube vessel  "}
+        )
+        assert response.status_code == 201
+        feedback_id = response.json()["id"]
+
+        async def read_feedback():
+            engine = create_async_engine(os.environ["DATABASE_URL"])
+            try:
+                async with engine.connect() as connection:
+                    return (
+                        await connection.execute(
+                            text(
+                                "SELECT vessel_id, subject, category, body FROM feedback WHERE id = :id"
+                            ),
+                            {"id": feedback_id},
+                        )
+                    ).one()
+            finally:
+                await engine.dispose()
+
+        assert asyncio.run(read_feedback()) == (
+            None,
+            "data_correction",
+            "data_correction",
+            "Missing Danube vessel",
+        )
+        for _ in range(4):
+            response = client.post(
+                "/api/v1/feedback",
+                json={"vessel_id": seeded_vessel, "body": "A known vessel"},
+            )
+            assert response.status_code == 201
+        limited = client.post(
+            "/api/v1/feedback", json={"vessel_id": None, "body": "Another missing vessel"}
+        )
+        assert limited.status_code == 429
+    finally:
+        del app.dependency_overrides[get_anon_session]
+        app.state.feedback_attempts.clear()
 
 
 def test_feedback_is_unavailable_without_anonymous_database_role(
@@ -508,6 +925,75 @@ async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
             transaction = await connection.begin()
             try:
                 async with AsyncSession(bind=connection) as session:
+                    port_id = (
+                        await session.execute(
+                            text("""
+                                INSERT INTO port (code, port_type, waterway_id, country_code)
+                                VALUES (:code, 'public_port',
+                                        (SELECT id FROM waterway WHERE code = 'DUNA'), 'HU')
+                                RETURNING id
+                            """),
+                            {"code": f"HOME-{uuid4().hex}"},
+                        )
+                    ).scalar_one()
+                    await session.execute(
+                        text("""
+                            INSERT INTO port_i18n (port_id, lang, name)
+                            VALUES (:id, 'en', 'English port'), (:id, 'de', :blank)
+                        """),
+                        {"id": port_id, "blank": "\t\u00a0"},
+                    )
+                    destination_id = (
+                        await session.execute(
+                            text("""
+                                INSERT INTO port (code, port_type, waterway_id, country_code)
+                                VALUES (:code, 'public_port',
+                                        (SELECT id FROM waterway WHERE code = 'DUNA'), 'HU')
+                                RETURNING id
+                            """),
+                            {"code": f"DEST-{uuid4().hex}"},
+                        )
+                    ).scalar_one()
+                    await session.execute(
+                        text("""
+                            INSERT INTO port_i18n (port_id, lang, name)
+                            VALUES (:id, 'en', 'Destination port')
+                        """),
+                        {"id": destination_id},
+                    )
+                    await session.execute(
+                        text(
+                            "UPDATE vessel SET home_port_id = :port, destination_port_id = :dest, "
+                            "destination = 'free-text destination' WHERE id = :vessel"
+                        ),
+                        {"port": port_id, "dest": destination_id, "vessel": seeded_vessel},
+                    )
+                    operator_id = (
+                        await session.execute(
+                            text(
+                                "INSERT INTO operator (legal_name, country_code) "
+                                "VALUES ('Test operator', 'HU') RETURNING id"
+                            )
+                        )
+                    ).scalar_one()
+                    await session.execute(
+                        text("""
+                            INSERT INTO operator_i18n (operator_id, lang, display_name)
+                            VALUES (:id, 'en', 'English operator'), (:id, 'de', :blank)
+                        """),
+                        {"id": operator_id, "blank": "\t\u00a0"},
+                    )
+                    await session.execute(
+                        text("UPDATE vessel SET operator_id = :operator WHERE id = :vessel"),
+                        {"operator": operator_id, "vessel": seeded_vessel},
+                    )
+                    await session.execute(
+                        text("""
+                            INSERT INTO vessel_ownership (vessel_id, operator_id, valid_from)
+                            VALUES (:vessel, :operator, '2031-01-01')
+                        """),
+                        {"operator": operator_id, "vessel": seeded_vessel},
+                    )
                     await session.execute(
                         text(
                             "DELETE FROM vessel_type_i18n WHERE vessel_type_code = "
@@ -523,6 +1009,7 @@ async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
                         [
                             {"id": seeded_vessel, "lang": "hu", "name": "Magyar típus"},
                             {"id": seeded_vessel, "lang": "en", "name": "English type"},
+                            {"id": seeded_vessel, "lang": "de", "name": "\t\u00a0"},
                         ],
                     )
                     for lang, name, used, fallback in [
@@ -552,9 +1039,81 @@ async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
                             response = await client.get(
                                 f"/api/v1/vessels/{seeded_vessel}", params={"lang": "de"}
                             )
+                            periods = await client.get(
+                                f"/api/v1/vessels/{seeded_vessel}/ownership",
+                                params={"lang": "de"},
+                            )
+                            catalog = await client.get(
+                                "/api/v1/vessels",
+                                params={"area": "duna", "q": "87654321", "lang": "de"},
+                            )
+                            search_result = await client.get(
+                                "/api/v1/search",
+                                params={"area": "duna", "q": "87654321", "lang": "de"},
+                            )
+                            types = await client.get(
+                                "/api/v1/vessel-types", params={"lang": "de", "per_page": 200}
+                            )
                         assert response.status_code == 200
                         body = response.json()
                         assert body["data"]["vessel_type_name"] == "English type"
+                        for listing in (catalog, search_result):
+                            assert listing.status_code == 200
+                            item = next(
+                                item
+                                for item in listing.json()["data"]
+                                if item["id"] == seeded_vessel
+                            )
+                            assert (
+                                item["vessel_type_name"],
+                                item["vessel_type_name_language"],
+                                item["vessel_type_name_fallback"],
+                            ) == ("English type", "en", True)
+                            assert item["operator_name"] == "English operator"
+                            assert item["operator_name_translation"] == {
+                                "requested": "de",
+                                "used": "en",
+                                "fallback": True,
+                                "missing": False,
+                            }
+                        assert types.status_code == 200
+                        vessel_type = next(
+                            item
+                            for item in types.json()["data"]
+                            if item["code"] == body["data"]["vessel_type_code"]
+                        )
+                        assert (vessel_type["name"], vessel_type["name_language"]) == (
+                            "English type",
+                            "en",
+                        )
+                        assert body["data"]["home_port_id"] == port_id
+                        assert body["data"]["home_port_name"] == "English port"
+                        assert body["data"]["destination"] == "free-text destination"
+                        assert body["data"]["destination_port_id"] == destination_id
+                        assert body["data"]["destination_port_name"] == "Destination port"
+                        assert (
+                            body["meta"]["translation_fallback"]["destination_port_name"]["used"]
+                            == "en"
+                        )
+                        assert body["data"]["operator_name"] == "English operator"
+                        expected_period = {
+                            "operator_name": "English operator",
+                            "operator_name_translation": {
+                                "requested": "de",
+                                "used": "en",
+                                "fallback": True,
+                                "missing": False,
+                            },
+                            "valid_from": "2031-01-01",
+                            "valid_to": None,
+                        }
+                        assert body["data"]["ownership"][0] == expected_period
+                        assert periods.status_code == 200
+                        assert periods.json()["data"][0] == expected_period
+                        assert body["meta"]["translation_fallback"]["operator_name"]["used"] == "en"
+                        assert (
+                            body["meta"]["translation_fallback"]["home_port_name"]["used"] == "en"
+                        )
                         assert body["meta"]["translation_fallback"]["vessel_type_name"] == {
                             "requested": "de",
                             "used": "en",
@@ -580,6 +1139,10 @@ def test_a_decimal_stringkent_megy_ki(client: TestClient, seeded_vessel: int):
     assert isinstance(detail["length_m"], str)
     assert detail["length_m"] == "85.50"
     assert isinstance(detail["beam_m"], str)
+    assert detail["draught_max_m"] == "2.50"
+    assert detail["draught_reference"] == "RNW"
+    assert detail["draught_reference_text"] == "RNW reference"
+    assert detail["destination_eta"] == "2026-12-01T10:30:00Z"
 
 
 def test_a_bizonyossagi_szint_a_szamított(client: TestClient, seeded_vessel: int):
@@ -615,6 +1178,68 @@ def test_a_mezonekenti_eredet_a_konfliktust_lattatja(client: TestClient, seeded_
 
 
 @pytest.mark.asyncio
+async def test_catalog_and_search_return_selected_vessel_name_language(seeded_vessel: int):
+    from duna.repositories.search_repo import SearchParams, search
+    from duna.repositories.vessel_repo import VesselFilters, list_vessels
+
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+                    await session.execute(
+                        text(
+                            "INSERT INTO language (code, name_native, name_en) "
+                            "VALUES ('fr', 'Français', 'French') "
+                            "ON CONFLICT (code) DO NOTHING"
+                        )
+                    )
+                    scenarios = [
+                        ([("de", "Deutsch"), ("en", "English")], "Deutsch", "de", False),
+                        ([("de", "\u00a0 "), ("en", "English")], "English", "en", True),
+                        ([("fr", "Français")], "Français", "fr", True),
+                        ([("de", "\u00a0 ")], None, None, True),
+                    ]
+                    for names, expected, language, fallback in scenarios:
+                        await session.execute(
+                            text("DELETE FROM vessel_i18n WHERE vessel_id = :id"),
+                            {"id": seeded_vessel},
+                        )
+                        for name_lang, name in names:
+                            await session.execute(
+                                text(
+                                    "INSERT INTO vessel_i18n (vessel_id, lang, name) "
+                                    "VALUES (:id, :lang, :name)"
+                                ),
+                                {"id": seeded_vessel, "lang": name_lang, "name": name},
+                            )
+                        if expected is None:
+                            expected = await session.scalar(
+                                text("SELECT sort_name FROM vessel WHERE id = :id"),
+                                {"id": seeded_vessel},
+                            )
+                        items, _, _ = await list_vessels(
+                            session, VesselFilters(area="duna", lang="de", q="87654321")
+                        )
+                        matches, _, _, _ = await search(
+                            session, SearchParams(area="duna", lang="de", q="87654321")
+                        )
+                        for results in (items, matches):
+                            item = next(item for item in results if item.id == seeded_vessel)
+                            assert (item.name, item.name_language, item.name_fallback) == (
+                                expected,
+                                language,
+                                fallback,
+                            )
+                            if language == "fr" or language is None:
+                                assert item.available_languages == []
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
 async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: int):
     """Multiple identifiers, fallback and position work against the real schema."""
     from duna.repositories.search_repo import SearchParams, search
@@ -654,6 +1279,84 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                     )
                     assert not found
                     assert hint
+                    found, _, hint, _ = await search(
+                        session, SearchParams(area="duna", q="%%", lang="hu")
+                    )
+                    assert not found
+                    assert not hint
+                    await session.execute(
+                        text("UPDATE vessel SET callsign = 'TEST_%' WHERE id = :id"),
+                        {"id": seeded_vessel},
+                    )
+                    found, _, _, _ = await search(
+                        session, SearchParams(area="duna", q="ST_%", lang="hu")
+                    )
+                    assert [item.id for item in found] == [seeded_vessel]
+                    found, _, hint, _ = await search(
+                        session, SearchParams(area="balaton", q="ST_%", lang="hu")
+                    )
+                    assert not found
+                    assert hint
+                    await session.execute(
+                        text(
+                            "UPDATE vessel_i18n SET name = 'Hajó 50%_A' WHERE vessel_id = :id AND lang = 'hu'"
+                        ),
+                        {"id": seeded_vessel},
+                    )
+                    await session.execute(
+                        text("UPDATE vessel SET sort_name = 'hajo 50  a' WHERE id = :id"),
+                        {"id": seeded_vessel},
+                    )
+                    found, _, _, _ = await search(
+                        session, SearchParams(area="duna", q="hajo 50%", lang="hu")
+                    )
+                    assert [item.id for item in found] == [seeded_vessel]
+                    found, _, more = await list_vessels(
+                        session,
+                        VesselFilters(area="duna", q="hajo 50%", lang="en", per_page=1),
+                    )
+                    assert [item.id for item in found] == [seeded_vessel]
+                    assert not more
+                    found, _, _ = await list_vessels(
+                        session, VesselFilters(area="duna", q="hajo%50")
+                    )
+                    assert not found
+                    await session.execute(
+                        text(
+                            "UPDATE vessel_i18n SET name = 'αλφα%' WHERE vessel_id = :id AND lang = 'hu'"
+                        ),
+                        {"id": seeded_vessel},
+                    )
+                    for query, expected in (("αλφα%", [seeded_vessel]), ("άλφα%", [])):
+                        found, _, _, _ = await search(
+                            session, SearchParams(area="duna", q=query, lang="hu")
+                        )
+                        assert [item.id for item in found] == expected
+                        found, _, _ = await list_vessels(
+                            session, VesselFilters(area="duna", q=query, lang="hu")
+                        )
+                        assert [item.id for item in found] == expected
+                    await session.execute(
+                        text(
+                            "UPDATE vessel_i18n SET name = '_ά' WHERE vessel_id = :id AND lang = 'hu'"
+                        ),
+                        {"id": seeded_vessel},
+                    )
+                    for query, expected in (("_ά", [seeded_vessel]), ("_α", [])):
+                        found, _, _, _ = await search(
+                            session, SearchParams(area="duna", q=query, lang="hu")
+                        )
+                        assert [item.id for item in found] == expected
+                        found, _, _ = await list_vessels(
+                            session, VesselFilters(area="duna", q=query, lang="hu")
+                        )
+                        assert [item.id for item in found] == expected
+                    await session.execute(
+                        text(
+                            "UPDATE vessel_i18n SET name = 'TESZTHAJO' WHERE vessel_id = :id AND lang = 'hu'"
+                        ),
+                        {"id": seeded_vessel},
+                    )
                     await session.execute(
                         text(
                             "INSERT INTO position (vessel_id, ts, river_km)"
@@ -665,6 +1368,37 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                     assert detail is not None
                     assert detail.data.name == "TESZTHAJO"
                     assert detail.data.location_text == "1642 km"
+                    assert [part.model_dump() for part in detail.data.location_parts] == [
+                        {"kind": "river_km", "text": "1642 km", "translation": None}
+                    ]
+                    section_id = await session.scalar(
+                        text("SELECT id FROM river_section WHERE code = 'DUNA-01'")
+                    )
+                    await session.execute(
+                        text("DELETE FROM river_section_i18n WHERE river_section_id = :id"),
+                        {"id": section_id},
+                    )
+                    await session.execute(
+                        text("""
+                            INSERT INTO river_section_i18n (river_section_id, lang, name)
+                            VALUES (:id, 'hu', 'Magyar szakasz'), (:id, 'de', :blank)
+                        """),
+                        {"id": section_id, "blank": "\t\u00a0"},
+                    )
+                    await session.execute(
+                        text("""
+                            INSERT INTO position (vessel_id, ts, river_km, river_section_id)
+                            VALUES (:id, now() + interval '1 second', 1642, :section)
+                        """),
+                        {"id": seeded_vessel, "section": section_id},
+                    )
+                    detail = await get_vessel_detail(session, seeded_vessel, "de")
+                    assert detail is not None
+                    section = next(p for p in detail.data.location_parts if p.kind == "section")
+                    assert section.text == "Magyar szakasz"
+                    assert section.translation is not None
+                    assert section.translation.used == "hu"
+                    assert section.translation.fallback
             finally:
                 await transaction.rollback()
     finally:
@@ -826,6 +1560,82 @@ def test_az_engelyek_szures_nelkul(client: TestClient, seeded_vessel: int):
 
     # **a lejaraton legregebbi elol**
     assert body["data"][0]["expires_at"] == "2015-01-01"
+
+
+async def test_public_source_codes_on_detail_and_subresources(seeded_vessel: int):
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+                    code = f"source-{uuid4().hex}"
+                    source_id = await session.scalar(
+                        text("""
+                            INSERT INTO data_source (code, name, license_ref)
+                            VALUES (:code, 'Source name', 'private-license') RETURNING id
+                        """),
+                        {"code": code},
+                    )
+                    await session.execute(
+                        text("""
+                            UPDATE vessel_identifier SET source_id = :source
+                            WHERE vessel_id = :vessel AND value = '87654321'
+                        """),
+                        {"source": source_id, "vessel": seeded_vessel},
+                    )
+                    await session.execute(
+                        text("""
+                            INSERT INTO vessel_data_origin
+                                (vessel_id, field_name, origin, observed_at, is_current, source_id)
+                            VALUES (:vessel, 'test_field', 'official', now(), true, :source),
+                                   (:vessel, 'unlinked_field', 'official', now(), true, NULL)
+                        """),
+                        {"source": source_id, "vessel": seeded_vessel},
+                    )
+
+                    async def override_session():
+                        yield session
+
+                    app.dependency_overrides[get_session] = override_session
+                    try:
+                        async with AsyncClient(
+                            transport=ASGITransport(app=app), base_url="http://test"
+                        ) as client:
+                            detail = await client.get(f"/api/v1/vessels/{seeded_vessel}")
+                            origins = await client.get(
+                                f"/api/v1/vessels/{seeded_vessel}/data-origin"
+                            )
+                            identifiers = await client.get(
+                                f"/api/v1/vessels/{seeded_vessel}/identifiers"
+                            )
+                        assert (
+                            detail.status_code
+                            == origins.status_code
+                            == identifiers.status_code
+                            == 200
+                        )
+                        for entries in (detail.json()["data"]["origins"], origins.json()["data"]):
+                            by_field = {item["field_name"]: item for item in entries}
+                            assert (
+                                by_field["test_field"]["source_name"],
+                                by_field["test_field"]["source_code"],
+                            ) == ("Source name", code)
+                            assert by_field["unlinked_field"]["source_code"] is None
+                            assert "license_ref" not in by_field["test_field"]
+                        by_value = {item["value"]: item for item in identifiers.json()["data"]}
+                        assert (
+                            by_value["87654321"]["source_name"],
+                            by_value["87654321"]["source_code"],
+                        ) == ("Source name", code)
+                        assert by_value["OLDABC"]["source_code"] is None
+                        assert "license_ref" not in by_value["87654321"]
+                    finally:
+                        app.dependency_overrides.pop(get_session, None)
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
 
 
 def test_az_azonositok_szures_nelkul(client: TestClient, seeded_vessel: int):

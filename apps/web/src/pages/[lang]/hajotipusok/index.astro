@@ -1,0 +1,76 @@
+---
+import { languages, messages, type Language } from "../../../lib/catalog";
+import {
+  listVesselTypesForBuild,
+  vesselTypeMessages,
+  vesselTypePath,
+} from "../../../lib/vessel-types";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl) throw new Error("API_BASE_URL is required to build vessel types");
+const types = await listVesselTypesForBuild(apiUrl);
+const t = messages[lang];
+const labels = vesselTypeMessages[lang];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{labels.title} · VESSEL TRACKER</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              href={`/${language}/hajotipusok/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>{labels.title}</h1>
+        <p>{labels.notice}</p>
+        <ul>
+          {
+            types.map(({ type, names }) => {
+              const language = names[lang]
+                ? lang
+                : languages.find((candidate) => names[candidate]);
+              return language ? (
+                <li>
+                  <a href={vesselTypePath(language, type.code)} lang={language}>
+                    {names[language]}
+                  </a>
+                  {language !== lang &&
+                    ` · ${t.fallbackLanguage}: ${language.toUpperCase()}`}
+                </li>
+              ) : null;
+            })
+          }
+        </ul>
+      </section>
+    </main>
+    <LanguagePreference />
+  </body>
+</html>

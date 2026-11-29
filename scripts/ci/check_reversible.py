@@ -10,13 +10,8 @@
 **A `mmsi`/`mmsi` ellenőrzés:** a táblák száma a ciklus előtt és
 után **azonos** kell lennie → **a migráció determinisztikus**.
 
-**A `DATABASE_URL` környezeti változó kell** (a CI-ben a
-PostgreSQL service adja, a `07` §4.2) → **a `DATABASE_URL` hiányában
-a `just test-reversible` kihagyja a lépést** (nem hiba).
-
-**A `psql` a `PGPGBIN` env-variából, a PATH-ból vagy a venv
-`pgserver`-éből kerül** (a `db/tools/validate_ddl.py` `find_psql()`
-mintája).
+Kizárólag eldobható adatbázison szabad futtatni: a `DATABASE_URL`
+mellett a `VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST=1` kifejezett opt-in kell.
 """
 
 from __future__ import annotations
@@ -27,84 +22,21 @@ import shutil
 import subprocess
 import sys
 
+import sqlalchemy as sa
+from sqlalchemy.engine import Engine, make_url
+
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def find_psql() -> str | None:
-    """A `psql` bináris megkeresése (a `validate_ddl.py` mintája)."""
-    pgbins = os.environ.get("PGPGBIN")
-    if pgbins:
-        candidate = pathlib.Path(pgbins) / "psql"
-        if candidate.exists():
-            return str(candidate)
-    found = shutil.which("psql")
-    if found:
-        return found
-    try:
-        import pgserver
-
-        candidate = pathlib.Path(pgserver.__file__).parent / "pginstall" / "bin" / "psql"
-        if candidate.exists():
-            return str(candidate)
-    except ModuleNotFoundError:
-        pass
-    return None
-
-
-def psql_env() -> dict[str, str]:
-    """A `psql` környezete (a `PGHOST`/`PGPORT` a `DATABASE_URL`-ből).
-
-    **Két forma:**
-    - a socketes: `postgresql+psycopg://user@/db?host=/socket/dir`;
-    - a TCP-s (a CI-ben): `postgresql+psycopg://user:pass@host:port/db`.
-    """
-    env = dict(os.environ)
-    env.setdefault("PGUSER", "postgres")
-    env.setdefault("PGDATABASE", "postgres")
-
-    url = os.environ.get("DATABASE_URL", "")
-    if not url:
-        return env
-    if "host=" in url:
-        env["PGHOST"] = url.split("host=")[1].split("&")[0]
-        if "port=" in url:
-            env["PGPORT"] = url.split("port=")[1].split("&")[0]
-        return env
-
-    from urllib.parse import unquote, urlparse
-
-    parsed = urlparse(url.replace("postgresql+psycopg://", "postgresql://"))
-    if parsed.hostname:
-        env["PGHOST"] = unquote(parsed.hostname)
-    if parsed.port:
-        env["PGPORT"] = str(parsed.port)
-    if parsed.username:
-        env["PGUSER"] = unquote(parsed.username)
-    if parsed.password:
-        env["PGPASSWORD"] = unquote(parsed.password)
-    if parsed.path and parsed.path != "/":
-        env["PGDATABASE"] = unquote(parsed.path.lstrip("/"))
-    return env
-
-
-def table_count(psql: str, env: dict[str, str]) -> int:
-    """A `public` sémában lévő táblák száma (a `BASE TABLE` típus)."""
-    result = subprocess.run(
-        [
-            psql,
-            "-t",
-            "-A",
-            "-c",
-            "SELECT count(*) FROM information_schema.tables "
-            "WHERE table_schema='public' AND table_type='BASE TABLE';",
-        ],
-        capture_output=True,
-        text=True,
-        env=env,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"a tabla szamanak lekérdezese nem sikerult: {result.stderr[-500:]}")
-    return int(result.stdout.strip())
+def table_count(engine: Engine) -> int:
+    """Count base tables on the same connection target as the migration."""
+    with engine.connect() as conn:
+        return conn.scalar(
+            sa.text(
+                "SELECT count(*) FROM information_schema.tables "
+                "WHERE table_schema='public' AND table_type='BASE TABLE'"
+            )
+        )
 
 
 def run_just(recipe: str) -> None:
@@ -126,20 +58,49 @@ def run_just(recipe: str) -> None:
 
 def main() -> int:
     """A ciklus futtatása és az ellenőrzés."""
-    if not os.environ.get("DATABASE_URL"):
-        print("a DATABASE_URL nincs beállítva -> a visszafordítás-ellenőrzés kihagyva")
-        return 0
+    url = os.environ.get("DATABASE_URL")
+    if not url or os.environ.get("VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST") != "1":
+        print(
+            "HIBA: a migrációs teszt törli a sémát; eldobható DATABASE_URL és "
+            "VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST=1 szükséges",
+            file=sys.stderr,
+        )
+        return 1
 
-    psql = find_psql()
-    if psql is None:
-        print("a psql nem található -> a visszafordítás-ellenőrzés kihagyva")
-        return 0
+    database_url = make_url(url)
+    if database_url.get_backend_name() != "postgresql":
+        raise ValueError("A migrációs teszthez PostgreSQL DATABASE_URL szükséges")
+    migration_url = make_url(url.replace("+asyncpg", "+psycopg"))
+    if migration_url.set(drivername=database_url.drivername) != database_url:
+        raise ValueError("A DATABASE_URL módosulna a migráció driverének cseréjekor")
+    if set(database_url.query) - {"host", "port"} or any(
+        isinstance(value, tuple) for value in database_url.query.values()
+    ):
+        raise ValueError("A migrációs teszt URL-je csak host és port query-paramétert támogathat")
+    if (
+        not database_url.username
+        or not database_url.database
+        or not (database_url.query.get("host") or database_url.host)
+    ):
+        raise ValueError("A migrációs teszt URL-jében felhasználó, adatbázis és host szükséges")
+    query_host = database_url.query.get("host")
+    if (query_host is not None and (":" in query_host or "," in query_host)) or (
+        database_url.host and "," in database_url.host
+    ):
+        raise ValueError("A migrációs teszthez egyetlen, külön port nélküli host szükséges")
+    engine = sa.create_engine(database_url.set(drivername="postgresql+psycopg"))
+    try:
+        return check_reversible(engine)
+    finally:
+        engine.dispose()
 
-    env = psql_env()
+
+def check_reversible(engine: Engine) -> int:
+    """Run the destructive migration cycle and compare table counts."""
 
     print("--- 1. a `just db-migrate` (a séma létrejön) ---")
     run_just("db-migrate")
-    before = table_count(psql, env)
+    before = table_count(engine)
     print(f"    a táblák száma: {before}")
     if before < 2:
         print(f"HIBA: a séma nem jött létre (csak {before} tábla)")
@@ -147,7 +108,7 @@ def main() -> int:
 
     print("--- 2. a `just db-migrate-down` (a séma eldobódik) ---")
     run_just("db-migrate-down")
-    after_down = table_count(psql, env)
+    after_down = table_count(engine)
     print(f"    a táblák száma: {after_down}")
     if after_down >= before:
         print(f"HIBA: a visszafordítás nem dobta el a sémát ({after_down} >= {before})")
@@ -155,7 +116,7 @@ def main() -> int:
 
     print("--- 3. a `just db-migrate` újra (a séma újraépül) ---")
     run_just("db-migrate")
-    after_up = table_count(psql, env)
+    after_up = table_count(engine)
     print(f"    a táblák száma: {after_up}")
     if after_up != before:
         print(f"HIBA: a séma nem azonos (előtte {before}, utána {after_up})")

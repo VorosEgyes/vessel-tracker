@@ -1,9 +1,13 @@
 # Implementációs terv – 09: üzemeltetés és observability
 
+> Tervezett üzemeltetési eljárások és példakód: a dokumentum nem igazolja,
+> hogy a watchdog, az időzítés, a mentés vagy a restore élesben működik.
+> A tényleges állapotot és nyitott kapukat lásd: [ALLAPOT.md](ALLAPOT.md).
+
 **Verzió:** 0.3 (a 05–09-es swarm review javításai: a lehúzás-határ 8 → **4 nap**, a környezetfüggő heartbeat-határ, a restore-drill a **stagingben**, a 3 site kapacitás, a havi partíciókezelés)
 **Dátum:** 2026-11-23
 **Kapcsolódó dokumentumok:**
-[`../README.md`](../README.md) (adatbázis-terv) ·
+[`../../README.md`](../../README.md) (adatbázis-terv) ·
 [`megvalosulas-01-stack-es-struktura.md`](megvalosulas-01-stack-es-struktura.md) (a stack, a kockázatok) ·
 [`megvalosulas-02-adatbazis-ddl.md`](megvalosulas-02-adatbazis-ddl.md) (a séma, **§13: a mentés, a visszaállítás és a monitorozás**) ·
 [`megvalosulas-03-api-specifikacio.md`](megvalosulas-03-api-specifikacio.md) (az API, a hibakezelés) ·
@@ -276,12 +280,9 @@ async def add_timing(request: Request, call_next):
 
 ## 5. A riasztás
 
-### 5.1 A watchdog (a `02` §13.2 szerint itt készül)
+### 5.1 A tervezett watchdog (a `02` §13.2 szerint)
 
-> **A `preshaz` reviewer P-C-5 findingje (a 2. kör):** a watchdog
-> **a host cron-jára** épült → **de a `07` §4.2-ben nem volt cron** →
-> **a production VPS-en a crontáb kézi lépés volt** → **a `07` §6.1a
-> (a deploy script) most telepíti** → **egy megoldás, egy helyen**.
+Az alábbi script és cron-telepítés terv, nem igazolt megvalósítás.
 
 > **A `02` – DDL-terv §13.2:** „*a `pg_cron` **a `job_run` táblát
 > tölti**, a riasztás pedig egy **külső watchdog** (a **09 –
@@ -742,13 +743,13 @@ hónap végén a `09` §10 metrikája**.
 
 | # | Kérdés | Az alapértelmezés | Az állapot |
 |---|---|---|---|
-| Q1 | **A watchdog a VPS-en fut-e vagy a NAS-on?** | **a VPS-en** (a központi DB-hez kell) — **a mérési időszakban a NAS-on** (a heti lehúzás ellenőrzése) — **a `07` §6.1a a deployban telepíti a crontábot** | **lezárva** (a `preshaz` reviewer P-C-5 findingje) |
+| Q1 | **A watchdog a VPS-en fut-e vagy a NAS-on?** | Terv: VPS a központi DB-hez, mérésnél NAS | Megvalósítás és telepítés nem igazolt |
 | Q2 | **A riasztások csatornája** | **Telegram** (a `02` §13.2 szerint) — de a `watchdog.py` **a projekt kulcsát** használja, nem a Hermesét | nyitva |
 | Q3 | **A Sentry bevezetése R1-ben?** | **igen** (a `SENTRY_DSN` a `07` §2.2-ben) — a `CRITICAL` szintű hibák oda mennek | nyitva |
 | Q4 | **A restore-drill heti kötelező-e vagy havi?** | **heti** (a `02` §13.1: „*a mentés mindig visszaállítással ellenőrzött*") | **lezárva** (a `02` szerint) |
 | Q5 | **A vevő heartbeatja hogyan érkezik a DB-be?** | a `ais_receiver_site.last_seen_at` a **feldolgozás** során frissül (a heti lehúzásból) → **a határ környezetfüggő: R1-ben 10 nap, R2-ben (élő MQTT) 30 perc** (a §4.1) | **lezárva** (a `prof` reviewer C-5 findingje) |
 | Q6 | **A `position` 90 napos TTL-e a VPS lemezén elég-e?** | **~15–25 GB** (a mérésből) — a VPS lemezének mérete **ismeretlen** → **ez a tervezés BLOKKOLÓJA** (a `preshaz` reviewer P-L-1 findingje: a TTL a lemez mérete nélkül nem tervezhető meg) | **nyitva — **Miklós döntése** (a blokkoló)** |
-| Q7 | **A watchdog ütemezése** | **óránként** (a host cron — a `07` §6.1a telepíti) — a `job_run` 24 órás ellenőrzés napi szinten elég | **lezárva** (a `preshaz` reviewer P-C-5 findingje) |
+| Q7 | **A watchdog ütemezése** | Tervezett óránkénti host cron, napi `job_run`-ellenőrzéssel | Megvalósítás és telepítés nem igazolt |
 
 **A release-enkénti metrikák (a `release-terv` 11. fejezete):**
 

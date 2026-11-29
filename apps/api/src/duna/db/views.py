@@ -35,6 +35,7 @@ VESSEL_LAST_POSITION = Table(
     Base.metadata,
     Column("vessel_id", BigInteger, primary_key=True),
     Column("ts", DateTime(timezone=True)),
+    Column("sog_mps", Numeric(5, 2)),
     Column("river_km", Numeric(8, 2)),
     Column("river_section_id", BigInteger),
     Column("basin_id", BigInteger),

@@ -10,8 +10,10 @@ nem publikált fordítás NEM látható** a publikus API-n.
 """
 
 import os
+from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -192,3 +194,58 @@ def test_a_content_vegpont_a_nem_letezo_kulcs_404(client):
     """
     resp = client.get("/api/v1/content/test.nincs_ilyen")
     assert resp.status_code == 404
+
+
+def test_content_skips_empty_translations_without_exposing_drafts(client):
+    url = sa.engine.make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    key = f"test.empty.{uuid4().hex}"
+    missing_key = f"test.empty.{uuid4().hex}"
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""
+                    INSERT INTO content_key (key, domain, source_lang)
+                    VALUES (:key, 'ui', 'hu'), (:missing_key, 'ui', 'hu')
+                """),
+                {"key": key, "missing_key": missing_key},
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO content_text (content_key, lang, text, status) VALUES
+                        (:key, 'de', :blank, 'published'),
+                        (:key, 'en', '', 'published'),
+                        (:key, 'hu', '  Magyar szöveg  ', 'published'),
+                        (:missing_key, 'hu', :blank, 'published'),
+                        (:missing_key, 'en', 'private draft', 'draft')
+                """),
+                {"key": key, "missing_key": missing_key, "blank": "\u00a0 \n"},
+            )
+        response = client.get(f"/api/v1/content/{key}", params={"lang": "de"})
+        assert response.status_code == 200
+        assert response.json()["data"]["text"] == "  Magyar szöveg  "
+        assert response.json()["meta"]["translation_fallback"]["text"] == {
+            "requested": "de",
+            "used": "hu",
+            "fallback": True,
+            "missing": False,
+        }
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE content_text SET text = ' English ' WHERE content_key = :key AND lang = 'en'"
+                ),
+                {"key": key},
+            )
+        response = client.get(f"/api/v1/content/{key}", params={"lang": "de"})
+        assert response.status_code == 200
+        assert response.json()["data"]["text"] == " English "
+        assert response.json()["meta"]["translation_fallback"]["text"]["used"] == "en"
+        assert client.get(f"/api/v1/content/{missing_key}").status_code == 404
+    finally:
+        with engine.begin() as conn:
+            conn.execute(
+                text("DELETE FROM content_key WHERE key IN (:key, :missing_key)"),
+                {"key": key, "missing_key": missing_key},
+            )
+        engine.dispose()

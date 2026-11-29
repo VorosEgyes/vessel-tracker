@@ -1,0 +1,77 @@
+---
+import { languages, messages, type Language } from "../../../lib/catalog";
+import { articleMessages } from "../../../lib/articles";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const t = messages[lang];
+const article = articleMessages[lang];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{article.title} · VESSEL TRACKER</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              data-article-language
+              href={`/${language}/cikkek/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main
+      id="articles"
+      data-lang={lang}
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>{article.title}</h1>
+      </section>
+      <section class="catalog-panel" aria-label={article.title}>
+        <a id="article-back" class="back-link" href={`/${lang}/cikkek/`} hidden
+          >{article.back}</a
+        >
+        <p id="articles-status" role="status"></p>
+        <noscript>{article.nojs}</noscript>
+        <ul id="articles-results"></ul>
+        <article id="article-detail" hidden>
+          <h2 id="article-title"></h2>
+          <p id="article-translation"></p>
+          <p id="article-meta"></p>
+          <div id="article-body"></div>
+        </article>
+        <nav id="articles-pagination" aria-label={article.page} hidden>
+          <a id="articles-previous" hidden>{t.previous}</a>
+          <span id="articles-page"></span>
+          <a id="articles-next" hidden>{t.next}</a>
+        </nav>
+      </section>
+    </main>
+    <script>
+      import "../../../scripts/articles";
+    </script>
+    <LanguagePreference />
+  </body>
+</html>

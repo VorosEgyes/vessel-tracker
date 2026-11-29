@@ -1,0 +1,281 @@
+"""Translation gaps include placeholder and unreviewed published entries."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+import sqlalchemy as sa
+
+SCRIPT = Path(__file__).resolve().parents[4] / "scripts/ci/report_content_translations.py"
+spec = importlib.util.spec_from_file_location("report_content_translations", SCRIPT)
+assert spec is not None and spec.loader is not None
+report = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(report)
+
+REFERENCE_SCRIPT = (
+    Path(__file__).resolve().parents[4] / "scripts/ci/report_reference_translations.py"
+)
+reference_spec = importlib.util.spec_from_file_location(
+    "report_reference_translations", REFERENCE_SCRIPT
+)
+assert reference_spec is not None and reference_spec.loader is not None
+reference_report = importlib.util.module_from_spec(reference_spec)
+reference_spec.loader.exec_module(reference_report)
+
+pytestmark = pytest.mark.skipif(
+    not os.environ.get("DATABASE_URL"), reason="DATABASE_URL is not configured"
+)
+
+
+def test_translation_report_distinguishes_unpublished_and_missing():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    key = f"test.translation.{uuid4().hex}"
+    review_key = f"test.translation.{uuid4().hex}"
+    published_key = f"test.translation.{uuid4().hex}"
+    empty_key = f"test.translation.{uuid4().hex}"
+    try:
+        with engine.connect() as conn:
+            transaction = conn.begin()
+            conn.execute(
+                sa.text("""
+                    INSERT INTO content_key (key, domain, source_lang, is_placeholder)
+                    VALUES (:key, 'ui', 'hu', true), (:review_key, 'ui', 'hu', false),
+                           (:published_key, 'ui', 'hu', false),
+                           (:empty_key, 'ui', 'hu', false)
+                """),
+                {
+                    "key": key,
+                    "review_key": review_key,
+                    "published_key": published_key,
+                    "empty_key": empty_key,
+                },
+            )
+            reviewer = conn.scalar(
+                sa.text("""
+                    INSERT INTO app_user (auth_provider, role) VALUES ('oidc', 'editor')
+                    RETURNING id
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO content_text (content_key, lang, text, status) VALUES
+                        (:key, 'hu', 'published', 'published'),
+                        (:key, 'de', 'draft', 'draft'),
+                        (:review_key, 'de', 'review', 'review'),
+                        (:published_key, 'hu', 'published unreviewed', 'published'),
+                        (:published_key, 'de', 'published reviewed', 'published'),
+                        (:empty_key, 'hu', :blank, 'published')
+                """),
+                {
+                    "key": key,
+                    "review_key": review_key,
+                    "published_key": published_key,
+                    "empty_key": empty_key,
+                    "blank": "\u00a0 \n",
+                },
+            )
+            conn.execute(
+                sa.text("""
+                    UPDATE content_text SET reviewed_by = :reviewer
+                    WHERE (content_key = :key AND lang = 'de')
+                       OR (content_key = :empty_key AND lang = 'hu')
+                """),
+                {"reviewer": reviewer, "key": published_key, "empty_key": empty_key},
+            )
+            rows = report.translation_gaps(conn)
+            gaps = [gap for gap in rows if gap["key"] == key and gap["lang"] in ("hu", "en", "de")]
+            assert [(gap["lang"], gap["status"]) for gap in gaps] == [
+                ("de", "draft"),
+                ("en", "missing"),
+                ("hu", "published"),
+            ]
+            assert all(gap["is_placeholder"] and gap["source_lang"] == "hu" for gap in gaps)
+            assert any(
+                gap["key"] == review_key and gap["lang"] == "de" and gap["status"] == "review"
+                for gap in rows
+            )
+            assert any(
+                gap["key"] == published_key
+                and gap["lang"] == "hu"
+                and gap["status"] == "published"
+                and not gap["has_reviewer"]
+                for gap in rows
+            )
+            assert not any(gap["key"] == published_key and gap["lang"] == "de" for gap in rows)
+            empty = next(gap for gap in rows if gap["key"] == empty_key and gap["lang"] == "hu")
+            assert empty["status"] == "published"
+            assert empty["has_reviewer"] is True
+            assert empty["is_empty"] is True
+            missing = next(gap for gap in rows if gap["key"] == empty_key and gap["lang"] == "en")
+            assert missing["is_empty"] is None
+            assert missing["source_newer"] is None
+            source_missing = next(
+                gap for gap in rows if gap["key"] == review_key and gap["lang"] == "de"
+            )
+            assert source_missing["source_newer"] is None
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_translation_report_includes_older_reviewed_translation():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    key = f"test.translation.{uuid4().hex}"
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            conn.execute(
+                sa.text("""
+                    INSERT INTO content_key (key, domain, source_lang)
+                    VALUES (:key, 'ui', 'hu')
+                """),
+                {"key": key},
+            )
+            reviewer = conn.scalar(
+                sa.text(
+                    "INSERT INTO app_user (auth_provider, role) VALUES ('oidc', 'editor') RETURNING id"
+                )
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO content_text (content_key, lang, text, status, reviewed_by, updated_at)
+                    VALUES (:key, 'hu', 'source', 'published', :reviewer, '2026-01-02T00:00:00Z'),
+                           (:key, 'de', 'older', 'published', :reviewer, '2026-01-01T00:00:00Z'),
+                           (:key, 'en', 'equal', 'published', :reviewer, '2026-01-02T00:00:00Z')
+                """),
+                {"key": key, "reviewer": reviewer},
+            )
+            gaps = [row for row in report.translation_gaps(conn) if row["key"] == key]
+            assert len(gaps) == 1
+            assert gaps[0]["lang"] == "de"
+            assert gaps[0]["source_newer"] is True
+            assert gaps[0]["is_empty"] is False
+            conn.execute(
+                sa.text("UPDATE content_key SET is_placeholder = true WHERE key = :key"),
+                {"key": key},
+            )
+            conn.execute(
+                sa.text(
+                    "UPDATE content_text SET status = 'draft' WHERE content_key = :key AND lang = 'hu'"
+                ),
+                {"key": key},
+            )
+            by_language = {
+                row["lang"]: row for row in report.translation_gaps(conn) if row["key"] == key
+            }
+            assert by_language["hu"]["source_newer"] is None
+            assert by_language["en"]["source_newer"] is False
+            assert by_language["de"]["source_newer"] is True
+            conn.execute(
+                sa.text("""
+                    UPDATE content_text SET updated_at = '2026-01-03T00:00:00Z'
+                    WHERE content_key = :key AND lang = 'de'
+                """),
+                {"key": key},
+            )
+            by_language = {
+                row["lang"]: row for row in report.translation_gaps(conn) if row["key"] == key
+            }
+            assert by_language["de"]["source_newer"] is False
+            conn.execute(
+                sa.text("UPDATE content_key SET is_placeholder = false WHERE key = :key"),
+                {"key": key},
+            )
+            conn.execute(
+                sa.text(
+                    "UPDATE content_text SET status = 'published' WHERE content_key = :key AND lang = 'hu'"
+                ),
+                {"key": key},
+            )
+            assert not any(row["key"] == key for row in report.translation_gaps(conn))
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_reference_report_includes_missing_and_blank_names_for_all_r1_languages():
+    url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    suffix = uuid4().hex
+    type_code, port_code, lock_code = (
+        f"TYPE-{suffix}",
+        f"PORT-{suffix}",
+        f"LOCK-{suffix}",
+    )
+    second_type_code = f"{type_code}-Z"
+    try:
+        with engine.connect() as conn, conn.begin() as transaction:
+            conn.execute(
+                sa.text("INSERT INTO vessel_type (code) VALUES (:code), (:second)"),
+                {"code": type_code, "second": second_type_code},
+            )
+            port_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO port (code, port_type, waterway_id, country_code, is_active)
+                    VALUES (:code, 'public_port', (SELECT id FROM waterway LIMIT 1), 'HU', false)
+                    RETURNING id
+                """),
+                {"code": port_code},
+            )
+            lock_id = conn.scalar(
+                sa.text("INSERT INTO lock (code, port_id) VALUES (:code, :port) RETURNING id"),
+                {"code": lock_code, "port": port_id},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_type_i18n (vessel_type_code, lang, name)
+                    VALUES (:code, 'hu', 'Name'), (:code, 'de', :blank),
+                           (:second, 'hu', 'Name'), (:second, 'de', 'Name')
+                """),
+                {"code": type_code, "second": second_type_code, "blank": "\u00a0 \n"},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO port_i18n (port_id, lang, name)
+                    VALUES (:id, 'hu', ' '), (:id, 'de', 'Name')
+                """),
+                {"id": port_id},
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO lock_i18n (lock_id, lang, name)
+                    VALUES (:id, 'hu', 'Name'), (:id, 'de', :blank)
+                """),
+                {"id": lock_id, "blank": "\u00a0"},
+            )
+            actual = [
+                row
+                for row in reference_report.translation_gaps(conn)
+                if row["code"] in (type_code, second_type_code, port_code, lock_code)
+            ]
+            assert actual == [
+                {"kind": "lock", "code": lock_code, "lang": "de", "issue": "empty"},
+                {"kind": "lock", "code": lock_code, "lang": "en", "issue": "missing"},
+                {"kind": "port", "code": port_code, "lang": "en", "issue": "missing"},
+                {"kind": "port", "code": port_code, "lang": "hu", "issue": "empty"},
+                {"kind": "vessel_type", "code": type_code, "lang": "de", "issue": "empty"},
+                {"kind": "vessel_type", "code": type_code, "lang": "en", "issue": "missing"},
+                {"kind": "vessel_type", "code": second_type_code, "lang": "en", "issue": "missing"},
+            ]
+            transaction.rollback()
+    finally:
+        engine.dispose()
+
+
+def test_reference_report_cli_outputs_json():
+    result = subprocess.run(
+        [sys.executable, str(REFERENCE_SCRIPT)],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    rows = json.loads(result.stdout)
+    assert isinstance(rows, list)
+    assert all(set(row) == {"kind", "code", "lang", "issue"} for row in rows)

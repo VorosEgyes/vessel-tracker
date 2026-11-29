@@ -1,8 +1,11 @@
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { vesselTypeSlug } from "../src/lib/vessel-types";
 
 const exec = promisify(execFile);
 const vessels = [
@@ -18,7 +21,7 @@ const vessels = [
     slug: "duna-two",
     operating_area: "duna",
     name: "Second ship",
-    available_languages: ["hu", "en", "de"],
+    available_languages: ["hu", "en"],
   },
   {
     id: 3,
@@ -27,12 +30,326 @@ const vessels = [
     name: "Balaton ship",
     available_languages: ["hu"],
   },
+  {
+    id: 4,
+    slug: "balaton-registered",
+    operating_area: "balaton",
+    name: "Registered ship",
+    available_languages: ["hu", "en", "de"],
+  },
+  {
+    id: 5,
+    slug: "balaton-closed",
+    operating_area: "balaton",
+    name: "Former registration",
+    available_languages: ["hu", "en", "de"],
+  },
 ];
+const ports = [
+  {
+    id: 31,
+    code: "BUD-1",
+    waterway_id: 1,
+    available_languages: ["hu", "en", "de"],
+  },
+  {
+    id: 32,
+    code: "BAL </script> / 2",
+    waterway_id: 2,
+    available_languages: ["hu"],
+  },
+  { id: 33, code: "unnamed /", waterway_id: 1, available_languages: [] },
+  { id: 34, code: "bud-1", waterway_id: 1, available_languages: ["hu"] },
+];
+const lock = {
+  id: 41,
+  code: "LOCK-1",
+  port_id: 31,
+  name: "Magyar zsilip",
+  name_language: "hu",
+  name_fallback: false,
+  available_languages: ["hu"],
+  chamber_count: 2,
+  chamber_length_m: "120.00",
+  chamber_width_m: "15.00",
+  max_draft_m: null,
+  avg_transit_min: 30,
+  operator_id: null,
+  river_km: null,
+};
+const germanLock = {
+  ...lock,
+  id: 42,
+  code: "LOCK-DE",
+  name: "LOCK-DE",
+  name_language: null,
+  name_fallback: true,
+  available_languages: ["de"],
+};
+const unnamedPortLock = {
+  ...lock,
+  id: 43,
+  port_id: 33,
+  code: "LOCK-UNNAMED-PORT",
+  name: "Kikötő nélküli név zsilip",
+};
+const lakeLock = {
+  ...lock,
+  id: 44,
+  port_id: 32,
+  code: "LOCK-LAKE",
+};
+const unknownPortLock = {
+  ...lock,
+  id: 45,
+  port_id: 999,
+  code: "LOCK-UNKNOWN",
+};
 let failEndpoint = "";
+let emptyLocks = false;
 let invalidConfidence = false;
+let inconsistentSection = false;
+let inconsistentType = false;
+let addPortDuringBuild = false;
+let addedPort = false;
+const latePort = {
+  id: 35,
+  code: "LATE",
+  waterway_id: 1,
+  available_languages: ["hu"],
+};
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? "/", "http://localhost");
   response.setHeader("Content-Type", "application/json");
+  if (url.pathname === "/api/v1/ports") {
+    if (failEndpoint === url.pathname) {
+      response.writeHead(503);
+      response.end(JSON.stringify({ error: "unavailable" }));
+      return;
+    }
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const matching = (addedPort ? [...ports, latePort] : ports).filter(
+      (port) =>
+        port.waterway_id === Number(url.searchParams.get("waterway_id")),
+    );
+    response.end(
+      JSON.stringify({
+        data: matching.slice(page - 1, page).map((port) => ({
+          ...port,
+          name: `Port <${port.code}>`,
+          name_language: port.available_languages[0] ?? null,
+          name_fallback: true,
+          port_type: "public_port",
+          country_code: "HU",
+          is_active: true,
+        })),
+        meta: { page, has_more: page < matching.length },
+      }),
+    );
+    if (
+      addPortDuringBuild &&
+      url.searchParams.get("waterway_id") === "2" &&
+      page >= matching.length
+    )
+      addedPort = true;
+    return;
+  }
+  const portMatch = /^\/api\/v1\/ports\/(\d+)$/.exec(url.pathname);
+  if (portMatch) {
+    const port = ports.find((item) => item.id === Number(portMatch[1]));
+    if (!port || failEndpoint === "port-detail") {
+      response.writeHead(503);
+      response.end(JSON.stringify({ error: "unavailable" }));
+      return;
+    }
+    response.end(
+      JSON.stringify({
+        data: {
+          ...port,
+          name: `Port <${port.code}>`,
+          name_language: url.searchParams.get("lang"),
+          name_fallback: false,
+          port_type: "public_port",
+          country_code: "HU",
+          unlocode: null,
+          river_km: null,
+          is_active: true,
+          berths: [],
+          terminals: [],
+          locks:
+            port.id === 31
+              ? [
+                  {
+                    ...lock,
+                    name_fallback: url.searchParams.get("lang") !== "hu",
+                  },
+                  url.searchParams.get("lang") === "de"
+                    ? {
+                        ...germanLock,
+                        name: "Deutsche Schleuse",
+                        name_language: "de",
+                        name_fallback: false,
+                      }
+                    : germanLock,
+                ]
+              : port.id === 33
+                ? [
+                    {
+                      ...unnamedPortLock,
+                      name_fallback: url.searchParams.get("lang") !== "hu",
+                    },
+                  ]
+                : [],
+        },
+        meta: { total: 1 },
+      }),
+    );
+    return;
+  }
+  if (url.pathname === "/api/v1/locks") {
+    if (failEndpoint === url.pathname) {
+      response.writeHead(503);
+      response.end(JSON.stringify({ error: "unavailable" }));
+      return;
+    }
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const locks = emptyLocks
+      ? []
+      : [
+          lock,
+          germanLock,
+          unnamedPortLock,
+          lakeLock,
+          unknownPortLock,
+          { ...lock, id: 46, code: "UNNAMED <lock>", available_languages: [] },
+        ];
+    response.end(
+      JSON.stringify({
+        data: locks.slice((page - 1) * 2, page * 2),
+        meta: { page, total: locks.length, has_more: page * 2 < locks.length },
+      }),
+    );
+    return;
+  }
+  if (url.pathname === "/api/v1/locks/41") {
+    if (failEndpoint === "lock-detail") {
+      response.writeHead(503);
+      response.end(JSON.stringify({ error: "unavailable" }));
+      return;
+    }
+    response.end(
+      JSON.stringify({ data: { ...lock, statuses: [] }, meta: { total: 1 } }),
+    );
+    return;
+  }
+  if (url.pathname === "/api/v1/locks/42") {
+    response.end(
+      JSON.stringify({
+        data: {
+          ...germanLock,
+          name: "Deutsche Schleuse",
+          name_language: "de",
+          name_fallback: false,
+          statuses: [],
+        },
+        meta: { total: 1 },
+      }),
+    );
+    return;
+  }
+  if (url.pathname === "/api/v1/locks/43") {
+    response.end(
+      JSON.stringify({
+        data: { ...unnamedPortLock, statuses: [] },
+        meta: { total: 1 },
+      }),
+    );
+    return;
+  }
+  if (
+    url.pathname === "/api/v1/locks/44" ||
+    url.pathname === "/api/v1/locks/45"
+  ) {
+    const selected = url.pathname.endsWith("/44") ? lakeLock : unknownPortLock;
+    response.end(
+      JSON.stringify({
+        data: { ...selected, statuses: [] },
+        meta: { total: 1 },
+      }),
+    );
+    return;
+  }
+  if (
+    ["/api/v1/waterways", "/api/v1/river-sections", "/api/v1/basins"].includes(
+      url.pathname,
+    )
+  ) {
+    if (failEndpoint === url.pathname) {
+      response.writeHead(503);
+      response.end(JSON.stringify({ error: "unavailable" }));
+      return;
+    }
+    const data =
+      url.pathname === "/api/v1/waterways"
+        ? [
+            { id: 1, code: "DUNA" },
+            { id: 2, code: "BALATON" },
+          ]
+        : url.pathname === "/api/v1/river-sections"
+          ? [
+              {
+                id: 1,
+                code:
+                  inconsistentSection && url.searchParams.get("lang") === "en"
+                    ? "CHANGED"
+                    : "DUNA-1",
+                waterway_id: 1,
+                country_code: "HU",
+                km_from: "1600.00",
+                km_to: "1700.00",
+                max_draft_m: null,
+                name:
+                  url.searchParams.get("lang") === "de"
+                    ? " "
+                    : `Section <${url.searchParams.get("lang")}>`,
+                name_language: url.searchParams.get("lang"),
+                name_fallback: false,
+              },
+              {
+                id: 2,
+                code: "LAKE-1",
+                waterway_id: 2,
+                country_code: "HU",
+                km_from: "0",
+                km_to: "1",
+                max_draft_m: null,
+                name: "Other",
+                name_language: url.searchParams.get("lang"),
+                name_fallback: false,
+              },
+            ]
+          : [
+              {
+                id: 1,
+                waterway_id: 1,
+                name: "Danube location",
+                name_fallback: false,
+              },
+              {
+                id: 2,
+                waterway_id: 2,
+                name: "Balaton location",
+                name_fallback: false,
+              },
+            ];
+    response.end(
+      JSON.stringify({
+        data,
+        meta: { page: 1, per_page: 200, total: 2, has_more: false },
+      }),
+    );
+    return;
+  }
   if (
     url.pathname === "/api/v1/vessel-types" ||
     url.pathname === "/api/v1/operators"
@@ -45,21 +362,39 @@ const server = createServer((request, response) => {
     const page = Number(url.searchParams.get("page") ?? 1);
     const lang = url.searchParams.get("lang");
     const nameLanguage =
-      page === 1 ? lang : page === 2 ? "en" : page === 3 ? null : "<x&>";
+      page === 1
+        ? lang
+        : page === 2
+          ? "en"
+          : page === 3
+            ? null
+            : page === 4
+              ? "<x&>"
+              : "hu";
     const nameFallback = page > 2 || (page === 2 && lang !== "en");
     const data = url.pathname.endsWith("vessel-types")
       ? [
           {
-            code: `type-${page}`,
+            code: page === 5 ? "" : page === 6 ? " type /+ " : `type-${page}`,
             name: `Type <${page}> ${lang}`,
             name_language: nameLanguage,
-            name_fallback: nameFallback,
+            name_fallback: page > 4 ? lang !== "hu" : nameFallback,
+            is_self_propelled: !(
+              inconsistentType &&
+              page === 1 &&
+              lang === "en"
+            ),
+            operating_area: "duna",
+            un_code_28: null,
+            ais_type_code: null,
+            cargo_category: null,
           },
         ]
       : [
           {
             id: page,
-            name: `Operator <${page}> ${lang}`,
+            name: page === 5 ? " \t" : `Operator <${page}> ${lang}`,
+            legal_name: `Legal <${page}>`,
             name_language: nameLanguage,
             name_fallback: nameFallback,
           },
@@ -67,7 +402,12 @@ const server = createServer((request, response) => {
     response.end(
       JSON.stringify({
         data,
-        meta: { page, per_page: 1, total: 4, has_more: page < 4 },
+        meta: {
+          page,
+          per_page: 1,
+          total: url.pathname.endsWith("vessel-types") ? 6 : 5,
+          has_more: page < (url.pathname.endsWith("vessel-types") ? 6 : 5),
+        },
       }),
     );
     return;
@@ -76,20 +416,54 @@ const server = createServer((request, response) => {
     const area = url.searchParams.get("area");
     const page = Number(url.searchParams.get("page") ?? 1);
     const items = vessels.filter((vessel) => vessel.operating_area === area);
+    if (area === "duna")
+      items.splice(1, 0, {
+        ...items[0]!,
+        id: 999,
+        slug: "without-name",
+        name: "NO <NAME>",
+        available_languages: [],
+      });
+    const perPage = area === "duna" ? 3 : 2;
     response.end(
       JSON.stringify({
-        data: items.slice(page - 1, page).map((vessel) => ({
-          ...vessel,
-          vessel_type_name: "Ship",
-          status: "active",
-          verification_level: "name_only",
-          verification_source: "computed",
-        })),
+        data: items
+          .slice((page - 1) * perPage, page * perPage)
+          .map((vessel) => ({
+            ...vessel,
+            name_language:
+              vessel.id === 999
+                ? "fr"
+                : [url.searchParams.get("lang"), "en", "hu", "de"].find(
+                    (candidate) =>
+                      vessel.available_languages.some(
+                        (language) => language === candidate,
+                      ),
+                  ),
+            name_fallback:
+              vessel.id === 999 ||
+              !vessel.available_languages.includes(
+                url.searchParams.get("lang") as "hu" | "en" | "de",
+              ),
+            vessel_type_name: "Ship",
+            vessel_type_name_language: "en",
+            vessel_type_name_fallback: url.searchParams.get("lang") !== "en",
+            operator_name: "Operator",
+            operator_name_translation: {
+              requested: url.searchParams.get("lang"),
+              used: "en",
+              fallback: url.searchParams.get("lang") !== "en",
+              missing: false,
+            },
+            status: "active",
+            verification_level: "name_only",
+            verification_source: "computed",
+          })),
         meta: {
           total: items.length,
           page,
-          per_page: 1,
-          has_more: page < items.length,
+          per_page: perPage,
+          has_more: page * perPage < items.length,
         },
       }),
     );
@@ -106,17 +480,40 @@ const server = createServer((request, response) => {
     return;
   }
   if (match[2] === "/aliases") {
+    const data =
+      vessel.id === 3
+        ? []
+        : [
+            {
+              id: 1,
+              name: "Old <name>",
+              name_type: "former",
+              valid_to: "2000-01-01",
+            },
+            {
+              id: 2,
+              name: "Official",
+              name_type: "official",
+              valid_from: "1980-01-01",
+              valid_to: "1990-01-01",
+            },
+            {
+              id: 3,
+              name: "Shipyard",
+              name_type: "shipyard",
+              valid_to: "1979-01-01",
+            },
+            {
+              id: 4,
+              name: "Other",
+              name_type: "other",
+              valid_to: "1978-01-01",
+            },
+          ];
     response.end(
       JSON.stringify({
-        data: [
-          {
-            id: 1,
-            name: "Old <name>",
-            name_type: "former",
-            valid_to: "2000-01-01",
-          },
-        ],
-        meta: { total: 1, page: 1, per_page: 1, has_more: false },
+        data,
+        meta: { total: data.length, page: 1, per_page: 50, has_more: false },
       }),
     );
     return;
@@ -134,8 +531,14 @@ const server = createServer((request, response) => {
                 is_primary: true,
                 origin: "official",
                 source_name: "<registry office>",
-                valid_from: null,
-                valid_to: null,
+                source_code: "<registry-code>",
+                valid_from:
+                  vessel.id === 4
+                    ? "2099-01-01"
+                    : vessel.id === 5
+                      ? "1980-01-01"
+                      : null,
+                valid_to: vessel.id === 5 ? "2000-01-01" : null,
               },
               {
                 id: 2,
@@ -146,6 +549,20 @@ const server = createServer((request, response) => {
                 valid_from: "1980-01-01",
                 valid_to: "2000-01-01",
               },
+              ...(vessel.id === 4
+                ? [
+                    {
+                      id: 3,
+                      identifier_type: "national_reg_no",
+                      value: "<old registry>",
+                      is_primary: false,
+                      origin: "official",
+                      source_name: null,
+                      valid_from: "1980-01-01",
+                      valid_to: "2000-01-01",
+                    },
+                  ]
+                : []),
             ]
           : [
               {
@@ -181,22 +598,97 @@ const server = createServer((request, response) => {
       data: {
         ...vessel,
         name: `${vessel.name} ${url.searchParams.get("lang")}`,
-        vessel_type_name: "Ship",
-        home_port_name: "Kikötő",
+        vessel_type_code: vessel.id === 1 ? "type-2" : "missing-type",
+        vessel_type_name: vessel.id === 1 ? "Type <2> en" : "Ship",
+        operator_id: vessel.id === 1 ? 2 : null,
+        operator_name: vessel.id === 1 ? "Test operator" : null,
+        operator_country_code: vessel.id === 1 ? "DE" : null,
+        ...(vessel.id === 2 ? {} : { flag_country_code: "HU" }),
+        flag_country_name: vessel.id === 2 ? "Legacy flag" : "old name",
+        home_port_id: vessel.id === 1 ? 31 : vessel.id === 2 ? 33 : null,
+        home_port_name: vessel.id === 2 ? null : "Kikötő",
+        destination: "Free-text destination",
+        destination_eta: vessel.id === 1 ? "2026-02-01T12:00:00Z" : null,
+        destination_port_id: vessel.id === 1 ? 32 : vessel.id === 2 ? 33 : null,
+        destination_port_name: vessel.id === 2 ? null : "Célkikötő neve",
         status: "active",
         verification_level: "name_only",
         verification_source: "stored_stale",
         is_passenger_certified: false,
         passenger_capacity: 0,
-        length_m: null,
+        length_m: vessel.id === 1 ? "1250.50" : null,
+        beam_m: vessel.id === 3 ? "0" : null,
+        draught_max_m: vessel.id === 5 ? null : "2.50",
+        draught_reference:
+          vessel.id === 1 ? "RNW" : vessel.id === 3 ? "lake_operator" : null,
+        draught_reference_text: vessel.id === 1 ? "Reference <data>" : null,
         power_kw: vessel.id === 3 ? null : 0,
         updated_at: "2026-01-01T12:00:00Z",
         is_self_propelled: vessel.id !== 3,
+        location_text: "Danube, 1642 km, Szob–Budapest",
+        location_parts: [
+          {
+            kind: "waterway",
+            text: "Danube",
+            translation: {
+              requested: url.searchParams.get("lang"),
+              used: "en",
+              fallback: url.searchParams.get("lang") !== "en",
+              missing: false,
+            },
+          },
+          ...(vessel.id === 2
+            ? []
+            : [
+                {
+                  kind: "river_km",
+                  text: vessel.id === 3 ? "0 km" : "1642 km",
+                  translation: null,
+                },
+              ]),
+          {
+            kind: "section",
+            text: "Szob–Budapest",
+            translation: {
+              requested: url.searchParams.get("lang"),
+              used: "hu",
+              fallback: url.searchParams.get("lang") !== "hu",
+              missing: false,
+            },
+          },
+          {
+            kind: "basin",
+            text: null,
+            translation: {
+              requested: url.searchParams.get("lang"),
+              used: null,
+              fallback: false,
+              missing: true,
+            },
+          },
+        ],
         ownership: [
           {
             operator_name: "Operator",
+            operator_name_translation: {
+              requested: url.searchParams.get("lang"),
+              used: "en",
+              fallback: url.searchParams.get("lang") !== "en",
+              missing: false,
+            },
             valid_from: "2000-01-01",
             valid_to: null,
+          },
+          {
+            operator_name: null,
+            operator_name_translation: {
+              requested: url.searchParams.get("lang"),
+              used: null,
+              fallback: false,
+              missing: true,
+            },
+            valid_from: "1990-01-01",
+            valid_to: "1999-12-31",
           },
         ],
         origins:
@@ -225,8 +717,113 @@ const server = createServer((request, response) => {
                   observed_at: "2026-01-02T12:00:00Z",
                   value_snapshot: "87.00",
                   source_name: "<fleet>",
+                  source_code: "<fleet-code>",
                   confidence: 1,
                 },
+                ...(vessel.id === 1
+                  ? [
+                      {
+                        field_name: "operator_id",
+                        origin: "official",
+                        is_current: true,
+                        observed_at: "2026-01-03T12:00:00Z",
+                        value_snapshot: "2",
+                        source_name: "<operator register>",
+                      },
+                      {
+                        field_name: "operator_id",
+                        origin: "editorial",
+                        is_current: true,
+                        observed_at: "2026-01-04T12:00:00Z",
+                        value_snapshot: "3",
+                        source_name: "<operator editor>",
+                      },
+                      {
+                        field_name: "operator_name",
+                        origin: "editorial",
+                        is_current: true,
+                        observed_at: "2026-01-05T12:00:00Z",
+                        value_snapshot: "<name source>",
+                      },
+                      {
+                        field_name: "destination_eta",
+                        origin: "ais",
+                        is_current: true,
+                        observed_at: "2026-01-03T12:00:00Z",
+                        value_snapshot: "2026-02-01T12:00:00Z",
+                        source_name: "<eta ais>",
+                      },
+                      {
+                        field_name: "destination_eta",
+                        origin: "editorial",
+                        is_current: true,
+                        observed_at: "2026-01-04T12:00:00Z",
+                        value_snapshot: "2026-02-02T12:00:00Z",
+                        source_name: "<eta editor>",
+                      },
+                      ...[
+                        "operating_area",
+                        "vessel_type_code",
+                        "status",
+                        "is_passenger_certified",
+                        "home_port_id",
+                        "destination_port_id",
+                        "flag_country_code",
+                        "draught_reference",
+                        "draught_reference_text",
+                      ].map((field_name) => ({
+                        field_name,
+                        origin: "official",
+                        is_current: true,
+                        observed_at: "2026-01-03T12:00:00Z",
+                        value_snapshot: `<${field_name} source>`,
+                      })),
+                    ]
+                  : vessel.id === 2
+                    ? [
+                        {
+                          field_name: "operator_id",
+                          origin: "official",
+                          is_current: true,
+                          observed_at: "2026-01-03T12:00:00Z",
+                          value_snapshot: null,
+                          source_name: "<missing operator source>",
+                        },
+                        {
+                          field_name: "destination_eta",
+                          origin: "official",
+                          is_current: true,
+                          observed_at: "2026-01-03T12:00:00Z",
+                          value_snapshot: null,
+                          source_name: "<missing eta source>",
+                        },
+                        {
+                          field_name: "home_port_id",
+                          origin: "official",
+                          is_current: true,
+                          observed_at: "2026-01-03T12:00:00Z",
+                          value_snapshot: "33",
+                          source_name: "<port without name source>",
+                        },
+                        {
+                          field_name: "draught_reference_text",
+                          origin: "official",
+                          is_current: true,
+                          observed_at: "2026-01-03T12:00:00Z",
+                          value_snapshot: "<hidden reference text source>",
+                        },
+                      ]
+                    : []),
+                ...(vessel.id === 2
+                  ? [
+                      {
+                        field_name: "draught_max_m",
+                        origin: "ais",
+                        is_current: false,
+                        observed_at: "2025-01-01T12:00:00Z",
+                      },
+                    ]
+                  : []),
                 {
                   field_name: "<unmapped>",
                   origin: "official",
@@ -235,6 +832,17 @@ const server = createServer((request, response) => {
                   value_snapshot: null,
                   confidence: null,
                 },
+                ...(vessel.id === 5
+                  ? [
+                      {
+                        field_name: "draught_reference",
+                        origin: "official",
+                        is_current: true,
+                        observed_at: "2026-01-03T12:00:00Z",
+                        value_snapshot: "<hidden reference source>",
+                      },
+                    ]
+                  : []),
               ],
       },
       meta: {
@@ -258,14 +866,22 @@ const server = createServer((request, response) => {
             fallback: url.searchParams.get("lang") !== "hu",
             missing: false,
           },
+          destination_port_name: {
+            requested: url.searchParams.get("lang"),
+            used: "hu",
+            fallback: url.searchParams.get("lang") !== "hu",
+            missing: false,
+          },
         },
       },
     }),
   );
 });
 let apiBase = "";
+let output = "";
 
 beforeAll(async () => {
+  output = await mkdtemp(join(tmpdir(), "vt-web-build-test-"));
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string")
@@ -277,6 +893,15 @@ afterAll(async () => {
   await new Promise<void>((resolve, reject) =>
     server.close((error) => (error ? reject(error) : resolve())),
   );
+  if (output) await rm(output, { recursive: true, force: true });
+});
+
+it("keeps arbitrary type codes in safe, distinct, bounded route segments", () => {
+  const slugs = ["", ".", "..", "a/b", " a/b ", "a".repeat(1000)].map(
+    vesselTypeSlug,
+  );
+  expect(new Set(slugs).size).toBe(slugs.length);
+  for (const slug of slugs) expect(slug).toMatch(/^t-[a-f0-9]{64}$/);
 });
 
 it("builds localized catalogues and every detail page, failing on API errors", async () => {
@@ -286,8 +911,17 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     SITE_URL: "https://vessel.example",
     ASTRO_TELEMETRY_DISABLED: "1",
   };
-  await exec("./node_modules/.bin/astro", ["build"], { env });
+  const buildArgs = ["build", "--outDir", output];
+  addPortDuringBuild = true;
+  await exec("./node_modules/.bin/astro", buildArgs, { env });
+  addPortDuringBuild = false;
+  addedPort = false;
   for (const language of ["hu", "en", "de"]) {
+    const riverKm = {
+      hu: "1\u00a0642 km",
+      en: "1,642 km",
+      de: "1.642 km",
+    }[language];
     const expected = {
       hu: {
         missing: "Nincs adat",
@@ -296,7 +930,29 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         registry: "Nemzeti lajstromszám",
         certificates: "Engedélyek",
         length: "Hossz",
+        beam: "Szélesség",
+        draught: "Merülés",
+        draughtReference: "Merülés referenciája",
+        unknownReference: "Ismeretlen",
+        lakeReference: "Üzemeltetői adat, balatoni referencia",
+        aisDimensionWarning: "Az AIS-forrású méret konvojméretet is jelenthet.",
+        missingOrigin: "Az adat aktuális eredete nincs megadva.",
+        missingSource: "A pontos forrás nincs megadva.",
         other: "További mezők forrásai",
+        operatorSources: "Az üzemeltetőkapcsolat forrásai",
+        operatorLabel: "Üzemeltető",
+        eta: "Várható érkezés",
+        homePort: "Honos kikötő",
+        destinationPort: "Célkikötő",
+        flag: "Lobogó",
+        typeSource: "A hajótípuskód forrásai",
+        areaSource: "A vízterület forrásai",
+        statusSource: "Az állapot forrásai",
+        certificationSource: "A személyhajó-engedély forrásai",
+        homePortSource: "A honos kikötő kapcsolatának forrásai",
+        destinationPortSource: "A célkikötő kapcsolatának forrásai",
+        draughtSource: "A merülési referencia forrásai",
+        draughtTextSource: "A merülési referencia szövegének forrásai",
         confidence: "Forrás megbízhatósága",
         fallbackLanguage: "Más nyelven",
         translationMissing: "Nincs fordítás",
@@ -307,6 +963,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         notSelfPropelled: "Nem önjáró",
         notPassengerCertified: "Nincs személyhajó-engedély",
         print: "Adatlap nyomtatása / mentése PDF-ként",
+        date1980: "1980. jan. 1.",
+        date2000: "2000. jan. 1.",
+        date2022: "2022. jan. 1.",
+        date2099: "2099. jan. 1.",
+        formattedLength: "1\u00a0250,50 m",
+        formattedDraught: "2,50 m",
+        operatorCountry: "Üzemeltető országa",
+        germanCountry: "Németország (DE)",
+        flagCountry: "Magyarország (HU)",
+        languages: "Nyelvek",
       },
       en: {
         missing: "No data",
@@ -315,7 +981,29 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         registry: "National registration number",
         certificates: "Certificates",
         length: "Length",
+        beam: "Beam",
+        draught: "Draught",
+        draughtReference: "Draught reference",
+        unknownReference: "Unknown",
+        lakeReference: "Operator-provided lake reference",
+        aisDimensionWarning: "An AIS-derived dimension may describe a convoy.",
+        missingOrigin: "The current origin of this value is not recorded.",
+        missingSource: "The specific source is not recorded.",
         other: "Sources for other fields",
+        operatorSources: "Sources for the operator relationship",
+        operatorLabel: "Operator",
+        eta: "Estimated arrival",
+        homePort: "Home port",
+        destinationPort: "Destination port",
+        flag: "Flag",
+        typeSource: "Sources for the vessel type code",
+        areaSource: "Sources for the waterway area",
+        statusSource: "Sources for the status",
+        certificationSource: "Sources for passenger certification",
+        homePortSource: "Sources for the home port relationship",
+        destinationPortSource: "Sources for the destination port relationship",
+        draughtSource: "Sources for the draught reference",
+        draughtTextSource: "Sources for the draught reference text",
         confidence: "Source confidence",
         fallbackLanguage: "Other language",
         translationMissing: "Translation unavailable",
@@ -326,6 +1014,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         notSelfPropelled: "Not self-propelled",
         notPassengerCertified: "Not passenger certified",
         print: "Print / save as PDF",
+        date1980: "1 Jan 1980",
+        date2000: "1 Jan 2000",
+        date2022: "1 Jan 2022",
+        date2099: "1 Jan 2099",
+        formattedLength: "1,250.50 m",
+        formattedDraught: "2.50 m",
+        operatorCountry: "Operator country",
+        germanCountry: "Germany (DE)",
+        flagCountry: "Hungary (HU)",
+        languages: "Languages",
       },
       de: {
         missing: "Keine Daten",
@@ -334,7 +1032,30 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         registry: "Nationale Registernummer",
         certificates: "Bescheinigungen",
         length: "Länge",
+        beam: "Breite",
+        draught: "Tiefgang",
+        draughtReference: "Tiefgangsbezug",
+        unknownReference: "Unbekannt",
+        lakeReference: "Betreiberangabe, Seebezug",
+        aisDimensionWarning:
+          "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
+        missingOrigin: "Die aktuelle Herkunft dieses Wertes ist nicht erfasst.",
+        missingSource: "Die genaue Quelle ist nicht erfasst.",
         other: "Quellen weiterer Felder",
+        operatorSources: "Quellen der Betreiberzuordnung",
+        operatorLabel: "Betreiber",
+        eta: "Voraussichtliche Ankunft",
+        homePort: "Heimathafen",
+        destinationPort: "Zielhafen",
+        flag: "Flagge",
+        typeSource: "Quellen des Schiffstypcodes",
+        areaSource: "Quellen des Fahrtgebiets",
+        statusSource: "Quellen des Status",
+        certificationSource: "Quellen der Fahrgastzulassung",
+        homePortSource: "Quellen der Heimathafenzuordnung",
+        destinationPortSource: "Quellen der Zielhafenzuordnung",
+        draughtSource: "Quellen des Tiefgangsbezugs",
+        draughtTextSource: "Quellen des Tiefgangsbezugstextes",
         confidence: "Vertrauen in die Quelle",
         fallbackLanguage: "Andere Sprache",
         translationMissing: "Übersetzung nicht verfügbar",
@@ -345,14 +1066,42 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         notSelfPropelled: "Nicht selbstfahrend",
         notPassengerCertified: "Nicht für Fahrgastbetrieb zertifiziert",
         print: "Datenblatt drucken / als PDF speichern",
+        date1980: "1. Jan. 1980",
+        date2000: "1. Jan. 2000",
+        date2022: "1. Jan. 2022",
+        date2099: "1. Jan. 2099",
+        formattedLength: "1.250,50 m",
+        formattedDraught: "2,50 m",
+        operatorCountry: "Land des Betreibers",
+        germanCountry: "Deutschland (DE)",
+        flagCountry: "Ungarn (HU)",
+        languages: "Sprachen",
       },
     }[language]!;
     for (const area of ["duna", "balaton"]) {
+      const searchPage = await readFile(
+        join(output, `${language}/${area}/kereses/index.html`),
+        "utf8",
+      );
+      expect(searchPage).toContain(
+        `class="languages" aria-label="${expected.languages}"`,
+      );
       const html = await readFile(
-        `dist/${language}/${area}/hajok/index.html`,
+        join(output, `${language}/${area}/hajok/index.html`),
         "utf8",
       );
       expect(html).toContain('<select name="status">');
+      expect(html).toContain('<span lang="en"> Ship </span>');
+      expect(html).toContain('<span lang="en"> Operator </span>');
+      for (const name of ["Ship", "Operator"]) {
+        const cell = html.match(
+          new RegExp(`<td>\\s*<span lang="en"> ${name} </span>(.*?)</td>`),
+        );
+        expect(cell).not.toBeNull();
+        expect(cell![1].trim()).toBe(
+          language === "en" ? "" : `· ${expected.fallbackLanguage}: EN`,
+        );
+      }
       expect(html).toContain(
         `<option value="type-1"> Type &lt;1&gt; ${language} </option>`,
       );
@@ -381,7 +1130,28 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         ? language
         : vessel.available_languages[0];
       expect(html).toContain(`href="/${linkLanguage}/hajos/${vessel.slug}/"`);
+      if (area === "duna") {
+        const unavailable = {
+          hu: "Adatlap nem érhető el: nincs név támogatott nyelven.",
+          en: "Detail unavailable: no name in a supported language.",
+          de: "Detailseite nicht verfügbar: kein Name in einer unterstützten Sprache.",
+        }[language];
+        const fallback = {
+          hu: "Más nyelven",
+          en: "Other language",
+          de: "Andere Sprache",
+        }[language];
+        expect(html).toContain('<span lang="fr"> NO &lt;NAME&gt; </span>');
+        expect(html).toContain(`${fallback}: FR`);
+        expect(html).toContain(unavailable);
+        expect(html).not.toContain("/hajos/without-name/");
+        if (language === "de")
+          expect(html).toContain('href="/en/hajos/duna-two/"');
+      }
       expect(html).toContain(`<html lang="${language}">`);
+      expect(html).toContain(
+        `class="languages" aria-label="${expected.languages}"`,
+      );
       expect(html).toContain(
         `<link rel="canonical" href="https://vessel.example/${language}/${area}/hajok/">`,
       );
@@ -398,10 +1168,13 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       item.available_languages.includes(language),
     )) {
       const html = await readFile(
-        `dist/${language}/hajos/${vessel.slug}/index.html`,
+        join(output, `${language}/hajos/${vessel.slug}/index.html`),
         "utf8",
       );
       expect(html).toContain(`<html lang="${language}">`);
+      expect(html).toContain(
+        `class="languages" aria-label="${expected.languages}"`,
+      );
       expect(html).toContain(
         `<link rel="canonical" href="https://vessel.example/${language}/hajos/${vessel.slug}/">`,
       );
@@ -414,6 +1187,36 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         `<link rel="alternate" hreflang="x-default" href="https://vessel.example/${vessel.available_languages[0]}/hajos/${vessel.slug}/">`,
       );
       expect(html).toContain('<script type="application/ld+json">');
+      const identifiersPanel = html.match(
+        /<section class="detail-panel">\s*<h2>(?:Azonosítók|Identifiers|Kennungen)<\/h2>([\s\S]*?)<\/section>/,
+      )?.[1];
+      expect(identifiersPanel).toBeDefined();
+      if (vessel.id === 4) {
+        const rows = [
+          ...identifiersPanel!.matchAll(/<li>([\s\S]*?)<\/li>/g),
+        ].map((match) => match[1]!);
+        const future = rows.find((row) => row.includes("&lt;registry&gt;"))!;
+        const old = rows.find((row) => row.includes("&lt;old registry&gt;"))!;
+        expect(future).toContain(expected.date2099);
+        expect(future).toContain("&lt;registry office&gt;");
+        expect(future).toContain("&lt;registry-code&gt;");
+        expect(future).not.toContain(expected.date1980);
+        expect(old).toContain(expected.date1980);
+        expect(old).toContain(expected.date2000);
+        expect(old).not.toContain("&lt;registry office&gt;");
+        expect(old).not.toContain("&lt;registry-code&gt;");
+      } else if (vessel.id === 5) {
+        expect(identifiersPanel).toContain("&lt;registry&gt;");
+        expect(identifiersPanel).toContain(expected.date1980);
+        expect(identifiersPanel).toContain(expected.date2000);
+        expect(identifiersPanel).not.toContain(expected.open);
+      } else {
+        expect(identifiersPanel).not.toContain("&lt;registry&gt;");
+        if (vessel.id === 3) {
+          expect(identifiersPanel).toContain(expected.registry);
+          expect(identifiersPanel).toContain(expected.missing);
+        }
+      }
       expect(html).toContain('"@type":"Vehicle"');
       expect(html).toContain(
         `"url":"https://vessel.example/${language}/hajos/${vessel.slug}/"`,
@@ -426,9 +1229,56 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       );
       expect(html).toContain('data-detail-lang="');
       expect(html).toContain('<script type="module"');
-      expect(html).toContain("Old &lt;name&gt;");
+      if (vessel.id === 3) {
+        expect(html).not.toContain("Old &lt;name&gt;");
+        expect(html).toMatch(
+          new RegExp(
+            `<h3>(?:Korábbi nevek|Former names|Frühere Namen)</h3>\\s*<p>${expected.missing}</p>`,
+          ),
+        );
+      } else {
+        const labels = {
+          hu: ["Korábbi név", "Hivatalos név", "Gyári név"],
+          en: ["Former name", "Official name", "Shipyard name"],
+          de: ["Früherer Name", "Offizieller Name", "Werftname"],
+        }[language]!;
+        expect(html).toContain(`Old &lt;name&gt; · ${labels[0]}`);
+        expect(html).toContain(`Official · ${labels[1]}`);
+        expect(html).toContain(`Shipyard · ${labels[2]}`);
+        expect(html).toContain("Other · other");
+        const oldName = html.match(/Old &lt;name&gt;[\s\S]*?<\/li>/)?.[0];
+        expect(oldName).toContain(expected.missing);
+        expect(oldName).toContain(expected.date2000);
+      }
+      const history = html.match(
+        /<h3>(?:Üzemeltetői időszakok|Operator periods|Betreiberzeiträume)<\/h3>([\s\S]*?)<\/section>/,
+      )?.[1];
+      expect(history).toBeDefined();
+      expect(history).toMatch(/<span lang="en">\s*Operator\s*<\/span>/);
+      expect(history).toContain(expected.translationMissing);
+      if (language === "en")
+        expect(history).not.toContain(`${expected.fallbackLanguage}: EN`);
+      else expect(history).toContain(`${expected.fallbackLanguage}: EN`);
+      const location = html.match(
+        /<span lang="en">\s*Danube\s*<\/span>([\s\S]*?)<span lang="hu">\s*Szob–Budapest\s*<\/span>([\s\S]*?)<\/dd>/,
+      );
+      expect(location).not.toBeNull();
+      if (vessel.id === 2) expect(location![1]).not.toContain("km");
+      else expect(location![1]).toContain(vessel.id === 3 ? "0 km" : riverKm);
+      expect(location![2]).toContain(expected.translationMissing);
+      if (language !== "en")
+        expect(location![1]).toContain(`${expected.fallbackLanguage}: EN`);
+      if (language !== "hu")
+        expect(location![2]).toContain(`${expected.fallbackLanguage}: HU`);
       expect(html).toMatch(/<dd>\s*<span>\s*0\s*<\/span>\s*<\/dd>/);
-      expect(html).toContain('<span lang="en">Ship</span>');
+      if (vessel.slug === "duna-one")
+        expect(html).toContain(
+          `href="/en/hajotipusok/${vesselTypeSlug("type-2")}/"`,
+        );
+      else expect(html).not.toContain('href="/en/hajotipusok/');
+      if (vessel.id === 1)
+        expect(html).toContain(`href="/${language}/duna/hajok/?operator=2"`);
+      else expect(html).not.toContain("?operator=");
       expect(html).toContain(expected.translationMissing);
       if (language === "hu" || language === "de")
         expect(html).toContain(`${expected.fallbackLanguage}: EN`);
@@ -436,6 +1286,92 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).toContain(expected.missing);
       expect(html).toContain(expected.stale);
       expect(html).toContain(expected.recordUpdated);
+      expect(html).toContain(expected.operatorCountry);
+      const operatorCell = html.match(
+        new RegExp(
+          `<dt>${expected.operatorLabel}</dt>\\s*<dd>([\\s\\S]*?)</dd>`,
+        ),
+      )?.[1];
+      expect(operatorCell).toBeDefined();
+      if (vessel.id === 1) {
+        expect(operatorCell).toContain(expected.operatorSources);
+        expect(operatorCell).toContain("&lt;operator register&gt;");
+        expect(operatorCell).toContain("&lt;operator editor&gt;");
+        expect(operatorCell).toContain("&lt;name source&gt;");
+        expect(operatorCell!.match(/UTC/g)).toHaveLength(3);
+        expect(operatorCell!.indexOf("&lt;name source&gt;")).toBeLessThan(
+          operatorCell!.indexOf(expected.operatorSources),
+        );
+        const otherSources = html.slice(html.indexOf(expected.other));
+        expect(otherSources).not.toContain("&lt;operator register&gt;");
+        expect(otherSources).toContain("&lt;unmapped&gt;");
+      } else if (vessel.id === 2) {
+        expect(operatorCell).toContain(expected.missing);
+        expect(operatorCell).toContain(expected.operatorSources);
+        expect(operatorCell).toContain("&lt;missing operator source&gt;");
+      } else {
+        expect(operatorCell).not.toContain(expected.operatorSources);
+      }
+      const etaCell = html.match(
+        new RegExp(`<dt>${expected.eta}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+      )?.[1];
+      expect(etaCell).toBeDefined();
+      if (vessel.id === 1) {
+        expect(etaCell).toContain("&lt;eta ais&gt;");
+        expect(etaCell).toContain("&lt;eta editor&gt;");
+        expect(etaCell!.match(/UTC/g)).toHaveLength(3);
+        expect(html.slice(html.indexOf(expected.other))).not.toContain(
+          "&lt;eta ais&gt;",
+        );
+      } else if (vessel.id === 2) {
+        expect(etaCell).toContain(expected.missing);
+        expect(etaCell).toContain("&lt;missing eta source&gt;");
+      } else {
+        expect(etaCell).not.toContain("field-origins");
+      }
+      if (vessel.id === 1) {
+        const intro = html.match(
+          /<section class="intro">([\s\S]*?)<\/section>/,
+        )?.[1];
+        for (const [label, field] of [
+          [expected.areaSource, "operating_area"],
+          [expected.typeSource, "vessel_type_code"],
+          [expected.statusSource, "status"],
+          [expected.certificationSource, "is_passenger_certified"],
+        ]) {
+          expect(intro).toContain(label);
+          expect(intro).toContain(`&lt;${field} source&gt;`);
+        }
+        for (const [label, sourceLabel, field] of [
+          [expected.homePort, expected.homePortSource, "home_port_id"],
+          [
+            expected.destinationPort,
+            expected.destinationPortSource,
+            "destination_port_id",
+          ],
+          [expected.flag, null, "flag_country_code"],
+        ]) {
+          const cell = html.match(
+            new RegExp(`<dt>${label}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+          )?.[1];
+          expect(cell).toContain(`&lt;${field} source&gt;`);
+          if (sourceLabel) expect(cell).toContain(sourceLabel);
+        }
+      } else if (vessel.id === 2) {
+        const homePortCell = html.match(
+          new RegExp(`<dt>${expected.homePort}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+        )?.[1];
+        expect(homePortCell).toContain(expected.missing);
+        expect(homePortCell).toContain(expected.homePortSource);
+        expect(homePortCell).toContain("&lt;port without name source&gt;");
+        expect(html.slice(html.indexOf(expected.other))).toContain(
+          "&lt;hidden reference text source&gt;",
+        );
+      }
+      expect(html).toContain(
+        vessel.id === 2 ? "Legacy flag" : expected.flagCountry,
+      );
+      if (vessel.id === 1) expect(html).toContain(expected.germanCountry);
       expect(html).toContain(
         '<button class="print-button" type="button" data-print>',
       );
@@ -449,7 +1385,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         /<link rel="stylesheet" href="([^"]+)"/,
       )?.[1];
       const printStyles = stylesheetPath
-        ? await readFile(`dist/${stylesheetPath.replace(/^\/+/, "")}`, "utf8")
+        ? await readFile(
+            join(output, stylesheetPath.replace(/^\/+/, "")),
+            "utf8",
+          )
         : html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
       expect(printStyles).toContain("@media print");
       expect(printStyles).toContain(
@@ -468,6 +1407,48 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       if (vessel.available_languages.includes("de"))
         expect(html).toContain(`href="/de/hajos/${vessel.slug}/"`);
       expect(html).toContain(expected.certificates);
+      const draughtCell = html.match(
+        new RegExp(`<dt>${expected.draught}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+      )?.[1];
+      expect(draughtCell).toBeDefined();
+      const beamCell = html.match(
+        new RegExp(`<dt>${expected.beam}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+      )?.[1];
+      expect(beamCell).toBeDefined();
+      if (vessel.id === 3) {
+        expect(beamCell).toContain("0 m");
+        expect(beamCell).toContain(expected.missingOrigin);
+      } else {
+        expect(beamCell).not.toContain(expected.missingOrigin);
+      }
+      if (vessel.id === 5) {
+        expect(draughtCell).not.toContain(expected.draughtReference);
+        expect(draughtCell).not.toContain(expected.missingOrigin);
+        expect(html.slice(html.indexOf(expected.other))).toContain(
+          "&lt;hidden reference source&gt;",
+        );
+      } else {
+        expect(draughtCell).toContain(expected.formattedDraught);
+        expect(draughtCell).toContain(expected.draughtReference);
+        expect(draughtCell).toContain(expected.missingOrigin);
+        if (vessel.id === 1) {
+          expect(draughtCell).toContain(expected.draughtSource);
+          expect(draughtCell).toContain(expected.draughtTextSource);
+          expect(draughtCell).toContain("&lt;draught_reference source&gt;");
+          expect(draughtCell).toContain(
+            "&lt;draught_reference_text source&gt;",
+          );
+        }
+        expect(draughtCell).toContain(
+          vessel.id === 1
+            ? "RNW"
+            : vessel.id === 3
+              ? expected.lakeReference
+              : expected.unknownReference,
+        );
+        if (vessel.id === 1)
+          expect(draughtCell).toContain("Reference &lt;data&gt;");
+      }
       if (vessel.id !== 3) {
         expect(html).toContain("UTC");
         expect(html).toContain("&lt;source&gt;");
@@ -475,10 +1456,25 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           new RegExp(`<dt>${expected.length}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
         )?.[1];
         expect(lengthCell).toBeDefined();
+        if (vessel.id === 1)
+          expect(lengthCell).toContain(expected.formattedLength);
         expect(lengthCell).toContain("85.50");
         expect(lengthCell).toContain("87.00");
         expect(lengthCell).toContain("&lt;fleet&gt;");
+        expect(lengthCell).toContain("&lt;fleet-code&gt;");
+        expect(lengthCell).toContain(expected.missingSource);
+        expect(lengthCell).not.toContain(expected.missingOrigin);
+        const originItems = [
+          ...lengthCell!.matchAll(/<li>([\s\S]*?)<\/li>/g),
+        ].map((match) => match[1]!);
+        expect(originItems.find((item) => item.includes("85.50"))).toContain(
+          expected.missingSource,
+        );
+        expect(
+          originItems.find((item) => item.includes("&lt;fleet&gt;")),
+        ).not.toContain(expected.missingSource);
         expect(lengthCell).toContain(expected.confidence);
+        expect(lengthCell).toContain(expected.aisDimensionWarning);
         expect(lengthCell).toMatch(/<meter [^>]*value="0"/);
         expect(lengthCell).toMatch(/<meter [^>]*value="1"/);
         expect(lengthCell).not.toContain("&lt;unmapped&gt;");
@@ -488,12 +1484,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(otherSection).toContain(expected.missing);
         expect(otherSection).not.toContain("<meter");
         expect(html).toContain(expected.registry);
-        expect(html).toContain(expected.open);
+        if (vessel.id !== 5) expect(html).toContain(expected.open);
         expect(html).toContain("&lt;registry&gt;");
         expect(html).toContain("&lt;registry office&gt;");
         expect(html).toContain("&lt;permit&gt;");
-        expect(html).toContain("2000-01-01");
-        expect(html).toContain("2022-01-01");
+        expect(html).toContain(expected.date2000);
+        expect(html).toContain(expected.date2022);
         expect(html).toContain("other-origin");
         expect(html).toContain("unknown-dates");
       } else {
@@ -503,46 +1499,283 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           expected.missing,
         );
       }
+      if (vessel.id === 3)
+        expect(html).not.toContain(expected.aisDimensionWarning);
     }
   }
   const balatonEnglishCatalogue = await readFile(
-    "dist/en/balaton/hajok/index.html",
+    join(output, "en/balaton/hajok/index.html"),
     "utf8",
   );
+  const vesselWithPort = await readFile(
+    join(output, "de/hajos/duna-one/index.html"),
+    "utf8",
+  );
+  expect(vesselWithPort).toMatch(
+    /href="\/hu\/kikotok\/p-31\/" hreflang="hu">\s*<span lang="hu">Kikötő<\/span>\s*<\/a>/,
+  );
+  expect(vesselWithPort).toContain("Free-text destination");
+  expect(vesselWithPort).toMatch(
+    /href="\/hu\/kikotok\/p-32\/" hreflang="hu">\s*<span lang="hu">Célkikötő neve<\/span>\s*<\/a>/,
+  );
+  const vesselWithoutPortPage = await readFile(
+    join(output, "hu/hajos/duna-two/index.html"),
+    "utf8",
+  );
+  expect(vesselWithoutPortPage).not.toContain('href="/hu/kikotok/p-33/"');
+  expect(vesselWithoutPortPage).toContain('href="/hu/zsilipek/z-43/"');
+  expect(vesselWithPort).toContain('href="/hu/zsilipek/z-41/"');
+  expect(vesselWithPort).toContain("Magyar zsilip");
+  expect(vesselWithPort).toContain('href="/de/zsilipek/z-42/"');
   expect(balatonEnglishCatalogue).toContain('href="/hu/hajos/balaton-one/"');
   await expect(
-    readFile("dist/en/hajos/balaton-one/index.html", "utf8"),
+    readFile(join(output, "en/hajos/balaton-one/index.html"), "utf8"),
   ).rejects.toThrow();
-  const sitemapIndex = await readFile("dist/sitemap.xml", "utf8");
+  const sitemapIndex = await readFile(join(output, "sitemap.xml"), "utf8");
   expect(sitemapIndex).toContain("https://vessel.example/sitemap-1.xml");
-  const sitemap = await readFile("dist/sitemap-1.xml", "utf8");
+  const sitemap = await readFile(join(output, "sitemap-1.xml"), "utf8");
+  expect(sitemap).not.toContain("/hajos/without-name/");
   expect(sitemap).toContain("https://vessel.example/hu/hajos/balaton-one/");
   expect(sitemap).not.toContain("https://vessel.example/en/hajos/balaton-one/");
   expect(sitemap).toContain('hreflang="hu"');
   expect(sitemap).toContain('hreflang="x-default"');
-  const robots = await readFile("dist/robots.txt", "utf8");
+  const portDetail = await readFile(
+    join(output, "de/kikotok/p-31/index.html"),
+    "utf8",
+  );
+  expect(portDetail).toContain("Port &lt;BUD-1&gt;");
+  expect(portDetail).toContain('action="/de/duna/kereses/"');
+  expect(portDetail).toContain("https://vessel.example/de/kikotok/p-31/");
+  expect(portDetail).toMatch(
+    /href="\/hu\/zsilipek\/z-41\/" lang="hu">\s*Magyar zsilip\s*<\/a>\s* · Andere Sprache: HU/,
+  );
+  const lockDetail = await readFile(
+    join(output, "hu/zsilipek/z-41/index.html"),
+    "utf8",
+  );
+  expect(lockDetail).toContain("Magyar zsilip");
+  expect(lockDetail).toContain('href="/hu/zsilipek/"');
+  for (const lang of ["hu", "en", "de"]) {
+    for (const area of ["duna", "balaton"]) {
+      const catalog = await readFile(
+        join(output, `${lang}/${area}/hajok/index.html`),
+        "utf8",
+      );
+      expect(catalog).toContain(`href="/${lang}/zsilipek/"`);
+    }
+    const list = await readFile(
+      join(output, `${lang}/zsilipek/index.html`),
+      "utf8",
+    );
+    expect(list).toContain('name="robots" content="noindex"');
+    expect(list).toContain('href="/hu/zsilipek/z-41/" lang="hu"');
+    expect(list).toContain('href="/de/zsilipek/z-42/" lang="de"');
+    expect(list).toContain("Deutsche Schleuse");
+    expect(list).toContain("UNNAMED &lt;lock&gt;");
+    expect(list).not.toContain("/zsilipek/z-46/");
+    expect(list.match(/href="\/hu\/zsilipek\/z-41\/"/g)).toHaveLength(1);
+    expect(sitemap).not.toContain(
+      `https://vessel.example/${lang}/zsilipek/</loc>`,
+    );
+  }
+  expect(lockDetail).toContain('href="/hu/kikotok/p-31/"');
+  expect(lockDetail).toContain('action="/hu/duna/kereses/"');
+  const lakeLockPage = await readFile(
+    join(output, "hu/zsilipek/z-44/index.html"),
+    "utf8",
+  );
+  expect(lakeLockPage).toContain('action="/hu/balaton/kereses/"');
+  const unknownLockPage = await readFile(
+    join(output, "hu/zsilipek/z-45/index.html"),
+    "utf8",
+  );
+  expect(unknownLockPage).not.toContain('role="search"');
+  expect(lockDetail).toContain("https://vessel.example/hu/zsilipek/z-41/");
+  expect(lockDetail).not.toContain('hreflang="en"');
+  expect(sitemap).toContain("https://vessel.example/hu/zsilipek/z-41/");
+  expect(sitemap).not.toContain("https://vessel.example/en/zsilipek/z-41/");
+  expect(sitemap).toContain("https://vessel.example/de/zsilipek/z-42/");
+  const section = await readFile(
+    join(output, "hu/szakaszok/s-1/index.html"),
+    "utf8",
+  );
+  expect(section).toContain("Section &lt;hu&gt;");
+  expect(section).toContain('href="/hu/duna/hajok/?section=1"');
+  expect(section).toContain('hreflang="en"');
+  expect(section).not.toContain('hreflang="de"');
+  expect(sitemap).toContain("https://vessel.example/hu/szakaszok/s-1/");
+  expect(sitemap).toContain("https://vessel.example/en/szakaszok/s-1/");
+  expect(sitemap).not.toContain("/de/szakaszok/s-1/");
+  expect(sitemap).not.toContain("/szakaszok/s-2/");
+  await expect(
+    readFile(join(output, "de/szakaszok/s-1/index.html"), "utf8"),
+  ).rejects.toThrow();
+  const sectionList = await readFile(
+    join(output, "de/szakaszok/index.html"),
+    "utf8",
+  );
+  expect(sectionList).toContain('href="/hu/szakaszok/s-1/" lang="hu"');
+  for (const language of ["hu", "en", "de"]) {
+    const list = await readFile(
+      join(output, `${language}/szakaszok/index.html`),
+      "utf8",
+    );
+    expect(list).toContain(`action="/${language}/duna/kereses/"`);
+    if (language !== "de") {
+      const detail = await readFile(
+        join(output, `${language}/szakaszok/s-1/index.html`),
+        "utf8",
+      );
+      expect(detail).toContain(`action="/${language}/duna/kereses/"`);
+    }
+  }
+  const firstType = vesselTypeSlug("type-1");
+  const englishType = vesselTypeSlug("type-2");
+  const specialType = vesselTypeSlug(" type /+ ");
+  const emptyType = vesselTypeSlug("");
+  const typeDetail = await readFile(
+    join(output, `hu/hajotipusok/${specialType}/index.html`),
+    "utf8",
+  );
+  expect(typeDetail).toContain("Type &lt;6&gt; hu");
+  expect(typeDetail).toContain(`href="/hu/duna/hajok/?type=+type+%2F%2B+"`);
+  expect(typeDetail).not.toContain('hreflang="en"');
+  const emptyTypeDetail = await readFile(
+    join(output, `hu/hajotipusok/${emptyType}/index.html`),
+    "utf8",
+  );
+  expect(emptyTypeDetail).toContain(
+    "Üres típuskódra a katalógusban nem lehet szűrni.",
+  );
+  expect(emptyTypeDetail).not.toContain("?type=");
+  expect(sitemap).toContain(`/hu/hajotipusok/${firstType}/`);
+  expect(sitemap).toContain(`/en/hajotipusok/${englishType}/`);
+  expect(sitemap).not.toContain(`/hu/hajotipusok/${englishType}/`);
+  await expect(
+    readFile(join(output, `en/hajotipusok/${specialType}/index.html`), "utf8"),
+  ).rejects.toThrow();
+  const typeList = await readFile(
+    join(output, "de/hajotipusok/index.html"),
+    "utf8",
+  );
+  expect(typeList).toContain(
+    `href="/en/hajotipusok/${englishType}/" lang="en"`,
+  );
+  const operatorList = await readFile(
+    join(output, "de/uzemeltetok/index.html"),
+    "utf8",
+  );
+  expect(operatorList).toContain("Legal &lt;5&gt;");
+  expect(operatorList).toContain("Übersetzung nicht verfügbar");
+  expect(operatorList).toContain('href="/de/duna/hajok/?operator=5"');
+  expect(operatorList).toContain('href="/de/balaton/hajok/?operator=5"');
+  expect(operatorList).toContain('name="robots" content="noindex"');
+  const hungarianPort = await readFile(
+    join(output, "hu/kikotok/p-31/index.html"),
+    "utf8",
+  );
+  expect(hungarianPort).toContain('href="/de/zsilipek/z-42/"');
+  expect(hungarianPort).toContain("Deutsche Schleuse");
+  await expect(
+    readFile(join(output, "en/zsilipek/z-41/index.html"), "utf8"),
+  ).rejects.toThrow();
+  const balatonPort = await readFile(
+    join(output, "hu/kikotok/p-32/index.html"),
+    "utf8",
+  );
+  expect(balatonPort).toContain('hreflang="hu"');
+  expect(balatonPort).toContain('action="/hu/balaton/kereses/"');
+  expect(balatonPort).not.toContain('hreflang="en"');
+  await expect(
+    readFile(join(output, "en/kikotok/p-32/index.html"), "utf8"),
+  ).rejects.toThrow();
+  await expect(
+    readFile(join(output, "hu/kikotok/p-33/index.html"), "utf8"),
+  ).rejects.toThrow();
+  expect(sitemap).toContain("https://vessel.example/hu/kikotok/p-32/");
+  expect(sitemap).not.toContain("https://vessel.example/en/kikotok/p-32/");
+  expect(sitemap).not.toContain("/kikotok/p-35/");
+  await expect(
+    readFile(join(output, "hu/kikotok/p-35/index.html"), "utf8"),
+  ).rejects.toThrow();
+  const portList = await readFile(
+    join(output, "hu/kikotok/index.html"),
+    "utf8",
+  );
+  expect(portList).not.toContain('"code":"LATE"');
+  expect(portList).toContain('"code":"BAL \\u003c/script> / 2"');
+  expect(
+    await readFile(join(output, "hu/kikotok/p-34/index.html"), "utf8"),
+  ).toContain("bud-1");
+  const robots = await readFile(join(output, "robots.txt"), "utf8");
   expect(robots).toContain("Sitemap: https://vessel.example/sitemap.xml");
   invalidConfidence = true;
   await expect(
-    exec("./node_modules/.bin/astro", ["build"], { env }),
+    exec("./node_modules/.bin/astro", buildArgs, { env }),
   ).rejects.toThrow("Invalid source confidence");
   invalidConfidence = false;
+  inconsistentSection = true;
+  await expect(
+    exec("./node_modules/.bin/astro", buildArgs, { env }),
+  ).rejects.toThrow("Inconsistent river section data");
+  inconsistentSection = false;
+  inconsistentType = true;
+  await expect(
+    exec("./node_modules/.bin/astro", buildArgs, { env }),
+  ).rejects.toThrow("Inconsistent vessel type data");
+  inconsistentType = false;
   for (const endpoint of [
     "detail",
     "/identifiers",
     "/certificates",
     "/api/v1/vessel-types",
     "/api/v1/operators",
+    "/api/v1/waterways",
+    "/api/v1/river-sections",
+    "/api/v1/basins",
+    "/api/v1/ports",
+    "port-detail",
+    "/api/v1/locks",
+    "lock-detail",
   ]) {
     failEndpoint = endpoint;
     await expect(
-      exec("./node_modules/.bin/astro", ["build"], { env }),
+      exec("./node_modules/.bin/astro", buildArgs, { env }),
     ).rejects.toThrow();
   }
   failEndpoint = "";
   await expect(
-    exec("./node_modules/.bin/astro", ["build"], {
+    exec("./node_modules/.bin/astro", buildArgs, {
       env: { ...env, API_BASE_URL: "http://127.0.0.1:1" },
     }),
   ).rejects.toThrow();
-}, 60_000);
+}, 120_000);
+
+it("renders all three empty lock lists without broken detail links", async () => {
+  emptyLocks = true;
+  try {
+    await exec("./node_modules/.bin/astro", ["build", "--outDir", output], {
+      env: {
+        ...process.env,
+        API_BASE_URL: apiBase,
+        SITE_URL: "https://vessel.example",
+        ASTRO_TELEMETRY_DISABLED: "1",
+      },
+    });
+    for (const [lang, message] of [
+      ["hu", "Nincs nyilvántartott zsilip."],
+      ["en", "No locks are registered."],
+      ["de", "Keine Schleusen sind verzeichnet."],
+    ]) {
+      const html = await readFile(
+        join(output, `${lang}/zsilipek/index.html`),
+        "utf8",
+      );
+      expect(html).toContain(message);
+      expect(html).not.toContain('id="lock-list"');
+      expect(html).not.toMatch(/href="[^"]*\/zsilipek\/z-/);
+    }
+  } finally {
+    emptyLocks = false;
+  }
+}, 30_000);

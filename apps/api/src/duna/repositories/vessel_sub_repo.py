@@ -18,8 +18,9 @@ adja → **a szűrő `valid_to IS NOT NULL`** → **a `name_type='official'`
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import ScalarSelect
 
 from duna.db.models import (
     DataSource,
@@ -30,7 +31,9 @@ from duna.db.models import (
     VesselIdentifier,
     VesselOwnership,
 )
+from duna.domain.text import NAME_WHITESPACE
 from duna.repositories.expressions import language_order
+from duna.schemas.common import TranslationFallback
 from duna.schemas.vessel import (
     FieldOrigin,
     OwnershipPeriod,
@@ -76,20 +79,25 @@ async def list_ownership(session: AsyncSession, vessel_id: int, lang: str) -> li
     """A tulajdonosváltások (a F-DET-05) → **a `vessel_ownership` +
     az `operator_i18n`** → **a legújabb elöl.**
     """
-    operator_name = (
-        select(OperatorI18n.display_name)
-        .where(
-            OperatorI18n.operator_id == VesselOwnership.operator_id,
-            OperatorI18n.display_name.is_not(None),
+
+    def selected_operator_text(*, language: bool = False) -> ScalarSelect[str | None]:
+        return (
+            select(OperatorI18n.lang if language else OperatorI18n.display_name)
+            .where(
+                OperatorI18n.operator_id == VesselOwnership.operator_id,
+                OperatorI18n.display_name.is_not(None),
+                func.trim(OperatorI18n.display_name, NAME_WHITESPACE) != "",
+            )
+            .order_by(language_order(lang, OperatorI18n.lang), OperatorI18n.lang)
+            .limit(1)
+            .correlate(VesselOwnership)
+            .scalar_subquery()
         )
-        .order_by(language_order(lang, OperatorI18n.lang), OperatorI18n.lang)
-        .limit(1)
-        .correlate(VesselOwnership)
-        .scalar_subquery()
-    )
+
     stmt = (
         select(
-            operator_name.label("operator_name"),
+            selected_operator_text().label("operator_name"),
+            selected_operator_text(language=True).label("operator_language"),
             VesselOwnership.valid_from,
             VesselOwnership.valid_to,
         )
@@ -100,6 +108,12 @@ async def list_ownership(session: AsyncSession, vessel_id: int, lang: str) -> li
     return [
         OwnershipPeriod(
             operator_name=row.operator_name,
+            operator_name_translation=TranslationFallback(
+                requested=lang,
+                used=row.operator_language,
+                fallback=row.operator_language is not None and row.operator_language != lang,
+                missing=row.operator_language is None,
+            ),
             valid_from=row.valid_from,
             valid_to=row.valid_to,
         )
@@ -156,6 +170,7 @@ async def list_identifiers(session: AsyncSession, vessel_id: int) -> list[Vessel
             VesselIdentifier.valid_from,
             VesselIdentifier.valid_to,
             DataSource.name.label("source_name"),
+            DataSource.code.label("source_code"),
         )
         .outerjoin(DataSource, DataSource.id == VesselIdentifier.source_id)
         .where(VesselIdentifier.vessel_id == vessel_id)
@@ -176,6 +191,7 @@ async def list_identifiers(session: AsyncSession, vessel_id: int) -> list[Vessel
             valid_from=row.valid_from,
             valid_to=row.valid_to,
             source_name=row.source_name,
+            source_code=row.source_code,
         )
         for row in rows
     ]
@@ -194,6 +210,7 @@ async def list_data_origins(session: AsyncSession, vessel_id: int) -> list[Field
             VesselDataOrigin.confidence,
             VesselDataOrigin.is_current,
             DataSource.name.label("source_name"),
+            DataSource.code.label("source_code"),
         )
         .outerjoin(DataSource, DataSource.id == VesselDataOrigin.source_id)
         .where((VesselDataOrigin.vessel_id == vessel_id) & (VesselDataOrigin.is_current.is_(True)))
@@ -208,6 +225,7 @@ async def list_data_origins(session: AsyncSession, vessel_id: int) -> list[Field
             observed_at=row.observed_at,
             confidence=float(row.confidence) if row.confidence is not None else None,
             source_name=row.source_name,
+            source_code=row.source_code,
             is_current=row.is_current,
         )
         for row in rows

@@ -22,6 +22,205 @@
         "title": "AreaHint",
         "type": "object"
       },
+      "ArticleDetail": {
+        "properties": {
+          "available_languages": {
+            "items": {
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            "title": "Available Languages",
+            "type": "array"
+          },
+          "body_md": {
+            "title": "Body Md",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "category_name": {
+            "title": "Category Name",
+            "type": "string"
+          },
+          "category_name_translation": {
+            "$ref": "#/components/schemas/TranslationFallback"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "meta_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Description"
+          },
+          "meta_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta Title"
+          },
+          "name_fallback": {
+            "title": "Name Fallback",
+            "type": "boolean"
+          },
+          "name_language": {
+            "title": "Name Language",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "category",
+          "category_name",
+          "category_name_translation",
+          "published_at",
+          "title",
+          "summary",
+          "name_language",
+          "name_fallback",
+          "available_languages",
+          "body_md",
+          "meta_title",
+          "meta_description"
+        ],
+        "title": "ArticleDetail",
+        "type": "object"
+      },
+      "ArticleSummary": {
+        "properties": {
+          "available_languages": {
+            "items": {
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            "title": "Available Languages",
+            "type": "array"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "category_name": {
+            "title": "Category Name",
+            "type": "string"
+          },
+          "category_name_translation": {
+            "$ref": "#/components/schemas/TranslationFallback"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name_fallback": {
+            "title": "Name Fallback",
+            "type": "boolean"
+          },
+          "name_language": {
+            "title": "Name Language",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "category",
+          "category_name",
+          "category_name_translation",
+          "published_at",
+          "title",
+          "summary",
+          "name_language",
+          "name_fallback",
+          "available_languages"
+        ],
+        "title": "ArticleSummary",
+        "type": "object"
+      },
       "Basin": {
         "properties": {
           "code": {
@@ -214,6 +413,38 @@
         "title": "CargoType",
         "type": "object"
       },
+      "Data_ArticleDetail_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ArticleDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ObjectMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Data[ArticleDetail]",
+        "type": "object"
+      },
+      "Data_EditorFeedback_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/EditorFeedback"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ObjectMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Data[EditorFeedback]",
+        "type": "object"
+      },
       "Data_LockDetail_": {
         "properties": {
           "data": {
@@ -289,9 +520,110 @@
         "title": "Data[dict[str, Union[str, NoneType]]]",
         "type": "object"
       },
+      "EditorCsrfToken": {
+        "properties": {
+          "csrf_token": {
+            "title": "Csrf Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "csrf_token"
+        ],
+        "title": "EditorCsrfToken",
+        "type": "object"
+      },
+      "EditorFeedback": {
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "handled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handled At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "id_text": {
+            "readOnly": true,
+            "title": "Id Text",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "new",
+              "accepted",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "vessel_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Id"
+          },
+          "vessel_id_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "title": "Vessel Id Text"
+          }
+        },
+        "required": [
+          "id",
+          "vessel_id",
+          "subject",
+          "category",
+          "body",
+          "status",
+          "created_at",
+          "handled_at",
+          "id_text",
+          "vessel_id_text"
+        ],
+        "title": "EditorFeedback",
+        "type": "object"
+      },
       "FeedbackCreate": {
         "additionalProperties": false,
-        "description": "A public vessel correction submission.",
+        "description": "A public data correction, optionally not yet linked to a vessel.",
         "properties": {
           "body": {
             "maxLength": 2000,
@@ -312,9 +644,17 @@
             "type": "string"
           },
           "vessel_id": {
-            "exclusiveMinimum": 0.0,
-            "title": "Vessel Id",
-            "type": "integer"
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A hajó azonosítója, vagy null, ha nem ismert",
+            "title": "Vessel Id"
           }
         },
         "required": [
@@ -332,15 +672,33 @@
           },
           "status": {
             "const": "new",
-            "default": "new",
             "title": "Status",
             "type": "string"
           }
         },
         "required": [
-          "id"
+          "id",
+          "status"
         ],
         "title": "FeedbackCreated",
+        "type": "object"
+      },
+      "FeedbackReviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "accepted",
+              "rejected"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "FeedbackReviewRequest",
         "type": "object"
       },
       "FieldOrigin": {
@@ -381,6 +739,18 @@
             ],
             "title": "Origin",
             "type": "string"
+          },
+          "source_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a kapcsolt forrás nyilvános kódja",
+            "title": "Source Code"
           },
           "source_name": {
             "anyOf": [
@@ -427,8 +797,63 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "LocationPart": {
+        "description": "Az utolsó ismert hely egy önálló, esetleg fordított része.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "waterway",
+              "river_km",
+              "section",
+              "basin"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranslationFallback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "translation"
+        ],
+        "title": "LocationPart",
+        "type": "object"
+      },
       "Lock": {
         "properties": {
+          "available_languages": {
+            "items": {
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            "title": "Available Languages",
+            "type": "array"
+          },
           "avg_transit_min": {
             "anyOf": [
               {
@@ -551,13 +976,26 @@
           "max_draft_m",
           "operator_id",
           "avg_transit_min",
-          "river_km"
+          "river_km",
+          "available_languages"
         ],
         "title": "Lock",
         "type": "object"
       },
       "LockDetail": {
         "properties": {
+          "available_languages": {
+            "items": {
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            "title": "Available Languages",
+            "type": "array"
+          },
           "avg_transit_min": {
             "anyOf": [
               {
@@ -688,6 +1126,7 @@
           "operator_id",
           "avg_transit_min",
           "river_km",
+          "available_languages",
           "statuses"
         ],
         "title": "LockDetail",
@@ -864,6 +1303,10 @@
             "description": "az üzemeltető neve (fordul)",
             "title": "Operator Name"
           },
+          "operator_name_translation": {
+            "$ref": "#/components/schemas/TranslationFallback",
+            "description": "az időszak üzemeltetőnevének kiválasztott nyelve és fordítási állapota"
+          },
           "valid_from": {
             "format": "date",
             "title": "Valid From",
@@ -885,6 +1328,7 @@
         },
         "required": [
           "operator_name",
+          "operator_name_translation",
           "valid_from"
         ],
         "title": "OwnershipPeriod",
@@ -938,6 +1382,26 @@
         "title": "PageMeta",
         "type": "object"
       },
+      "Page_ArticleSummary_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleSummary"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[ArticleSummary]",
+        "type": "object"
+      },
       "Page_Basin_": {
         "properties": {
           "data": {
@@ -976,6 +1440,26 @@
           "meta"
         ],
         "title": "Page[CargoType]",
+        "type": "object"
+      },
+      "Page_EditorFeedback_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/EditorFeedback"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[EditorFeedback]",
         "type": "object"
       },
       "Page_FieldOrigin_": {
@@ -1118,6 +1602,26 @@
         "title": "Page[Route]",
         "type": "object"
       },
+      "Page_TranslationGap_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/TranslationGap"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[TranslationGap]",
+        "type": "object"
+      },
       "Page_VesselAlias_": {
         "properties": {
           "data": {
@@ -1240,6 +1744,18 @@
       },
       "Port": {
         "properties": {
+          "available_languages": {
+            "items": {
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            "title": "Available Languages",
+            "type": "array"
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -1317,13 +1833,26 @@
           "waterway_id",
           "country_code",
           "river_km",
-          "is_active"
+          "is_active",
+          "available_languages"
         ],
         "title": "Port",
         "type": "object"
       },
       "PortDetail": {
         "properties": {
+          "available_languages": {
+            "items": {
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "type": "string"
+            },
+            "title": "Available Languages",
+            "type": "array"
+          },
           "berths": {
             "items": {
               "$ref": "#/components/schemas/Berth"
@@ -1423,11 +1952,191 @@
           "country_code",
           "river_km",
           "is_active",
+          "available_languages",
           "berths",
           "terminals",
           "locks"
         ],
         "title": "PortDetail",
+        "type": "object"
+      },
+      "PortOperator": {
+        "description": "A missing operator ID represents potentially multiple unknown operators.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "name_fallback": {
+            "title": "Name Fallback",
+            "type": "boolean"
+          },
+          "name_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Language"
+          },
+          "operator_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Id"
+          },
+          "relations": {
+            "items": {
+              "enum": [
+                "home",
+                "destination"
+              ],
+              "type": "string"
+            },
+            "title": "Relations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "operator_id",
+          "name",
+          "name_language",
+          "name_fallback",
+          "relations"
+        ],
+        "title": "PortOperator",
+        "type": "object"
+      },
+      "PortOperatorPage": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/PortOperator"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          },
+          "port_code": {
+            "title": "Port Code",
+            "type": "string"
+          },
+          "waterway_id": {
+            "title": "Waterway Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "port_code",
+          "waterway_id"
+        ],
+        "title": "PortOperatorPage",
+        "type": "object"
+      },
+      "PortVessel": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_fallback": {
+            "title": "Name Fallback",
+            "type": "boolean"
+          },
+          "name_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Language"
+          },
+          "operating_area": {
+            "title": "Operating Area",
+            "type": "string"
+          },
+          "relations": {
+            "items": {
+              "enum": [
+                "home",
+                "destination"
+              ],
+              "type": "string"
+            },
+            "title": "Relations",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "name_language",
+          "name_fallback",
+          "id",
+          "slug",
+          "operating_area",
+          "relations"
+        ],
+        "title": "PortVessel",
+        "type": "object"
+      },
+      "PortVesselPage": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/PortVessel"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          },
+          "port_code": {
+            "title": "Port Code",
+            "type": "string"
+          },
+          "waterway_id": {
+            "title": "Waterway Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "port_code",
+          "waterway_id"
+        ],
+        "title": "PortVesselPage",
         "type": "object"
       },
       "RiverSection": {
@@ -1754,6 +2463,79 @@
         "title": "TranslationFallback",
         "type": "object"
       },
+      "TranslationGap": {
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "has_reviewer": {
+            "title": "Has Reviewer",
+            "type": "boolean"
+          },
+          "is_empty": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Empty"
+          },
+          "is_placeholder": {
+            "title": "Is Placeholder",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "lang": {
+            "title": "Lang",
+            "type": "string"
+          },
+          "source_lang": {
+            "title": "Source Lang",
+            "type": "string"
+          },
+          "source_newer": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Newer"
+          },
+          "status": {
+            "enum": [
+              "missing",
+              "draft",
+              "review",
+              "published"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "domain",
+          "source_lang",
+          "is_placeholder",
+          "lang",
+          "status",
+          "has_reviewer",
+          "is_empty",
+          "source_newer"
+        ],
+        "title": "TranslationGap",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -1980,6 +2762,30 @@
             "description": "a várható érkezés (a FI 10 `eta` mezője)",
             "title": "Destination Eta"
           },
+          "destination_port_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a célkikötő azonosítója",
+            "title": "Destination Port Id"
+          },
+          "destination_port_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a célkikötő neve (fordul), a szöveges célállomástól külön",
+            "title": "Destination Port Name"
+          },
           "draught_max_m": {
             "anyOf": [
               {
@@ -1991,6 +2797,34 @@
             ],
             "title": "Draught Max M"
           },
+          "draught_reference": {
+            "anyOf": [
+              {
+                "enum": [
+                  "RNW",
+                  "lake_operator",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draught Reference"
+          },
+          "draught_reference_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a merülés referenciájának nyilvántartott szövege",
+            "title": "Draught Reference Text"
+          },
           "eni": {
             "anyOf": [
               {
@@ -2001,6 +2835,18 @@
               }
             ],
             "title": "Eni"
+          },
+          "flag_country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a hajó lobogójának kétbetűs országkódja",
+            "title": "Flag Country Code"
           },
           "flag_country_name": {
             "anyOf": [
@@ -2024,6 +2870,66 @@
               }
             ],
             "title": "Gross Tonnage"
+          },
+          "has_enclosed_deck": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "zárt fedélzet; null, ha ismeretlen",
+            "title": "Has Enclosed Deck"
+          },
+          "has_reported_accessibility": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "forrás által jelzett általános akadálymentesség; null, ha ismeretlen",
+            "title": "Has Reported Accessibility"
+          },
+          "has_restaurant": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "étterem; null, ha ismeretlen",
+            "title": "Has Restaurant"
+          },
+          "has_toilet": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "WC; null, ha ismeretlen",
+            "title": "Has Toilet"
+          },
+          "home_port_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a hazai kikötő azonosítója",
+            "title": "Home Port Id"
           },
           "home_port_name": {
             "anyOf": [
@@ -2099,6 +3005,14 @@
             "description": "a hossz méterben (a Decimal stringként megy ki)",
             "title": "Length M"
           },
+          "location_parts": {
+            "description": "az ismert hely részei és a helynevek fordítási állapota",
+            "items": {
+              "$ref": "#/components/schemas/LocationPart"
+            },
+            "title": "Location Parts",
+            "type": "array"
+          },
           "location_text": {
             "anyOf": [
               {
@@ -2129,6 +3043,30 @@
           "operating_area": {
             "title": "Operating Area",
             "type": "string"
+          },
+          "operator_country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "az üzemeltető nyilvántartott országának kétbetűs kódja",
+            "title": "Operator Country Code"
+          },
+          "operator_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a jelenlegi üzemeltető azonosítója",
+            "title": "Operator Id"
           },
           "operator_name": {
             "anyOf": [
@@ -2221,6 +3159,11 @@
             "title": "Verification Source",
             "type": "string"
           },
+          "vessel_type_code": {
+            "description": "a hajótípus pontos azonosítója",
+            "title": "Vessel Type Code",
+            "type": "string"
+          },
           "vessel_type_name": {
             "anyOf": [
               {
@@ -2242,7 +3185,9 @@
           "status",
           "operating_area",
           "updated_at",
-          "is_self_propelled"
+          "is_self_propelled",
+          "vessel_type_code",
+          "location_parts"
         ],
         "title": "VesselDetail",
         "type": "object"
@@ -2268,6 +3213,18 @@
             "description": "'ais' | 'official' | 'operator_claimed'",
             "title": "Origin",
             "type": "string"
+          },
+          "source_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a kapcsolt forrás nyilvános kódja",
+            "title": "Source Code"
           },
           "source_name": {
             "anyOf": [
@@ -2368,6 +3325,23 @@
             "title": "Name",
             "type": "string"
           },
+          "name_fallback": {
+            "description": "a hajónév más nyelvű vagy a nyelve ismeretlen",
+            "title": "Name Fallback",
+            "type": "boolean"
+          },
+          "name_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a megjelenített hajónév nyelve, ha ismert",
+            "title": "Name Language"
+          },
           "operating_area": {
             "description": "'duna' | 'balaton'",
             "title": "Operating Area",
@@ -2384,6 +3358,17 @@
             ],
             "description": "az uzemelteto neve (fordul)",
             "title": "Operator Name"
+          },
+          "operator_name_translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranslationFallback"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "az üzemeltetőnév fordítása; null, ha nincs üzemeltető"
           },
           "slug": {
             "title": "Slug",
@@ -2413,14 +3398,36 @@
             "description": "a tipus neve (fordul)",
             "title": "Vessel Type Name",
             "type": "string"
+          },
+          "vessel_type_name_fallback": {
+            "description": "a típusnév más nyelvű vagy hiányzik",
+            "title": "Vessel Type Name Fallback",
+            "type": "boolean"
+          },
+          "vessel_type_name_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a megjelenített típusnév nyelve",
+            "title": "Vessel Type Name Language"
           }
         },
         "required": [
           "id",
           "slug",
           "name",
+          "name_language",
+          "name_fallback",
           "available_languages",
           "vessel_type_name",
+          "vessel_type_name_language",
+          "vessel_type_name_fallback",
+          "operator_name_translation",
           "operating_area",
           "status",
           "verification_level"
@@ -2580,6 +3587,589 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/v1/csrf": {
+      "get": {
+        "description": "Issue a session-bound token without exposing the session cookie.",
+        "operationId": "editor_csrf_token_api_admin_v1_csrf_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditorCsrfToken"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Editor Csrf Token",
+        "tags": [
+          "editor authentication"
+        ]
+      }
+    },
+    "/api/admin/v1/feedback": {
+      "get": {
+        "operationId": "list_editor_feedback_api_admin_v1_feedback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "new",
+                    "accepted",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_EditorFeedback_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Editor Feedback",
+        "tags": [
+          "editor feedback"
+        ]
+      }
+    },
+    "/api/admin/v1/feedback/{feedback_id}": {
+      "get": {
+        "operationId": "get_editor_feedback_api_admin_v1_feedback__feedback_id__get",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint, at most 9223372036854775807.",
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9223372036854775807,
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^[1-9][0-9]{0,18}$",
+                  "type": "string"
+                }
+              ],
+              "description": "Positive PostgreSQL bigint, at most 9223372036854775807.",
+              "title": "Feedback Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_EditorFeedback_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Editor Feedback",
+        "tags": [
+          "editor feedback"
+        ]
+      },
+      "patch": {
+        "operationId": "decide_editor_feedback_api_admin_v1_feedback__feedback_id__patch",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint, at most 9223372036854775807.",
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9223372036854775807,
+                  "type": "integer"
+                },
+                {
+                  "pattern": "^[1-9][0-9]{0,18}$",
+                  "type": "string"
+                }
+              ],
+              "description": "Positive PostgreSQL bigint, at most 9223372036854775807.",
+              "title": "Feedback Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Feedback not found"
+          },
+          "409": {
+            "description": "Feedback was already handled"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Feedback review unavailable"
+          }
+        },
+        "summary": "Decide Editor Feedback",
+        "tags": [
+          "editor feedback"
+        ]
+      }
+    },
+    "/api/admin/v1/translation-gaps": {
+      "get": {
+        "operationId": "list_translation_gaps_api_admin_v1_translation_gaps_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_TranslationGap_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Translation gap reading unavailable"
+          }
+        },
+        "summary": "List Translation Gaps",
+        "tags": [
+          "editor translations"
+        ]
+      }
+    },
+    "/api/v1/article": {
+      "get": {
+        "operationId": "article_by_slug_query_api_v1_article_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "title": "Lang",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ArticleDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Article By Slug Query",
+        "tags": [
+          "articles"
+        ]
+      }
+    },
+    "/api/v1/articles": {
+      "get": {
+        "operationId": "articles_api_v1_articles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ArticleSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Articles",
+        "tags": [
+          "articles"
+        ]
+      }
+    },
+    "/api/v1/articles/{slug}": {
+      "get": {
+        "operationId": "article_api_v1_articles__slug__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "enum": [
+                "hu",
+                "en",
+                "de"
+              ],
+              "title": "Lang",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ArticleDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Article",
+        "tags": [
+          "articles"
+        ]
+      }
+    },
     "/api/v1/basins": {
       "get": {
         "operationId": "basins_api_v1_basins_get",
@@ -3192,6 +4782,164 @@
         ]
       }
     },
+    "/api/v1/ports/{id}/operators": {
+      "get": {
+        "operationId": "port_operators_api_v1_ports__id__operators_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "maxLength": 2,
+              "minLength": 2,
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortOperatorPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Port Operators",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/ports/{id}/vessels": {
+      "get": {
+        "operationId": "port_vessels_api_v1_ports__id__vessels_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "maxLength": 2,
+              "minLength": 2,
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortVesselPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Port Vessels",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
     "/api/v1/river-sections": {
       "get": {
         "operationId": "river_sections_api_v1_river_sections_get",
@@ -3593,6 +5341,194 @@
                 }
               ],
               "title": "Verification"
+            }
+          },
+          {
+            "in": "query",
+            "name": "section",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Section"
+            }
+          },
+          {
+            "in": "query",
+            "name": "basin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Basin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "home_section",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Home Section"
+            }
+          },
+          {
+            "in": "query",
+            "name": "home_basin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Home Basin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_passengers",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Passengers"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_passengers",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Passengers"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_enclosed_deck",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Enclosed Deck"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_toilet",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Toilet"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_restaurant",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Restaurant"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_reported_accessibility",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Reported Accessibility"
+            }
+          },
+          {
+            "in": "query",
+            "name": "moving",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Moving"
             }
           },
           {

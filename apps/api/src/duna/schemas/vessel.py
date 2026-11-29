@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from duna.schemas.common import TranslationFallback
+
 
 class VesselListItem(BaseModel):
     """A katalóguslista egy eleme (a F-CAT-03 oszlopai).
@@ -24,10 +26,14 @@ class VesselListItem(BaseModel):
     id: int
     slug: str
     name: str = Field(description="a kért vagy fallback nyelven visszaadott hajónév")
+    name_language: str | None = Field(description="a megjelenített hajónév nyelve, ha ismert")
+    name_fallback: bool = Field(description="a hajónév más nyelvű vagy a nyelve ismeretlen")
     available_languages: list[Literal["hu", "en", "de"]] = Field(
         description="azok a nyelvek, amelyeken a hajónév ténylegesen elérhető"
     )
     vessel_type_name: str = Field(description="a tipus neve (fordul)")
+    vessel_type_name_language: str | None = Field(description="a megjelenített típusnév nyelve")
+    vessel_type_name_fallback: bool = Field(description="a típusnév más nyelvű vagy hiányzik")
     identifier: str | None = Field(
         default=None,
         description=(
@@ -39,6 +45,9 @@ class VesselListItem(BaseModel):
         default=None, description="'eni' | 'national_reg_no' | 'callsign' | ..."
     )
     operator_name: str | None = Field(default=None, description="az uzemelteto neve (fordul)")
+    operator_name_translation: TranslationFallback | None = Field(
+        description="az üzemeltetőnév fordítása; null, ha nincs üzemeltető"
+    )
     operating_area: str = Field(description="'duna' | 'balaton'")
     status: str = Field(description="'active' | 'excluded' | 'inactive' | 'scrapped'")
     verification_level: str = Field(
@@ -69,6 +78,7 @@ class FieldOrigin(BaseModel):
     observed_at: datetime
     confidence: float | None = None
     source_name: str | None = None
+    source_code: str | None = Field(default=None, description="a kapcsolt forrás nyilvános kódja")
     is_current: bool = Field(
         default=True,
         description="False, ha a forrás már nem aktuális (a történet)",
@@ -81,8 +91,19 @@ class OwnershipPeriod(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     operator_name: str | None = Field(description="az üzemeltető neve (fordul)")
+    operator_name_translation: TranslationFallback = Field(
+        description="az időszak üzemeltetőnevének kiválasztott nyelve és fordítási állapota"
+    )
     valid_from: date
     valid_to: date | None = Field(default=None, description="None = jelenleg is aktuális")
+
+
+class LocationPart(BaseModel):
+    """Az utolsó ismert hely egy önálló, esetleg fordított része."""
+
+    kind: Literal["waterway", "river_km", "section", "basin"]
+    text: str | None
+    translation: TranslationFallback | None
 
 
 class VesselDetail(BaseModel):
@@ -119,9 +140,22 @@ class VesselDetail(BaseModel):
         description="a vessel törzsadat rekordjának utolsó módosítása, nem a teljes adatlap frissessége"
     )
     is_self_propelled: bool = Field(description="a hajótípus jelzése alapján önjáró-e a hajó")
+    vessel_type_code: str = Field(description="a hajótípus pontos azonosítója")
     vessel_type_name: str | None = Field(default=None, description="a típus neve (fordul)")
+    operator_id: int | None = Field(default=None, description="a jelenlegi üzemeltető azonosítója")
     operator_name: str | None = Field(default=None, description="az üzemeltető neve (fordul)")
+    operator_country_code: str | None = Field(
+        default=None, description="az üzemeltető nyilvántartott országának kétbetűs kódja"
+    )
+    home_port_id: int | None = Field(default=None, description="a hazai kikötő azonosítója")
     home_port_name: str | None = Field(default=None, description="a hazai kikötő neve (fordul)")
+    destination_port_id: int | None = Field(default=None, description="a célkikötő azonosítója")
+    destination_port_name: str | None = Field(
+        default=None, description="a célkikötő neve (fordul), a szöveges célállomástól külön"
+    )
+    flag_country_code: str | None = Field(
+        default=None, description="a hajó lobogójának kétbetűs országkódja"
+    )
     flag_country_name: str | None = Field(default=None, description="a zászlóország neve")
     build_year: int | None = None
     length_m: str | None = Field(
@@ -129,11 +163,24 @@ class VesselDetail(BaseModel):
     )
     beam_m: str | None = None
     draught_max_m: str | None = None
+    draught_reference: Literal["RNW", "lake_operator", "unknown"] | None = None
+    draught_reference_text: str | None = Field(
+        default=None, description="a merülés referenciájának nyilvántartott szövege"
+    )
     gross_tonnage: str | None = None
     deadweight_t: str | None = None
     power_kw: int | None = Field(default=None, description="teljesítmény kW-ban")
     teu: int | None = None
     passenger_capacity: int | None = None
+    has_enclosed_deck: bool | None = Field(
+        default=None, description="zárt fedélzet; null, ha ismeretlen"
+    )
+    has_toilet: bool | None = Field(default=None, description="WC; null, ha ismeretlen")
+    has_restaurant: bool | None = Field(default=None, description="étterem; null, ha ismeretlen")
+    has_reported_accessibility: bool | None = Field(
+        default=None,
+        description="forrás által jelzett általános akadálymentesség; null, ha ismeretlen",
+    )
     is_passenger_certified: bool = False
 
     # **A szöveges „hol van"** (a F-DET-06, R1-ben szövegesen) →
@@ -145,6 +192,9 @@ class VesselDetail(BaseModel):
             'pl. „Duna, 1642–1635 km, Szob–Budapest szakasz"; '
             "None, ha nincs pozícióadat (a F-DET-16 jelölése)"
         ),
+    )
+    location_parts: list[LocationPart] = Field(
+        description="az ismert hely részei és a helynevek fordítási állapota"
     )
     last_position_ts: datetime | None = Field(
         default=None, description="az utolsó pozíció időbélyege"
@@ -176,11 +226,11 @@ class VesselDetail(BaseModel):
 
 
 class FeedbackCreate(BaseModel):
-    """A public vessel correction submission."""
+    """A public data correction, optionally not yet linked to a vessel."""
 
     model_config = ConfigDict(extra="forbid")
 
-    vessel_id: int = Field(gt=0)
+    vessel_id: int | None = Field(gt=0, description="A hajó azonosítója, vagy null, ha nem ismert")
     subject: Literal["data_correction"] = "data_correction"
     category: Literal["data_correction"] = "data_correction"
     body: str = Field(min_length=3, max_length=2000)
@@ -196,7 +246,7 @@ class FeedbackCreate(BaseModel):
 
 class FeedbackCreated(BaseModel):
     id: int
-    status: Literal["new"] = "new"
+    status: Literal["new"]
 
 
 class VesselAlias(BaseModel):
@@ -236,6 +286,7 @@ class VesselIdentifierDetail(BaseModel):
     valid_from: date | None = None
     valid_to: date | None = None
     source_name: str | None = Field(default=None, description="a forras neve (a `data_source`-bol)")
+    source_code: str | None = Field(default=None, description="a kapcsolt forrás nyilvános kódja")
 
 
 class VesselCertDetail(BaseModel):

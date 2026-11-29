@@ -22,11 +22,11 @@ könyvtárat és Git-munkafát használja-e.
   fedik egymást. Az integráció előtt a módosításokat és teszteket
   össze kell vetni.
 
-**A jelenlegi munkafában sok, még nem commitolt fejlesztés van.** Ezeket
-nem szabad visszaállítani, automatikusan átmozgatni vagy egy másik
-worktree alapjának tekinteni. Amíg nincs a változásokhoz jóváhagyott,
-közös alap, a közös munkafás szabályt kell alkalmazni. Commit, push,
-reset vagy checkout csak kifejezett felhatalmazással történhet.
+**Ha a munkafában még nem commitolt fejlesztések vannak**, ezeket nem
+szabad visszaállítani, automatikusan átmozgatni vagy egy másik worktree
+alapjának tekinteni. Amíg nincs a változásokhoz jóváhagyott, közös alap,
+a közös munkafás szabályt kell alkalmazni. Commit, push, reset vagy
+checkout csak kifejezett felhatalmazással történhet.
 
 ## 2. Feladatátadás és fájltulajdon
 
@@ -51,15 +51,21 @@ integrációs fájlnak. A `pyproject.toml`, `uv.lock`, `main.py`,
 `ALLAPOT.md` tipikusan ilyenek: ezekhez előzetes egyeztetés szükséges.
 Generátort, migrációt vagy buildet egyszerre csak az a munkaszál futtasson,
 amelyik az érintett kimeneti fájlok tulajdonosa.
+A közös worktree-ben a `test-frontend`, `test-e2e` és más Astro buildet
+indító parancsok egymás után fussanak akkor is, ha külön `outDir`-t
+használnak: a közös `apps/web/.astro` köztes fájljai különben ütköznek.
 
 ## 3. Következő munkaszeletek
 
 | Szelet | Elsődleges felelős | Olvasó/reviewer | Fő fájlkör | Függőség / kapu |
 |---|---|---|---|---|
-| **A3 – élő MQTT → PostgreSQL ingest worker** | egy kijelölt implementáló agent | a másik agent: követelmény- és hibakezelési review | `apps/api/src/duna/ingest/`, célzott ingest tesztek, a `04` parser-terv | Előbb rögzíteni kell a bejövő MQTT payload/topic szerződést, a forrásazonosítást és a DB-tranzakció/idempotencia viselkedést. A worker maradjon külön indítható; a mostani SQLite-os vevőút ne változzon meg. |
+| **A3 – élő MQTT → PostgreSQL ingest worker (R2)** | egy kijelölt implementáló agent | a másik agent: követelmény- és hibakezelési review | `apps/api/src/duna/ingest/`, célzott ingest tesztek, a `04` parser-terv | Az R1 a heti SQLite-átvételt használja; az élő út nem R1-kapu. A későbbi worker előtt rögzíteni kell a bejövő MQTT payload/topic szerződést, a forrásazonosítást és a DB-tranzakció/idempotencia viselkedést. A worker maradjon külön indítható; a mostani SQLite-os vevőút ne változzon meg. |
 | **A4 – statikus frontend rebuild-hook** | először read-only feltáró agent; utána kijelölt implementáló | másik agent: threat-model és teszt-review | `apps/web/`, `docs/megvalosulas/05`, a kiválasztott CI/deploy konfiguráció | Előbb meg kell állapítani a tényleges deploy-platformot, az eseményforrást és a rebuild jogosultságát. Platformot, tokent vagy endpointot nem szabad kitalálni; a hook csak rögzített szerződés és biztonsági ellenőrzés után implementálható. |
 
-### Ajánlott végrehajtási sorrend a jelenlegi közös munkafában
+### Ajánlott végrehajtási sorrend az alábbi későbbi szeletekhez
+
+Az R1 nyitott kapui megelőzik az R2-es MQTT-workert. Ha ezekre a
+szeletekre sor kerül:
 
 1. **A3 író:** a worker szerződésének és írási/idempotencia-tervének
    elkészítése, majd a worker és célzott tesztjei. A reviewer csak olvas,

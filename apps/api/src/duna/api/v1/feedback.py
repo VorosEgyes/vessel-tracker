@@ -1,27 +1,56 @@
-"""Public, rate-limited vessel correction submissions."""
+"""Public, rate-limited data correction submissions."""
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import deque
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.db.models import Vessel
 from duna.db.session import get_anon_session, get_session
 from duna.schemas.vessel import FeedbackCreate, FeedbackCreated
+from duna.services.client_ip import login_client_ip
+from duna.services.feedback_limit import reserve_feedback_attempt
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
 WINDOW_SECONDS = 60 * 60
 MAX_REQUESTS_PER_WINDOW = 5
 MAX_TRACKED_CLIENTS = 10_000
+logger = logging.getLogger(__name__)
+
+
+class FeedbackLimiterUnavailableError(RuntimeError):
+    """Feedback quota cannot be checked safely."""
 
 
 async def feedback_retry_after(request: Request) -> int | None:
+    if request.app.state.feedback_limiter_mode != "local":
+        factory = request.app.state.feedback_limiter_session_factory
+        secret = request.app.state.feedback_limiter_secret
+        if factory is None or secret is None or request.client is None:
+            raise FeedbackLimiterUnavailableError("Shared feedback limiter unavailable")
+        try:
+            engine = factory.kw["bind"]
+            if engine.sync_engine.logger.isEnabledFor(logging.INFO):
+                raise ValueError("SQL logging is enabled")
+            address = login_client_ip(
+                request.client.host,
+                request.headers.getlist("x-forwarded-for"),
+                request.app.state.feedback_limiter_trusted_proxies,
+            )
+            return await reserve_feedback_attempt(
+                factory, secret=secret, address=address, require_restricted_login=True
+            )
+        except (ValueError, RuntimeError, SQLAlchemyError, OSError) as exc:
+            logger.warning("Shared feedback limiter unavailable")
+            raise FeedbackLimiterUnavailableError("Shared feedback limiter unavailable") from exc
     client = request.client
     address = client.host if client is not None else "unknown"
     attempts: dict[str, deque[float]] = request.app.state.feedback_attempts
@@ -57,9 +86,12 @@ async def create_feedback(
     public_session: Annotated[AsyncSession, Depends(get_session)],
     anon_session: Annotated[AsyncSession, Depends(get_anon_session)],
 ) -> FeedbackCreated:
-    exists = await public_session.scalar(select(Vessel.id).where(Vessel.id == payload.vessel_id))
-    if exists is None:
-        raise HTTPException(status_code=404, detail="Vessel not found")
+    if payload.vessel_id is not None:
+        exists = await public_session.scalar(
+            select(Vessel.id).where(Vessel.id == payload.vessel_id)
+        )
+        if exists is None:
+            raise HTTPException(status_code=404, detail="Vessel not found")
 
     await anon_session.execute(
         text(
@@ -77,4 +109,4 @@ async def create_feedback(
     if feedback_id is None:
         raise RuntimeError("Feedback insert did not advance its identity sequence")
     await anon_session.commit()
-    return FeedbackCreated(id=feedback_id)
+    return FeedbackCreated(id=feedback_id, status="new")

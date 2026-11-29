@@ -98,6 +98,9 @@ a mérésben a nyers archívum a SQLite-fájl** (a heti lehúzás a
 
 ## 2. Miért MQTT és nem közvetlen Postgres-kapcsolat
 
+Ez a táblázat a későbbi élő adatút alternatíváit hasonlítja össze; az
+R1-ben használt, heti SQLite-átvételt nem helyettesíti.
+
 | Szempont | Közvetlenül a Pi-ről a Postgresbe (`-D`) | MQTT + központi ingest |
 |---|---|---|
 | **Séma** | Az AIS-catcher saját sémája (`ais_position`, `ais_static`) – **nem** a termék sémája | A termék sémája: `river_km`, `river_section_id`, `geom`, `source_kind`, partíciók |
@@ -121,12 +124,13 @@ a mérésben a nyers archívum a SQLite-fájl** (a heti lehúzás a
 
 | Kimenet | Flag | Cél | Kötelező? |
 |---|---|---|---|
-| MQTT (élő) | `-Q mqtts://…` | azonnali adat a központba | R1-ben igen |
+| MQTT (élő) | `-Q mqtts://…` | azonnali adat a központba | R2-ben tervezett; a mérésben nincs bekapcsolva |
 | SQLite (helyi) | `-D sqlite:/var/lib/ais/ais.db` | helyi nyers archívum, 14 nap; kiesésnél a tartalék | **igen** |
 | Web-térkép | `-N 8100` | helyi ellenőrzés, nem publikus | ajánlott |
 
 ### 3.2 A konkrét indítás (R1, budapesti site)
 
+```sh
 # A MÉRÉSBEN MŰKÖDŐ PARANCS (a bud01, a 2026-11-22-i mérés)
 #
 # **A v1.0-s parancssor ELAVULT FLAG-eket használt** — a v0.71-ben
@@ -186,6 +190,10 @@ a mérésben a nyers archívum a SQLite-fájl** (a heti lehúzás a
 
 ### 4.1 A broker
 
+Az alábbi Mosquitto- és ACL-konfiguráció **terv, nem igazolt telepítés**.
+Az élő út előtt a tényleges AIS-catcher MQTT payloadot és időbélyeget
+nem érzékeny mintával ellenőrizni kell.
+
 Mosquitto a központi VPS-en, TLS-en a **8883-as porton**:
 
 ```conf
@@ -235,7 +243,7 @@ Kis Python szolgáltatás, ami a `duna/ais/+/msg` témára iratkozik fel:
 |---|---|---|
 | 1 | MQTT üzenet fogadás | a `nmea` tömb kicsomagolása |
 | 2 | **újra dekódolás** `aiscat`-tel | a hitelesített mezők – **nem** a Pi JSON-ját használjuk |
-| 3 | site-azonosítás | a broker **felhasználónevéből** → `ais_receiver_site.id` → `source_id` |
+| 3 | site-azonosítás | a broker ACL-jével kikényszerített, pontosan leképezett topicból → aktív site és forrás |
 | 4 | validáció | MMSI-ellenőrzés, pozíció-értékek, „ghost" szűrés |
 | 5 | dedup | `(vessel_id, ts)` + tartalom-hash → `ON CONFLICT DO UPDATE` |
 | 6 | geo-enrichment | `river_km` az Inland FI 10 **fairway hectometre** mezőjéből, `river_section_id` |
@@ -244,7 +252,11 @@ Kis Python szolgáltatás, ami a `duna/ais/+/msg` témára iratkozik fel:
 | 9 | `ais_receiver_site.last_seen_at` frissítés | heartbeat |
 | 10 | hibakezelés | hibás sor → `data_quality_event` (dead-letter), nem csendben |
 
-**Miért dekódolunk újra a központban?** Az AIS-catcher payloadja tartalmazza a **nyers NMEA-t**, így a központi oldal bármikor újra dekódolhatja. Ennek három előnye van: a dekóler verziója egy helyen van; a `river_km`-hez szükséges mező nem függ a Pi szoftververziójától; és a nyers NMEA megmarad akkor is, ha egy AIS-catcher-verzió bugos volt.
+**Miért dekódolunk újra a központban?** A tervezett payload nyers NMEA-t
+tartalmaz; az élő MQTT-kimenet pontos formátuma a mérésben még nem igazolt.
+A központi dekódolás egységes verziót és újrafeldolgozható nyers adatot ad.
+Az SQLite-ban tárolt fizikai hatbites értékek nem bizonyítják az MQTT-ben
+használt NMEA-reprezentációt.
 
 ---
 
@@ -255,13 +267,22 @@ Kis Python szolgáltatás, ami a `duna/ais/+/msg` témára iratkozik fel:
 | Szempont | Szabály |
 |---|---|
 | Hitelesítés | MQTT username + password (vagy kliens-tanúsítvány + `use_identity_as_username`) |
-| Mapping | `ais_receiver_site.code` ↔ MQTT username – a broker oldali ACL is ezt használja |
-| `source_id` | a **szerver** állapítja meg a hitelesített usernévből |
+| Mapping | hitelesített publisher ↔ kizárólag neki engedélyezett pontos topic ↔ szerveroldali site/forrás leképezés |
+| `source_id` | a **szerver** állapítja meg az engedélyezett topicból és az aktív forrásból |
 | Payload `station_id` | csak **tájékoztató**, nem hiteles forrás |
-| Site kikapcsolása | elég törölni a `password_file` bejegyzést – a token azonnal érvénytelen |
+| Site kikapcsolása | a hozzáférést a brokerben vissza kell vonni, a már fennálló kapcsolatokat is kezelve; az inaktív forrást a feldolgozó elutasítja |
 | `last_seen_at` | a szerver írja, az utolsó **tőle kapott** üzenet alapján |
 
 A `station_id` mező egyébként is a `data_source`-hoz köti a site-ot (az `ais_receiver_site` a `data_source`-ra mutat), így a `position.source_id` lánc végigvezet a forrástól a termékig.
+
+Az MQTT-subscriber a saját brokeres felhasználónevét ismeri, nem az egyes
+üzenetek publisherét. Ezért a topic csak akkor hiteles forrásjelölő, ha a
+broker ACL-je megakadályozza, hogy más publisher arra írjon, és a worker
+pontos, előre konfigurált topic–site leképezést használ. Ennek hiányában az
+üzenet nem dolgozható fel megbízható forrásként. A tárolási tranzakció sikeres
+commitja előtt nem küldhető sikeres ACK; a tényleges kliens QoS- és
+ACK-viselkedését, valamint a hibás üzenetek tartós kezelését az élesítés
+előtt igazolni kell.
 
 ---
 

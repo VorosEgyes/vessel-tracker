@@ -22,10 +22,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.db.models import ContentText
+from duna.domain.text import NAME_WHITESPACE
 
 # **A LÁNC (a README 4.4)** -> **a `?lang=` nem az elso, ez a
 # visszaesesi sorrend.**
@@ -62,11 +63,8 @@ async def resolve_content(
 ) -> TranslationResult | None:
     """A tartalmi kulcs fordításának feloldása (a `03` §6.3).
 
-    **A `None`, ha a kulcsnak nincs PUBLIKÁLT fordítása semmilyen
-    nyelven** -> **a router 404 `not-found`-ot ad** (a `03` §6.2a).
-
-    **A `status='published'` a szűrő** (a C-5 finding) -> **a
-    `draft`/`review` fordítás nem látható.**
+    A draft, review vagy üres fordítás nem használható; megfelelő
+    publikált szöveg hiányában a router 404-et ad.
     """
     # --- a kert nyelv ---
     stmt = (
@@ -75,6 +73,7 @@ async def resolve_content(
             (ContentText.content_key == content_key)
             & (ContentText.lang == requested_lang)
             & (ContentText.status == "published")
+            & (func.trim(ContentText.text, NAME_WHITESPACE) != "")
         )
         .limit(1)
     )
@@ -97,6 +96,7 @@ async def resolve_content(
                 (ContentText.content_key == content_key)
                 & (ContentText.lang == lang)
                 & (ContentText.status == "published")
+                & (func.trim(ContentText.text, NAME_WHITESPACE) != "")
             )
             .limit(1)
         )

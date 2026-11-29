@@ -25,12 +25,26 @@ export const catalogFormFields = [
   "order",
   "status",
   "verification",
+  "moving",
+  "section",
+  "basin",
   "type",
   "operator",
+  "min_passengers",
+  "max_passengers",
+  "has_enclosed_deck",
+  "has_toilet",
+  "has_restaurant",
+  "has_reported_accessibility",
 ] as const;
 export type Language = (typeof languages)[number];
 export type Area = (typeof areas)[number];
 export type Catalog = components["schemas"]["Page_VesselListItem_"];
+export const locales: Record<Language, string> = {
+  hu: "hu-HU",
+  de: "de-DE",
+  en: "en-GB",
+};
 
 export function vesselPath(lang: Language, slug: string): string {
   if (!slug || slug === "." || slug === "..")
@@ -43,9 +57,10 @@ export function vesselPathForLanguages(
   slug: string,
   availableLanguages: readonly Language[],
 ): string {
-  const pathLanguage = availableLanguages.includes(lang)
-    ? lang
-    : availableLanguages[0];
+  const preference: Language[] = [lang, "en", "hu", "de"];
+  const pathLanguage = preference.find((language) =>
+    availableLanguages.includes(language),
+  );
   if (!pathLanguage)
     throw new Error(`Vessel ${slug} has no available name language`);
   return vesselPath(pathLanguage, slug);
@@ -54,20 +69,71 @@ export function vesselPathForLanguages(
 type CatalogQuery =
   operations["list_vessels_endpoint_api_v1_vessels_get"]["parameters"]["query"];
 
+export async function collectReferencePages<T>(
+  label: string,
+  key: (item: T) => string | number,
+  request: (page: number) => Promise<{
+    response: Response;
+    data?: { data: T[]; meta: { page: number; has_more: boolean } };
+  }>,
+): Promise<T[]> {
+  const items: T[] = [];
+  const seen = new Set<string | number>();
+  for (let page = 1; ; page++) {
+    const result = await request(page);
+    if (!result.response.ok || !result.data)
+      throw new Error(
+        `${label} request failed: HTTP ${result.response.status}`,
+      );
+    if (
+      result.data.meta.page !== page ||
+      (result.data.meta.has_more && !result.data.data.length)
+    )
+      throw new Error(`Invalid ${label} pagination on page ${page}`);
+    for (const item of result.data.data) {
+      const id = key(item);
+      if (seen.has(id)) throw new Error(`Repeated ${label} item: ${id}`);
+      seen.add(id);
+      items.push(item);
+    }
+    if (!result.data.meta.has_more) return items;
+  }
+}
+
 export const messages = {
   hu: {
     title: "Hajókatalógus",
+    languages: "Nyelvek",
     duna: "Duna",
     balaton: "Balaton",
     subtitle: "Fedezd fel a vízi utak hajóit.",
-    search: "Keresés hajónévre",
+    search:
+      "Keresés hajónévre, pontos azonosítóra vagy célkikötő UN/LOCODE-jára",
     searchButton: "Keresés",
     sort: "Rendezés",
     name: "Hajónév",
     type: "Típus",
     identifier: "Azonosító",
     operator: "Üzemeltető",
+    minPassengers: "Minimum utaskapacitás (fő)",
+    maxPassengers: "Maximum utaskapacitás (fő)",
+    enclosedDeck: "Zárt fedélzet",
+    toilet: "WC",
+    restaurant: "Fedélzeti étterem",
+    reportedAccessibility: "Jelzett akadálymentesség",
+    accessibilityNote:
+      "A forrás által közölt általános állítás; nem igazolja konkrét fogyatékossági típusnak való megfelelést vagy az aktuális elérhetőséget.",
+    yes: "Igen",
+    no: "Nem",
+    amenityError: "Érvénytelen szolgáltatásszűrő.",
+    capacityError:
+      "Érvénytelen utaskapacitás-tartomány. Adj meg nemnegatív egész határokat, ahol a minimum nem nagyobb a maximumnál.",
     status: "Állapot",
+    movement: "Mozgás (AIS alapján)",
+    section: "Hazai Duna-szakasz",
+    basin: "Hazai balatoni medence",
+    moving: "Mozgásban",
+    notMoving: "Mozgás nem igazolt",
     verification: "Bizonyosság",
     all: "Mind",
     unlisted: "Nem szerepel a buildkori választékban",
@@ -103,17 +169,37 @@ export const messages = {
   },
   en: {
     title: "Vessel catalogue",
+    languages: "Languages",
     duna: "Danube",
     balaton: "Lake Balaton",
     subtitle: "Explore vessels on our waterways.",
-    search: "Search vessel names",
+    search:
+      "Search vessel names, exact identifiers or destination port UN/LOCODE",
     searchButton: "Search",
     sort: "Sort by",
     name: "Vessel name",
     type: "Type",
     identifier: "Identifier",
     operator: "Operator",
+    minPassengers: "Minimum passenger capacity",
+    maxPassengers: "Maximum passenger capacity",
+    enclosedDeck: "Enclosed deck",
+    toilet: "Toilet",
+    restaurant: "Onboard restaurant",
+    reportedAccessibility: "Reported accessibility",
+    accessibilityNote:
+      "A general claim reported by the source; it does not establish suitability for a specific disability or current availability.",
+    yes: "Yes",
+    no: "No",
+    amenityError: "Invalid amenity filter.",
+    capacityError:
+      "Invalid passenger capacity range. Enter nonnegative whole-number bounds with the minimum no greater than the maximum.",
     status: "Status",
+    movement: "Movement (from AIS)",
+    section: "Home Danube section",
+    basin: "Home Balaton basin",
+    moving: "Moving",
+    notMoving: "Movement not confirmed",
     verification: "Verification",
     all: "All",
     unlisted: "Not in the build-time options",
@@ -148,17 +234,37 @@ export const messages = {
   },
   de: {
     title: "Schiffskatalog",
+    languages: "Sprachen",
     duna: "Donau",
     balaton: "Balaton",
     subtitle: "Entdecken Sie Schiffe auf unseren Gewässern.",
-    search: "Schiffsnamen suchen",
+    search:
+      "Schiffsnamen, genaue Kennungen oder UN/LOCODE des Zielhafens suchen",
     searchButton: "Suchen",
     sort: "Sortieren nach",
     name: "Schiffsname",
     type: "Typ",
     identifier: "Kennung",
     operator: "Betreiber",
+    minPassengers: "Minimale Fahrgastkapazität",
+    maxPassengers: "Maximale Fahrgastkapazität",
+    enclosedDeck: "Geschlossenes Deck",
+    toilet: "WC",
+    restaurant: "Bordrestaurant",
+    reportedAccessibility: "Gemeldete Barrierefreiheit",
+    accessibilityNote:
+      "Eine allgemeine Angabe der Quelle; sie belegt weder die Eignung für eine bestimmte Behinderung noch die aktuelle Verfügbarkeit.",
+    yes: "Ja",
+    no: "Nein",
+    amenityError: "Ungültiger Ausstattungsfilter.",
+    capacityError:
+      "Ungültiger Fahrgastkapazitätsbereich. Geben Sie nichtnegative ganze Zahlen ein; das Minimum darf das Maximum nicht überschreiten.",
     status: "Status",
+    movement: "Bewegung (nach AIS)",
+    section: "Heimatabschnitt der Donau",
+    basin: "Heimatbecken des Balaton",
+    moving: "In Bewegung",
+    notMoving: "Bewegung nicht bestätigt",
     verification: "Verifizierung",
     all: "Alle",
     unlisted: "Nicht in der Auswahl zum Buildzeitpunkt",
@@ -208,6 +314,96 @@ export function referenceOptionLabel(
   return `${item.name} · ${notice}`;
 }
 
+export function vesselTypeLabel(
+  vessel: components["schemas"]["VesselListItem"],
+  lang: Language,
+): string {
+  return referenceOptionLabel(
+    {
+      name: vessel.vessel_type_name,
+      name_language: vessel.vessel_type_name_language,
+      name_fallback: vessel.vessel_type_name_fallback,
+    },
+    lang,
+  );
+}
+
+export function vesselNameLabel(
+  vessel: components["schemas"]["VesselListItem"],
+  lang: Language,
+): string {
+  return referenceOptionLabel(
+    {
+      name: vessel.name,
+      name_language: vessel.name_language,
+      name_fallback: vessel.name_fallback,
+    },
+    lang,
+  );
+}
+
+export function renderVesselName(
+  cell: HTMLElement,
+  vessel: components["schemas"]["VesselListItem"],
+  lang: Language,
+  href: string | null,
+): void {
+  const name = document.createElement(href ? "a" : "span");
+  if (name instanceof HTMLAnchorElement && href) name.href = href;
+  name.textContent = vessel.name;
+  if (vessel.name_language) name.lang = vessel.name_language;
+  cell.append(name, vesselNameLabel(vessel, lang).slice(vessel.name.length));
+}
+
+export function renderVesselType(
+  cell: HTMLElement,
+  vessel: components["schemas"]["VesselListItem"],
+  lang: Language,
+): void {
+  const name = document.createElement("span");
+  name.textContent = vessel.vessel_type_name;
+  if (vessel.vessel_type_name_language)
+    name.lang = vessel.vessel_type_name_language;
+  cell.append(
+    name,
+    vesselTypeLabel(vessel, lang).slice(vessel.vessel_type_name.length),
+  );
+}
+
+export function vesselOperatorLabel(
+  vessel: components["schemas"]["VesselListItem"],
+  lang: Language,
+): string {
+  const name = vessel.operator_name ?? messages[lang].missing;
+  const translation = vessel.operator_name_translation;
+  return translation
+    ? referenceOptionLabel(
+        {
+          name,
+          name_language: translation.used ?? null,
+          name_fallback: translation.fallback || translation.missing,
+        },
+        lang,
+      )
+    : name;
+}
+
+export function renderVesselOperator(
+  cell: HTMLElement,
+  vessel: components["schemas"]["VesselListItem"],
+  lang: Language,
+): void {
+  const value = vessel.operator_name ?? messages[lang].missing;
+  const name = document.createElement("span");
+  name.textContent = value;
+  if (vessel.operator_name_translation?.used)
+    name.lang = vessel.operator_name_translation.used;
+  cell.append(name, vesselOperatorLabel(vessel, lang).slice(value.length));
+}
+
+export class PassengerCapacityError extends Error {}
+export class AmenityFilterError extends Error {}
+
 export function parseQuery(
   params: URLSearchParams,
   area: Area,
@@ -221,17 +417,68 @@ export function parseQuery(
   const verification = verificationLevels.find(
     (value) => value === params.get("verification"),
   );
-  const type = params.get("type")?.trim();
+  const type = params.get("type");
   const rawOperator = params.get("operator") ?? "";
   const operator = /^[1-9]\d*$/.test(rawOperator) ? Number(rawOperator) : 0;
+  const rawLocation = params.get(area === "duna" ? "section" : "basin") ?? "";
+  const location = /^[1-9]\d*$/.test(rawLocation) ? Number(rawLocation) : 0;
+  const moving = params.get("moving");
+  function passengerBound(name: "min_passengers" | "max_passengers") {
+    const raw = params.get(name);
+    if (raw === null || raw === "") return undefined;
+    if (area !== "balaton" || !/^\d+$/.test(raw) || Number(raw) > 2147483647)
+      throw new PassengerCapacityError(`Invalid ${name} filter`);
+    return Number(raw);
+  }
+  const minPassengers = passengerBound("min_passengers");
+  const maxPassengers = passengerBound("max_passengers");
+  if (
+    minPassengers !== undefined &&
+    maxPassengers !== undefined &&
+    minPassengers > maxPassengers
+  )
+    throw new PassengerCapacityError("Invalid passenger capacity range");
+  function amenity(
+    name:
+      | "has_enclosed_deck"
+      | "has_toilet"
+      | "has_restaurant"
+      | "has_reported_accessibility",
+  ) {
+    const raw = params.get(name);
+    if (raw === null || raw === "") return undefined;
+    if (area !== "balaton" || (raw !== "true" && raw !== "false"))
+      throw new AmenityFilterError(`Invalid ${name} filter`);
+    return raw === "true";
+  }
+  const enclosedDeck = amenity("has_enclosed_deck");
+  const toilet = amenity("has_toilet");
+  const restaurant = amenity("has_restaurant");
+  const accessibility = amenity("has_reported_accessibility");
   return {
     area,
     lang,
     q: params.get("q")?.trim() || undefined,
     ...(status ? { status } : {}),
     ...(verification ? { verification } : {}),
+    ...(moving === "true" || moving === "false"
+      ? { moving: moving === "true" }
+      : {}),
     ...(type ? { type } : {}),
+    ...(minPassengers !== undefined ? { min_passengers: minPassengers } : {}),
+    ...(maxPassengers !== undefined ? { max_passengers: maxPassengers } : {}),
+    ...(enclosedDeck !== undefined ? { has_enclosed_deck: enclosedDeck } : {}),
+    ...(toilet !== undefined ? { has_toilet: toilet } : {}),
+    ...(restaurant !== undefined ? { has_restaurant: restaurant } : {}),
+    ...(accessibility !== undefined
+      ? { has_reported_accessibility: accessibility }
+      : {}),
     ...(Number.isSafeInteger(operator) && operator > 0 ? { operator } : {}),
+    ...(Number.isSafeInteger(location) && location > 0
+      ? area === "duna"
+        ? { section: location }
+        : { basin: location }
+      : {}),
     sort:
       sort === "type" || sort === "length" || sort === "updated_at"
         ? sort
@@ -245,47 +492,22 @@ export function parseQuery(
 export async function fetchCatalogOptions(
   baseUrl: string,
   lang: Language,
+  area: Area,
   fetcher?: typeof fetch,
 ): Promise<{
   types: components["schemas"]["VesselType"][];
   operators: components["schemas"]["Operator"][];
+  locations: (
+    | components["schemas"]["RiverSection"]
+    | components["schemas"]["Basin"]
+  )[];
 }> {
   const client = createApiClient({
     baseUrl,
     ...(fetcher ? { fetch: fetcher } : {}),
   });
-  async function collect<T>(
-    label: string,
-    key: (item: T) => string | number,
-    request: (page: number) => Promise<{
-      response: Response;
-      data?: { data: T[]; meta: { page: number; has_more: boolean } };
-    }>,
-  ): Promise<T[]> {
-    const items: T[] = [];
-    const seen = new Set<string | number>();
-    for (let page = 1; ; page++) {
-      const result = await request(page);
-      if (!result.response.ok || !result.data)
-        throw new Error(
-          `${label} request failed: HTTP ${result.response.status}`,
-        );
-      if (
-        result.data.meta.page !== page ||
-        (result.data.meta.has_more && !result.data.data.length)
-      )
-        throw new Error(`Invalid ${label} pagination on page ${page}`);
-      for (const item of result.data.data) {
-        const id = key(item);
-        if (seen.has(id)) throw new Error(`Repeated ${label} item: ${id}`);
-        seen.add(id);
-        items.push(item);
-      }
-      if (!result.data.meta.has_more) return items;
-    }
-  }
-  const [types, operators] = await Promise.all([
-    collect(
+  const [types, operators, waterways, locations] = await Promise.all([
+    collectReferencePages(
       "vessel types",
       (item: components["schemas"]["VesselType"]) => item.code,
       (page) =>
@@ -293,7 +515,7 @@ export async function fetchCatalogOptions(
           params: { query: { lang, page, per_page: 200 } },
         }),
     ),
-    collect(
+    collectReferencePages(
       "operators",
       (item: components["schemas"]["Operator"]) => item.id,
       (page) =>
@@ -301,8 +523,39 @@ export async function fetchCatalogOptions(
           params: { query: { lang, page, per_page: 200 } },
         }),
     ),
+    collectReferencePages(
+      "waterways",
+      (item: components["schemas"]["Waterway"]) => item.id,
+      (page) =>
+        client.GET("/api/v1/waterways", {
+          params: { query: { lang, page, per_page: 200 } },
+        }),
+    ),
+    area === "duna"
+      ? collectReferencePages(
+          "river sections",
+          (item: components["schemas"]["RiverSection"]) => item.id,
+          (page) =>
+            client.GET("/api/v1/river-sections", {
+              params: { query: { lang, page, per_page: 200 } },
+            }),
+        )
+      : collectReferencePages(
+          "basins",
+          (item: components["schemas"]["Basin"]) => item.id,
+          (page) =>
+            client.GET("/api/v1/basins", {
+              params: { query: { lang, page, per_page: 200 } },
+            }),
+        ),
   ]);
-  return { types, operators };
+  const waterway = waterways.find((item) => item.code === area.toUpperCase());
+  if (!waterway) throw new Error(`Missing waterway: ${area}`);
+  return {
+    types,
+    operators,
+    locations: locations.filter((item) => item.waterway_id === waterway.id),
+  };
 }
 
 export async function fetchCatalog(

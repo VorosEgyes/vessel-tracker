@@ -1,45 +1,59 @@
-"""A FastAPI alkalmazás (a 01 §4.2, a 03 §3).
+"""FastAPI-belépési pont: nyilvános és külön szerkesztői routerek.
 
-**A `main.py` a belépési pont** → **az `uvicorn duna.main:app`
-indítja** (a `07` §3.2: az `apps/api/Dockerfile` CMD-je).
-
-**A `FastAPI` app:**
-- a `title`/`version` a `duna.config`-ból (a 07 §2.3);
-- **a `/api/v1/` prefix** a routereknek (a 03 §3.1);
-- **a CORS** a web appnak (a 03 §3: a hálózaton belül van);
-- **a `/health` végpont** a DB-ellenőrzéssel (a 09 §4.1 monitoring).
-
-**A LIFESPAN:** az async engine a `app.state`-ben jön létre és a
-shutdownkor eldobódik → **a pool az event loophoz kötődik, nem
-kerül cross-loop hibába** (a `duna.db.session` modul docstringje).
+A böngésző egyes funkciói elérik a nyilvános API-t; a CORS- és proxybeállítás
+a telepítéstől függ. A lifespan kezeli az aszinkron adatbázis-engine-eket.
 """
 
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ArgumentError
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
 
+from duna.api.auth import router as editor_auth_router
+from duna.api.editor_feedback import router as editor_feedback_router
+from duna.api.editor_translations import router as editor_translations_router
+from duna.api.v1.articles import lookup_router as article_lookup_router
+from duna.api.v1.articles import router as articles_router
 from duna.api.v1.content import router as content_router
-from duna.api.v1.feedback import feedback_retry_after
+from duna.api.v1.feedback import FeedbackLimiterUnavailableError, feedback_retry_after
 from duna.api.v1.feedback import router as feedback_router
 from duna.api.v1.reference import router as reference_router
 from duna.api.v1.search import router as search_router
 from duna.api.v1.vessel import router as vessel_router
 from duna.config import get_settings
 from duna.db.session import (
+    create_admin_engine,
     create_anon_engine,
     create_engine,
+    create_feedback_limiter_engine,
+    create_feedback_reader_engine,
+    create_feedback_review_engine,
     create_session_factory,
+    create_translation_reader_engine,
     healthcheck,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _is_article_path(path: str) -> bool:
+    return path in {"/api/v1/articles", "/api/v1/article"} or path.startswith("/api/v1/articles/")
+
+
+def _is_editor_path(path: str) -> bool:
+    return path == "/api/admin/v1" or path.startswith("/api/admin/v1/")
 
 
 @asynccontextmanager
@@ -54,16 +68,145 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
     anon_engine = None
+    admin_engine = None
+    feedback_reader_engine = None
+    feedback_review_engine = None
+    translation_reader_engine = None
+    limiter_engine = None
     try:
         anon_engine = create_anon_engine()
         app.state.anon_engine = anon_engine
         app.state.anon_session_factory = (
             create_session_factory(anon_engine) if anon_engine is not None else None
         )
+        admin_engine = create_admin_engine()
+        app.state.admin_session_factory = (
+            create_session_factory(admin_engine) if admin_engine is not None else None
+        )
+        reader_url = get_settings().feedback_reader_database_url
+        feedback_reader_engine = (
+            create_feedback_reader_engine(reader_url) if reader_url is not None else None
+        )
+        app.state.feedback_reader_session_factory = (
+            create_session_factory(feedback_reader_engine)
+            if feedback_reader_engine is not None
+            else None
+        )
         app.state.feedback_attempts = {}
         app.state.feedback_rate_lock = asyncio.Lock()
+        settings = get_settings()
+        app.state.translation_reader_session_factory = None
+        translation_url = settings.translation_reader_database_url
+        if translation_url is not None:
+            try:
+                url = make_url(translation_url.get_secret_value())
+                if url.drivername != "postgresql+asyncpg" or not url.username:
+                    raise ValueError("Invalid translation reader connection")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                    settings.feedback_reader_database_url,
+                    settings.feedback_review_database_url.get_secret_value()
+                    if settings.feedback_review_database_url is not None
+                    else None,
+                    settings.feedback_limiter_database_url.get_secret_value()
+                    if settings.feedback_limiter_database_url is not None
+                    else None,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("Translation reader requires a separate login")
+                translation_reader_engine = create_translation_reader_engine(
+                    translation_url.get_secret_value()
+                )
+                app.state.translation_reader_session_factory = create_session_factory(
+                    translation_reader_engine
+                )
+            except (ValueError, ArgumentError):
+                logger.error("Invalid translation reader configuration")
+        app.state.feedback_review_session_factory = None
+        review_url = settings.feedback_review_database_url
+        if review_url is not None:
+            try:
+                url = make_url(review_url.get_secret_value())
+                if url.drivername != "postgresql+asyncpg" or not url.username:
+                    raise ValueError("Invalid feedback review connection")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                    settings.feedback_reader_database_url,
+                    settings.feedback_limiter_database_url.get_secret_value()
+                    if settings.feedback_limiter_database_url is not None
+                    else None,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("Feedback review requires a separate login")
+                feedback_review_engine = create_feedback_review_engine(
+                    review_url.get_secret_value()
+                )
+                app.state.feedback_review_session_factory = create_session_factory(
+                    feedback_review_engine
+                )
+            except (ValueError, ArgumentError):
+                logger.error("Invalid feedback review configuration")
+        app.state.feedback_limiter_mode = settings.feedback_limiter_mode
+        app.state.feedback_limiter_session_factory = None
+        app.state.feedback_limiter_secret = None
+        app.state.feedback_limiter_trusted_proxies = []
+        try:
+            configured = (
+                settings.feedback_limiter_database_url is not None
+                or settings.feedback_limiter_secret is not None
+                or settings.feedback_limiter_trusted_proxy_cidrs is not None
+            )
+            if settings.feedback_limiter_mode == "local" and configured:
+                raise ValueError("Shared limiter settings require explicit shared mode")
+            if settings.feedback_limiter_mode not in ("local", "shared"):
+                raise ValueError("Invalid feedback limiter mode")
+            if settings.feedback_limiter_mode == "shared":
+                if (
+                    settings.feedback_limiter_database_url is None
+                    or settings.feedback_limiter_secret is None
+                    or settings.feedback_limiter_trusted_proxy_cidrs is None
+                ):
+                    raise ValueError("Incomplete shared limiter configuration")
+                url = make_url(settings.feedback_limiter_database_url.get_secret_value())
+                secret = settings.feedback_limiter_secret.get_secret_value().encode("utf-8")
+                if url.drivername != "postgresql+asyncpg" or not url.username or len(secret) < 32:
+                    raise ValueError("Invalid shared limiter configuration")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("Shared limiter requires a separate login")
+                raw_proxies = settings.feedback_limiter_trusted_proxy_cidrs
+                proxies = [] if raw_proxies == "" else raw_proxies.split(",")
+                for proxy in proxies:
+                    ipaddress.ip_network(proxy.strip(), strict=True)
+                limiter_engine = create_feedback_limiter_engine(
+                    settings.feedback_limiter_database_url.get_secret_value()
+                )
+                app.state.feedback_limiter_session_factory = create_session_factory(limiter_engine)
+                app.state.feedback_limiter_secret = secret
+                app.state.feedback_limiter_trusted_proxies = [proxy.strip() for proxy in proxies]
+        except (ValueError, ArgumentError):
+            app.state.feedback_limiter_mode = "invalid"
+            logger.error("Invalid shared feedback limiter configuration")
         yield
     finally:
+        if translation_reader_engine is not None:
+            await translation_reader_engine.dispose()
+        if feedback_review_engine is not None:
+            await feedback_review_engine.dispose()
+        if limiter_engine is not None:
+            await limiter_engine.dispose()
+        if feedback_reader_engine is not None:
+            await feedback_reader_engine.dispose()
+        if admin_engine is not None:
+            await admin_engine.dispose()
         if anon_engine is not None:
             await anon_engine.dispose()
         await engine.dispose()
@@ -72,6 +215,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     """A FastAPI alkalmazás (a `03` §3 szerint)."""
     settings = get_settings()
+    if (
+        settings.admin_database_url is not None
+        or settings.feedback_reader_database_url is not None
+        or settings.translation_reader_database_url is not None
+    ) and "*" in settings.cors_origins:
+        raise RuntimeError("Editor authentication requires explicit CORS origins")
 
     app = FastAPI(
         title=settings.app_name,
@@ -80,12 +229,35 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    @app.exception_handler(Exception)
+    async def report_unexpected_error(request: Request, error: Exception) -> Response:
+        logger.error("Unhandled API error", exc_info=error)
+        headers = None
+        if _is_editor_path(request.url.path):
+            headers = {"Cache-Control": "no-store", "Vary": "Cookie"}
+        elif _is_article_path(request.url.path):
+            headers = {"Cache-Control": "no-store"}
+        return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
+
     @app.middleware("http")
-    async def limit_feedback_requests(
+    async def apply_request_policies(
         request: Request, call_next: RequestResponseEndpoint
     ) -> Response:
         if request.method == "POST" and request.url.path == "/api/v1/feedback":
-            retry_after = await feedback_retry_after(request)
+            try:
+                retry_after = await feedback_retry_after(request)
+            except FeedbackLimiterUnavailableError:
+                return JSONResponse(
+                    status_code=503,
+                    media_type="application/problem+json",
+                    content={
+                        "type": "about:blank",
+                        "title": "Service Unavailable",
+                        "status": 503,
+                        "detail": "Feedback limiter unavailable",
+                        "instance": request.url.path,
+                    },
+                )
             if retry_after is not None:
                 return JSONResponse(
                     status_code=429,
@@ -99,9 +271,12 @@ def create_app() -> FastAPI:
                     },
                     headers={"Retry-After": str(retry_after)},
                 )
-        return await call_next(request)
+        response = await call_next(request)
+        if _is_article_path(request.url.path):
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
-    # Keep CORS outermost so browser clients can read rate-limit responses.
+    # Keep CORS outside request policies so browser clients can read rate-limit responses.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -109,6 +284,16 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def prevent_editor_caching(
+        request: Request, call_next: RequestResponseEndpoint
+    ) -> Response:
+        response = await call_next(request)
+        if _is_editor_path(request.url.path):
+            response.headers["Cache-Control"] = "no-store"
+            response.headers.add_vary_header("Cookie")
+        return response
 
     @app.get("/health", tags=["meta"])
     def health() -> dict[str, str]:
@@ -119,8 +304,13 @@ def create_app() -> FastAPI:
     app.include_router(vessel_router, prefix="/api/v1")
     app.include_router(search_router, prefix="/api/v1")
     app.include_router(content_router, prefix="/api/v1")
+    app.include_router(articles_router, prefix="/api/v1")
+    app.include_router(article_lookup_router, prefix="/api/v1")
     app.include_router(feedback_router, prefix="/api/v1")
     app.include_router(reference_router, prefix="/api/v1")
+    app.include_router(editor_auth_router, prefix="/api/admin/v1")
+    app.include_router(editor_feedback_router, prefix="/api/admin/v1")
+    app.include_router(editor_translations_router, prefix="/api/admin/v1")
 
     return app
 

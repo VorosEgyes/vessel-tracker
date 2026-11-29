@@ -10,10 +10,12 @@ on:
     branches: [main, "release/*"]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 3 * * 1"
 
-# A szalagban csak egy fut egyszerre (a 07 §4.2)
+# Az ütemezett mérés nem szakítja meg a pushok CI-futását.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' && 'schedule' || 'change' }}
   cancel-in-progress: true
 
 jobs:
@@ -101,6 +103,8 @@ jobs:
       # A 8. lepes: a migracio-visszafordithatosag
       - run: just db-migrate
       - run: just test-reversible
+        env:
+          VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST: "1"
 
       # **Az alkalmazasreteg integracios tesztjei** (a 08 §2.1a) ->
       # **a `DATABASE_URL` a fenti PostgreSQL service-re mutat** ->
@@ -138,12 +142,115 @@ jobs:
       - name: a generalt sema egyezik a commitottal
         run: git diff --exit-code db/ddl/schema-v1.1.sql
 
+  frontend-build:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ghcr.io/baosystems/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: duna_frontend_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/duna_frontend_test
+      SITE_URL: https://example.invalid
+      PUBLIC_API_BASE_URL: https://example.invalid
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.5"
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v4
+      - run: uv sync --frozen --extra dev
+      - run: pnpm install --frozen-lockfile
+      - run: uv run alembic upgrade head
+      - name: Seed a vessel for the static build
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d duna_frontend_test <<'SQL'
+          WITH inserted AS (
+            INSERT INTO vessel (slug, sort_name, vessel_type_code, flag_country_code)
+            VALUES ('ci-test-vessel', 'CI TEST VESSEL',
+                    (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
+                    (SELECT code FROM country LIMIT 1))
+            RETURNING id
+          )
+          INSERT INTO vessel_i18n (vessel_id, lang, name)
+          SELECT id, 'hu', 'CI TEST VESSEL' FROM inserted;
+          SQL
+      - name: Build and verify static pages
+        run: |
+          uv run python scripts/ci/build_frontend.py
+          test -f apps/web/dist/hu/hajos/ci-test-vessel/index.html
+          grep -q 'CI TEST VESSEL' apps/web/dist/hu/hajos/ci-test-vessel/index.html
+          grep -q 'https://example.invalid/hu/hajos/ci-test-vessel' apps/web/dist/sitemap-1.xml
+
+  frontend-e2e:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    needs: [lint, test, frontend-build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.5"
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v4
+      - uses: extractions/setup-just@v1
+      - run: uv sync --frozen --extra dev
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vessel-tracker/web exec playwright install --with-deps chromium
+      - run: just test-e2e
+
+  performance:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    needs: [lint, test, frontend-build]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.5"
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: pnpm/action-setup@v4
+      - uses: extractions/setup-just@v1
+      - run: uv sync --frozen --extra dev
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @vessel-tracker/web exec playwright install --with-deps chromium
+      - run: just test-perf
+
   # ==================================================================
-  # 9–10. az image build es a frontend build (a 07 §8.1)
+  # 9–10. az image build (a 07 §8.1)
   # ==================================================================
   build:
     runs-on: ubuntu-latest
-    needs: [lint, test]
+    needs: [lint, test, frontend-build, frontend-e2e, performance]
+    if: >-
+      always() &&
+      needs.lint.result == 'success' &&
+      needs.test.result == 'success' &&
+      needs.frontend-build.result == 'success' &&
+      (needs.frontend-e2e.result == 'success' ||
+       (github.event_name == 'pull_request' && needs.frontend-e2e.result == 'skipped')) &&
+      (needs.performance.result == 'success' ||
+       ((github.event_name == 'push' || github.event_name == 'pull_request') &&
+        needs.performance.result == 'skipped'))
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3

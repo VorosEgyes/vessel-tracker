@@ -190,18 +190,31 @@ class Vessel(Base):
     sort_name: Mapped[str] = mapped_column(String, default="")
     vessel_type_code: Mapped[str] = mapped_column(String, ForeignKey("vessel_type.code"))
     operating_area: Mapped[str] = mapped_column(String, default="duna")
-    flag_country_code: Mapped[str] = mapped_column(CHAR(2), ForeignKey("country.code"))
+    flag_country_code: Mapped[str | None] = mapped_column(
+        CHAR(2), ForeignKey("country.code"), nullable=True
+    )
     operator_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("operator.id"), nullable=True
     )
     home_port_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("port.id"), nullable=True
     )
+    home_river_section_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    home_basin_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    last_position_ts: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     destination: Mapped[str | None] = mapped_column(String, nullable=True)
+    destination_port_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("port.id"), nullable=True
+    )
+    destination_eta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     build_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     length_m: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
     beam_m: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     draught_max_m: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), nullable=True)
+    draught_reference: Mapped[str | None] = mapped_column(String, nullable=True)
+    draught_reference_text: Mapped[str | None] = mapped_column(String, nullable=True)
     gross_tonnage: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     deadweight_t: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     teu: Mapped[int | None] = mapped_column(Integer, nullable=True)
@@ -211,6 +224,10 @@ class Vessel(Base):
     verification_level: Mapped[str] = mapped_column(String, default="name_only")
     is_passenger_certified: Mapped[bool] = mapped_column(Boolean, default=False)
     passenger_capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    has_enclosed_deck: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    has_toilet: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    has_restaurant: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    has_reported_accessibility: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     valid_from: Mapped[date | None] = mapped_column(Date, nullable=True)
     valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -413,6 +430,7 @@ class AppUser(Base):
     auth_subject: Mapped[str | None] = mapped_column(String, nullable=True)
     role: Mapped[str] = mapped_column(String, default="editor")
     password_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+    auth_revision: Mapped[int] = mapped_column(BigInteger, default=0)
     session_token_hash: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     session_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

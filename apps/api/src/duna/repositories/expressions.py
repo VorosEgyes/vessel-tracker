@@ -1,6 +1,6 @@
 """Shared expressions for localized vessel data."""
 
-from sqlalchemy import case, select
+from sqlalchemy import case, exists, func, select
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 
@@ -12,16 +12,32 @@ from duna.db.models import (
     VesselIdentifier,
     VesselTypeI18n,
 )
+from duna.domain.text import NAME_WHITESPACE
 
 
 def language_order(lang: str, column: InstrumentedAttribute[str]) -> ColumnElement[int]:
     return case((column == lang, 0), (column == "en", 1), (column == "hu", 2), else_=3)
 
 
-def vessel_name(lang: str) -> ColumnElement[str]:
+def active_identifier_match(raw: str) -> ColumnElement[bool]:
+    return exists(
+        select(VesselIdentifier.id)
+        .where(
+            VesselIdentifier.vessel_id == Vessel.id,
+            VesselIdentifier.valid_to.is_(None),
+            VesselIdentifier.value == raw,
+        )
+        .correlate(Vessel)
+    )
+
+
+def vessel_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
     return (
-        select(VesselI18n.name)
-        .where(VesselI18n.vessel_id == Vessel.id)
+        select(VesselI18n.lang if return_language else VesselI18n.name)
+        .where(
+            VesselI18n.vessel_id == Vessel.id,
+            func.trim(VesselI18n.name, NAME_WHITESPACE) != "",
+        )
         .order_by(language_order(lang, VesselI18n.lang), VesselI18n.lang)
         .limit(1)
         .correlate(Vessel)
@@ -32,7 +48,11 @@ def vessel_name(lang: str) -> ColumnElement[str]:
 def vessel_type_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
     return (
         select(VesselTypeI18n.lang if return_language else VesselTypeI18n.name)
-        .where(VesselTypeI18n.vessel_type_code == Vessel.vessel_type_code)
+        .where(
+            VesselTypeI18n.vessel_type_code == Vessel.vessel_type_code,
+            VesselTypeI18n.lang.in_((lang, "en", "hu")),
+            func.trim(VesselTypeI18n.name, NAME_WHITESPACE) != "",
+        )
         .order_by(language_order(lang, VesselTypeI18n.lang), VesselTypeI18n.lang)
         .limit(1)
         .correlate(Vessel)
@@ -44,7 +64,9 @@ def operator_name(lang: str, *, return_language: bool = False) -> ColumnElement[
     return (
         select(OperatorI18n.lang if return_language else OperatorI18n.display_name)
         .where(
-            OperatorI18n.operator_id == Vessel.operator_id, OperatorI18n.display_name.is_not(None)
+            OperatorI18n.operator_id == Vessel.operator_id,
+            OperatorI18n.display_name.is_not(None),
+            func.trim(OperatorI18n.display_name, NAME_WHITESPACE) != "",
         )
         .order_by(language_order(lang, OperatorI18n.lang), OperatorI18n.lang)
         .limit(1)
@@ -53,10 +75,15 @@ def operator_name(lang: str, *, return_language: bool = False) -> ColumnElement[
     )
 
 
-def port_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
+def port_name(
+    lang: str, port_id: InstrumentedAttribute[int | None], *, return_language: bool = False
+) -> ColumnElement[str]:
     return (
         select(PortI18n.lang if return_language else PortI18n.name)
-        .where(PortI18n.port_id == Vessel.home_port_id)
+        .where(
+            PortI18n.port_id == port_id,
+            func.trim(PortI18n.name, NAME_WHITESPACE) != "",
+        )
         .order_by(language_order(lang, PortI18n.lang), PortI18n.lang)
         .limit(1)
         .correlate(Vessel)

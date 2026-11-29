@@ -1,15 +1,11 @@
 # Implementációs terv – 07: CI/CD és környezetek
 
-**Verzió:** 0.4 (2026-11-26 — **a CI/CD él** — a `justfile` a kanonikus
-belépési pont, az Alembic-migráció fut, a PostgreSQL custom image
-(PostGIS + `pg_cron`) épül, a deploy workflow-k a környezet-ellenőrzéssel
-kihagyják a hiányzó VPS-t; **+ a rétegenkénti coverage-kapuk**, **a
-`just models-check`** (a modellek–séma drift), **a `just test-integration`
-a CI-ben** (a valódi PostgreSQL service-en), **a `just test-app`**
-(release-kapu))
+**Verzió:** 0.4 — terv. A tényleges ellenőrzéseket a `justfile` és a
+workflow-k, a megvalósult telepítési lehetőségeket az [állapot](ALLAPOT.md)
+írja le. A workflow-k léte nem bizonyít éles telepítést vagy restore-t.
 **Dátum:** 2026-11-23 (a verzó: 2026-11-26)
 **Kapcsolódó dokumentumok:**
-[`../README.md`](../README.md) (adatbázis-terv) ·
+[`../../README.md`](../../README.md) (adatbázis-terv) ·
 [`megvalosulas-01-stack-es-struktura.md`](megvalosulas-01-stack-es-struktura.md) (a stack, a struktúra, a környezetek — **ez a terv abból épül**) ·
 [`megvalosulas-02-adatbazis-ddl.md`](megvalosulas-02-adatbazis-ddl.md) (a séma, a migrációk) ·
 [`megvalosulas-03-api-specifikacio.md`](megvalosulas-03-api-specifikacio.md) (az API-szerződés) ·
@@ -55,6 +51,10 @@ a CI-ben** (a valódi PostgreSQL service-en), **a `just test-app`**
 ## 2. A környezetek
 
 ### 2.1 A négy környezet
+
+Az alábbi táblázat célállapot, nem igazolt helyi vagy éles infrastruktúra.
+A CI jelenleg PostgreSQL service-t is használ; a részletekért a workflow az
+irányadó. A hiányzó compose-/deploy-fájlokra épülő parancs nem telepítés.
 
 | | **local** | **CI** | **staging** | **production** |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ szórva a workflow-ban).
 | `just down` | a compose leállítása (a volume-okkal) |
 | `just db-migrate` | az Alembic `upgrade head` (a `db/migrations/` a séma FORRÁSA — a 01 §4.3) |
 | `just db-seed` | **a referenciaadat-seed a MIGRÁCIÓBAN van** (a 02 §12) → **a recept no-op** (a `duna.db.seed` modul nem létezik) |
-| `just build-frontend` | **a statikus Astro build** → **a `scripts/ci/build_frontend.py`** elindítja a `pgserver`-t + a migrációt + az `uvicorn`-t → **a `getStaticPaths` a valódi API-t hívja** (a 05 §5.2) → **a `API_BASE_URL` a build környezeti változója** (a 05 §5.1) |
+| `just build-frontend` | **a statikus Astro build** → a `scripts/ci/build_frontend.py` migrálja a megadott adatbázist, vagy indít egy ideiglenes `pgserver`-t, majd elindítja az API-t; a hiányzó `pnpm` vagy DB-indítási hiba meghiúsítja a buildet. A CI külön adatbázisban egy teszthajóval a generált adatlapot és sitemapet is ellenőrzi. Ez még nem frontend-telepítés. |
 | `just db-migrate-down` | az Alembic `downgrade base` (a visszafordítás — a `07` §8.1 8. lépése) |
 | `just db-seed` | a referenciaadat-seed (`02` – DDL-terv §12) |
 | `just db-reset` | a DB újra (a `down -v` + `up` + migrate + seed) |
@@ -950,6 +950,16 @@ echo 'command="sudo -n /usr/local/bin/nas-receive-ais.sh",no-agent-forwarding,no
 > custom image-ben van → a `07` §3.2) → **a `test-reversible` a
 > `pg_cron` nélkül is működik** (a `scripts/ci/check_reversible.py` a
 > táblák számát ellenőrzi, nem a cron-jobokat).
+
+> **Adatbiztonság:** ez a ciklus eldobja a céladatbázis sémáját.
+> Kizárólag eldobható `DATABASE_URL` és külön megadott
+> `VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST=1` mellett indul; ezek hiánya hiba,
+> nem sikeres kihagyás. A CI csak a saját eldobható service-ére adja meg
+> az opt-int. Az URL-ben a felhasználó, adatbázis és host kötelező;
+> query-paraméterei közül csak egyszeri `host` és `port`
+> megengedett. Több host vagy a query `host` értékébe ágyazott port nem
+> engedélyezett, hogy a migráció és a számláló ne válasszon eltérő célpontot.
+> A táblaszám egyezése önmagában nem igazolja a teljes séma egyezését.
 | **9. az image build** | `docker build` | bármelyik hiba | **minden push** |
 | **10. a frontend build** | `pnpm build` | bármelyik hiba | **minden push** |
 | **10b. a séma-drift ellenőrzése** | `just ddl-diff` | **bármelyik eltérés** | **minden push** |
@@ -996,14 +1006,9 @@ de látható**.
 
 ### 8.2 A tesztek CI-ban futása
 
-**A `pytest` a `testcontainers`-szal** (a `01` – stack-terv §3.2) →
-**valódi PostgreSQL** a PostGIS-sel → a PostGIS-specifikus rész
-(geometria, GiST) is tesztelve van.
-
-> **A `testcontainers` a CI-ban Docker-in-Docker-t igényel** → a
-> GitHub Actions ubuntu runneren **működik** (a Docker be van
-> építve) → **a service-konténer helyett a `testcontainers` a
-> tisztább**.
+A GitHub CI PostgreSQL/PostGIS service-t használ; helyben a runner
+`DATABASE_URL` nélkül eldobható `pgserver`-t indít. Egy sikeres helyi
+futtatás nem igazolja az éles PostGIS- és `pg_cron`-környezetet.
 
 ### 8.3 Az OpenAPI linter
 

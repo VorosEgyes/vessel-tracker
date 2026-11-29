@@ -1,0 +1,126 @@
+---
+import SearchBar from "../../../components/SearchBar.astro";
+import {
+  areas,
+  languages,
+  messages,
+  type Area,
+  type Language,
+} from "../../../lib/catalog";
+import { searchMessages } from "../../../lib/search";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+
+export function getStaticPaths() {
+  return languages.flatMap((lang) =>
+    areas.map((area) => ({ params: { lang, area } })),
+  );
+}
+
+const lang = Astro.params.lang as Language;
+const area = Astro.params.area as Area;
+const t = messages[lang];
+const search = searchMessages[lang];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{search.title} · {t[area]}</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <SearchBar {lang} {area} />
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              data-search-link
+              href={`/${language}/${area}/kereses/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main
+      id="search"
+      data-lang={lang}
+      data-area={area}
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>{search.title}</h1>
+        <nav class="area-tabs" aria-label={t.title}>
+          {
+            areas.map((item) => (
+              <a
+                data-search-link
+                href={`/${lang}/${item}/kereses/`}
+                aria-current={area === item ? "page" : undefined}
+              >
+                {t[item]}
+              </a>
+            ))
+          }
+        </nav>
+      </section>
+      <section class="catalog-panel">
+        <p id="search-feedback" role="status">{search.prompt}</p>
+        <div id="search-empty-actions" hidden>
+          <p>
+            <a href={`/${lang}/${area}/hajok/`}>{search.browse}</a>
+            · <a href={`/${lang}/kikotok/?area=${area}`}>{search.ports}</a>
+          </p>
+          <h2>{search.correction}</h2>
+          <p>{search.correctionHelp}</p>
+          <form id="search-correction-form">
+            <label for="search-correction-body">{search.correctionLabel}</label>
+            <textarea
+              id="search-correction-body"
+              name="body"
+              minlength="3"
+              maxlength="2000"
+              required></textarea>
+            <button type="submit" id="search-correction-submit"
+              >{search.correctionSubmit}</button
+            >
+          </form>
+          <p
+            id="search-correction-status"
+            role="status"
+            aria-live="polite"
+            hidden
+          >
+          </p>
+        </div>
+        <noscript>{search.nojs}</noscript>
+        <div id="search-table" class="table-wrap" tabindex="0" hidden>
+          <table>
+            <thead
+              ><tr
+                ><th>{t.name}</th><th>{t.type}</th><th>{t.identifier}</th><th
+                  >{t.operator}</th
+                ><th>{search.area}</th></tr
+              ></thead
+            >
+            <tbody id="search-results"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+    <script>
+      import "../../../scripts/search";
+    </script>
+    <LanguagePreference />
+  </body>
+</html>

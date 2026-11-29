@@ -17,27 +17,38 @@ eltér** (`stored_stale`).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from datetime import timedelta
+from typing import Any, cast
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
 from duna.db.models import (
+    Port,
     Vessel,
-    VesselIdentifier,
     VesselI18n,
+    VesselIdentifier,
 )
-from duna.db.views import VESSEL_VERIFICATION
-from duna.domain.text import normalize_search_text
+from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
+from duna.domain.text import (
+    NAME_WHITESPACE,
+    literal_search_matches,
+    normalize_literal_search_text,
+    normalize_search_text,
+)
 from duna.repositories.expressions import (
+    active_identifier_match,
     display_identifier_id,
     operator_name,
     vessel_name,
     vessel_type_name,
 )
+from duna.schemas.common import TranslationFallback
 from duna.schemas.vessel import VesselListItem
+
+MOVING_FRESHNESS_HOURS = 24
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +66,17 @@ class VesselFilters:
     operator_id: int | None = None
     status: str | None = None
     verification: str | None = None
+    section: int | None = None
+    basin: int | None = None
+    home_section: int | None = None
+    home_basin: int | None = None
+    min_passengers: int | None = None
+    max_passengers: int | None = None
+    has_enclosed_deck: bool | None = None
+    has_toilet: bool | None = None
+    has_restaurant: bool | None = None
+    has_reported_accessibility: bool | None = None
+    moving: bool | None = None
     sort: str = "name"
     order: str = "asc"
     page: int = 1
@@ -69,32 +91,36 @@ class VesselFilters:
 def build_vessel_query(filters: VesselFilters) -> Select[Any]:
     """A katalóguslista lekérdezése (a szűrőkkel).
 
-    **A `q` a trigram-alapú keresés** (a F-SRCH-01…03) → **a
-    `vessel_i18n.name`-re** → **a `meta.total` ilyenkor `None`**
-    (a 03 §5.5: "nem indexelhető").
+    A `q` névrészletet, pontos aktív hajóazonosítót vagy cél-UN/LOCODE-ot keres.
+    A teljes darabszám kereséskor `None`; a lapozás a `has_more` alapján történik.
     """
     name = vessel_name(filters.lang)
     type_name = func.coalesce(vessel_type_name(filters.lang), Vessel.vessel_type_code)
     operator = operator_name(filters.lang)
-    stmt = (
+    stmt = cast(
+        Select[Any],
         select(
             Vessel.id,
             Vessel.slug,
             func.coalesce(name, Vessel.sort_name).label("name"),
+            vessel_name(filters.lang, return_language=True).label("name_language"),
             *(
                 exists(
                     select(1).where(
                         VesselI18n.vessel_id == Vessel.id,
                         VesselI18n.lang == language,
-                        VesselI18n.name.is_not(None),
+                        func.trim(VesselI18n.name, NAME_WHITESPACE) != "",
                     )
                 ).label(f"has_name_{language}")
                 for language in ("hu", "en", "de")
             ),
             type_name.label("vessel_type_name"),
+            vessel_type_name(filters.lang, return_language=True).label("vessel_type_language"),
             VesselIdentifier.value.label("identifier"),
             VesselIdentifier.identifier_type.label("identifier_type"),
             operator.label("operator_name"),
+            Vessel.operator_id,
+            operator_name(filters.lang, return_language=True).label("operator_language"),
             Vessel.operating_area,
             Vessel.status,
             # **AZ EGYEDI LABEL LÉNYEGES:** a `Vessel.verification_level`
@@ -113,7 +139,7 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             VESSEL_VERIFICATION,
             VESSEL_VERIFICATION.c.vessel_id == Vessel.id,
         )
-        .where(Vessel.operating_area == filters.area)
+        .where(Vessel.operating_area == filters.area),
     )
 
     if filters.type_code:
@@ -126,7 +152,40 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         # **a TÁROLT érték** (a 03 §3.1: a szűrő indexelt -> a
         # tárolt `vessel.verification_level`-ra épül)
         stmt = stmt.where(Vessel.verification_level == filters.verification)
-    if filters.q:
+    for section in (filters.section, filters.home_section):
+        if section is not None:
+            stmt = stmt.where(Vessel.home_river_section_id == section)
+    for basin in (filters.basin, filters.home_basin):
+        if basin is not None:
+            stmt = stmt.where(Vessel.home_basin_id == basin)
+    if filters.min_passengers is not None:
+        stmt = stmt.where(Vessel.passenger_capacity >= filters.min_passengers)
+    if filters.max_passengers is not None:
+        stmt = stmt.where(Vessel.passenger_capacity <= filters.max_passengers)
+    if filters.has_enclosed_deck is not None:
+        stmt = stmt.where(Vessel.has_enclosed_deck == filters.has_enclosed_deck)
+    if filters.has_toilet is not None:
+        stmt = stmt.where(Vessel.has_toilet == filters.has_toilet)
+    if filters.has_restaurant is not None:
+        stmt = stmt.where(Vessel.has_restaurant == filters.has_restaurant)
+    if filters.has_reported_accessibility is not None:
+        stmt = stmt.where(Vessel.has_reported_accessibility == filters.has_reported_accessibility)
+    if filters.moving is not None:
+        moving = func.coalesce(
+            (Vessel.status == "active")
+            & (Vessel.last_position_ts > func.now() - timedelta(hours=MOVING_FRESHNESS_HOURS))
+            & exists(
+                select(1).where(
+                    VESSEL_LAST_POSITION.c.vessel_id == Vessel.id,
+                    VESSEL_LAST_POSITION.c.ts
+                    > func.now() - timedelta(hours=MOVING_FRESHNESS_HOURS),
+                    VESSEL_LAST_POSITION.c.sog_mps > 0,
+                )
+            ),
+            False,
+        )
+        stmt = stmt.where(moving if filters.moving else ~moving)
+    if filters.q and filters.q.strip():
         # **A `q` a `vessel.sort_name`-re epul** (a F-SRCH-03) ->
         # **a `sort_name` a triggerben `lower(unaccent(name))`** ->
         # **a normalizalt keresokifejezes egyezik vele** ->
@@ -137,14 +196,59 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         # `pgserver`-ben (a `unaccent` NELKUL) a `sort_name` ekezetes,
         # igy csak ez talal** -> **a ket forma OR-ja mindket
         # kornyezetben ekezet-fuggetlen keresest ad**.
-        normalized_q = normalize_search_text(filters.q)
-        stmt = stmt.where(
-            or_(
-                Vessel.sort_name.contains(normalized_q),
-                name.ilike(f"%{filters.q.strip()}%"),
-                name.ilike(f"%{normalized_q}%"),
+        raw = filters.q.strip()
+        normalized_q = normalize_search_text(raw)
+        exact = [
+            active_identifier_match(raw),
+            Vessel.eni == raw,
+            Vessel.imo == raw,
+        ]
+        if "%" in raw or "_" in raw:
+            exact_match = or_(*exact)
+            display_name = func.coalesce(name, Vessel.sort_name)
+            hungarian_name = (
+                select(VesselI18n.name)
+                .where(
+                    VesselI18n.vessel_id == Vessel.id,
+                    VesselI18n.lang == "hu",
+                    func.trim(VesselI18n.name, NAME_WHITESPACE) != "",
+                )
+                .limit(1)
+                .correlate(Vessel)
+                .scalar_subquery()
             )
-        )
+            symbols = set(raw) & {"%", "_"}
+            stmt = stmt.add_columns(
+                exact_match.label("literal_exact"),
+                hungarian_name.label("literal_hungarian_name"),
+            ).where(
+                or_(
+                    exact_match,
+                    and_(*(display_name.contains(symbol, autoescape=True) for symbol in symbols)),
+                    and_(*(hungarian_name.contains(symbol, autoescape=True) for symbol in symbols)),
+                )
+            )
+        else:
+            matches = [*exact, name.icontains(raw, autoescape=True)]
+            if len(raw) == 5 and raw.isascii() and raw[:2].isalpha() and raw[2:].isalnum():
+                matches.append(
+                    exists(
+                        select(1).where(
+                            Port.id == Vessel.destination_port_id,
+                            Port.unlocode == raw.upper(),
+                        )
+                    )
+                )
+            if raw.isascii() and len(raw) == 9 and raw.isdigit() and raw[0] != "0":
+                matches.append(Vessel.mmsi == int(raw))
+            if normalized_q:
+                matches.extend(
+                    [
+                        Vessel.sort_name.contains(normalized_q, autoescape=True),
+                        name.icontains(normalized_q, autoescape=True),
+                    ]
+                )
+            stmt = stmt.where(or_(*matches))
 
     # **a rendezés** (a F-CAT-02: a hajónév az alapértelmezett)
     order_col = {
@@ -162,21 +266,33 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
     return stmt
 
 
-def vessel_list_item(row: Row[Any]) -> VesselListItem:
+def vessel_list_item(row: Row[Any], lang: str) -> VesselListItem:
     """Map a catalog query row consistently for listing and search."""
     return VesselListItem(
         id=row.id,
         slug=row.slug,
         name=row.name,
+        name_language=row.name_language,
+        name_fallback=row.name_language != lang,
         available_languages=[
-            language
-            for language in ("hu", "en", "de")
-            if getattr(row, f"has_name_{language}")
+            language for language in ("hu", "en", "de") if getattr(row, f"has_name_{language}")
         ],
         vessel_type_name=row.vessel_type_name,
+        vessel_type_name_language=row.vessel_type_language,
+        vessel_type_name_fallback=row.vessel_type_language != lang,
         identifier=row.identifier,
         identifier_type=row.identifier_type,
         operator_name=row.operator_name,
+        operator_name_translation=(
+            TranslationFallback(
+                requested=lang,
+                used=row.operator_language,
+                fallback=row.operator_language is not None and row.operator_language != lang,
+                missing=row.operator_language is None,
+            )
+            if row.operator_id is not None
+            else None
+        ),
         operating_area=row.operating_area,
         status=row.status,
         verification_level=row.computed_verification_level,
@@ -195,6 +311,27 @@ async def list_vessels(
     """
     stmt = build_vessel_query(filters)
 
+    if filters.q and ("%" in filters.q or "_" in filters.q):
+        query = normalize_literal_search_text(filters.q.strip())
+        matches: list[VesselListItem] = []
+        seen = 0
+        offset = 0
+        while True:
+            rows = (await session.execute(stmt.limit(100).offset(offset))).all()
+            for row in rows:
+                if row.literal_exact or any(
+                    value is not None and literal_search_matches(value, query)
+                    for value in (row.name, row.literal_hungarian_name)
+                ):
+                    if seen >= filters.offset:
+                        matches.append(vessel_list_item(row, filters.lang))
+                        if len(matches) > filters.per_page:
+                            return matches[: filters.per_page], None, True
+                    seen += 1
+            if len(rows) < 100:
+                return matches, None, False
+            offset += len(rows)
+
     total: int | None = None
     if filters.q is None:
         count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
@@ -205,5 +342,5 @@ async def list_vessels(
     has_more = len(rows) > filters.per_page
     rows = rows[: filters.per_page]
 
-    items = [vessel_list_item(row) for row in rows]
+    items = [vessel_list_item(row, filters.lang) for row in rows]
     return items, total, has_more

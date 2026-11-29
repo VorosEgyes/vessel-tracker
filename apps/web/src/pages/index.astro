@@ -1,5 +1,6 @@
 ---
 import "../styles/catalog.css";
+import LanguagePreference from "../components/LanguagePreference.astro";
 ---
 
 <!doctype html>
@@ -19,23 +20,25 @@ import "../styles/catalog.css";
         Válassz nyelvet és vízterületet · Choose a language and waterway ·
         Sprache und Gewässer wählen
       </p>
-      <ul>
-        <li>
+      <p id="language-preference" hidden></p>
+      <ul data-language-choices>
+        <li data-language="hu">
           <a href="/hu/duna/hajok/">Magyar · Duna</a> / <a
             href="/hu/balaton/hajok/">Balaton</a
           >
         </li>
-        <li>
+        <li data-language="en">
           <a href="/en/duna/hajok/">English · Danube</a> / <a
             href="/en/balaton/hajok/">Lake Balaton</a
           >
         </li>
-        <li>
+        <li data-language="de">
           <a href="/de/duna/hajok/">Deutsch · Donau</a> / <a
             href="/de/balaton/hajok/">Balaton</a
           >
         </li>
       </ul>
     </main>
+    <LanguagePreference />
   </body>
 </html>

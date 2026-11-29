@@ -15,6 +15,7 @@ node_modules/
 dist/
 build/
 npm-debug.log*
+apps/web/test-results/
 
 # Python
 __pycache__/

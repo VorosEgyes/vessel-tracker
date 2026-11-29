@@ -1,38 +1,18 @@
-"""A szövegnormalizálás (a F-SRCH-03: ékezet- és kis-nagybetű-független keresés).
+"""Search normalization used by the application.
 
-**A probléma:** a PostgreSQL `unaccent` extensionje **nem érhető el
-mindenhol** → **a fejlesztői `pgserver`ben nincs** → **a keresési
-kifejezést az alkalmazás oldalán kell normalizálni.**
-
-**A `sort_name` a triggerben `lower(unaccent(name))`** (a
-`sync_vessel_sort_name`, a `02` §8.1a) → **a triggerben az `unaccent`
-NEM kell IMMUTABLE-nak lennie** (a `02` v1.10 javítása) → **a
-`sort_name` a DB-ben már ékezetmentes.**
-
-**A két oldalnak egyeznie kell:**
-- a DB: `lower(unaccent(name))` → **a `sort_name`**;
-- az alkalmazás: `normalize_search_text(q)` → **ugyanez a forma.**
-
-**A magyar ékezetek kézi mappingje** → **a `unicodedata` NFKD
-normalizálás önmagában nem bontja az `ő`-t és az `ű`-t** (a magyar
-`ő`/`ű` nem a `ő`/`ű` + kombinációs jel, hanem **külön Unicode
-karakter** → **a `unicodedata.decomposition()` üres) → **ezért kell a
-kézi tábla.
-
-**A `sort_name` a magyar (`hu`) nyelvre van** (a trigger
-`IF NEW.lang = 'hu'`) → **a normálítás a magyarra koncentrál.**
+The application writes normalized Hungarian names to ``sort_name``. The database
+trigger only fills an empty ``sort_name`` with ``lower(name)``, so imported or
+trigger-filled values do not necessarily match this normalization. Localized
+names are not covered by the Hungarian sort key.
 """
 
 from __future__ import annotations
 
-# **A magyar ékezetek -> a latin alapbetű** (a `02` §8.1a
-# `lower(unaccent(name))` szabványos alakja) → **a `unaccent`
-# extensionének a magyar mappingje.**
-#
-# **A `NFKD` önmagában nem elég:** az `ő`/`ű`/`ő`/`ű` nem
-# bomlik (külön Unicode karakter), és a `ő`/`ű` helyett a
-# hosszú `o`/`u` kell → **a `double acute` (a `ő`) a `ő`-re** →
-# **a kézi táblában a hosszú ő és a dupla akcentus is `o`/`u`**.
+NAME_WHITESPACE = (
+    " \t\n\r\v\f\x1c\x1d\x1e\x1f\u0085\u00a0\u1680\u2000\u2001\u2002\u2003"
+    "\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+)
+
 _ACCENT_MAP = str.maketrans(
     {
         "á": "a",
@@ -81,28 +61,15 @@ _ACCENT_MAP = str.maketrans(
         "ñ": "n",
     }
 )
+_LATIN_DIACRITICS = frozenset(
+    "\u0300\u0301\u0302\u0303\u0304\u0306\u0307\u0308\u030a\u030b\u030c\u031b\u0327\u0328"
+)
 
 
 def normalize_search_text(value: str) -> str:
-    """A keresési szöveg normalizálása (a `sort_name` alakja).
-
-    **A `lower(unaccent(...))` szabványos alakja** → **a DB
-    `sort_name`-ével egyezik** → **a trigram-index használható.**
-
-    **A lépések:**
-    1. a `str.casefold()` (a `lower` erősebb változata, a `ß` → `ss`);
-    2. a kézi magyar ékezet-mapping;
-    3. a nem betű/nem szám karakterek **szóközre** cserélése
-       (a normalizálás után a `%` és a `_` nem kereshető).
-    """
+    """Case-fold, transliterate and decompose text, replacing punctuation with spaces."""
     folded = value.casefold()
-    # **a `casefold` után is maradhat ékezet** (a magyar `ő`/`ű` a
-    # `casefold`-ban is megvan) -> **a mapping utan** a `unicodedata`
-    # a maradékot is kezeli (a `ø`->`o` a mappingben van)
     unaccented = folded.translate(_ACCENT_MAP)
-    # **a maradék kombinacios jelek** (a `NFKD` a `ő`-t nem bontja, de
-    # a más nyelvekét igen) -> **a `unicodedata` a `combining()`-gel
-    # szűri ki** -> **a tisztán kis-nagybetu-kezeletlen szöveg.**
     import unicodedata
 
     stripped = "".join(
@@ -111,6 +78,44 @@ def normalize_search_text(value: str) -> str:
     # **a nem betu/nem szam -> szokoz** (a keresés a szokozre is
     # illeszkodik)
     return "".join(ch if (ch.isalnum() or ch.isspace()) else " " for ch in stripped).strip()
+
+
+def normalize_literal_search_text(value: str) -> str:
+    """Fold case and accents without changing punctuation or symbols."""
+    import unicodedata
+
+    folded = value.casefold().translate(_ACCENT_MAP)
+    result: list[str] = []
+    after_letter = False
+    for ch in unicodedata.normalize("NFD", folded):
+        if unicodedata.combining(ch):
+            if not after_letter or ch not in _LATIN_DIACRITICS:
+                result.append(ch)
+        else:
+            result.append(ch)
+            after_letter = ch.isalpha() and unicodedata.name(ch, "").startswith("LATIN ")
+    return unicodedata.normalize("NFC", "".join(result))
+
+
+def literal_search_matches(value: str, normalized_query: str) -> bool:
+    """Match without splitting a retained combining sequence."""
+    import unicodedata
+
+    text = normalize_literal_search_text(value)
+    start = 0
+    while (index := text.find(normalized_query, start)) != -1:
+        end = index + len(normalized_query)
+        if (
+            end == len(text)
+            or not unicodedata.category(text[end]).startswith("M")
+            or not (
+                normalized_query[-1].isalpha()
+                or unicodedata.category(normalized_query[-1]).startswith("M")
+            )
+        ):
+            return True
+        start = index + 1
+    return False
 
 
 def is_identifier_like(value: str) -> bool:

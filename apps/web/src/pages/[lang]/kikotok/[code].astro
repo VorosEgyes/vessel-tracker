@@ -1,0 +1,242 @@
+---
+import {
+  messages,
+  referenceOptionLabel,
+  type Area,
+  type Language,
+} from "../../../lib/catalog";
+import { formatVesselNumber } from "../../../lib/vessel";
+import {
+  fetchPortDetail,
+  portMessages,
+  portPath,
+  portStaticPaths,
+  portTypeLabel,
+} from "../../../lib/ports";
+import {
+  listLocksForBuild,
+  lockPath,
+  resolveLockLink,
+} from "../../../lib/locks";
+import "../../../styles/catalog.css";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SearchBar from "../../../components/SearchBar.astro";
+
+export async function getStaticPaths() {
+  const apiUrl = import.meta.env.API_BASE_URL;
+  if (!apiUrl) throw new Error("API_BASE_URL is required to build port pages");
+  return portStaticPaths(apiUrl);
+}
+
+const lang = Astro.params.lang as Language;
+const code = Astro.params.code!;
+const area = Astro.props.area as Area;
+const availableLanguages = Astro.props.availableLanguages as Language[];
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl) throw new Error("API_BASE_URL is required to build port pages");
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const port = await fetchPortDetail(apiUrl, Astro.props.portId, lang);
+if (port.locks.some((lock) => lock.port_id !== port.id))
+  throw new Error(`Inconsistent lock membership for port ${port.id}`);
+const builtLocks = port.locks.length ? await listLocksForBuild(apiUrl) : [];
+const lockLinks = await Promise.all(
+  port.locks.map((lock) => resolveLockLink(apiUrl, lock, builtLocks)),
+);
+if (
+  port.id !== Astro.props.portId ||
+  code !== `p-${port.id}` ||
+  port.code !== Astro.props.portCode ||
+  port.waterway_id !== Astro.props.waterwayId ||
+  port.name_language !== lang ||
+  port.name_fallback ||
+  port.available_languages.join(",") !== availableLanguages.join(",")
+) {
+  throw new Error(`Inconsistent port data for ${Astro.props.portId}`);
+}
+const t = messages[lang];
+const detail = portMessages[lang];
+const canonical = new URL(portPath(lang, port.id), site).href;
+const alternates = availableLanguages.map((language) => ({
+  language,
+  url: new URL(portPath(language, port.id), site).href,
+}));
+const defaultUrl = alternates[0]!.url;
+const riverKm =
+  port.river_km == null ? t.missing : formatVesselNumber(port.river_km, lang);
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{port.name} · VESSEL TRACKER</title>
+    <link rel="canonical" href={canonical} />
+    {
+      alternates.map(({ language, url }) => (
+        <link rel="alternate" hreflang={language} href={url} />
+      ))
+    }
+    <link rel="alternate" hreflang="x-default" href={defaultUrl} />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >VESSEL <span>TRACKER</span></a
+      >
+      <SearchBar {lang} {area} />
+      <nav class="languages" aria-label={t.languages}>
+        {
+          availableLanguages.map((language) => (
+            <a
+              href={portPath(language, port.id)}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main>
+      <a class="back-link" href={`/${lang}/kikotok/?area=${area}`}
+        >← {detail.back}</a
+      >
+      <section class="intro">
+        <h1>{port.name}</h1>
+        <p>
+          {portTypeLabel(lang, port.port_type)} · {
+            port.is_active ? detail.active : detail.inactive
+          }
+        </p>
+        <p>{detail.notice}</p>
+      </section>
+      <section class="detail-grid">
+        <div class="detail-panel">
+          <dl>
+            <dt>{detail.code}</dt><dd>{port.code}</dd>
+            <dt>UN/LOCODE</dt><dd>{port.unlocode ?? t.missing}</dd>
+            <dt>{detail.country}</dt><dd>{port.country_code}</dd>
+            <dt>{detail.riverKm}</dt><dd>{riverKm}</dd>
+          </dl>
+        </div>
+        <div class="detail-panel">
+          <h2>{detail.berths}</h2>
+          {
+            port.berths.length ? (
+              <ul>
+                {port.berths.map((item) => (
+                  <li>{item.code}</li>
+                ))}
+              </ul>
+            ) : (
+              <p>{t.missing}</p>
+            )
+          }
+          <h2>{detail.terminals}</h2>
+          {
+            port.terminals.length ? (
+              <p>{port.terminals.length}</p>
+            ) : (
+              <p>{t.missing}</p>
+            )
+          }
+          <h2>{detail.locks}</h2>
+          {
+            port.locks.length ? (
+              <ul>
+                {port.locks.map((item, index) => {
+                  const link = lockLinks[index];
+                  const localized = link
+                    ? {
+                        name: link.name,
+                        name_language: link.language,
+                        name_fallback: link.language !== lang,
+                      }
+                    : item;
+                  return (
+                    <li>
+                      {link ? (
+                        <a
+                          href={lockPath(link.language, item.id)}
+                          lang={link.language}
+                        >
+                          {link.name}
+                        </a>
+                      ) : (
+                        <span lang={item.name_language ?? undefined}>
+                          {item.name}
+                        </span>
+                      )}
+                      {referenceOptionLabel(localized, lang).slice(
+                        localized.name.length,
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p>{t.missing}</p>
+            )
+          }
+        </div>
+        <div
+          class="detail-panel"
+          id="port-operators"
+          data-port-id={port.id}
+          data-port-code={encodeURIComponent(port.code)}
+          data-waterway-id={port.waterway_id}
+          data-lang={lang}
+          data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+        >
+          <h2>{detail.operators}</h2>
+          <p>{detail.operatorNotice}</p>
+          <p id="port-operators-status" role="status"></p>
+          <button type="button" id="port-operators-retry" hidden
+            >{detail.retry}</button
+          >
+          <noscript>{detail.nojs}</noscript>
+          <ul id="port-operators-results"></ul>
+          <nav id="port-operators-pagination" aria-label={detail.page} hidden>
+            <button type="button" id="port-operators-previous"
+              >{t.previous}</button
+            >
+            <span id="port-operators-page"></span>
+            <button type="button" id="port-operators-next">{t.next}</button>
+          </nav>
+        </div>
+        <div
+          class="detail-panel"
+          id="port-vessels"
+          data-port-id={port.id}
+          data-port-code={encodeURIComponent(port.code)}
+          data-waterway-id={port.waterway_id}
+          data-lang={lang}
+          data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+        >
+          <h2>{detail.vessels}</h2>
+          <p>{detail.operatorNotice}</p>
+          <p id="port-vessels-status" role="status"></p>
+          <button type="button" id="port-vessels-retry" hidden
+            >{detail.retry}</button
+          >
+          <noscript>{detail.nojs}</noscript>
+          <ul id="port-vessels-results"></ul>
+          <nav id="port-vessels-pagination" aria-label={detail.page} hidden>
+            <button type="button" id="port-vessels-previous"
+              >{t.previous}</button
+            >
+            <span id="port-vessels-page"></span>
+            <button type="button" id="port-vessels-next">{t.next}</button>
+          </nav>
+        </div>
+      </section>
+    </main>
+    <script>
+      import "../../../scripts/port-connections";
+    </script>
+    <LanguagePreference />
+  </body>
+</html>

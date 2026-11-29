@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,8 +37,17 @@ class Settings(BaseSettings):
 
     # **a CORS** (a 03 §3: a web app a hálózaton belül van)
     anon_database_url: str | None = None
+    admin_database_url: str | None = None
+    feedback_reader_database_url: str | None = None
+    feedback_review_database_url: SecretStr | None = None
+    translation_reader_database_url: SecretStr | None = None
+    feedback_limiter_mode: str = "local"
+    feedback_limiter_database_url: SecretStr | None = None
+    feedback_limiter_secret: SecretStr | None = None
+    feedback_limiter_trusted_proxy_cidrs: str | None = None
 
     cors_origins: list[str] = ["http://localhost:4321"]
+    login_origins: list[str] = []
 
     # **a log szintje**
     log_level: str = "INFO"

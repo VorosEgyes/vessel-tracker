@@ -979,6 +979,16 @@ def compute_msg_hash(raw_nmea: list[str], received_at: datetime,
 hajó GNSS-időbélyege. Ez fontos: a dedup a **hálózati** duplikációt
 szűri (a vevő újraküldi, az MQTT retry), nem a fizikait.
 
+**Megvalósítási állapot:** a `duna.ingest.dedup.compute_msg_hash` a fenti
+kulcsot számolja, időzónás időbélyeget és nem üres, különálló sorokat vár.
+A `duna.ingest.raw_store.store_raw_message` az aktív forrás ellenőrzése után
+a hívó tranzakciójában írja a nyers rekordot, pontos újrajátszásnál nem ír
+duplikátumot. A DB-egyediségi kulcs a hash mellett a teljes `received_at`
+időbélyeget is tartalmazza; az eltérő mikroszekundumos időpontok önmagukban
+nem deduplikálódnak. A forráskódot hitelesített kapcsolatból vagy megbízható
+konfigurációból a hívónak kell biztosítania. Az élő worker és a tárolóba
+kötése nem készült el, a jelenlegi mérési backfillt nem módosítja.
+
 ### 6.2 A duplikáció forrásai
 
 | Forrás | Leírás | Kezelés |

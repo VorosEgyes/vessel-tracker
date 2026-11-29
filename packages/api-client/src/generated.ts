@@ -4,6 +4,129 @@
  */
 
 export interface paths {
+    "/api/admin/v1/csrf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Editor Csrf Token
+         * @description Issue a session-bound token without exposing the session cookie.
+         */
+        get: operations["editor_csrf_token_api_admin_v1_csrf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Editor Feedback */
+        get: operations["list_editor_feedback_api_admin_v1_feedback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/feedback/{feedback_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Editor Feedback */
+        get: operations["get_editor_feedback_api_admin_v1_feedback__feedback_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Decide Editor Feedback */
+        patch: operations["decide_editor_feedback_api_admin_v1_feedback__feedback_id__patch"];
+        trace?: never;
+    };
+    "/api/admin/v1/translation-gaps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Translation Gaps */
+        get: operations["list_translation_gaps_api_admin_v1_translation_gaps_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/article": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Article By Slug Query */
+        get: operations["article_by_slug_query_api_v1_article_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/articles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Articles */
+        get: operations["articles_api_v1_articles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/articles/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Article */
+        get: operations["article_api_v1_articles__slug__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/basins": {
         parameters: {
             query?: never;
@@ -157,6 +280,40 @@ export interface paths {
         };
         /** Port Detail */
         get: operations["port_detail_api_v1_ports__id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ports/{id}/operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Port Operators */
+        get: operations["port_operators_api_v1_ports__id__operators_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ports/{id}/vessels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Port Vessels */
+        get: operations["port_vessels_api_v1_ports__id__vessels_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -469,6 +626,60 @@ export interface components {
              */
             other_area: string;
         };
+        /** ArticleDetail */
+        ArticleDetail: {
+            /** Available Languages */
+            available_languages: ("hu" | "en" | "de")[];
+            /** Body Md */
+            body_md: string;
+            /** Category */
+            category: string;
+            /** Category Name */
+            category_name: string;
+            category_name_translation: components["schemas"]["TranslationFallback"];
+            /** Id */
+            id: number;
+            /** Meta Description */
+            meta_description: string | null;
+            /** Meta Title */
+            meta_title: string | null;
+            /** Name Fallback */
+            name_fallback: boolean;
+            /** Name Language */
+            name_language: string;
+            /** Published At */
+            published_at: string | null;
+            /** Slug */
+            slug: string;
+            /** Summary */
+            summary: string | null;
+            /** Title */
+            title: string;
+        };
+        /** ArticleSummary */
+        ArticleSummary: {
+            /** Available Languages */
+            available_languages: ("hu" | "en" | "de")[];
+            /** Category */
+            category: string;
+            /** Category Name */
+            category_name: string;
+            category_name_translation: components["schemas"]["TranslationFallback"];
+            /** Id */
+            id: number;
+            /** Name Fallback */
+            name_fallback: boolean;
+            /** Name Language */
+            name_language: string;
+            /** Published At */
+            published_at: string | null;
+            /** Slug */
+            slug: string;
+            /** Summary */
+            summary: string | null;
+            /** Title */
+            title: string;
+        };
         /** Basin */
         Basin: {
             /** Code */
@@ -520,6 +731,16 @@ export interface components {
             /** Nst Code */
             nst_code: string | null;
         };
+        /** Data[ArticleDetail] */
+        Data_ArticleDetail_: {
+            data: components["schemas"]["ArticleDetail"];
+            meta: components["schemas"]["ObjectMeta"];
+        };
+        /** Data[EditorFeedback] */
+        Data_EditorFeedback_: {
+            data: components["schemas"]["EditorFeedback"];
+            meta: components["schemas"]["ObjectMeta"];
+        };
         /** Data[LockDetail] */
         Data_LockDetail_: {
             data: components["schemas"]["LockDetail"];
@@ -543,9 +764,43 @@ export interface components {
             };
             meta: components["schemas"]["ObjectMeta"];
         };
+        /** EditorCsrfToken */
+        EditorCsrfToken: {
+            /** Csrf Token */
+            csrf_token: string;
+        };
+        /** EditorFeedback */
+        EditorFeedback: {
+            /** Body */
+            body: string;
+            /** Category */
+            category: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Handled At */
+            handled_at: string | null;
+            /** Id */
+            id: number;
+            /** Id Text */
+            readonly id_text: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "new" | "accepted" | "rejected";
+            /** Subject */
+            subject: string;
+            /** Vessel Id */
+            vessel_id: number | null;
+            /** Vessel Id Text */
+            readonly vessel_id_text: string | null;
+        };
         /**
          * FeedbackCreate
-         * @description A public vessel correction submission.
+         * @description A public data correction, optionally not yet linked to a vessel.
          */
         FeedbackCreate: {
             /** Body */
@@ -562,8 +817,11 @@ export interface components {
              * @constant
              */
             subject: "data_correction";
-            /** Vessel Id */
-            vessel_id: number;
+            /**
+             * Vessel Id
+             * @description A hajó azonosítója, vagy null, ha nem ismert
+             */
+            vessel_id: number | null;
         };
         /** FeedbackCreated */
         FeedbackCreated: {
@@ -571,10 +829,17 @@ export interface components {
             id: number;
             /**
              * Status
-             * @default new
              * @constant
              */
             status: "new";
+        };
+        /** FeedbackReviewRequest */
+        FeedbackReviewRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "accepted" | "rejected";
         };
         /**
          * FieldOrigin
@@ -605,6 +870,11 @@ export interface components {
              * @enum {string}
              */
             origin: "ais" | "operator_claimed" | "official" | "editorial";
+            /**
+             * Source Code
+             * @description a kapcsolt forrás nyilvános kódja
+             */
+            source_code?: string | null;
             /** Source Name */
             source_name?: string | null;
             /**
@@ -618,8 +888,24 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * LocationPart
+         * @description Az utolsó ismert hely egy önálló, esetleg fordított része.
+         */
+        LocationPart: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "waterway" | "river_km" | "section" | "basin";
+            /** Text */
+            text: string | null;
+            translation: components["schemas"]["TranslationFallback"] | null;
+        };
         /** Lock */
         Lock: {
+            /** Available Languages */
+            available_languages: ("hu" | "en" | "de")[];
             /** Avg Transit Min */
             avg_transit_min: number | null;
             /** Chamber Count */
@@ -649,6 +935,8 @@ export interface components {
         };
         /** LockDetail */
         LockDetail: {
+            /** Available Languages */
+            available_languages: ("hu" | "en" | "de")[];
             /** Avg Transit Min */
             avg_transit_min: number | null;
             /** Chamber Count */
@@ -740,6 +1028,8 @@ export interface components {
              * @description az üzemeltető neve (fordul)
              */
             operator_name: string | null;
+            /** @description az időszak üzemeltetőnevének kiválasztott nyelve és fordítási állapota */
+            operator_name_translation: components["schemas"]["TranslationFallback"];
             /**
              * Valid From
              * Format: date
@@ -782,6 +1072,12 @@ export interface components {
              */
             total?: number | null;
         };
+        /** Page[ArticleSummary] */
+        Page_ArticleSummary_: {
+            /** Data */
+            data: components["schemas"]["ArticleSummary"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         /** Page[Basin] */
         Page_Basin_: {
             /** Data */
@@ -792,6 +1088,12 @@ export interface components {
         Page_CargoType_: {
             /** Data */
             data: components["schemas"]["CargoType"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** Page[EditorFeedback] */
+        Page_EditorFeedback_: {
+            /** Data */
+            data: components["schemas"]["EditorFeedback"][];
             meta: components["schemas"]["PageMeta"];
         };
         /** Page[FieldOrigin] */
@@ -836,6 +1138,12 @@ export interface components {
             data: components["schemas"]["Route"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** Page[TranslationGap] */
+        Page_TranslationGap_: {
+            /** Data */
+            data: components["schemas"]["TranslationGap"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         /** Page[VesselAlias] */
         Page_VesselAlias_: {
             /** Data */
@@ -874,6 +1182,8 @@ export interface components {
         };
         /** Port */
         Port: {
+            /** Available Languages */
+            available_languages: ("hu" | "en" | "de")[];
             /** Code */
             code: string;
             /** Country Code */
@@ -899,6 +1209,8 @@ export interface components {
         };
         /** PortDetail */
         PortDetail: {
+            /** Available Languages */
+            available_languages: ("hu" | "en" | "de")[];
             /** Berths */
             berths: components["schemas"]["Berth"][];
             /** Code */
@@ -925,6 +1237,59 @@ export interface components {
             terminals: components["schemas"]["Terminal"][];
             /** Unlocode */
             unlocode: string | null;
+            /** Waterway Id */
+            waterway_id: number;
+        };
+        /**
+         * PortOperator
+         * @description A missing operator ID represents potentially multiple unknown operators.
+         */
+        PortOperator: {
+            /** Name */
+            name: string | null;
+            /** Name Fallback */
+            name_fallback: boolean;
+            /** Name Language */
+            name_language: string | null;
+            /** Operator Id */
+            operator_id: number | null;
+            /** Relations */
+            relations: ("home" | "destination")[];
+        };
+        /** PortOperatorPage */
+        PortOperatorPage: {
+            /** Data */
+            data: components["schemas"]["PortOperator"][];
+            meta: components["schemas"]["PageMeta"];
+            /** Port Code */
+            port_code: string;
+            /** Waterway Id */
+            waterway_id: number;
+        };
+        /** PortVessel */
+        PortVessel: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Name Fallback */
+            name_fallback: boolean;
+            /** Name Language */
+            name_language: string | null;
+            /** Operating Area */
+            operating_area: string;
+            /** Relations */
+            relations: ("home" | "destination")[];
+            /** Slug */
+            slug: string;
+        };
+        /** PortVesselPage */
+        PortVesselPage: {
+            /** Data */
+            data: components["schemas"]["PortVessel"][];
+            meta: components["schemas"]["PageMeta"];
+            /** Port Code */
+            port_code: string;
             /** Waterway Id */
             waterway_id: number;
         };
@@ -1038,6 +1403,30 @@ export interface components {
              */
             used?: string | null;
         };
+        /** TranslationGap */
+        TranslationGap: {
+            /** Domain */
+            domain: string;
+            /** Has Reviewer */
+            has_reviewer: boolean;
+            /** Is Empty */
+            is_empty: boolean | null;
+            /** Is Placeholder */
+            is_placeholder: boolean;
+            /** Key */
+            key: string;
+            /** Lang */
+            lang: string;
+            /** Source Lang */
+            source_lang: string;
+            /** Source Newer */
+            source_newer: boolean | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "missing" | "draft" | "review" | "published";
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -1119,10 +1508,32 @@ export interface components {
              * @description a várható érkezés (a FI 10 `eta` mezője)
              */
             destination_eta?: string | null;
+            /**
+             * Destination Port Id
+             * @description a célkikötő azonosítója
+             */
+            destination_port_id?: number | null;
+            /**
+             * Destination Port Name
+             * @description a célkikötő neve (fordul), a szöveges célállomástól külön
+             */
+            destination_port_name?: string | null;
             /** Draught Max M */
             draught_max_m?: string | null;
+            /** Draught Reference */
+            draught_reference?: ("RNW" | "lake_operator" | "unknown") | null;
+            /**
+             * Draught Reference Text
+             * @description a merülés referenciájának nyilvántartott szövege
+             */
+            draught_reference_text?: string | null;
             /** Eni */
             eni?: string | null;
+            /**
+             * Flag Country Code
+             * @description a hajó lobogójának kétbetűs országkódja
+             */
+            flag_country_code?: string | null;
             /**
              * Flag Country Name
              * @description a zászlóország neve
@@ -1130,6 +1541,31 @@ export interface components {
             flag_country_name?: string | null;
             /** Gross Tonnage */
             gross_tonnage?: string | null;
+            /**
+             * Has Enclosed Deck
+             * @description zárt fedélzet; null, ha ismeretlen
+             */
+            has_enclosed_deck?: boolean | null;
+            /**
+             * Has Reported Accessibility
+             * @description forrás által jelzett általános akadálymentesség; null, ha ismeretlen
+             */
+            has_reported_accessibility?: boolean | null;
+            /**
+             * Has Restaurant
+             * @description étterem; null, ha ismeretlen
+             */
+            has_restaurant?: boolean | null;
+            /**
+             * Has Toilet
+             * @description WC; null, ha ismeretlen
+             */
+            has_toilet?: boolean | null;
+            /**
+             * Home Port Id
+             * @description a hazai kikötő azonosítója
+             */
+            home_port_id?: number | null;
             /**
              * Home Port Name
              * @description a hazai kikötő neve (fordul)
@@ -1165,6 +1601,11 @@ export interface components {
              */
             length_m?: string | null;
             /**
+             * Location Parts
+             * @description az ismert hely részei és a helynevek fordítási állapota
+             */
+            location_parts: components["schemas"]["LocationPart"][];
+            /**
              * Location Text
              * @description pl. „Duna, 1642–1635 km, Szob–Budapest szakasz"; None, ha nincs pozícióadat (a F-DET-16 jelölése)
              */
@@ -1175,6 +1616,16 @@ export interface components {
             name: string;
             /** Operating Area */
             operating_area: string;
+            /**
+             * Operator Country Code
+             * @description az üzemeltető nyilvántartott országának kétbetűs kódja
+             */
+            operator_country_code?: string | null;
+            /**
+             * Operator Id
+             * @description a jelenlegi üzemeltető azonosítója
+             */
+            operator_id?: number | null;
             /**
              * Operator Name
              * @description az üzemeltető neve (fordul)
@@ -1222,6 +1673,11 @@ export interface components {
              */
             verification_source: "computed" | "stored_stale";
             /**
+             * Vessel Type Code
+             * @description a hajótípus pontos azonosítója
+             */
+            vessel_type_code: string;
+            /**
              * Vessel Type Name
              * @description a típus neve (fordul)
              */
@@ -1253,6 +1709,11 @@ export interface components {
              * @description 'ais' | 'official' | 'operator_claimed'
              */
             origin: string;
+            /**
+             * Source Code
+             * @description a kapcsolt forrás nyilvános kódja
+             */
+            source_code?: string | null;
             /**
              * Source Name
              * @description a forras neve (a `data_source`-bol)
@@ -1296,6 +1757,16 @@ export interface components {
              */
             name: string;
             /**
+             * Name Fallback
+             * @description a hajónév más nyelvű vagy a nyelve ismeretlen
+             */
+            name_fallback: boolean;
+            /**
+             * Name Language
+             * @description a megjelenített hajónév nyelve, ha ismert
+             */
+            name_language: string | null;
+            /**
              * Operating Area
              * @description 'duna' | 'balaton'
              */
@@ -1305,6 +1776,8 @@ export interface components {
              * @description az uzemelteto neve (fordul)
              */
             operator_name?: string | null;
+            /** @description az üzemeltetőnév fordítása; null, ha nincs üzemeltető */
+            operator_name_translation: components["schemas"]["TranslationFallback"] | null;
             /** Slug */
             slug: string;
             /**
@@ -1329,6 +1802,16 @@ export interface components {
              * @description a tipus neve (fordul)
              */
             vessel_type_name: string;
+            /**
+             * Vessel Type Name Fallback
+             * @description a típusnév más nyelvű vagy hiányzik
+             */
+            vessel_type_name_fallback: boolean;
+            /**
+             * Vessel Type Name Language
+             * @description a megjelenített típusnév nyelve
+             */
+            vessel_type_name_language: string | null;
         };
         /** VesselType */
         VesselType: {
@@ -1379,6 +1862,332 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    editor_csrf_token_api_admin_v1_csrf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EditorCsrfToken"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_editor_feedback_api_admin_v1_feedback_get: {
+        parameters: {
+            query?: {
+                status?: ("new" | "accepted" | "rejected") | null;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_EditorFeedback_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_editor_feedback_api_admin_v1_feedback__feedback_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive PostgreSQL bigint, at most 9223372036854775807. */
+                feedback_id: number | string;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_EditorFeedback_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_editor_feedback_api_admin_v1_feedback__feedback_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint, at most 9223372036854775807. */
+                feedback_id: number | string;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Feedback not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Feedback was already handled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Feedback review unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_translation_gaps_api_admin_v1_translation_gaps_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_TranslationGap_"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Translation gap reading unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    article_by_slug_query_api_v1_article_get: {
+        parameters: {
+            query: {
+                slug: string;
+                lang?: "hu" | "en" | "de";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ArticleDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    articles_api_v1_articles_get: {
+        parameters: {
+            query?: {
+                lang?: "hu" | "en" | "de";
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ArticleSummary_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    article_api_v1_articles__slug__get: {
+        parameters: {
+            query?: {
+                lang?: "hu" | "en" | "de";
+            };
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Data_ArticleDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     basins_api_v1_basins_get: {
         parameters: {
             query?: {
@@ -1681,6 +2490,76 @@ export interface operations {
             };
         };
     };
+    port_operators_api_v1_ports__id__operators_get: {
+        parameters: {
+            query?: {
+                lang?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortOperatorPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    port_vessels_api_v1_ports__id__vessels_get: {
+        parameters: {
+            query?: {
+                lang?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortVesselPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     river_sections_api_v1_river_sections_get: {
         parameters: {
             query?: {
@@ -1830,6 +2709,17 @@ export interface operations {
                 operator?: number | null;
                 status?: string | null;
                 verification?: string | null;
+                section?: number | null;
+                basin?: number | null;
+                home_section?: number | null;
+                home_basin?: number | null;
+                min_passengers?: number | null;
+                max_passengers?: number | null;
+                has_enclosed_deck?: boolean | null;
+                has_toilet?: boolean | null;
+                has_restaurant?: boolean | null;
+                has_reported_accessibility?: boolean | null;
+                moving?: boolean | null;
                 sort?: "name" | "type" | "operator" | "length" | "updated_at";
                 order?: "asc" | "desc";
                 page?: number;

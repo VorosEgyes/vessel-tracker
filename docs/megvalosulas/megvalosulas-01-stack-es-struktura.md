@@ -493,8 +493,8 @@ teendő."
 | Döntés | Indoklás |
 |---|---|
 | `api/`, `web/`, `pi/` külön alkalmazás | A web Astro (build-time static), az API hosszú életű szerver, a Pi oldali kód egy másik gépen fut. Külön processz, külön skálázás, külön deploy-ciklus. |
-| Az admin **nem** külön alkalmazás R1-ben | Az R1 szerkesztői felülete adatszerkesztés (táblázat + űrlap), nem vizuálisan gazdag alkalmazás. A FastAPI + Jinja2 admin jobb arány. A tömeges CSV-import **offline pipeline** (nem HTTP-feltöltés) — §4.5. Az R2+ push-értesítésekhez lehet saját frontend, de R1-ben nem kell. |
-| `db/ddl/` **generált** fájl, nem kézi forrás | A `db/migrations/` (Alembic) a séma **forrása**; a `db/ddl/` a teljes sémát egy olvasható fájlban mutatja (a `psql` bootstraphoz és a review-hoz). **A CI diff-ellenőrzést futtat** a kettő között — különben elcsúsznak (H-8). **MEGVALÓSÍTVA (2026-11-24):** az `alembic.ini` + a `db/migrations/env.py` + a `db/migrations/versions/20241124_0001_initial_schema.py` a repóban van → **a `just db-migrate` fut, és a `just test-reversible` a visszafordítást ellenőrzi** (a `07` §8.1 8. lépése). |
+| Az admin **nem** külön alkalmazás | A meglévő szerkesztői nézetek az Astro webalkalmazásban vannak, az API FastAPI. Login és további szerkesztés még hiányzik; a CSV-ből csak offline elővalidátor készült, nem import. |
+| `db/ddl/` **generált** fájl, nem kézi forrás | Az alap-DDL a 02-es tervből generálódik; az Alembic az alap-sémát és az utána következő migrációkat alkalmazza. A `just ddl-diff` a terv és generált DDL eltérését ellenőrzi; ez nem állítja, hogy az alap-DDL tartalmazza a későbbi migrációkat. |
 | `packages/shared` **generált** típusokat tartalmaz | A Zod sémák és a TS típusok az OpenAPI-ból jönnek; a `packages/shared` a kézi képlőhelyettesítőket (formázás, dátum, pénznem) tartalmazza — nem a duplikált sémákat (H-8). |
 | `packages/api-client` generált | Az OpenAPI-ból generált TS kliens: a kliens és a szerver nem divergálhat. |
 | `docs/megvalósulas/` a `docs/` alatt | A meglévő 7 dokumentum a *terv*, az új 9 az *implementáció*. A README 8. fejezete utal a migrationökre, tehát a kód a dokumentumok mellé kerül, nem helyettük. |
@@ -509,26 +509,26 @@ Az `uv` a Miklós környezetében már használt (a Hermes konténerben
 
 ### 4.5 Az `apps/admin` döntés felülvizsgálata
 
-> **A swarm review (H-6) után átírva.** Az eredeti döntés (az admin az
-> Astro `web` app egy route-ja) **nem fedte le** a funkcióleírás
-> F-ADM-01…07 követelményeit: a tömeges CSV-import (fájl-feltöltés,
-> előnézet, hibajelentés) és a konfliktuskezelés nem Astro-route-ban
-> megvalósítható.
+> **Történeti terv, nem megvalósítási állapot:** az alábbi táblázat
+> célokat sorol fel, nem kész funkciókat. A megvalósult szerkesztői
+> feedback- és fordításihiány-oldalak az Astro `web` részei, nem Jinja
+> oldalak. A további szerkesztés, a login és a CSV-import hiányzik;
+> aktuális állapot: [ALLAPOT.md](ALLAPOT.md).
 
 Az R1 szerkesztői felületének követelményei (funkcióleírás 4.10 — **a
 sorszámok a referencia szerinti eredeti számozás**):
 
-| ID | Követelmény (a funkcióleírás szerint) | Hol valósul meg R1-ben? |
+| ID | Követelmény (a funkcióleírás szerint) | Korábbi megoldási javaslat, nem kész állapot |
 |---|---|---|
-| F-ADM-01 | A hajóadatok szerkesztése (műszaki adatok, üzemeltető, engedélyek) | ✅ a FastAPI/Jinja admin — űrlap + táblázat |
-| F-ADM-02 | A hajónév és az egyéb fordítható mezők szerkesztése fordításonként | ✅ a `*_i18n` táblák szerkesztője (§5.8.4: a hajónév nem fordul, a leírás igen) |
-| F-ADM-03 | Forrás- és bizonyítékmező minden kézzel módosított adathoz (ki, mikor, honnan) | ✅ a `vessel_data_origin` mezőnkénti eredete + az `audit_log` before/after (§5.8.2) |
-| F-ADM-04 | A felhasználói észrevételek (F-DET-11) feldolgozhatók egy listában | ✅ a `feedback` tábla + státusz-lista |
-| F-ADM-05 | **A fordítási hiánylista**: mely kulcsok/szövegek hiányoznak vagy elavultak | ✅ a `content_text.status` (draft/review/published) + a hiányosság-lekérdezés a dashboardon (§4.5.1) |
-| F-ADM-06 | **Előnézet a hajóoldal minden nyelvén**, a megjelenés ellenőrzéséhez | ✅ az admin oldalon nyelvenkénti előnézet (a 06-os terv) |
-| F-ADM-07 | Tömeges import hajólista CSV-ből (ENI-vel) | ✅ **offline pipeline** (§4.5.2) — nem Astro-route |
-| F-ADM-08 | **Az üzemeltetői önbevallás (claim) kezelése**: beérkezett kérelmek listája, egyeztetés az AIS-rekorddal, jóváhagyás vagy elutasítás indoklással | ✅ a `vessel_data_origin` `origin='operator_claimed'` soraival + a jóváhagyás/elutasítás `audit_log`-ban (§5.8.2) |
-| F-ADM-09 | **Konfliktuskezelés**: ha az AIS-adat és az üzemeltetői állítás eltér, **mindkettő látszik**, és a szerkesztő dönt | ✅ a mezőnkénti kétértékű megjelenítés (§5.8.2) |
+| F-ADM-01 | Hajóadatok szerkesztése | Űrlap és táblázat |
+| F-ADM-02 | Név és fordítható mezők szerkesztése | `*_i18n` szerkesztő |
+| F-ADM-03 | Kézi adat eredete és auditja | `vessel_data_origin` és `audit_log` |
+| F-ADM-04 | Észrevételek feldolgozása | Feedback-lista és döntés |
+| F-ADM-05 | Fordítási hiánylista | `content_text` hiányosság-lekérdezés |
+| F-ADM-06 | Hajóoldal előnézete | Nyelvenkénti előnézet |
+| F-ADM-07 | CSV-import | Validáció, jóváhagyás és audit (§4.5.2) |
+| F-ADM-08 | Üzemeltetői önbevallás | Eredet rögzítése és auditált döntés |
+| F-ADM-09 | Konfliktuskezelés | Több eredet megjelenítése és szerkesztői döntés |
 
 #### 4.5.1 A fordítási hiánylista (F-ADM-05)
 
@@ -538,7 +538,7 @@ A hiánylista **lekérdezés**, nem tárolt adat: a `content_text` és a
 | Mérce | Definíció |
 |---|---|
 | **Kulcs-hiány** | a `content_key` létezik, de a kért nyelven nincs `content_text` sor |
-| **Elavult fordítás** | a `content_text.status = 'draft'` vagy `status = 'review'` (a `published` a kész) |
+| **Ellenőrzésre váró fordítás** | a `content_text.status = 'draft'` vagy `status = 'review'`; ez nem bizonyít tartalmi elavulást |
 | **Hiánypontszám** | a kulcsok és a szövegek aránya a `content_key` és a `*_i18n` táblákban, nyelvenként |
 
 A dashboard ezt nyelvenként mutatja (a README 4.4: „minden entitáshoz
@@ -563,16 +563,9 @@ importálható CSV-ből a szerkesztői felületen". A megvalósítás:
 azt jelenti, hogy a **szerkesztő dönti el** a jóváhagyást — a feldolgozás
 offline pipeline, nem egy böngészőben futó űrlap.
 
-**Döntés: az admin R1-ben a FastAPI által kiszolgált
-szerver-renderelt oldal** (Jinja2 sablonok a `templates/admin/` alatt,
-a `web` Astro app **nem** tartalmaz admin route-ot). Az indok:
-
-1. a szerkesztői felület **adat-grid**, nem SEO-tartalom — az Astro
-   zero-JS modellje itt nem ad előnyt;
-2. a tömeges CSV-import **offline pipeline** (a fenti 6 lépés);
-3. a konfliktuskezelés a `vessel_data_origin` kétértékű megjelenítésével
-   történik (AIS-érték vs. üzemeltetői állítás), nem külön konfliktus-
-   feloldó UI-val.
+Az egykori FastAPI/Jinja-javaslatot a meglévő Astro-nézetek felülírják.
+A CSV feldolgozásának végleges UI- és jogosultsági határa nem eldöntött;
+a fenti lépések nem megvalósult pipeline-t jelentenek.
 
 **Amit ez nem érint:** a `web` Astro app a **publikus** felület
 (katalógus, hajóadatlap, kikötők, cikkek, SEO). Az admin külön réteg.

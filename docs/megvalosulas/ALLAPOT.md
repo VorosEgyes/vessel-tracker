@@ -1,17 +1,472 @@
 # Állapot – Vessel Tracker (Duna és Balaton)
 
-**Frissítve:** 2026-11-28
+**Összefoglaló frissítése:** 2026-11-29
 **Repo:** https://github.com/VorosEgyes/vessel-tracker
-**A fejlesztések alapcommitja:** `cfc6f4b1` (a szünet utáni 3 commit);
-az azóta végzett munkát a [2b.4d](#2b4d-a-szunet-utani-javitások-2026-11-27)
-fejezet írja le — **a GitHub CI még nem ellenőrizte.**
-**Aktuális munkaterület:** **az alkalmazás rétegeinek megépítése**
-(a `03` – API-specifikáció alapján) — **a Pi + rádió mérésével
-párhuzamosan**
+**Aktuális fókusz:** R1 katalógus, szerkesztői folyamat, hiteles adatok
+és kiadási feltételek. Az R1 nem kész; a tényleges állapotot a kóddal,
+migrációkkal, generált API-szerződéssel és aktuális tesztekkel együtt kell
+vizsgálni.
 
-> Ez a dokumentum a **„hol állunk"** hivatkozási pont: mi kész, mi fut,
-> mi a következő lépés, és hol van minden. Frissítése a munkafolyamat
-> minden fontos állapotváltásakor.
+> A dokumentum részletes korlátokat és történeti munkanaplót is tartalmaz.
+> A korábbi commit-, tesztszám-, coverage- és CI-említések az adott
+> időpontra vonatkoznak, nem igazolják a jelenlegi commitot vagy telepítést.
+> A rövid belépési útmutató: [fejlesztési index](README.md).
+
+**Helyi ellenőrzés, 2026-11-29:** a `just check`, a `pnpm test`, az
+izolált `just build-frontend` és a `just test-e2e` sikerült; az E2E-ben
+74 teszt futott. Az integrációs kapu 269 sikeres és 5 kihagyott tesztet
+jelzett. Az ideiglenes PostgreSQL nem igazolja az éles PostGIS- és
+`pg_cron`-környezetet; a release- és deployment-kapuk továbbra is nyitottak.
+
+**Replay-előkészítés:** a mérési pozícióbetöltő az SQLite-eredményt
+soronként másolja stagingbe, nem tölti teljes egészében a memóriába.
+Izolált PostgreSQL-teszt ellenőrzi a partíciókat, a deduplikációt és
+a visszagörgetést. Szintetikus SQLite-on a teljes jelenlegi importút is
+tesztelt a valódi statikus dekóderrel: a forrás, a hibás frame eseménye,
+a pozíciók és az ismételt betöltés utáni adatbázisállapot ellenőrzött.
+A statikus írás és a pozícióírás külön tranzakció: pozícióhiba után az
+előbbi megmaradhat, míg a sikertelen pozíciótranzakció visszagördül.
+Ez nem a teljes üzenetfolyam replaye: a 30 napos
+hiteles mérési adat és baseline hiányában a regressziós release-kapu
+továbbra sincs igazolva.
+Az azonos nevű, eltérő MMSI-jű hajók betöltése már nem használhatja
+egymás slugját: az új ütköző slug MMSI-utótagot kap, meglévő MMSI-nél
+pedig megmarad az eredeti azonosító és slug. Ha az aktív MMSI-azonosító
+másik hajóhoz vagy nem elsődleges azonosítóként tartozik, az import
+hibával visszagördül, nem rendel hozzá másik hajót.
+A `0019` migráció engedi az ismeretlen zászlóországot; a mérési betöltő
+új hajónál nem választ tetszőleges országot. Az új azonosítók forrását
+csak az opcionálisan megadott, az ellenőrzéskor aktív `--source-code` alapján kapcsolja;
+ennek hiányában a forrás ismeretlen. Az ismeretlen vagy inaktív kód
+hibát okoz. A kód helyességét a fájl tényleges eredetéhez az üzemeltetőnek
+kell ellenőriznie; a forrás későbbi letiltása nem vonja vissza a korábbi
+hozzárendeléseket. Korábban betöltött zászlók és források nem javulnak
+automatikusan: ezeket külön, hiteles adatokkal kell felülvizsgálni.
+Az ismételt statikus import másik vagy hiányzó `source_id` mellett sem
+írja felül a már tárolt MMSI-/hívójel-azonosító forrását; a korábban NULL
+forrás sem pótlódik automatikusan. Ezt célzott PostgreSQL-teszt védi.
+A hívójel-ütközés meglévő `ON CONFLICT DO NOTHING` működése változatlan:
+egy másik hajó aktív hívójelével ütköző új sor kimaradhat, nem rendelődik
+át és nem válik automatikusan importhibává. Ez továbbra is korlát,
+nem teljes azonosítókonfliktus-kezelés.
+A migráció visszavonása addig nem engedett, amíg bármely hajó zászlója
+ismeretlen; nem helyettesíti a hiányokat kitalált országgal.
+A downgrade előtti NULL zászlópótlás `vessel UPDATE` művelete is elsütheti
+a korábbi azonosítószinkron-triggert, és törölheti a pár nélküli törzsbeli
+ENI/IMO/MMSI értékeket. Ilyen korrekció csak hiteles adatokkal, előzetes
+adatmegőrzési ellenőrzéssel és igazolt eljárással végezhető; automatikus
+kanonizálás nem javasolt. A trigger javítása ettől külön feladat.
+A meglévő azonosítószinkron nem kezeli az azonosító más hajóhoz rendelését
+vagy típusának önálló módosítását. A hajó bármely módosításakor a jelenlegi
+trigger a csak törzsben szereplő ENI/MMSI/IMO értéket is törölheti.
+A mérési import ezért zárolja a hajót, és az írás előtt hibával leáll,
+ha egy nem üres törzsbeli ENI/IMO eltér a lezáratlan elsődleges
+azonosítótól, vagy egy elsődleges MMSI eltér a feldolgozott MMSI-től.
+Ez csak az import védelme, nem közös zárolási protokoll valamennyi íróhoz.
+Az import idejére minden más hajó- és azonosítóírót le kell állítani;
+egyidejű írókkal az adatmegőrzés nem igazolt.
+A biztonságos javításhoz a független törzsértékek jelentését és
+megőrzését, az ütközéskezelést és az összes író közös zárolási protokollját
+is rendezni kell; a korábbi eltéréseket nem szabad automatikusan felülírni.
+A részleges adatminőségi riport külön jelzi a pár nélküli törzsazonosítót
+és az elsődleges azonosító melletti hiányzó törzsmezőt.
+A hajóazonosítók és mezőeredetek API-ja a kapcsolt forrás nyilvános
+nevét és kódját adja vissza; az adatlap mindkettőt megjeleníti. A belső
+licenchivatkozás nem része a válasznak.
+A statikus SQLite-üzeneteket kurzorból olvassa, a hajókat tranzakcióban
+írja, a minőségi eseményeket csomagokban menti. Az MMSI-deduplikáció
+memóriaigénye a különböző hajók számával nő; a teljes mérésen mért
+memóriahasználat továbbra sem igazolt.
+
+**Migrációs visszafordítás:** a `just test-reversible` eldobja és
+újraépíti a megadott adatbázis sémáját. Csak eldobható `DATABASE_URL`
+és külön megadott `VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST=1` mellett indul;
+hiányzó beállítás esetén hibával leáll. A CI ezt az opt-int a saját,
+eldobható PostgreSQL service-ére adja meg.
+Az ORM-modellkapu `DATABASE_URL` nélkül saját, migrált ideiglenes
+PostgreSQL-en fut; adatbázis vagy migráció hibája nem sikeres kihagyás.
+
+**Szerkesztői belépés alapjai:** az első helyi admin kötelező
+jelszócsere-jelölést kap; ilyen sessionnel a szerkesztői műveletek
+tiltottak. A tényleges jelszócsere és a biztonságos login még hiányzik;
+a közös próbálkozáskorlátozó önálló, a loginhoz még nincs bekötve.
+Az első admin létrehozása tranzakciós auditbejegyzést ír a PostgreSQL
+session-szereppel, de közös DB-szerep esetén ez nem azonosítja az operátort.
+A még be nem kötött sessionkiadási alap ellenőrzi a korábban együtt kiolvasott
+jelszóhash és hitelesítési revízió változatlanságát, audit-hibánál visszagördül,
+és hibás SQL-naplózási beállításokkal nem indul. A külön sessionkiadó
+adatbázisszerep elkészült, de külön kapcsolata nincs bekötve.
+A biztonságos sessioncookie önálló segédje elkészült, de nem ad ki sessiont.
+A sessionellenőrző kapcsolat elrejti az SQLAlchemy-paramétereket, és
+nem biztonságos SQL-echo vagy DEBUG beállítással a lekérdezés előtt
+hibával leáll. A PostgreSQL, a proxy és a driver naplóinak, valamint a
+driverhiba-üzeneteknek a titokvédelme továbbra is üzemeltetési feladat.
+A szerkesztői feedback-lista és -részlet aktív sessionnel és külön,
+csak olvasó adatbázis-szereppel használható. A noindex szerkesztői
+visszajelzésoldal listát, szűrést, lapozást, részletet és az új
+visszajelzések elfogadását/elutasítását adja; a szöveget
+nem HTML-ként jeleníti meg. Az API a számos azonosítók mellett pontos
+szöveges értékeket is ad, amelyeket a nézet a pozitív bigint-tartomány
+veszteségmentes megjelenítésére és lekérésére használ; az API és frontend
+ezen változatait együtt kell telepíteni.
+Login és éles beállítás hiányában ez még nem teljes
+szerkesztői munkafolyamat. A lista és részlet
+hibáira is `no-store` érvényes. A session és az olvasás külön kapcsolaton
+fut, így a közben letiltott session már indult olvasása befejeződhet.
+Az elfogadás/elutasítás külön tranzakciós alapja a session és az észrevétel
+zárolásával, újbóli lejáratellenőrzéssel és minimális audittal elkészült;
+az első döntést nem írja felül. A 0017 migráció külön NOLOGIN owner/caller
+szereppel és SECURITY DEFINER függvénnyel védi a tranzakciót; a bekötéshez
+külön korlátozott DB-login, szerveroldali sessionhash-képzés, CSRF-védelem
+és biztonságos naplózás szükséges. A döntéshez külön, explicit
+`FEEDBACK_REVIEW_DATABASE_URL`-lel bekapcsolható PATCH-végpont van, a
+session és CSRF ellenőrzése után DB-s újrahitelesítéssel, külön szűk login-
+és szerepjog-ellenőrzéssel; 204/401/403/404/409/422/503 választ ad.
+Bizonytalan írási hiba után új döntéshez friss hitelesített lekérés kell;
+az írást a felület nem ismétli automatikusan. A lekérés nem igazolja az
+elveszett válaszú szerveroldali tranzakció lezárását; az első döntés DB-s
+védelme miatt a következő próbálkozás 409-et kaphat, majd újraolvasás történik.
+Login még nincs. PostgreSQL-, proxy- és drivernaplók
+paramétervédelme és a tényleges biztonságos telepítés release-kapu.
+Az opt-in feedback-limiter, feedback-döntés és fordítási olvasó a PostgreSQL
+kezdeti `pg_init_privs` ACL-je szerint eredetileg nem publikus `pg_catalog`
+függvényekre utólag adott effektív EXECUTE jogot is elutasítja, beleértve a
+PUBLIC grantot. Ez nem helyettesíti a teljes klaszter, a bővítmények és a
+későbbi jogosultságváltozások üzemeltetői felülvizsgálatát.
+Az új `0016` migráció visszavonása előtt az üzemeltetőnek vissza kell
+vonnia a feedbackolvasó szerep tagságait, újraalkalmazás után pedig
+újra ki kell adnia a szükséges tagságot.
+A jelszócsere
+sessiont visszavonó tranzakciós alapja külön tesztelt, de nincs bekötve;
+a belépési és jelszócsere-endpoint, valamint az auditált admin-letiltás
+még hiányzik. Adatbázis-trigger törli a letiltott fiók sessionjét, így
+az újraengedélyezés nem éleszti fel; a 0012 migráció egyszeri alkalmazása
+minden meglévő sessiont megszüntet.
+Az utolsó teljes alkalmazástesztben 455 teszt sikerült, 5 a helyi
+`pg_cron` hiánya miatt kimaradt, a lefedettség 94,74%; az izolált migráció-visszafordítás
+73 → 1 → 73 táblával lefutott.
+
+**Keresés üres állapota:** a keresett szöveg és az aktuális nyelvű,
+vízterületű katalógus linkje megjelenik, a másik területre vonatkozó
+találati jelzés megmarad. A kikötők és vízi létesítmények részleges,
+lapozott listája elérhető a keresésből; a kiválasztott vízúthoz közvetlenül
+rendelt összes típust és az inaktív helyeket is megkülönbözteti. Az adatok
+hiányosak, a mellékágak nem szerepelnek. Az üres találati oldalon
+hajóhoz nem kötött korrekció is küldhető; a felhasználó adja meg a
+szövegben az azonosításhoz szükséges adatokat, a keresőkifejezés nem kerül
+automatikusan a visszajelzésbe vagy annak Referer fejlécébe. Maga a keresés
+továbbra is elküldi a keresőkifejezést az API-nak. A beküldés a meglévő közös
+folyamatonkénti kvótát használja. Az izolált böngészős teszt valódi
+API-n és PostgreSQL-en is ellenőrzi a hajó nélküli észrevétel mentését
+és a hajóhoz kötött észrevételekkel közös kvótát. A legutóbbi böngészős
+tesztfuttatásban 54 teszt sikerült, köztük a szerkesztői nézet mockolt
+API-s esetei.
+A több worker közös, gördülő órás kvótája opcionálisan a HTTP-folyamatban is
+használható; alapértelmezésben a korábbi folyamatonkénti limiter marad.
+Az opt-in beállítások: `FEEDBACK_LIMITER_MODE=shared`, külön korlátozott
+`FEEDBACK_LIMITER_DATABASE_URL`, legalább 32 UTF-8 bájtos, titokként kezelt
+`FEEDBACK_LIMITER_SECRET`, és `FEEDBACK_LIMITER_TRUSTED_PROXY_CIDRS`
+(vesszővel elválasztott CIDR-ek; üres érték: nincs megbízható proxy).
+A login legyen külön `LOGIN NOINHERIT` szerep, kizárólag a
+`vt_feedback_limiter` tagsággal, emelt és más táblajogok nélkül. Hibás vagy
+hiányos konfiguráció, hibás proxyadat, DB-, zárolási vagy kapacitáshiba 503,
+nincs helyi visszaesés. A foglalás a feedback validálása és írása előtt
+commitálódik; a tároló nyers IP helyett HMAC-kulcsot használ.
+Éles használat előtt igazolni kell a valódi socket peer használatát
+(uvicorn `--no-proxy-headers`), a proxyk helyes és nem hamisítható XFF
+kezelését, az összes worker/host azonos DB- és titokbeállítását, összehangolt
+kulcsrotációt, hibatűrést és reprezentatív terhelésvizsgálatot. Ez nem
+éles üzem igazolása. A `0015` migráció
+visszavonása törli a limiter tárolt próbálkozásait; előtte az üzemeltetőnek
+vissza kell vonnia a limiter szerep minden kiosztott tagságát, különben a
+downgrade leáll. Újraalkalmazás után a szükséges tagságot újra ki kell adni.
+
+**Részleges adatminőségi riport:** a `DATABASE_URL` beállítása után a
+`just vessel-quality-report` csak olvasó, konzisztens PostgreSQL-pillanatképből
+JSON-t készít. Terület és státusz szerint számolja és hajóazonosítókkal
+felsorolja a név, típuskód, azonosító, üzemeltetőkapcsolat és hossz hiányát.
+Az azonosító itt ENI, IMO, MMSI vagy aktív nemzeti lajstromszám; a lezárt
+azonosító, hívójel és belső kód nem számít. A nem üres típuskód nem
+bizonyítja, hogy a típus ismert. A `missing_flag` és `missing_flag_ids`
+a NULL zászlóországokat, az `unknown_type` és `unknown_type_ids` kizárólag
+a seedben kifejezetten ismeretlen típust jelentő `UNKNOWN` és `ERI_8000`
+kódokat jelzi csoportonként; az ID-k növekvők. Ezek jelenléti jelzések:
+a megadott zászló és típuskód sem igazolja az adat hitelességét, és más
+esetleges ismeretlen típuskódot a számláló nem következtet ki.
+Külön jelzi, ha törzsmezőben lévő
+ENI/IMO/MMSI-hez nem tartozik egyező aktív elsődleges azonosító; ez közvetlen
+adatbevitelből is származhat, ezért nem automatikusan hiba. Külön jelzi a
+nem üres aktív elsődleges ENI/IMO/MMSI melletti hiányzó törzsmezőt is.
+Az `with_eni` és `with_national_reg_no_or_imo` a csoporton belül számolja
+a megfelelő nem üres törzsmezőt vagy aktív azonosítót tartalmazó hajókat;
+egy hajót akkor is csak egyszer számol, ha több ilyen értéke van.
+Az `identifier_missing_source` és `identifier_missing_source_ids` azokat a
+hajókat jelzi, amelyek legalább egy nem üres, lezáratlan azonosítójához
+nem tartozik `source_id`; minden azonosítótípus számít, egy hajó csoportonként
+egyszer szerepel. A jövőben kezdődő, le nem zárt sorok is számítanak.
+Ez a jelzés nem vizsgálja a forrás érvényességét vagy hitelességét, a lezárt
+sorokat, az önálló törzsmezőket és a külön mezőeredet-bejegyzéseket sem.
+A külön `dimension_origin_gaps` blokk a nem NULL `length_m`, `beam_m`,
+`draught_max_m` mezők aktuális eredetkapcsolatát vizsgálja. Aktuális
+eredetsor hiányában `missing_current_origin`, egy aktuális sor NULL
+`source_id` értékénél `current_origin_missing_source` jelzést ad; több
+forráshiányos aktuális sor külön szerepel akkor is, ha van másik, forráshoz
+kötött sor. A kimenet kizárólag `vessel_id`, `field`, nullable `origin_id`,
+`issue`, hajó/mező/eredet-ID szerint rendezve. Nulla méret is kitöltött;
+NULL méretet és lezárt eredetsort nem minősít. Mindkét terület és minden
+hajóstátusz számít. A blokk méretet és `value_snapshot`-ot nem ad ki;
+a régi riportblokkok változatlanok, és továbbra is tartalmazhatnak
+neveket/azonosítóértékeket. Ez nem ellenőrzi a forrás hitelességét,
+a snapshot és a törzsérték egyezését, frissességet vagy konfliktusfeloldást;
+csak három méretmező kapcsolati hiánylistája, nem teljes F-DET-15/R1-igazolás.
+Ezek jelenléti számok, nem ellenőrzik az azonosítók formátumát vagy
+hitelességét, és nem döntenek az R1-küszöbök teljesüléséről.
+Az azonos területen kisbetűsítve azonos
+nevek csak lehetséges duplikátumok: különböző hajók is viselhetik őket,
+és az eltérő írásmódú egyezések kimaradhatnak. A riport nem igazolja az
+azonosítók vagy források hitelességét, a fantomszűrést, illetve az R1
+adatminőségi küszöbeit.
+
+A `possible_duplicate_identifiers` azonos típuson belül, vízterülettől
+függetlenül jelzi a legalább két hajóhoz tartozó, lezáratlan azonosítókat,
+ha a külső whitespace levágása és kisbetűsítés után azonosak. Egy hajó több
+sora nem önmagában ütközés; a lezárt sorok és az üres értékek kimaradnak.
+Ez felülvizsgálandó jelzés, nem automatikus összevonás vagy hitelességi
+igazolás. A jövőben kezdődő, de le nem zárt sorok is szerepelnek; önálló
+törzsmezőket és más eltérő írásmódokat a lista nem vizsgál.
+
+A kikötőlista és -adatlap API-ja a ténylegesen létező háromnyelvű
+névfordításokat is jelzi, a fallbacktől külön. Az adatlapok a buildkor
+rendelkezésre álló törzsadatokkal és csak valódi névfordításokra készülnek;
+az élő listában újonnan felvett kikötőhöz és fordításhoz a következő buildig
+nincs adatlaplink. Az adatlap az adott kikötőt hazai vagy célkikötőként
+megjelölő hajók üzemeltetőit lapozva mutatja; ez nem valós forgalom.
+Az ismeretlen üzemeltetőjű hajók közös jelölése nem állítja, hogy azonos
+üzemeltetőjük van. A kapcsolódó hajók tételes, lapozott listája is látható,
+de a live rekordokhoz nem feltétlenül van statikus hajóadatlap, ezért nem linkel.
+A hajóadatlap honos és célkikötője a megfelelő, valóban generált nyelvi oldalra
+linkel. A szabad szöveges célállomás külön mező marad. A kikötői és dunai
+hajóadatlap a kapcsolódó kikötő zsilipeire is linkel; ez nem állítja,
+hogy a hajó áthalad rajtuk. A zsilipoldal csak tényleges névfordításra
+készül, és nem mutat aktuális állapotot.
+
+A dunai folyószakaszok buildkori adatlapon jelennek meg; csak nem üres,
+tényleges névfordításra készül indexelhető oldal. A három nyelvű listák
+azonosságát és a megjelenített törzsadatokat a build összeveti. A lap a
+hazai szakasz szerint szűrt katalógusra linkel, nem aktuális hajózási
+tájékoztatást ad. A szűréshez JavaScript szükséges; a build alatt változó
+törzsadatok nem alkotnak tranzakciós pillanatképet.
+A frontend build- és egységtesztje 27, az izolált böngészős teszt 37
+sikeres esetet tartalmaz, utóbbi a szakaszoldalak mobilos akadálymentességét
+és a katalógusszűrést is ellenőrzi.
+
+A hajótípusok statikus adatlapjai a pontos típuskódból képzett SHA-256
+útvonalat használnak; ütközésnél a build leáll. Csak valódi, nem üres
+névfordításra készül indexelhető oldal és sitemap-bejegyzés. A katalógus
+a nem üres kódot változtatás nélkül szűri, a Duna és Balaton külön
+választható; JavaScript szükséges. Az üres típuskódra nem lehet szűrni,
+ezért a típuslap ezt jelzi és nem kínál félrevezető linket, a
+szűrőválasztékból pedig kihagyja az üres kódot. A hajóadatlap API-ja a
+pontos típuskódot is visszaadja, és az adatlap az adott nyelvű,
+ténylegesen generált típusoldalra linkel, ha a név egyezik.
+A seed magyar nevei nem igazolják az angol és német fordítások meglétét;
+a build alatti több API-lekérés nem tranzakciós pillanatkép.
+
+Az explicit fejlécbeli vagy kezdőoldali nyelvválasztást egyéves,
+`SameSite=Lax` első féltől származó `site_lang` süti őrzi meg; HTTPS-en
+`Secure` jelölést kap. A kezdőoldal ezt, hiányában a böngésző támogatott
+nyelvét ajánlja, de nem irányít át és nem módosít egy explicit nyelvi URL-t.
+JavaScript nélkül a nyelvi linkek használhatók, a mentés és ajánlás nem fut.
+
+Az üzemeltetők háromnyelvű, buildkori választóoldaláról a Duna vagy
+Balaton katalógusa az üzemeltető azonosítójára szűrhető. A lap nem állít
+flottaméretet vagy területi jelenlétet; a szűréshez JavaScript szükséges,
+és egy területen lehet nulla találat. Hiányos vagy üres fordításnál a
+hivatalos név és a hiány jelzése látható; az oldal `noindex`.
+A hajóadatlap az ismert, névvel rendelkező üzemeltetőre is szűrhető
+katalóguslinket ad; az API ehhez visszaadja a tényleges üzemeltetőazonosítót.
+
+A katalógus `q` szűrője a névrészlet mellett aktív hajóazonosítóra és
+a törzsadatbeli ENI-, MMSI- és IMO-értékre pontosan keres, más szűrőkkel
+együtt. A névkeresésben a `%` és `_` nem helyettesítő karakter. A hozzárendelt
+célkikötő pontos, öt karakteres UN/LOCODE-ja kis- és nagybetűtől függetlenül
+kereshető; a tárolt cél nem feltétlenül aktuális.
+Az ilyen szó szerinti katalóguskeresés a megjelenített és az eredeti magyar
+nevet ellenőrzi; `sort_name` csak hiányzó név helyettesítőjeként egyezhet.
+Az ellenőrzés a lapozás előtt, szükség esetén több adatbázis-adagban történik.
+A névfordítás nélküli hajó a statikus és élő katalógusban link nélküli
+névvel és magyarázattal jelenik meg; nem akadályozza a többi találatot,
+és nem kerül a sitemapbe. A build után felvett hajó adatlapja a következő
+frontend-buildig ettől függetlenül nem feltétlenül érhető el.
+A katalógus és a globális kereső adatlaplinkje támogatott névnyelveknél
+a kért → angol → magyar sorrendet követi; ha csak német érhető el, azt
+használja. Az API a ténylegesen kiválasztott név nyelvét is visszaadja;
+a statikus és élő katalógus, valamint a kereső az eltérő, akár nem
+támogatott nyelvű nevet és az ismeretlen nyelvet is jelzi. A csak
+`sort_name`-ből származó név nyelve ismeretlen marad. A névnyelv és a
+generált adatlap nyelve különbözhet; nem támogatott nyelvű névből nem
+készül adatlap. Az új API- és frontendverziót együtt kell telepíteni.
+Az új névnyelv-mezővel a helyi böngészős teljesítménykapu négy futásban nem
+teljesült: az egyik futásban az adatlap p95 483 ms volt a 400 ms-os
+korlát mellett, a másikban a keresés p95 307 ms a 200 ms-os korlát
+mellett. A harmadikban a keresés p95 450,7 ms, egy negyedikben 480,7 ms
+volt. A megosztott gép terhelése változó; a lassulás teljes oka nem igazolt.
+A diagnosztikai futások az eredmény megjelenése és a Playwright-ellenőrzés
+észlelése között is mértek késést; a DOM-készültség külön mért értéke
+becslés, nem helyettesíti a kaput. A keresési teszt most képkockánként vár
+pontosan egy sorra és a helyes linkre, majd azt továbbra is ellenőrzi;
+a 30 mintás p95-korlát változatlan. Az új várakozással diagnosztikai
+futásban a keresés p95 216,1 ms volt, a diagnosztika nélküli futásban
+133,8 ms; az utóbbiban a katalógus 141,4 ms, az adatlap 95,8 ms volt,
+és az összes API-teljesítményellenőrzés teljesült. A helyi szintetikus,
+bővítményeket helyettesítő mérés nem igazolja az éles teljesítményt.
+
+A balatoni szezonális szűrő továbbra is nyitott: a hiányos vagy átfedő
+szezonadatokra, az évhatárra, határnapokra és üzleti időzónára nincs
+rögzített feloldási szabály. Ismeretlen adatból nem következtetünk
+szezonon kívüli állapotra.
+Az ismert balatoni utaskapacitás befoglaló minimum és maximum alapján
+szűrhető; ismeretlen érték szűréskor nem találat. A zárt fedélzet, a WC és a
+fedélzeti étterem
+ismert meglétére vagy hiányára is lehet szűrni; ismeretlen érték egyiknek
+sem számít. Az adatlap az értékeket és forrásukat is megjeleníti.
+A `0013` migráció üresen vezeti be a két mezőt; a forrásadatok feltöltése
+és a szerkesztői felület hátravan. A `0014` migráció az étterem mezőjét
+vezeti be, szintén ismeretlen értékkel. A `0018` a jelzett akadálymentesség
+nullable mezőjét, balatoni szűrését és forrásos adatlapját adja hozzá.
+Ez kizárólag forrás által közölt általános állítás: nem igazol konkrét
+fogyatékossági típusnak való megfelelést vagy aktuális elérhetőséget.
+Az ismeretlen sem igenre, sem nemre nem találat. Downgrade törli az érintett
+mezőkben tárolt adatot, a `0018` visszavonása az akadálymentességi értékeket.
+Az adatlapon az utolsó ismert folyókilométer az API által egészre kerekített
+értéket nyelvhelyes számformátumban jeleníti meg; hiányzó értéket nem pótol.
+A lezárt történeti nevek típusa és dátuma is látható; ismeretlen típus
+esetén az eredeti kód jelenik meg.
+A dunai folyószakasz-lista és -adatlap fejléce a helyes nyelvű, dunai
+hajókeresőt is tartalmazza.
+Az önálló `/{lang}/zsilipek/` zsiliplista HU/EN/DE nyelven, JavaScript
+nélkül böngészhető; saját vagy jelzett fallback nyelvű, ténylegesen generált
+adatlapokra linkel. Fordítás nélküli rekord kóddal és adathiánnyal, link
+nélkül jelenik meg; üres lista külön jelzett. A katalógusból megnyitható,
+az adatlapról vissza lehet térni a listára. A lista `noindex`, nem kerül a
+sitemapbe; buildkori törzsadat, nem aktuális zsilipállapot vagy áthaladási
+igazolás.
+A lapozva gyűjtött buildlista továbbra sem tranzakciós DB-pillanatkép.
+A kikötőadatlap keresője a kikötő tényleges
+vízterületét használja. A zsilipadatlapon a kapcsolódó kikötő ismert
+vízterületével jelenik meg kereső; ismeretlen területnél nem találgat.
+A katalógus és a globális kereső típusszövege jelzi a tényleges nyelvet és
+az eltérő vagy hiányzó fordítást. Az üres típusfordítás nem használható;
+ha nincs megfelelő fordítás, a típuskód jelenik meg nyelvjelölés nélkül.
+A listák az üzemeltetőnév nyelvét és fordítási állapotát is jelzik;
+megkülönböztetik a hiányzó fordítást a hiányzó üzemeltetőkapcsolattól.
+A globális kereső a `%` és `_` jeleket szó szerint kezeli; az ilyen
+keresések előszűrt jelöltjeit a kiválasztott név vagy hívójel alapján,
+az eredeti írásjeleket megőrizve ellenőrzi. Sok jelölt esetén ez több
+adatbázis-adagot igényelhet; éles méretű teljesítményigazolás még nincs.
+A globális kereső ékezetfüggetlensége a kiválasztott idegen nyelvű névnél
+még hiányos: az ékezetmentes keresőkifejezés nem feltétlenül találja meg
+az ékezetes fordítást. Javításához a helyes normalizálás mellett az indexelést
+és a teljesítménykaput is meg kell vizsgálni.
+
+A nyilvános tartalomkulcs-API a csak whitespace-ből álló publikált szöveget
+nem tekinti használható fordításnak: továbblép a fallback-láncon, vagy
+használható szöveg hiányában 404-et ad. A fordítási hiánylista ezeket a
+szövegek kiadása nélkül `is_empty` jelzéssel is felsorolja; hiányzó sornál
+az érték `null`. A riport azokat a sorokat is felveszi, amelyeknél a
+forrásnyelv tárolt `updated_at` értéke újabb (`source_newer`); a hiányzó
+forrásnál vagy célfordításnál és a forrásnyelvnél ez `null`. Az összevetés
+a forrás publikálási státuszától független; azonos időpontnál nem jelez.
+Az időbélyeget a séma nem tartja automatikusan karban, és státuszváltás is
+módosíthatja, ezért ez nem bizonyít tényleges tartalmi elavulást. Az
+ellenőrzés nem igazolja a fordítások tartalmi minőségét.
+
+A `0020` migráció önálló, csak metaadatot adó fordításihiány-nézetet és külön
+NOLOGIN owner/reader szerepet létesít; a sessionolvasó jogai nem változnak.
+Az opt-in `GET /api/admin/v1/translation-gaps` aktív, jelszócserére nem
+kötelezett szerkesztőnek külön `TRANSLATION_READER_DATABASE_URL` kapcsolaton,
+kérésenkénti login- és szerepjog-ellenőrzés után lapozott metaadatot ad;
+hiányzó vagy hibás konfiguráció és adatbázishiba 503. A válasz és a hibák
+`no-store` jelölésűek. A magyar, noindex `/szerkeszto/forditasok/` oldal
+lapozott metaadatlistát ad, szövegek nélkül, explicit hozzáférési és
+elérhetőségi hibákkal. A kulcsokat is kizárólag szövegként jeleníti meg;
+régi válasz nem írhatja felül az új nézetet, oldalelhagyáskor a lista törlődik.
+Ez csak a `content_key`/`content_text` terület hiánylistája, nem a
+referencia-fordítások teljes szerkesztése. Login továbbra sincs.
+Az owner a számításhoz
+a szöveget is olvashatja, ezért tagságot nem kaphat alkalmazáslogin.
+A nézet a `language` tábla minden nyelvét használja, a CLI-vel egyezően;
+HU/DE/EN a jelenlegi seedben szerepel. A nézet, a szerepek, az alaptáblák
+és a grantok kezelése megbízható DB-admin feladata; a más adatbázisokban
+meglévő jogokat és a PostgreSQL/proxy/driver naplózást külön ellenőrizni kell.
+Login és éles DB/proxy beállítás továbbra is nyitott.
+
+Az F-ADM-07 önálló `python scripts/validate_vessel_csv.py hajok.csv`
+elővalidátora strukturális és értékhibákat ad rendezett, cellaszöveg nélküli
+JSON-ban; nem kapcsolódik DB-hez, nem ír `job_run`-t/auditot, és nem dry-run
+vagy import. A hét dokumentált oszlopot, ENI-formátumot és fájlon belüli
+duplikációkat, valamint a tárolási precision/scale szerinti méreteket
+ellenőrzi. Korlátai 10 000 logikai adatrekord, 20 000 000 bájt és cellánként
+4096 dekódolt karakter; a korábbi 10k/50k tervellentmondásból a szigorúbb
+határt követi. Üres input és hibás bemenet elutasított; nincs csonkolt siker.
+Az exit code 0 csak elővalidációs siker, 1 elutasítás, 2 fájl-/használati hiba.
+DB-állapot, azonosító-konfliktus, eredet/névnyelv, operátor, audit,
+engedélyezés és jóváhagyás továbbra is hiányzik; a CSV nem minősül
+megbízhatónak vagy importálhatónak.
+
+Az önálló `just reference-translation-report` a hajótípusok, kikötők és
+zsilipek HU/DE/EN névfordításainak hiányzó vagy kizárólag whitespace-ből
+álló sorait sorolja fel (`kind`, `code`, `lang`, `issue`); az inaktív
+kikötőket is tartalmazza. A riport nem ad ki szöveget, és a hiánylistát
+konzisztens, csak olvasó PostgreSQL-pillanatképből számítja. Csak a nevek
+jelenlétét vizsgálja: a leírások, más adattípusok, tartalmi helyesség,
+elavulás és szakértői lektorálás nem igazolt.
+
+**Cikk-API:** a publikált cikkek lapozott listája és slug szerinti
+részlete elkészült. A cím és törzs nélküli fordítások nem nyilvánosak;
+a kiválasztott fordítás egyben marad, és a fallback látható. A séma
+nem támogat külön fordítási piszkozatot egy publikált cikken belül.
+A háromnyelvű cikksablon élő, `no-store` API-válaszból jelenít meg
+tisztított Markdown-tartalmat. A kategóriát a publikált fordításával,
+nyelvjelöléssel és fallbackjelzéssel mutatja; ennek hiányában a kód és
+a fordításhiány látható, piszkozat nem jelenik meg.
+A közzététel dátuma UTC-ben, a választott nyelv dátumformátumával jelenik meg;
+hiányzó időpontnál a dátum nem látszik.
+A visszavont cikk a következő lekérésnél
+eltűnik, de a már nyitott oldal nem figyeli a változást. A sablon JavaScriptet
+igényel és `noindex`; az indexelhető cikkoldalak és biztonságos statikus
+publikálás-visszavonási folyamat még hiányzik.
+
+**Adatlap adatminősége:** az API visszaadja a tárolt merülési referenciát
+és kiegészítő szöveget; az adatlap az ismeretlen referenciát nem jelöli
+RNW-ként, az AIS méretforrásainál pedig figyelmeztet a lehetséges
+konvojméretre. A műszaki számok és dátumok három nyelven formázottak,
+a decimális értékek számjegyeinek elvesztése nélkül. Az üzemeltető országa
+és a lobogó külön API-mező: az adatlap mindkettőt országkódból lokalizálja,
+régebbi API-válasznál pedig a korábbi lobogónevet használja. A hiányzó
+forrásadatok pótlása továbbra is szükséges.
+Az üzemeltetői történet minden időszakánál külön látható a név fordítási
+fallbackje vagy hiánya; az üres fordítás nem számít rendelkezésre állónak.
+Az adatlap az üzemeltetőkapcsolat (`operator_id`) forrásait a kapcsolatnál,
+a név eredetétől külön jelöli, a források megfigyelési idejével.
+A kitöltött hossz, szélesség és merülés mellett aktuális eredetsor hiányában
+külön jelzés látható, nullás értéknél is. A megjelenített eredetsorban a
+pontos forrás hiánya is jelzett; a forrástípus önmagában nem forrásnév.
+Ez nem terjed ki minden mező hiányzó eredetsorára és nem igazolja az eredet
+hitelességét vagy a forrásérték egyezését.
+A várható érkezés forrásai és megfigyelési idejük az ETA-mező mellett láthatók.
+Az adatlap a vízterület, állapot, utasszállítási engedély, lobogó és a
+látható merülési referencia forrásait is a megfelelő adatnál mutatja.
+A típus- és kikötőkapcsolatok forrását külön címke választja el a
+fordított név eredetétől. A nem látható mezőkhöz tartozó eredet a további
+források között marad.
+Az utolsó ismert hely vízút-, szakasz- és medenceneve külön nyelvjelölést
+és fordítási állapotot kap; hiányzó helykapcsolatból nem készül név.
+
+**Mozgásszűrő-diagnosztika:** a külön `just test-perf-moving` szintetikus
+300 dunai hajón a mozgó és nem mozgó listát is méri; a legutóbbi helyi
+p95 13,9, illetve 14,9 ms volt, hiba nélkül. Ez nem valós adatokon vagy
+éles infrastruktúrán végzett teljesítményigazolás.
 
 ---
 
@@ -86,7 +541,10 @@ PostgreSQL-en, majd füstöt hajt végre.
 
 **A validáló maga indítja el a postgres-t** (a `pgserver`) és a
 **`--plan` kapcsolóval bármely tervet validál** (a live helyett a
-benyújtott fájlt olvassa).
+benyújtott fájlt olvassa). Minden futáshoz új ideiglenes
+adatkönyvtárat használ; a `--keep` ezt megtartja, és az útvonalát kiírja.
+Az észlelt füstteszt-hibák hibás kilépést okoznak; a parancs továbbra
+sem igazolja a hiányzó production-bővítmények működését.
 
 
 ---
@@ -162,9 +620,12 @@ nem számítanak bele.
 | `GET /api/v1/search` | a globális kereső (a F-SRCH-01…07) | ✅ |
 | `GET /api/v1/content/{key}` | a fordítás-fallback-lánc (a F-NF-01…15) | ✅ |
 
-**Korlátok:** a katalógus egyes tervezett szűrői (`moving`, `section`,
-`basin`, `home_section`, `home_basin`, `season`) még nem készültek el;
-ezekre az API 422-es választ ad. A hajóadatlap és a listák a hiányzó
+**Korlátok:** a katalógus tervezett `season` szűrője
+még nem készült el; erre az API 422-es választ ad. A `moving` az aktív
+állapotot, a 24 órán belüli pozícióidőt és a legutolsó pozitív sebességet
+együtt veszi figyelembe. A
+`section`/`home_section` és `basin`/`home_basin` a hajó tárolt hazai
+szakaszára, illetve medencéjére szűr. A hajóadatlap és a listák a hiányzó
 nyelv esetén visszaeső nevet használnak. A hajóadatlap metaadata a
 hajótípus, üzemeltető és honos kikötő nevénél már jelzi a használt
 nyelvet és a hiányzó fordítást; más adatlapmezőknél és listákban a
@@ -194,21 +655,25 @@ szövegszűrést is támogat. A fordított nevekhez `name_language` és
 szöveg következik. A nem támogatott szűrőparaméter **422-es
 választ** ad (nem csendben figyelmen kívül hagyja).
 
-### 2b.3 A kész infrastruktúra
+### 2b.3 Fejlesztői infrastruktúra
 
 | A rész | A státusz |
 |---|---|
-| **a `justfile`** (a kanonikus belépési pont) | ✅ **~36 recept** |
-| **az Alembic-migráció** (a `db/migrations/`) | ✅ **a `0001` a teljes sémát hozza létre** — a `just db-migrate` fut, a `just test-reversible` igazolja a visszafordíthatóságot |
+| **a `justfile`** | Fejlesztői és release-ellenőrzések belépési pontja |
+| **az Alembic-migrációk** (`db/migrations/`) | A `0001` az alap-DDL-t alkalmazza; a későbbi migrációk módosítják a sémát |
 | **a `db/ddl/schema-v1.1.sql`** | ✅ **GENERÁLT** a `02` tervből (a `just ddl-generate`) — **a `just ddl-diff` ellenőrzi a driftet** |
-| **a CI** (a `.github/workflows/ci.yml`) | a `46b3dd5` CI-futása elbukott két SQLite-teszten; a helyi javítás távoli CI-n még nem futott |
+| **a CI** (a `.github/workflows/ci.yml`) | Az aktuális eredmény a megfelelő commit GitHub Actions-futásában ellenőrzendő |
 | **a Build** (a `build.yml`) | a PostgreSQL image épül; az API és a web Dockerfile hiányzik, image-buildjük kimarad |
 | **a deploy workflow-k** | léteznek, de a környezetek és a telepítés működését most nem ellenőriztük |
 | **a `scripts/ci/pytest_or_skip.py`** | ✅ **nem maszkolja a hibákat** (csak a „nincs gyűjtött teszt" esetet nyeli el) |
 | **a `scripts/ci/check_models.py`** (a `just models-check`) | ✅ **kétirányú modell–séma drift-ellenőrzés** |
 | **a `scripts/ci/check_reversible.py`** | ✅ **a valódi migráció-visszafordítás teszt** |
 
-### 2b.4 A tesztek és a minőségi kapuk
+### 2b.4 Történeti teszteredmények
+
+Az alábbi 2026-11-27-i pillanatkép nem a jelenlegi commit eredménye. Az
+aktuális parancsokat a `justfile`, az utolsó futás eredményét a futtatás
+kimenete és az adott commit CI-ja adja meg.
 
 | Ellenőrzés | A legutóbbi helyi eredmény (2026-11-27) |
 |---|---|
@@ -300,7 +765,7 @@ az adatok kitöltöttsége és az indexek valódi költsége ezért nem mért.
 
 | Adatkör | Célszerűség és státusz |
 |---|---|
-| Hajó, azonosító, név, típus, terület, státusz | a kereshető R1-katalógus alapja; az ismeretlen típus és zászlóország kezelését az ingest tervezésekor tisztázni kell, mert a jelenlegi séma kötelezővé teszi őket |
+| Hajó, azonosító, név, típus, terület, státusz | a kereshető R1-katalógus alapja; az ismeretlen típus külön kódot kap, a zászlóország ismeretlen maradhat; az adatok hitelessége külön igazolandó |
 | Üzemeltető, méretek, kapacitás, építési év, forrás és megfigyelési idő | hasznos katalógusadatok, de nem garantált az AIS-ból való kitöltésük; az ismeretlen érték nem azonos a nullával vagy a hamissal |
 | Fordítások, korábbi nevek, forrástörténet | a többnyelvűséghez, hajótörténethez és ellenőrizhetőséghez indokolt; a név több helyen való tárolásának következetességét biztosítani kell |
 | Kikötők, zsilipek, vízterületek, útvonalak, rakománytípusok | a jelenlegi referencia-API használja őket; nem tekinthetők egyszerűen törölhető, kihasználatlan tábláknak |
@@ -846,10 +1311,15 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 |---|---|---|---|
 | A1 | **a referenciatáblák végpontjai** (a `03` §3.3): `/api/v1/ports`, `/locks`, `/waterways`, `/river-sections`, `/basins`, `/vessel-types`, `/operators`, `/routes`, `/cargo-types` | 9 lista + 2 adatlap | **elkészült** — a `reference.py` router |
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
-| A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** még hátravan | közepes | **a mérési adat megvan** (a NAS-on a legfrissebb `ais-*.db`) → **nem kell megvárni a mérés végét** |
-| A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, szűrés/rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook hátravan, a deploy-platform feltárása szükséges |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | az A2 + az A4 után |
+| A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
+| A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF-alap, Argon2id jelszókezelés, auditált első-admin-létrehozás, feedback-olvasás és opt-in döntési végpont és nézet kész; login, kötelező első jelszócsere, további íróvégpontok és szerkesztői felületek hátravannak |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
+
+**A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256
+deduplikációs kulcsa és az aktív adatforrást ellenőrző, tranzakcióhoz kötött
+PostgreSQL-írás elkészült. Az élő MQTT worker és a tárolóba kötése továbbra
+is hátravan; a mérési SQLite-backfill viselkedése nem változott.
 
 **Következő javasolt sorrend:** **a `just check` teljes lefutása** (a
 DB nélküli fejlesztői kapu, a 07 §3.1a) → **az A3 pipeline** (a
@@ -857,12 +1327,49 @@ mérési SQLite → a PostgreSQL, a `04` §8.2) → **a frontend adatlapjának
 bővítése és a build-hook** → **A2 és A5**.
 
 **Két-agent végrehajtási rend:** lásd a [két-agent munkafolyamatot](ket-agent-munkafolyamat.md).
-A jelenlegi nem commitolt munkafa miatt most egy kijelölt agent legyen az
-író; a másik agent read-only feltárást vagy handoff utáni review-t végezzen.
-Első írói szelet az A3 élő MQTT ingest; párhuzamosan a másik agent az A4
-rebuild-hook deploy-platformját és szerződését tárja fel, kódmódosítás nélkül.
+A közös munkafában egy kijelölt agent legyen az író; a másik agent read-only
+feltárást vagy handoff utáni review-t végezzen.
+Az A4 read-only feltárása szerint az SSH deploy workflow-k hiányzó
+infrastruktúrafájlokra hivatkoznak, webes image és igazolt frontend-publikálás
+nincs; a rebuild-hookot ezek nélkül nem szabad létezőként kezelni.
+A CI külön frontend-build kapuja migrált PostgreSQL-en, teszthajóval
+generálja és ellenőrzi az adatlapot és a sitemapet; ez nem telepítés.
+A Playwright-kapu izolált PostgreSQL-lel és API-val a katalógusszűrést,
+a német adatlapot, a nyelvi fallbacket és az ismétlődésmentes sitemapet, a
+globális ENI- és névkeresést, a területváltást, a visszajelzés valódi
+adatbázisba írását és korlátozását, valamint három oldal 360 px-es
+axe-ellenőrzését futtatja;
+ez nem igazolja a teljes WCAG-megfelelést. A `just test-perf` 300 dunai és
+100 balatoni teszthajóval
+és párhuzamos API-terheléssel böngészős p95-öt is mér; a lokális, szintetikus,
+egyes PostgreSQL-bővítményeket helyettesítő mérés nem production-igazolás.
+Egy korábbi sikeres futásban a böngészős p95: katalógus 93,9 ms, adatlap 158,5 ms, keresés
+146,6 ms; az API-terhelés 2963 kéréssel és 0 hibával futott. A pontos
+azonosítóval szűrt katalógus API p95 értéke 72,5 ms, a célkikötő-kóddal
+szűrté 68,0 ms, a balatoni kapacitásszűrőé 75,3 ms volt. A szó szerinti
+katalóguskeresés p95-je 75,3 ms, a globális keresésé 104,3 ms volt,
+mindkettő 120 előszűrt jelölttel. Az adatlapteszt
+egy helyszínnel rendelkező hajót mér.
+Egy korábbi alkalmazástesztben 421 teszt sikerült, 5 a hiányzó `pg_cron` miatt
+kimaradt; a lefedettség 94,71%. Egy korábbi frontendtesztben 30 teszt, az
+izolált böngészős tesztben 48 eset sikerült.
+A hiányzó mérési regressziós release-teszt hibát jelez kihagyás helyett.
+Az új heti és kézzel indítható CI-teljesítményjob helyben konfigurált,
+GitHub Actionsön még nem igazolt.
+A frontend buildteszt is külön ideiglenes kimenetet használ, így nem írja
+felül a meglévő `dist`-et.
+A balatoni adatlapon a nyilvántartott lajstromszámok érvényességi idővel és
+forrással kiemelten jelennek meg; több rekord esetén nincs találgatott
+„aktuális” érték.
 Külön worktree-s párhuzamos írás csak azonosított, egyező kiinduló állapotból
 indulhat.
+
+**Feedback-jogosultság:** külön migráció ad `USAGE` jogot az `anon`
+szerepkörnek a `public` sémára. Ez a CI visszafordítási ciklusa után is
+szükséges, amikor a sémát újra létrehozzák és a `PUBLIC` szerepkörnek
+nincs automatikus hozzáférése; a feedback táblára továbbra is csak `INSERT`
+jogot kap. A migráció és a korlátozott szerepkör tesztje helyben futott,
+a GitHub CI még nem ellenőrizte.
 
 **2026-11-28: frame-feldolgozás javítása.** Az egysoros AIS-üzeneteket
 az összeállító korábban nem adta vissza; a többrészes üzeneteknél eltérő
