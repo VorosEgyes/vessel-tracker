@@ -106,6 +106,32 @@ jobs:
           PGPASSWORD: postgres
         run: psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d duna_test -f scripts/ci/prepare_postgis.sql
       - run: just db-migrate
+      - name: Verify restricted PostGIS metadata
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d duna_test <<'SQL'
+          DO $$
+          BEGIN
+            IF (
+              SELECT count(*)
+              FROM pg_catalog.pg_class c
+              JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+              JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_class'::regclass
+                AND d.objid = c.oid AND d.deptype = 'e'
+              JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid AND e.extname = 'postgis'
+              WHERE n.nspname = 'ci_postgis'
+                AND c.relname IN ('spatial_ref_sys', 'geometry_columns', 'geography_columns')
+                AND NOT pg_catalog.has_table_privilege('vt_session_reader', c.oid, 'SELECT')
+            ) <> 3 THEN
+              RAISE EXCEPTION 'PostGIS metadata is missing or accessible to the session reader';
+            END IF;
+            IF ST_AsText(ST_SetSRID(ST_MakePoint(1, 2), 4326)) <> 'POINT(1 2)' THEN
+              RAISE EXCEPTION 'PostGIS geometry functions are unavailable';
+            END IF;
+          END
+          $$;
+          SQL
       - run: just test-reversible
         env:
           VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST: "1"
@@ -145,6 +171,60 @@ jobs:
       - run: just ddl-diff
       - name: a generalt sema egyezik a commitottal
         run: git diff --exit-code db/ddl/schema-v1.1.sql
+
+  postgis-privileges:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: ghcr.io/baosystems/postgis:16-3.4
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: duna_postgis_regression
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/duna_postgis_regression
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.5"
+          python-version: "3.12"
+      - run: uv sync --frozen --extra dev
+      - run: uv run alembic upgrade 20261128_0004
+      - name: Verify default PostGIS PUBLIC grant
+        run: |
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d duna_postgis_regression <<'SQL'
+          DO $$
+          BEGIN
+            IF NOT EXISTS (
+              SELECT 1
+              FROM pg_catalog.pg_class c
+              JOIN pg_catalog.pg_depend d ON d.classid = 'pg_catalog.pg_class'::regclass
+                AND d.objid = c.oid AND d.deptype = 'e'
+              JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid AND e.extname = 'postgis'
+              CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+              WHERE c.relname = 'spatial_ref_sys'
+                AND a.grantee = 0 AND a.privilege_type = 'SELECT'
+            ) THEN
+              RAISE EXCEPTION 'default PostGIS PUBLIC SELECT grant is missing';
+            END IF;
+          END
+          $$;
+          SQL
+      - name: Verify migration rejects the PUBLIC grant
+        run: |
+          if output=$(uv run alembic upgrade 20261128_0005 2>&1); then
+            echo "Migration unexpectedly accepted the PostGIS PUBLIC grant" >&2
+            exit 1
+          fi
+          printf '%s\n' "$output" | grep -F 'vt_session_reader already has database privileges'
+          test "$(psql -At -h localhost -U postgres -d duna_postgis_regression -c 'SELECT version_num FROM alembic_version')" = 20261128_0004
 
   frontend-build:
     runs-on: ubuntu-latest
@@ -248,11 +328,12 @@ jobs:
   # ==================================================================
   build:
     runs-on: ubuntu-latest
-    needs: [lint, test, frontend-build, frontend-e2e, performance]
+    needs: [lint, test, postgis-privileges, frontend-build, frontend-e2e, performance]
     if: >-
       always() &&
       needs.lint.result == 'success' &&
       needs.test.result == 'success' &&
+      needs.postgis-privileges.result == 'success' &&
       needs.frontend-build.result == 'success' &&
       (needs.frontend-e2e.result == 'success' ||
        (github.event_name == 'pull_request' && needs.frontend-e2e.result == 'skipped')) &&

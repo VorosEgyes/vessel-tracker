@@ -24,6 +24,10 @@ ezeket a szűk szerepköröket ellenőrző migrációk különben elutasítják.
 előállítás nem éles telepítési eljárás: tényleges környezetben a meglévő
 adatok, függőségek és szerepkörök alapján kell jogosultságokat tervezni,
 és az extensiont nem szabad vakon törölni vagy a CI-scriptet futtatni.
+A CI külön, eldobható PostGIS-service-en ellenőrzi, hogy az alapértelmezett
+`PUBLIC SELECT` mellett a `0005` migráció elutasít; az előkészített
+adatbázison a migráció sikerét, a metaadatok védelmét és egy geometriai
+függvény működését is ellenőrzi.
 
 **Replay-előkészítés:** a mérési pozícióbetöltő az SQLite-eredményt
 soronként másolja stagingbe, nem tölti teljes egészében a memóriába.
