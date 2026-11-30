@@ -82,9 +82,7 @@ def read_baseline(path: pathlib.Path) -> dict[str, dict[str, object]]:
 def _engine() -> sa.Engine:
     url = os.environ.get("DATABASE_URL")
     if not url:
-        raise SystemExit(
-            "HIBA: a baseline-riporthoz DATABASE_URL kell (a migralt PostgreSQL)."
-        )
+        raise SystemExit("HIBA: a baseline-riporthoz DATABASE_URL kell (a migralt PostgreSQL).")
     return sa.create_engine(
         url.replace("postgresql+asyncpg://", "postgresql+psycopg://"),
         poolclass=sa.pool.NullPool,
