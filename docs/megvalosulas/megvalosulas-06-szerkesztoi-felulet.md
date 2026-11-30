@@ -924,6 +924,12 @@ kérelmet**. A jóváhagyandó mezők a szerkeszthető mezők (a `06` §3.1 szer
 az indoklás kötelező. A `/szerkeszto/keresek/` oldal a listát, a részletet és
 a jóváhagyási űrlapot mutatja.
 
+**Az előnézet (a F-ADM-06) — a megvalósítási állapot:** a `06` §4.3
+szerver-memóriás `preview_state`-et javasol, de a `web` statikus build →
+**a megoldás a szerkesztői panelen van: a mentés előtti változások listája**
+(a mező, a tárolt érték, az új érték) → **a nyilvános oldal érintetlen
+marad, és nincs szükség szerveroldali állapotra**.
+
 **A konfliktuskezelés (a F-ADM-09) — a megvalósítási állapot:** a
 `GET /api/admin/v1/conflicts` a konfliktusos mezőket listázza (a
 `vessel_data_origin_conflicts` nézet alapján) a forrás értékével együtt, a

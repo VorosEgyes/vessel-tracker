@@ -191,6 +191,11 @@ CSRF-tokent). A `POST`/`DELETE .../certificates` végpontok az engedélyeket
 kezelik (a törlés a `vessel_id`-vel is szűkít). A válaszok: 204, 401, 403,
 404, 422, 503. Az előnézet még nincs bekötve.
 
+**Az előnézet a szerkesztői panelben (a F-ADM-06):** a hajószerkesztő
+panel a mentés előtti változásokat felsorolja (a mező, a tárolt érték és az
+új érték) → **a nyilvános oldal érintetlen marad, és a `web` statikus
+buildje miatt nincs szükség szerveroldali előnézet-állapotra**.
+
 **A szerkesztői hajólista és a hajószerkesztő képernyő:** a
 `/szerkeszto/hajok/` oldal a nyilvános katalógust böngészi (a vízterület,
 a kereső és a lapozás szűrői), és a kiválasztott hajó szerkesztő panelje
@@ -706,14 +711,13 @@ a blokkoló okot nem lehet kitalálni.
 | `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
-**A kódoldali további R1-hiányok:** három szelet maradt, és mindegyiknél
-valami döntés kell, amit a dokumentáció nem rögzít:
+**A kódoldali további R1-hiányok:** két szelet maradt, mindkettőhöz a
+döntés megvan:
 
-| A hiány | Mi kell hozzá |
-|---|---|
-| **Az előnézet** (a F-ADM-06) | a `06` §4.3 a szerver memóriájában tartott `preview_state`-et javasolja, de a `web` statikus build → **a statikus architektúrához illő előnézet megoldása nincs megtervezve** |
-| **A tömeges import** (a F-ADM-07) | az elővalidátor kész, de a **szezonális szűrés szabályai és a tényleges publikálási infrastruktúra nyitott** → ezeket nem szabad kitalálni |
-| **A kérelmek nyilvános űrlapja** (a F-ADM-08) | a kérelmek adminoldala elkészült, de **a kérelmek a meglévő nyilvános visszajelzés űrlapon érkeznek** (a hajóoldalról, a `vessel_id`-vel) → **a külön, operátor-specifikus űrlap (a kitöltendő mezők, az igazolás) nincs megtervezve** |
+| A hiány | A döntés | Ami hátra van |
+|---|---|---|
+| **A tömeges import** (a F-ADM-07) | **minden hajó betölt, a szezon később** → a szezonos szűrés nem akadály | a feltöltés, az ellenőrző előnézet és a commit (a `06` §3.6 végpontjai) |
+| **A kérelmek nyilvános űrlapja** (a F-ADM-08) | **mezőértékekkel érkező űrlap** → a kérellem a kitöltött mezőket hozza | a `feedback` jsonb oszlopa, a nyilvános űrlap és a kérelmek képernyőn a megadott értékek |
 
 Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a
 session-, a login-, a jelszócsere-, a visszajelzés-, a fordításhiány-, a

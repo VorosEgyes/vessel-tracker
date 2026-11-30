@@ -153,6 +153,22 @@ test("the editor saves the corrected fields with the CSRF token", async ({
   });
 });
 
+test("the panel shows the pending changes before the save", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
+  await expect(page.locator("#vessel-length")).toHaveValue("85.50");
+  await expect(page.locator("#vessel-changes-empty")).toBeVisible();
+  await expect(page.locator("#vessel-changes li")).toHaveCount(0);
+  await page.locator("#vessel-length").fill("91.25");
+  await expect(page.locator("#vessel-changes")).toContainText(
+    "length_m: 85.50 → 91.25",
+  );
+  await expect(page.locator("#vessel-changes-empty")).toBeHidden();
+  expect(state.savedFields).toBe(0);
+});
+
 test("the editor saves the vessel name", async ({ page }) => {
   const state = await setup(page);
   await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();

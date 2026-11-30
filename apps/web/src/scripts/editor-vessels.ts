@@ -38,6 +38,10 @@ const certificateMessage = document.querySelector<HTMLElement>(
   "#vessel-cert-message",
 );
 const origins = document.querySelector<HTMLUListElement>("#vessel-origins");
+const changes = document.querySelector<HTMLUListElement>("#vessel-changes");
+const changesEmpty = document.querySelector<HTMLElement>(
+  "#vessel-changes-empty",
+);
 if (
   !root ||
   !filter ||
@@ -60,7 +64,9 @@ if (
   !certificates ||
   !certificateForm ||
   !certificateMessage ||
-  !origins
+  !origins ||
+  !changes ||
+  !changesEmpty
 )
   throw new Error("Editor vessel page is incomplete");
 
@@ -254,10 +260,48 @@ async function openEditor(vesselId: number, message?: string) {
     setField("destination", view.fields.destination ?? null);
     renderCertificates(view.certificates ?? []);
     renderOrigins(view.origins);
+    renderChanges();
     fieldsMessage!.textContent = message ?? "";
   } catch {
     fieldsMessage!.textContent = "A hajó nem érhető el. Próbáld újra később.";
   }
+}
+
+/** A mentés előtti változások listája (a panel előnézete). */
+function renderChanges() {
+  if (!editing) return;
+  const rows = document.createDocumentFragment();
+  let count = 0;
+  for (const name of [
+    ...TEXT_FIELDS,
+    ...NUMBER_FIELDS,
+    ...CHOICE_FIELDS,
+    "destination",
+  ]) {
+    const current = currentValue(name);
+    const original = editing.fields[name] ?? null;
+    const before = original === null ? "nincs érték" : String(original);
+    const after = current === null ? "nincs érték" : String(current);
+    if (before === after) continue;
+    count++;
+    const row = document.createElement("li");
+    row.textContent = `${name}: ${before} → ${after}`;
+    rows.append(row);
+  }
+  changes!.replaceChildren(rows);
+  changesEmpty!.hidden = count > 0;
+}
+
+/** A mezok aktualis erteke a formbol (a tipus szerint). */
+function currentValue(name: string): string | null {
+  if (
+    name === "destination" ||
+    (TEXT_FIELDS as readonly string[]).includes(name) ||
+    (NUMBER_FIELDS as readonly string[]).includes(name)
+  )
+    return fieldValue(name);
+  const value = choiceValue(name);
+  return value === null ? null : String(value);
 }
 
 async function saveFields() {
@@ -438,6 +482,8 @@ previous.addEventListener("click", () => {
 next.addEventListener("click", () => {
   if (hasMore && Number.isSafeInteger(page + 1)) void loadList(page + 1);
 });
+fieldsForm.addEventListener("input", () => renderChanges());
+fieldsForm.addEventListener("change", () => renderChanges());
 fieldsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   void saveFields();
