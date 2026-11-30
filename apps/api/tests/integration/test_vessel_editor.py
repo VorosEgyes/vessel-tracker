@@ -104,6 +104,12 @@ def vessel(database, monkeypatch):
             """),
             {"slug": f"vessel-editor-{uuid4().hex}"},
         )
+        conn.execute(
+            sa.text(
+                "INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (:id, 'hu', 'TESZTHAJO')"
+            ),
+            {"id": vessel_id},
+        )
         editor_id = conn.scalar(
             sa.text("""
                 INSERT INTO app_user
@@ -256,3 +262,158 @@ def test_a_missing_csrf_token_prevents_the_write(vessel):
             ).one()[0]
             is None
         )
+
+
+def patch_translation(client, token, vessel_id, body, csrf=None):
+    headers = {"cookie": f"vt_session={token}"}
+    if csrf is not None:
+        headers["X-CSRF-Token"] = csrf
+    return client.patch(f"/api/admin/v1/vessels/{vessel_id}/i18n", json=body, headers=headers)
+
+
+def test_an_editor_corrects_the_hungarian_name_and_the_sort_key(vessel):
+    client, owner, vessel_id, editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = patch_translation(
+        client, token, vessel_id, {"lang": "hu", "name": "TESZTHAJO KFT"}, csrf
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text("SELECT name FROM vessel_i18n WHERE vessel_id = :id AND lang = 'hu'"),
+            {"id": vessel_id},
+        ).one()
+        sort_name = conn.execute(
+            sa.text("SELECT sort_name FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).one()[0]
+        origins = conn.execute(
+            sa.text("""
+                SELECT field_name, origin, value_snapshot FROM vessel_data_origin
+                WHERE vessel_id = :id ORDER BY field_name
+            """),
+            {"id": vessel_id},
+        ).all()
+        audit = conn.execute(
+            sa.text(
+                "SELECT actor_id, after FROM audit_log WHERE entity_type = 'vessel' "
+                "AND entity_id = :id AND after->>'operation' IS NOT NULL"
+            ),
+            {"id": vessel_id},
+        ).all()
+    assert row[0] == "TESZTHAJO KFT"
+    assert sort_name == "teszthajo kft"
+    assert origins == [("name.hu", "editorial", "TESZTHAJO KFT")]
+    assert audit == [
+        (
+            editor_id,
+            {
+                "operation": "editorial_translation_update",
+                "lang": "hu",
+                "fields": {"name": "TESZTHAJO KFT"},
+            },
+        )
+    ]
+
+
+def test_a_new_language_needs_a_name(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = patch_translation(client, token, vessel_id, {"lang": "de"}, csrf)
+    assert response.status_code == 422
+    with owner.connect() as conn:
+        assert (
+            conn.execute(
+                sa.text("SELECT count(*) FROM vessel_i18n WHERE vessel_id = :id"),
+                {"id": vessel_id},
+            ).scalar()
+            == 1
+        )
+
+
+def test_an_unknown_language_is_rejected(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = patch_translation(client, token, vessel_id, {"lang": "xx", "name": "X"}, csrf)
+    assert response.status_code == 422
+    with owner.connect() as conn:
+        assert (
+            conn.execute(
+                sa.text("SELECT count(*) FROM vessel_data_origin WHERE vessel_id = :id"),
+                {"id": vessel_id},
+            ).scalar()
+            == 0
+        )
+
+
+def test_the_description_can_be_cleared(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert (
+        patch_translation(
+            client, token, vessel_id, {"lang": "hu", "description": "leiras"}, csrf
+        ).status_code
+        == 204
+    )
+    assert (
+        patch_translation(
+            client, token, vessel_id, {"lang": "hu", "description": None}, csrf
+        ).status_code
+        == 204
+    )
+    with owner.connect() as conn:
+        description = conn.execute(
+            sa.text("SELECT description FROM vessel_i18n WHERE vessel_id = :id AND lang = 'hu'"),
+            {"id": vessel_id},
+        ).one()[0]
+        origin = conn.execute(
+            sa.text("""
+                SELECT value_snapshot FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name = 'description.hu'
+            """),
+            {"id": vessel_id},
+        ).one()
+    assert description is None
+    assert origin[0] is None
+
+
+def test_the_editing_view_lists_the_fields_the_translations_and_the_origins(vessel):
+    client, _owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    response = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}", headers={"cookie": f"vt_session={token}"}
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["id"] == vessel_id
+    assert payload["fields"]["length_m"] == "88.25"
+    assert payload["fields"]["beam_m"] is None
+    assert payload["translations"]["hu"]["name"] == "TESZTHAJO"
+    assert payload["translations"]["hu"]["description"] is None
+    assert payload["origins"] == [
+        {
+            "field_name": "length_m",
+            "origin": "editorial",
+            "value_snapshot": "88.25",
+            "observed_at": payload["origins"][0]["observed_at"],
+            "confidence": 1.0,
+            "source_name": None,
+            "source_code": None,
+            "is_current": True,
+        }
+    ]
+
+
+def test_the_editing_view_reports_an_unknown_vessel(vessel):
+    client, _owner, _vessel_id, _editor_id, token = vessel
+    response = client.get(
+        "/api/admin/v1/vessels/9223372036854775807",
+        headers={"cookie": f"vt_session={token}"},
+    )
+    assert response.status_code == 404
+
+
+def test_the_editing_view_requires_a_session(vessel):
+    client, _owner, vessel_id, _editor_id, _token = vessel
+    response = client.get(f"/api/admin/v1/vessels/{vessel_id}")
+    assert response.status_code == 401

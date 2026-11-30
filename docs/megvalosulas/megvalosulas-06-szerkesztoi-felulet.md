@@ -450,9 +450,17 @@ amiket a `just vessel-quality-report` vizsgál. Az azonosítók
 minden esetben felülírja őket. A válaszok: 204 a javításkor, 401 érvénytelen
 sessionnel, 403 érvénytelen CSRF-tokennel vagy függőben lévő jelszócserével,
 404 ismeretlen hajónál, 422 üres vagy érvénytelen mezőnél, 503 konfiguráció
-vagy adatbázis-hiba esetén. A szerkesztői nézet
-(`GET /api/admin/v1/vessels/{id}`), a fordítások írása
-(`PATCH .../i18n`), az engedélyek és az előnézet még nincs bekötve.
+vagy adatbázis-hiba esetén. A `PATCH /api/admin/v1/vessels/{id}/i18n` végpont is elkészült: egy
+nyelven (`lang`) a `name` és a `description` mezőket írja, a `name.<lang>`
+és `description.<lang>` eredetsorokkal (a nyelv a mezőnévben van, mert az
+eredet tábla mezőnként egy sor). A `name` nem törölhető (a `NOT NULL`
+miatt), a `description` igen; a magyar név a katalógus rendezési kulcsát
+(`sort_name`) is frissíti. Az ismeretlen nyelv 422, az új nyelv név nélkül
+422. A `GET /api/admin/v1/vessels/{id}` szerkesztői nézet is elkészült: a
+szerkeszthető mezők aktuális értékei (a `fields` térkép a `PATCH` mezőneveit
+használja, így nincs elveszett adat), a nyelvenkénti hivatalos nevek és
+leírások, valamint a mezőnkénti eredet. Az olvasás nem igényel
+CSRF-tokent, az írás igen. Az engedélyek és az előnézet még nincs bekötve.
 
 ### 3.2 A fordítások
 

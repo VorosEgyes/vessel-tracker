@@ -177,8 +177,14 @@ az AIS érték elé kerül, de az AIS sor megmarad) és a titokmentes auditot.
 A `0022` migráció hozza létre a szűk szerepet; a `vessel` BEFORE UPDATE
 trigger miatt a szerep a kanonikus `vessel_identifier` olvasására és az
 azonosító oszlopok írására is jogot kap, de az értéket a trigger írja
-felül. A válaszok: 204, 401, 403, 404, 422, 503. A szerkesztői nézet, a
-fordítások írása, az engedélyek és az előnézet még nincs bekötve.
+felül. A `PATCH /api/admin/v1/vessels/{id}/i18n` végpont egy nyelven a
+`name` és a `description` mezőket írja a `name.<lang>` és
+`description.<lang>` eredetsorokkal; a magyar név a `sort_name` rendezési
+kulcsot is frissíti. A `GET /api/admin/v1/vessels/{id}` szerkesztői nézet a
+szerkeszthető mezőket, a nyelvenkénti neveket és leírásokat, valamint a
+mezőnkénti eredetet adja (az olvasás nem igényel CSRF-tokent). A
+válaszok: 204, 401, 403, 404, 422, 503. Az engedélyek és az előnézet még
+nincs bekötve.
 
 **A fiókletiltás:** a `POST /api/admin/v1/users/{user_id}/disable` opt-in
 végpont csak `admin` szerepkörrel és CSRF-tokennel hívható. A külön
@@ -648,7 +654,7 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 742 teszt, 92,06% |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 749 teszt, 91,00% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 123 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
@@ -1507,7 +1513,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület, az auditált fiókletiltás és a hajóadat-javítás is elkészült; a fordítások írása, az előnézet, a tömeges import és az éles telepítési ellenőrzés hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület, az auditált fiókletiltás, a hajóadat-javítás, a hajónév-javítás és a szerkesztői nézet is elkészült; az engedélyek, az előnézet, a tömeges import és az éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256

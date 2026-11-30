@@ -2106,7 +2106,8 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
               power_kw, teu, passenger_capacity, build_year,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
-              draught_reference, draught_reference_text),
+              draught_reference, draught_reference_text, sort_name,
+              slug, status, mmsi, eni, imo),
       -- **a `mmsi`/`eni`/`imo` a `vessel_identifier` kanonikus
       -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
       -- **a triggerhoz kell a jog**, de az erteket a trigger irja felul.
@@ -2115,10 +2116,19 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
               draught_reference, draught_reference_text,
-              mmsi, eni, imo)
+              mmsi, eni, imo, sort_name)
     ON vessel TO vt_vessel_editor;
 GRANT SELECT (vessel_id, identifier_type, value, valid_to, is_primary)
     ON vessel_identifier TO vt_vessel_editor;
+-- **A fordulhato mezok** (a `vessel_i18n`) -> **a `sort_name` a magyar
+-- nevebol frissul** -> **a `vessel` `sort_name` oszlopja is kell.**
+GRANT SELECT (vessel_id, lang, name, description),
+      INSERT (vessel_id, lang, name, description),
+      UPDATE (name, description)
+    ON vessel_i18n TO vt_vessel_editor;
+-- **A nyelvi kod ellenorzese** (hogy a hiba 422 legyen, ne adatbazis-hiba).
+GRANT SELECT (code)
+    ON language TO vt_vessel_editor;
 -- **Az `ON CONFLICT ... DO UPDATE` miatt a SELECT is kell** ->
 -- **a konfliktus-cel egyuttal a `vessel_data_origin` sorokat is olvassa.**
 GRANT SELECT (vessel_id, field_name, origin, value_snapshot, observed_at, confidence, is_current),

@@ -7,12 +7,15 @@ visible next to the corrected one (the F-ADM-03).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.db.session import require_private_parameters
+from duna.domain.text import normalize_search_text
+from duna.schemas.vessel import FieldOrigin, VesselEditingView
 
 # **A szerkeszthető mezők** (a `vessel_data_origin` mezőneveivel együtt) ->
 # **a `just vessel-quality-report` ugyanezeket a csoportokat vizsgálja.**
@@ -33,6 +36,9 @@ BOOLEAN_FIELDS = (
 )
 TEXT_FIELDS = ("destination", "draught_reference_text")
 REFERENCE_FIELDS = ("draught_reference", "destination_eta")
+# **A fordulhato mezok** (a `vessel_i18n` oszlopai) -> **a neve nem
+# torolhato** (a `NOT NULL` miatt), a leirasa igen.
+TRANSLATABLE_FIELDS = ("name", "description")
 EDITABLE_FIELDS = NUMERIC_FIELDS + INTEGER_FIELDS + BOOLEAN_FIELDS + TEXT_FIELDS + REFERENCE_FIELDS
 
 # **A `draught_reference` értékei** (a `02` §5.1 szerint).
@@ -123,7 +129,7 @@ async def patch_vessel_fields(
                     INSERT INTO public.vessel_data_origin
                         (vessel_id, field_name, origin, value_snapshot, observed_at,
                          confidence, is_current)
-                    VALUES (:vessel_id, :field_name, 'editorial', :value_snapshot, now(),
+                    VALUES (:vessel_id, :field_name, 'editorial', CAST(:value_snapshot AS text), now(),
                             :confidence, true)
                     ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
                     DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
@@ -163,7 +169,207 @@ def _snapshot(value: object) -> str | None:
     return str(value)
 
 
-def _fields_json(values: dict[str, object]) -> str:
+def _fields_json(values: Mapping[str, object]) -> str:
     import json
 
     return json.dumps({name: _snapshot(value) for name, value in values.items()}, sort_keys=True)
+
+
+async def patch_vessel_translations(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    vessel_id: int,
+    lang: str,
+    values: dict[str, str | None],
+    actor_id: int,
+) -> str:
+    """Write the translatable fields of one language and record the origins.
+
+    Only the given fields change. The `name` cannot be cleared, because the
+    column is mandatory; the `description` can. The Hungarian name also
+    refreshes the catalogue sort key (the `02` §8.1a). The outcome is
+    "updated", "not_found", "name_required" or "unknown_language".
+    """
+    if vessel_id <= 0 or actor_id <= 0:
+        raise ValueError("A vessel and an actor are required")
+    if not values:
+        raise ValueError("At least one field is required")
+    for field, value in values.items():
+        if field not in TRANSLATABLE_FIELDS:
+            raise InvalidFieldValueError(f"Unknown translatable field: {field}")
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            raise InvalidFieldValueError(f"{field} must be a non-empty text")
+        if value is not None and len(value) > 500:
+            raise InvalidFieldValueError(f"{field} is too long")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        vessel = await session.scalar(
+            text("SELECT id FROM public.vessel WHERE id = :vessel_id"),
+            {"vessel_id": vessel_id},
+        )
+        if vessel is None:
+            return "not_found"
+        language = await session.scalar(
+            text("SELECT code FROM public.language WHERE code = :lang"),
+            {"lang": lang},
+        )
+        if language is None:
+            return "unknown_language"
+        existing = (
+            await session.execute(
+                text(
+                    "SELECT name FROM public.vessel_i18n "
+                    "WHERE vessel_id = :vessel_id AND lang = :lang"
+                ),
+                {"vessel_id": vessel_id, "lang": lang},
+            )
+        ).scalar_one_or_none()
+        name = values.get("name")
+        if existing is None and name is None:
+            return "name_required"
+        final_name = name if name is not None else existing
+        if final_name is None:
+            return "name_required"
+        description = values.get("description")
+        if "description" not in values:
+            description = None
+            if existing is not None:
+                description = await session.scalar(
+                    text(
+                        "SELECT description FROM public.vessel_i18n "
+                        "WHERE vessel_id = :vessel_id AND lang = :lang"
+                    ),
+                    {"vessel_id": vessel_id, "lang": lang},
+                )
+        await session.execute(
+            text("""
+                INSERT INTO public.vessel_i18n (vessel_id, lang, name, description)
+                VALUES (:vessel_id, :lang, :name, CAST(:description AS text))
+                ON CONFLICT (vessel_id, lang) DO UPDATE
+                SET name = EXCLUDED.name, description = EXCLUDED.description
+            """),
+            {
+                "vessel_id": vessel_id,
+                "lang": lang,
+                "name": final_name,
+                "description": description,
+            },
+        )
+        if lang == "hu" and name is not None and name != existing:
+            await session.execute(
+                text("UPDATE public.vessel SET sort_name = :sort_name WHERE id = :vessel_id"),
+                {
+                    "sort_name": normalize_search_text(name),
+                    "vessel_id": vessel_id,
+                },
+            )
+        for field, value in values.items():
+            await session.execute(
+                text("""
+                    INSERT INTO public.vessel_data_origin
+                        (vessel_id, field_name, origin, value_snapshot, observed_at,
+                         confidence, is_current)
+                    VALUES (:vessel_id, :field_name, 'editorial', CAST(:value_snapshot AS text), now(),
+                            :confidence, true)
+                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                                  observed_at = EXCLUDED.observed_at,
+                                  confidence = EXCLUDED.confidence
+                """),
+                {
+                    "vessel_id": vessel_id,
+                    "field_name": f"{field}.{lang}",
+                    "value_snapshot": _snapshot(value),
+                    "confidence": EDITORIAL_CONFIDENCE,
+                },
+            )
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:actor_id, 'UPDATE', 'vessel', :vessel_id,
+                        jsonb_build_object('operation', 'editorial_translation_update',
+                                           'lang', CAST(:lang AS text),
+                                           'fields', CAST(:fields AS jsonb)))
+            """),
+            {
+                "actor_id": actor_id,
+                "vessel_id": vessel_id,
+                "lang": lang,
+                "fields": _fields_json(values),
+            },
+        )
+    return "updated"
+
+
+async def read_vessel_editing_view(
+    factory: async_sessionmaker[AsyncSession], *, vessel_id: int
+) -> VesselEditingView | None:
+    """Read the editable fields, every translation and the field origins."""
+    require_private_parameters(factory)
+    async with factory() as session:
+        vessel = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT id, slug, status, mmsi, eni, imo,
+                               length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
+                               power_kw, teu, passenger_capacity, build_year,
+                               has_enclosed_deck, has_toilet, has_restaurant,
+                               has_reported_accessibility, is_passenger_certified,
+                               destination, destination_eta,
+                               draught_reference, draught_reference_text
+                        FROM public.vessel WHERE id = :vessel_id
+                    """),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if vessel is None:
+            return None
+        translations = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT lang, name, description FROM public.vessel_i18n
+                        WHERE vessel_id = :vessel_id ORDER BY lang
+                    """),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        origins = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT field_name, origin, value_snapshot, observed_at, confidence
+                        FROM public.vessel_data_origin
+                        WHERE vessel_id = :vessel_id
+                          AND is_current
+                        ORDER BY field_name, origin
+                    """),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    fields = {name: _snapshot(vessel[name]) for name in EDITABLE_FIELDS if name in vessel}
+    return VesselEditingView(
+        id=vessel["id"],
+        slug=vessel["slug"],
+        status=vessel["status"],
+        mmsi=vessel["mmsi"],
+        eni=vessel["eni"],
+        imo=vessel["imo"],
+        fields=fields,
+        translations={
+            row["lang"]: {"name": row["name"], "description": row["description"]}
+            for row in translations
+        },
+        origins=[FieldOrigin.model_validate(row) for row in origins],
+    )

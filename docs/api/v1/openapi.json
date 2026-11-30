@@ -3260,6 +3260,106 @@
         "title": "VesselDetail",
         "type": "object"
       },
+      "VesselEditingView": {
+        "description": "A szerkesztoi nezet (a `06` §3.1).\n\n**Minden szerkesztheto mezot, minden nyelven, az eredettel** ->\n**a felulet a `fields` terkepbol dolgozik, a `PATCH` ugyanezt a\nmezoneveket fogadja** -> **a ketto kozt a `PATCH` a visszafejtett\nertekeket kuldi, ezert nincs elveszett adat.**",
+        "properties": {
+          "eni": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eni"
+          },
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "a szerkesztheto mezok aktualis ertekei (a null az ismeretlen)",
+            "title": "Fields",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "imo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imo"
+          },
+          "mmsi": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mmsi"
+          },
+          "origins": {
+            "description": "a mezonkenti eredet (F-DET-15)",
+            "items": {
+              "$ref": "#/components/schemas/FieldOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "translations": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "object"
+            },
+            "description": "a nyelvenkenti hivatalos nevek es leirasok",
+            "title": "Translations",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "status",
+          "fields",
+          "translations"
+        ],
+        "title": "VesselEditingView",
+        "type": "object"
+      },
       "VesselFieldUpdate": {
         "additionalProperties": false,
         "description": "A részleges mezőmódosítás (a JSON Merge Patch szemantika).",
@@ -3743,6 +3843,47 @@
           "detail"
         ],
         "title": "VesselNotFound",
+        "type": "object"
+      },
+      "VesselTranslationUpdate": {
+        "additionalProperties": false,
+        "description": "A fordulhato mezok javitasa egy nyelven.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "lang": {
+            "maxLength": 2,
+            "minLength": 2,
+            "title": "Lang",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "lang"
+        ],
+        "title": "VesselTranslationUpdate",
         "type": "object"
       },
       "VesselType": {
@@ -4469,6 +4610,79 @@
       }
     },
     "/api/admin/v1/vessels/{vessel_id}": {
+      "get": {
+        "description": "Read the editable fields, every translation and the field origins.",
+        "operationId": "read_vessel_for_editing_api_admin_v1_vessels__vessel_id__get",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VesselEditingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "404": {
+            "description": "Vessel not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Read Vessel For Editing",
+        "tags": [
+          "editor vessels"
+        ]
+      },
       "patch": {
         "description": "Correct the vessel fields and record the editorial origin of each change.",
         "operationId": "update_vessel_fields_api_admin_v1_vessels__vessel_id__patch",
@@ -4550,6 +4764,93 @@
           }
         },
         "summary": "Update Vessel Fields",
+        "tags": [
+          "editor vessels"
+        ]
+      }
+    },
+    "/api/admin/v1/vessels/{vessel_id}/i18n": {
+      "patch": {
+        "description": "Correct the translatable fields of one language and record the origins.",
+        "operationId": "update_vessel_translation_api_admin_v1_vessels__vessel_id__i18n_patch",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VesselTranslationUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Vessel not found"
+          },
+          "422": {
+            "description": "No field was given or a field value is invalid"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Update Vessel Translation",
         "tags": [
           "editor vessels"
         ]

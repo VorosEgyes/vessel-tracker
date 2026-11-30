@@ -225,6 +225,33 @@ class VesselDetail(BaseModel):
     )
 
 
+class VesselEditingView(BaseModel):
+    """A szerkesztoi nezet (a `06` §3.1).
+
+    **Minden szerkesztheto mezot, minden nyelven, az eredettel** ->
+    **a felulet a `fields` terkepbol dolgozik, a `PATCH` ugyanezt a
+    mezoneveket fogadja** -> **a ketto kozt a `PATCH` a visszafejtett
+    ertekeket kuldi, ezert nincs elveszett adat.**
+    """
+
+    id: int
+    slug: str
+    status: str
+    mmsi: int | None = None
+    eni: str | None = None
+    imo: str | None = None
+    fields: dict[str, str | None] = Field(
+        description="a szerkesztheto mezok aktualis ertekei (a null az ismeretlen)",
+    )
+    translations: dict[str, dict[str, str | None]] = Field(
+        description="a nyelvenkenti hivatalos nevek es leirasok",
+    )
+    origins: list[FieldOrigin] = Field(
+        default_factory=list,
+        description="a mezonkenti eredet (F-DET-15)",
+    )
+
+
 class FeedbackCreate(BaseModel):
     """A public data correction, optionally not yet linked to a vessel."""
 

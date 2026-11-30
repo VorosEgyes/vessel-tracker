@@ -10,11 +10,27 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.api.auth import EditorIdentity, require_editor_csrf
-from duna.services.vessel_editor import InvalidFieldValueError, patch_vessel_fields
+from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csrf
+from duna.schemas.vessel import VesselEditingView
+from duna.services.vessel_editor import (
+    InvalidFieldValueError,
+    patch_vessel_fields,
+    patch_vessel_translations,
+    read_vessel_editing_view,
+)
 
 router = APIRouter(prefix="/vessels", tags=["editor vessels"])
 logger = logging.getLogger(__name__)
+
+
+class VesselTranslationUpdate(BaseModel):
+    """A fordulhato mezok javitasa egy nyelven."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    lang: str = Field(min_length=2, max_length=2)
+    name: str | None = Field(default=None, max_length=500)
+    description: str | None = Field(default=None, max_length=500)
 
 
 class VesselFieldUpdate(BaseModel):
@@ -88,3 +104,78 @@ async def update_vessel_fields(
     if result == "not_found":
         raise HTTPException(status_code=404, detail="Vessel not found")
     return Response(status_code=204)
+
+
+@router.patch(
+    "/{vessel_id}/i18n",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Vessel not found"},
+        422: {"description": "No field was given or a field value is invalid"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def update_vessel_translation(
+    payload: VesselTranslationUpdate,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Correct the translatable fields of one language and record the origins."""
+    values = payload.model_dump(exclude_unset=True, exclude={"lang"})
+    if not values:
+        raise HTTPException(status_code=422, detail="At least one field is required")
+    try:
+        result = await patch_vessel_translations(
+            factory,
+            vessel_id=vessel_id,
+            lang=payload.lang,
+            values=values,
+            actor_id=_identity.id,
+        )
+    except InvalidFieldValueError:
+        raise HTTPException(status_code=422, detail="Invalid field value") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel editing unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Vessel not found")
+    if result == "unknown_language":
+        raise HTTPException(status_code=422, detail="Unknown language")
+    if result == "name_required":
+        raise HTTPException(status_code=422, detail="The name is required for a new translation")
+    return Response(status_code=204)
+
+
+@router.get(
+    "/{vessel_id}",
+    response_model=VesselEditingView,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        404: {"description": "Vessel not found"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def read_vessel_for_editing(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> VesselEditingView:
+    """Read the editable fields, every translation and the field origins."""
+    try:
+        view = await read_vessel_editing_view(factory, vessel_id=vessel_id)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel editing unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if view is None:
+        raise HTTPException(status_code=404, detail="Vessel not found")
+    return view

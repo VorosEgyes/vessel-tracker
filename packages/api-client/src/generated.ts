@@ -146,7 +146,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Read Vessel For Editing
+         * @description Read the editable fields, every translation and the field origins.
+         */
+        get: operations["read_vessel_for_editing_api_admin_v1_vessels__vessel_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -157,6 +161,26 @@ export interface paths {
          * @description Correct the vessel fields and record the editorial origin of each change.
          */
         patch: operations["update_vessel_fields_api_admin_v1_vessels__vessel_id__patch"];
+        trace?: never;
+    };
+    "/api/admin/v1/vessels/{vessel_id}/i18n": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Vessel Translation
+         * @description Correct the translatable fields of one language and record the origins.
+         */
+        patch: operations["update_vessel_translation_api_admin_v1_vessels__vessel_id__i18n_patch"];
         trace?: never;
     };
     "/api/v1/article": {
@@ -1810,6 +1834,50 @@ export interface components {
             vessel_type_name?: string | null;
         };
         /**
+         * VesselEditingView
+         * @description A szerkesztoi nezet (a `06` §3.1).
+         *
+         *     **Minden szerkesztheto mezot, minden nyelven, az eredettel** ->
+         *     **a felulet a `fields` terkepbol dolgozik, a `PATCH` ugyanezt a
+         *     mezoneveket fogadja** -> **a ketto kozt a `PATCH` a visszafejtett
+         *     ertekeket kuldi, ezert nincs elveszett adat.**
+         */
+        VesselEditingView: {
+            /** Eni */
+            eni?: string | null;
+            /**
+             * Fields
+             * @description a szerkesztheto mezok aktualis ertekei (a null az ismeretlen)
+             */
+            fields: {
+                [key: string]: string | null;
+            };
+            /** Id */
+            id: number;
+            /** Imo */
+            imo?: string | null;
+            /** Mmsi */
+            mmsi?: number | null;
+            /**
+             * Origins
+             * @description a mezonkenti eredet (F-DET-15)
+             */
+            origins?: components["schemas"]["FieldOrigin"][];
+            /** Slug */
+            slug: string;
+            /** Status */
+            status: string;
+            /**
+             * Translations
+             * @description a nyelvenkenti hivatalos nevek es leirasok
+             */
+            translations: {
+                [key: string]: {
+                    [key: string]: string | null;
+                };
+            };
+        };
+        /**
          * VesselFieldUpdate
          * @description A részleges mezőmódosítás (a JSON Merge Patch szemantika).
          */
@@ -1985,6 +2053,18 @@ export interface components {
         VesselNotFound: {
             /** Detail */
             detail: string;
+        };
+        /**
+         * VesselTranslationUpdate
+         * @description A fordulhato mezok javitasa egy nyelven.
+         */
+        VesselTranslationUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Lang */
+            lang: string;
+            /** Name */
+            name?: string | null;
         };
         /** VesselType */
         VesselType: {
@@ -2404,6 +2484,68 @@ export interface operations {
             };
         };
     };
+    read_vessel_for_editing_api_admin_v1_vessels__vessel_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselEditingView"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     update_vessel_fields_api_admin_v1_vessels__vessel_id__patch: {
         parameters: {
             query?: never;
@@ -2421,6 +2563,70 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["VesselFieldUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No field was given or a field value is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_vessel_translation_api_admin_v1_vessels__vessel_id__i18n_patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselTranslationUpdate"];
             };
         };
         responses: {
