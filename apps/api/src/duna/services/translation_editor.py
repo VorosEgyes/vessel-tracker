@@ -1,0 +1,162 @@
+"""Editor writes for the content translations.
+
+The gap reader role deliberately cannot read the text, so the writes use a
+separate role. Every change is audited and the publication status follows the
+draft → review → published workflow (the `06` §3.2).
+"""
+
+from __future__ import annotations
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from duna.db.session import require_private_parameters
+
+MAX_TEXT_LENGTH = 4000
+EDITABLE_STATUSES = ("draft", "review")
+
+
+class InvalidTranslationError(ValueError):
+    """A forditas szovege vagy stausza nem valos."""
+
+
+def validate_translation_text(value: str) -> str:
+    """Check the text before it reaches the database."""
+    if not isinstance(value, str) or not value.strip():
+        raise InvalidTranslationError("The translation text must not be empty")
+    if len(value) > MAX_TEXT_LENGTH:
+        raise InvalidTranslationError("The translation text is too long")
+    return value
+
+
+async def read_translation(
+    factory: async_sessionmaker[AsyncSession], *, key: str, lang: str
+) -> dict[str, object] | None:
+    """Read one translation with its status; None when the key is unknown."""
+    require_private_parameters(factory)
+    async with factory() as session:
+        known = await session.scalar(
+            text("SELECT key FROM public.content_key WHERE key = :key"), {"key": key}
+        )
+        if known is None:
+            return None
+        row = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT content_key, lang, text, status, author_id, reviewed_by,
+                               updated_at
+                        FROM public.content_text
+                        WHERE content_key = :key AND lang = :lang
+                    """),
+                    {"key": key, "lang": lang},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+    if row is None:
+        return {"content_key": key, "lang": lang, "text": None, "status": "missing"}
+    return dict(row)
+
+
+async def update_translation(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    key: str,
+    lang: str,
+    value: str,
+    status: str,
+    actor_id: int,
+) -> str:
+    """Write the text and the status of one translation.
+
+    The outcome is "updated", "not_found" or "unknown_language".
+    """
+    if actor_id <= 0:
+        raise ValueError("An actor is required")
+    validate_translation_text(value)
+    if status not in EDITABLE_STATUSES:
+        raise InvalidTranslationError("The status must be draft or review")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        known = await session.scalar(
+            text("SELECT key FROM public.content_key WHERE key = :key"), {"key": key}
+        )
+        if known is None:
+            return "not_found"
+        language = await session.scalar(
+            text("SELECT code FROM public.language WHERE code = :lang"), {"lang": lang}
+        )
+        if language is None:
+            return "unknown_language"
+        await session.execute(
+            text("""
+                INSERT INTO public.content_text
+                    (content_key, lang, text, status, author_id, updated_at)
+                VALUES (:key, :lang, :value, :status, :actor_id, now())
+                ON CONFLICT (content_key, lang) DO UPDATE
+                SET text = EXCLUDED.text, status = EXCLUDED.status,
+                    author_id = EXCLUDED.author_id, updated_at = EXCLUDED.updated_at
+            """),
+            {
+                "key": key,
+                "lang": lang,
+                "value": value,
+                "status": status,
+                "actor_id": actor_id,
+            },
+        )
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:actor_id, 'UPDATE', 'content_text', CAST(:entity_id AS bigint),
+                        jsonb_build_object('operation', 'translation_update',
+                                           'content_key', CAST(:key AS text),
+                                           'lang', CAST(:lang AS text),
+                                           'status', CAST(:status AS text)))
+            """),
+            {
+                "actor_id": actor_id,
+                "entity_id": None,
+                "key": key,
+                "lang": lang,
+                "status": status,
+            },
+        )
+    return "updated"
+
+
+async def publish_translation(
+    factory: async_sessionmaker[AsyncSession], *, key: str, lang: str, actor_id: int
+) -> str:
+    """Publish one translation; the outcome is "published" or "not_found"."""
+    if actor_id <= 0:
+        raise ValueError("An actor is required")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        changed = await session.scalar(
+            text("""
+                UPDATE public.content_text
+                SET status = 'published', reviewed_by = :actor_id, updated_at = now()
+                WHERE content_key = :key AND lang = :lang
+                RETURNING content_key
+            """),
+            {"key": key, "lang": lang, "actor_id": actor_id},
+        )
+        if changed is None:
+            return "not_found"
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:actor_id, 'UPDATE', 'content_text', CAST(:entity_id AS bigint),
+                        jsonb_build_object('operation', 'translation_publish',
+                                           'content_key', CAST(:key AS text),
+                                           'lang', CAST(:lang AS text),
+                                           'status', 'published'))
+            """),
+            {"actor_id": actor_id, "entity_id": None, "key": key, "lang": lang},
+        )
+    return "published"

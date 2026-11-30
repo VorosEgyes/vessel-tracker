@@ -43,6 +43,28 @@ import "../../styles/catalog.css";
         >
         <noscript>A hiánylista megjelenítéséhez JavaScript szükséges.</noscript>
         <ul id="translation-list"></ul>
+        <article id="translation-editor" hidden>
+          <h2 id="translation-editor-title"></h2>
+          <form id="translation-editor-form" class="editor-form">
+            <label for="translation-editor-text">A fordítás szövege</label>
+            <textarea
+              id="translation-editor-text"
+              name="text"
+              maxlength="4000"
+              required></textarea>
+            <label for="translation-editor-status">Státusz</label>
+            <select id="translation-editor-status" name="status">
+              <option value="draft">Piszkozat</option>
+              <option value="review">Ellenőrzés alatt</option>
+            </select>
+            <button id="translation-editor-save" type="submit">Mentés</button>
+            <button id="translation-editor-publish" type="button"
+              >Publikálás</button
+            >
+            <p id="translation-editor-message" role="status" aria-live="polite">
+            </p>
+          </form>
+        </article>
         <nav id="translation-pagination" aria-label="Lapozás" hidden>
           <button id="translation-previous" type="button">Előző</button>
           <span id="translation-page"></span>

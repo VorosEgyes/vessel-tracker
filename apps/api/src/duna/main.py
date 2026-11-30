@@ -44,6 +44,7 @@ from duna.db.session import (
     create_feedback_review_engine,
     create_password_change_engine,
     create_session_factory,
+    create_translation_editor_engine,
     create_translation_reader_engine,
     create_user_admin_engine,
     create_vessel_editor_engine,
@@ -88,10 +89,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     password_change_engine = None
     user_admin_engine = None
     vessel_editor_engine = None
+    translation_editor_engine = None
     app.state.argon2_slot = Argon2Slot()
     app.state.password_change = None
     app.state.user_admin_session_factory = None
     app.state.vessel_editor_session_factory = None
+    app.state.translation_editor_session_factory = None
     try:
         anon_engine = create_anon_engine()
         app.state.anon_engine = anon_engine
@@ -257,6 +260,33 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 )
             except (ValueError, ArgumentError):
                 logger.error("Invalid vessel editor configuration")
+        translation_url = settings.translation_editor_database_url
+        if translation_url is not None:
+            try:
+                url = make_url(translation_url.get_secret_value())
+                if url.drivername != "postgresql+asyncpg" or not url.username:
+                    raise ValueError("Invalid translation editor connection")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                    settings.translation_reader_database_url.get_secret_value()
+                    if settings.translation_reader_database_url is not None
+                    else None,
+                    settings.vessel_editor_database_url.get_secret_value()
+                    if settings.vessel_editor_database_url is not None
+                    else None,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("Translation editing requires a separate login")
+                translation_editor_engine = create_translation_editor_engine(
+                    translation_url.get_secret_value()
+                )
+                app.state.translation_editor_session_factory = create_session_factory(
+                    translation_editor_engine
+                )
+            except (ValueError, ArgumentError):
+                logger.error("Invalid translation editor configuration")
         try:
             configured = (
                 settings.feedback_limiter_database_url is not None
@@ -313,6 +343,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await user_admin_engine.dispose()
         if vessel_editor_engine is not None:
             await vessel_editor_engine.dispose()
+        if translation_editor_engine is not None:
+            await translation_editor_engine.dispose()
         if feedback_reader_engine is not None:
             await feedback_reader_engine.dispose()
         if admin_engine is not None:
@@ -332,6 +364,7 @@ def create_app() -> FastAPI:
         or settings.password_change_database_url is not None
         or settings.user_admin_database_url is not None
         or settings.vessel_editor_database_url is not None
+        or settings.translation_editor_database_url is not None
     ) and "*" in settings.cors_origins:
         raise RuntimeError("Editor authentication requires explicit CORS origins")
 

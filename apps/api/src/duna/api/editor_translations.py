@@ -1,17 +1,24 @@
 """Authenticated, text-free translation gap metadata."""
 
 import logging
+from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.api.auth import EditorIdentity, get_current_editor
+from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csrf
 from duna.db.session import require_private_parameters, require_restricted_system_functions
 from duna.schemas.common import Page, PageMeta
+from duna.services.translation_editor import (
+    InvalidTranslationError,
+    publish_translation,
+    read_translation,
+    update_translation,
+)
 
 router = APIRouter(tags=["editor translations"])
 logger = logging.getLogger(__name__)
@@ -175,3 +182,128 @@ async def list_translation_gaps(
     return Page(
         data=data, meta=PageMeta(page=page, per_page=per_page, has_more=len(rows) > per_page)
     )
+
+
+class TranslationText(BaseModel):
+    """A forditas szovege es a kovetkezo stausza."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=4000)
+    status: Literal["draft", "review"] = "draft"
+
+
+class TranslationView(BaseModel):
+    """Egy forditas a szerkesztoi felulethez."""
+
+    content_key: str
+    lang: str
+    text: str | None = None
+    status: str
+    author_id: int | None = None
+    reviewed_by: int | None = None
+    updated_at: datetime | None = None
+
+
+def get_translation_editor_factory(request: Request) -> async_sessionmaker[AsyncSession]:
+    """Return the restricted connection used for the translation writes."""
+    factory: async_sessionmaker[AsyncSession] | None = getattr(
+        request.app.state, "translation_editor_session_factory", None
+    )
+    if factory is None:
+        raise HTTPException(status_code=503, detail="Translation editing is not configured")
+    return factory
+
+
+@router.get(
+    "/translations/{key}/{lang}",
+    response_model=TranslationView,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        404: {"description": "Unknown content key"},
+        503: {"description": "Translation editing unavailable"},
+    },
+)
+async def read_translation_text(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_translation_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
+    key: Annotated[str, Path(min_length=1, max_length=200)],
+    lang: Annotated[str, Path(min_length=2, max_length=2)],
+) -> TranslationView:
+    """Read one translation with its publication status."""
+    try:
+        row = await read_translation(factory, key=key, lang=lang)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Translation editing unavailable")
+        raise HTTPException(status_code=503, detail="Translation editing unavailable") from None
+    if row is None:
+        raise HTTPException(status_code=404, detail="Unknown content key")
+    return TranslationView.model_validate(row)
+
+
+@router.patch(
+    "/translations/{key}/{lang}",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Unknown content key"},
+        422: {"description": "Invalid text or status"},
+        503: {"description": "Translation editing unavailable"},
+    },
+)
+async def write_translation_text(
+    payload: TranslationText,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_translation_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    key: Annotated[str, Path(min_length=1, max_length=200)],
+    lang: Annotated[str, Path(min_length=2, max_length=2)],
+) -> Response:
+    """Write the text of one translation and move it to the given status."""
+    try:
+        result = await update_translation(
+            factory,
+            key=key,
+            lang=lang,
+            value=payload.text,
+            status=payload.status,
+            actor_id=_identity.id,
+        )
+    except InvalidTranslationError:
+        raise HTTPException(status_code=422, detail="Invalid translation text or status") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Translation editing unavailable")
+        raise HTTPException(status_code=503, detail="Translation editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Unknown content key")
+    if result == "unknown_language":
+        raise HTTPException(status_code=422, detail="Unknown language")
+    return Response(status_code=204)
+
+
+@router.post(
+    "/translations/{key}/{lang}/review",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Unknown translation"},
+        503: {"description": "Translation editing unavailable"},
+    },
+)
+async def publish_translation_text(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_translation_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    key: Annotated[str, Path(min_length=1, max_length=200)],
+    lang: Annotated[str, Path(min_length=2, max_length=2)],
+) -> Response:
+    """Publish one translation and record the reviewer."""
+    try:
+        result = await publish_translation(factory, key=key, lang=lang, actor_id=_identity.id)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Translation editing unavailable")
+        raise HTTPException(status_code=503, detail="Translation editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Unknown translation")
+    return Response(status_code=204)

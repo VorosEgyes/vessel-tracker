@@ -229,3 +229,142 @@ test("translation gap requests carry private read policies and show nullable met
   );
   await expect(rows.nth(2)).toContainText("Üres: Ismeretlen");
 });
+
+async function setupEditing(page: Page) {
+  const state = {
+    text: "forras szoveg",
+    status: "missing" as string,
+    saved: 0,
+    published: 0,
+    lastBody: undefined as { text: string; status: string } | undefined,
+    lastCsrf: "",
+  };
+  await page.route(
+    /\/api\/admin\/v1\/(?:translation-gaps|csrf|translations)/,
+    async (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": new URL(page.url()).origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, OPTIONS",
+        "Access-Control-Allow-Headers": "content-type, x-csrf-token",
+      };
+      if (request.method() === "OPTIONS") {
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      const url = new URL(request.url());
+      const path = url.pathname;
+      if (path.endsWith("/translation-gaps")) {
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: {
+            data: [{ ...gap, key: "test.key", lang: "de" }],
+            meta: { page: 1, per_page: 50, has_more: false },
+          },
+        });
+        return;
+      }
+      if (path.endsWith("/csrf")) {
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: { csrf_token: "A".repeat(43) },
+        });
+        return;
+      }
+      if (request.method() === "PATCH") {
+        state.saved++;
+        state.lastBody = request.postDataJSON() as {
+          text: string;
+          status: string;
+        };
+        state.lastCsrf = request.headers()["x-csrf-token"] || "";
+        state.text = state.lastBody.text;
+        state.status = state.lastBody.status;
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      if (request.method() === "POST") {
+        state.published++;
+        state.status = "published";
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        headers,
+        json: {
+          content_key: "test.key",
+          lang: "de",
+          text: state.text,
+          status: state.status,
+        },
+      });
+    },
+  );
+  await page.goto("/szerkeszto/forditasok/");
+  return state;
+}
+
+test("the gap list opens the editor and saves the translation", async ({
+  page,
+}) => {
+  const state = await setupEditing(page);
+  await page.getByRole("button", { name: "Szerkesztés" }).click();
+  await expect(page.locator("#translation-editor")).toBeVisible();
+  await expect(page.locator("#translation-editor-text")).toHaveValue(
+    "forras szoveg",
+  );
+  await expect(page.locator("#translation-editor-text")).toBeEnabled();
+  await page.locator("#translation-editor-text").fill("Zieltext");
+  await page.locator("#translation-editor-status").selectOption("review");
+  await page.locator("#translation-editor-save").click();
+  await expect(page.locator("#translation-editor-message")).toContainText(
+    "elmentve",
+  );
+  expect(state.saved).toBe(1);
+  expect(state.lastBody).toEqual({ text: "Zieltext", status: "review" });
+  expect(state.lastCsrf).toBe("A".repeat(43));
+});
+
+test("the editor publishes a translation with the CSRF token", async ({
+  page,
+}) => {
+  const state = await setupEditing(page);
+  await page.getByRole("button", { name: "Szerkesztés" }).click();
+  await expect(page.locator("#translation-editor")).toBeVisible();
+  await expect(page.locator("#translation-editor-text")).toHaveValue(
+    "forras szoveg",
+  );
+  // A meg nem lévő fordítást előbb menteni kell.
+  await expect(page.locator("#translation-editor-publish")).toBeDisabled();
+  await page.locator("#translation-editor-text").fill("Zieltext");
+  await page.locator("#translation-editor-save").click();
+  await expect(page.locator("#translation-editor-message")).toContainText(
+    "elmentve",
+  );
+  await page.locator("#translation-editor-publish").click();
+  await expect(page.locator("#translation-editor-message")).toContainText(
+    "publikálva",
+  );
+  expect(state.published).toBe(1);
+});
+
+test("an empty translation is rejected before the request", async ({
+  page,
+}) => {
+  const state = await setupEditing(page);
+  await page.getByRole("button", { name: "Szerkesztés" }).click();
+  await expect(page.locator("#translation-editor")).toBeVisible();
+  await expect(page.locator("#translation-editor-text")).toHaveValue(
+    "forras szoveg",
+  );
+  await page.locator("#translation-editor-text").fill("   ");
+  await page.locator("#translation-editor-save").click();
+  await expect(page.locator("#translation-editor-message")).toContainText(
+    "nem lehet üres",
+  );
+  expect(state.saved).toBe(0);
+});

@@ -186,6 +186,16 @@ mezőnkénti eredetet adja (az olvasás nem igényel CSRF-tokent). A
 válaszok: 204, 401, 403, 404, 422, 503. Az engedélyek és az előnézet még
 nincs bekötve.
 
+**A fordítások szerkesztése:** a `GET/PATCH
+/api/admin/v1/translations/{key}/{lang}` és a `POST
+/api/admin/v1/translations/{key}/{lang}/review` végpontok külön, szűk
+`vt_translation_editor` szerepen írnak (a hiánylista-olvasó szándékosan
+nem látja a szöveget). A `PATCH` a szöveget és a `draft`/`review` státuszt
+írja, a publikálás külön végpont (`published`) jóváhagyóval; minden írás
+auditált, az összetett kulcs miatt az `audit_log.entity_id` NULL (a kulcs
+és a nyelv az `after` mezőben van). A hiánylista felületén a sorok
+szerkeszthetők és publikálhatók.
+
 **A fiókletiltás:** a `POST /api/admin/v1/users/{user_id}/disable` opt-in
 végpont csak `admin` szerepkörrel és CSRF-tokennel hívható. A külön
 `vt_user_admin` szerep egy tranzakcióban állítja a fiókot `disabled`
@@ -654,8 +664,8 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 749 teszt, 91,00% |
-| `just test-e2e` (a böngészős tesztek) | **zöld** — 123 teszt |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 756 teszt, 90,20% |
+| `just test-e2e` (a böngészős tesztek) | **zöld** — 126 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
@@ -1513,7 +1523,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület, az auditált fiókletiltás, a hajóadat-javítás, a hajónév-javítás és a szerkesztői nézet is elkészült; az engedélyek, az előnézet, a tömeges import és az éles telepítési ellenőrzés hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület, az auditált fiókletiltás, a hajóadat-javítás, a hajónév-javítás, a szerkesztői nézet és a fordítások szerkesztése is elkészült; az engedélyek, az előnézet, a tömeges import és az éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256

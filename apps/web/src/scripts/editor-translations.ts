@@ -16,6 +16,28 @@ const previous = document.querySelector<HTMLButtonElement>(
 );
 const next = document.querySelector<HTMLButtonElement>("#translation-next");
 const pageLabel = document.querySelector<HTMLElement>("#translation-page");
+const editor = document.querySelector<HTMLElement>("#translation-editor");
+const editorTitle = document.querySelector<HTMLElement>(
+  "#translation-editor-title",
+);
+const editorForm = document.querySelector<HTMLFormElement>(
+  "#translation-editor-form",
+);
+const editorText = document.querySelector<HTMLTextAreaElement>(
+  "#translation-editor-text",
+);
+const editorStatus = document.querySelector<HTMLSelectElement>(
+  "#translation-editor-status",
+);
+const editorSave = document.querySelector<HTMLButtonElement>(
+  "#translation-editor-save",
+);
+const editorPublish = document.querySelector<HTMLButtonElement>(
+  "#translation-editor-publish",
+);
+const editorMessage = document.querySelector<HTMLElement>(
+  "#translation-editor-message",
+);
 if (
   !root ||
   !status ||
@@ -25,7 +47,15 @@ if (
   !pagination ||
   !previous ||
   !next ||
-  !pageLabel
+  !pageLabel ||
+  !editor ||
+  !editorTitle ||
+  !editorForm ||
+  !editorText ||
+  !editorStatus ||
+  !editorSave ||
+  !editorPublish ||
+  !editorMessage
 )
   throw new Error("Editor translation page is incomplete");
 
@@ -136,7 +166,16 @@ async function loadPage(target: number) {
           : item.source_newer
             ? "Igen (időbélyeg alapján)"
             : "Nem (időbélyeg alapján)";
-      row.textContent = `Kulcs: ${item.key} · Domain: ${item.domain} · Forrásnyelv: ${item.source_lang} · Célnyelv: ${item.lang} · Státusz: ${labels[item.status]} · Placeholder: ${item.is_placeholder ? "Igen" : "Nem"} · Lektor jelölve: ${item.has_reviewer ? "Igen" : "Nem"} · Üres: ${empty} · Forrás újabb: ${newer}`;
+      const summary = document.createElement("span");
+      summary.textContent = `Kulcs: ${item.key} · Domain: ${item.domain} · Forrásnyelv: ${item.source_lang} · Célnyelv: ${item.lang} · Státusz: ${labels[item.status]} · Placeholder: ${item.is_placeholder ? "Igen" : "Nem"} · Lektor jelölve: ${item.has_reviewer ? "Igen" : "Nem"} · Üres: ${empty} · Forrás újabb: ${newer}`;
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.textContent = "Szerkesztés";
+      edit.addEventListener(
+        "click",
+        () => void openEditor(item.key, item.lang),
+      );
+      row.append(summary, edit);
       rows.append(row);
     }
     list!.append(rows);
@@ -155,6 +194,154 @@ async function loadPage(target: number) {
   }
 }
 
+let editing: { key: string; lang: string } | undefined;
+
+async function openEditor(key: string, lang: string) {
+  editing = { key, lang };
+  editor!.hidden = false;
+  editorTitle!.textContent = `${key} · ${lang}`;
+  editorMessage!.textContent = "A fordítás betöltése…";
+  editorSave!.disabled = true;
+  editorPublish!.disabled = true;
+  editorText!.disabled = true;
+  try {
+    const result = await client.GET("/api/admin/v1/translations/{key}/{lang}", {
+      params: { path: { key, lang } },
+      credentials: "include",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    if (!result.response.ok || !result.data) {
+      editorMessage!.textContent =
+        result.response.status === 404
+          ? "A tartalomkulcs nem található."
+          : "A fordítás nem érhető el. Próbáld újra később.";
+      editorText!.disabled = false;
+      return;
+    }
+    if (
+      result.data.content_key !== key ||
+      result.data.lang !== lang ||
+      (result.data.text !== null && typeof result.data.text !== "string")
+    )
+      throw new Error("Invalid translation response");
+    editorText!.value = result.data.text ?? "";
+    editorStatus!.value = result.data.status === "review" ? "review" : "draft";
+    editorMessage!.textContent = "";
+    editorText!.disabled = false;
+    editorSave!.disabled = false;
+    editorPublish!.disabled = result.data.status === "missing";
+  } catch {
+    editorMessage!.textContent =
+      "A fordítás nem érhető el. Próbáld újra később.";
+    editorText!.disabled = false;
+  }
+}
+
+async function saveTranslation() {
+  if (!editing) return;
+  const value = editorText!.value;
+  if (!value.trim()) {
+    editorMessage!.textContent = "A fordítás szövege nem lehet üres.";
+    return;
+  }
+  editorSave!.disabled = true;
+  editorPublish!.disabled = true;
+  editorMessage!.textContent = "A fordítás mentése…";
+  try {
+    const csrf = await client.GET("/api/admin/v1/csrf", {
+      credentials: "include",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    if (!csrf.response.ok || !csrf.data) {
+      editorMessage!.textContent = "A biztonsági token nem érhető el.";
+      return;
+    }
+    const result = await client.PATCH(
+      "/api/admin/v1/translations/{key}/{lang}",
+      {
+        params: {
+          path: { key: editing.key, lang: editing.lang },
+          header: { "X-CSRF-Token": csrf.data.csrf_token },
+        },
+        body: {
+          text: value,
+          status: editorStatus!.value === "review" ? "review" : "draft",
+        },
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      },
+    );
+    if (result.response.status !== 204) {
+      editorMessage!.textContent =
+        result.response.status === 422
+          ? "A fordítás szövege nem megfelelő."
+          : "A fordítás mentése nem sikerült. Próbáld újra.";
+      return;
+    }
+    editorMessage!.textContent = "A fordítás elmentve.";
+    await loadPage(page);
+  } catch {
+    editorMessage!.textContent =
+      "A fordítás mentése nem sikerült. Próbáld újra.";
+  } finally {
+    editorSave!.disabled = false;
+    editorPublish!.disabled = false;
+  }
+}
+
+async function publishTranslation() {
+  if (!editing) return;
+  editorSave!.disabled = true;
+  editorPublish!.disabled = true;
+  editorMessage!.textContent = "A fordítás publikálása…";
+  try {
+    const csrf = await client.GET("/api/admin/v1/csrf", {
+      credentials: "include",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    if (!csrf.response.ok || !csrf.data) {
+      editorMessage!.textContent = "A biztonsági token nem érhető el.";
+      return;
+    }
+    const result = await client.POST(
+      "/api/admin/v1/translations/{key}/{lang}/review",
+      {
+        params: {
+          path: { key: editing.key, lang: editing.lang },
+          header: { "X-CSRF-Token": csrf.data.csrf_token },
+        },
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      },
+    );
+    if (result.response.status !== 204) {
+      editorMessage!.textContent =
+        result.response.status === 404
+          ? "A fordítás nem található."
+          : "A fordítás publikálása nem sikerült. Próbáld újra.";
+      return;
+    }
+    editorMessage!.textContent = "A fordítás publikálva.";
+    await loadPage(page);
+  } catch {
+    editorMessage!.textContent =
+      "A fordítás publikálása nem sikerült. Próbáld újra.";
+  } finally {
+    editorSave!.disabled = false;
+    editorPublish!.disabled = false;
+  }
+}
+
+editorForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void saveTranslation();
+});
+editorPublish.addEventListener("click", () => void publishTranslation());
 refresh.addEventListener("click", () => void loadPage(1));
 retry.addEventListener("click", () => void loadPage(page));
 previous.addEventListener("click", () => {

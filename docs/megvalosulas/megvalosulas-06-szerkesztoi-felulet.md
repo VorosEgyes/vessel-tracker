@@ -471,6 +471,20 @@ CSRF-tokent, az írás igen. Az engedélyek és az előnézet még nincs bekötv
 | PATCH | `/api/admin/v1/translations/{key}/{lang}` | egy fordítás módosítása (a `status` váltással) |
 | POST | `/api/admin/v1/translations/{key}/{lang}/review` | a fordítás jóváhagyása (`status='published'`) |
 
+**A megvalósítási állapot:** a hiánylista (`GET
+/api/admin/v1/translation-gaps`) elkészült és szándékosan szöveg nélkül
+ad metaadatot. A fordítások írása külön, szűk `vt_translation_editor`
+szereppel készült el (a hiánylista-olvasó szándékosan nem látja a
+szöveget): a `GET /api/admin/v1/translations/{key}/{lang}` egy fordítást
+ad a státuszával, a `PATCH /api/admin/v1/translations/{key}/{lang}` a
+szöveget és a `draft`/`review` státuszt írja (a `published` státusz
+kizárólag a jóváhagyással érhető el), a
+`POST /api/admin/v1/translations/{key}/{lang}/review` publikálja és
+beírja a lektorálót. Minden írás auditált; az összetett elsődleges kulcs
+miatt az `audit_log.entity_id` NULL, a kulcs és a nyelv az `after`
+mezőben van. A hiánylista felületén a sorok szerkeszthetők: a
+szerkesztő megnyitja a fordítást, elmenti vagy publikálja.
+
 **A hiánylista lekérdezése** — a `content_key` × `language` mátrix
 hiányzó cellái:
 
