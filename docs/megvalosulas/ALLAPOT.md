@@ -1,6 +1,6 @@
 # Állapot – Vessel Tracker (Duna és Balaton)
 
-**Összefoglaló frissítése:** 2026-11-29
+**Összefoglaló frissítése:** 2026-11-30
 **Repo:** https://github.com/VorosEgyes/vessel-tracker
 **Aktuális fókusz:** R1 katalógus, szerkesztői folyamat, hiteles adatok
 és kiadási feltételek. Az R1 nem kész; a tényleges állapotot a kóddal,
@@ -13,11 +13,18 @@ vizsgálni.
 > A rövid belépési útmutató: [fejlesztési index](README.md).
 > A történeti teendők és javasolt sorrendek nem automatikus feladatlisták.
 
-**Helyi ellenőrzés, 2026-11-29:** a `just check`, a `pnpm test`, az
-izolált `just build-frontend` és a `just test-e2e` sikerült; az E2E-ben
-74 teszt futott. Az integrációs kapu 269 sikeres és 5 kihagyott tesztet
-jelzett. Az ideiglenes PostgreSQL nem igazolja az éles PostGIS- és
-`pg_cron`-környezetet; a release- és deployment-kapuk továbbra is nyitottak.
+**Helyi ellenőrzés, 2026-11-30:** a `just check` minden lépése zöld (a lint, a
+típusellenőrzés, a 788 teszt 87,26% lefedettséggel, a DDL-validáció, a
+séma-drift, a modell-ellenőrzés, az OpenAPI és a generált kliens); a
+`just test-e2e` 140 teszt zöld; a migráció-visszafordítás 74 → 74 tábla
+(a `0030` migráció után igazolt, a jogosultságok before/after ellenőrzéssel);
+a `just test-regression` zöld. **A GitHub CI zöld** a `4abe430`-on (a lint, a
+teszt, a PostGIS-jogosultságok, a frontend build, az E2E, a build) és a
+kézi indítású `performance` jobban is (a böngészős kereső p95 123 ms a
+200 ms korlát alatt). A helyi gépen a teljesítménykapu rezgő a 200 ms-os
+keresőoldal-korlát körül → **a gép terhelése**, a CI-runneren a kapu zöld.
+Az ideiglenes PostgreSQL nem igazolja az éles PostGIS- és `pg_cron`-környezetet;
+a release- és deployment-kapuk továbbra is nyitottak.
 
 A GitHub CI eldobható PostGIS-adatbázisait külön sémában készíti elő, és
 visszavonja a PostGIS-metaadattáblák alapértelmezett `PUBLIC` jogait:
@@ -743,7 +750,7 @@ a blokkoló okot nem lehet kitalálni.
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
 | `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 788 teszt, 87,26% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 140 teszt |
-| `just test-perf` (a böngészős és az API teljesítménykapu) | **az API-rész zöld** (a keresés p95 65–116 ms a F-NF-03 200 ms korlátja alatt); **a böngészős rész rezgő ezen a gépen** (a keresőoldal hideg betöltése p95 196–377 ms / 200 ms, az API `search_literal` p95 148–205 ms / 200 ms) → **a `77c60e8`-on is ugyanez a bukás jelenik meg, más metrikán** → a gép terhelése, nem a kód regressziója → **a korlátot nem lazítottuk** (a F-NF-03 dokumentált követelmény) |
+| `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld a CI-runneren** (a heti `performance` job, a `4abe430`-on kézi indítással igazolt): a böngészős p95 katalógus 90 ms / 800 ms, adatlap 57 ms / 400 ms, **kereső 123 ms / 200 ms**; az API p95 a legrosszabb a `search_literal` 43 ms / 200 ms. **A helyi gépen a kapu rezgő** (a keresőoldal 196–377 ms / 200 ms) → **a gép terhelése, nem a kód regressziója** (a `77c60e8`-on is ugyanez) → **a F-NF-01/02/03 korlátját nem lazítottuk** |
 | `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); **a checksum a tartalmat őrzi, nem a fizikai sort** (a szülő kulcs helyett a szülő kódja) és **bájt szerint rendez** (`COLLATE "C"`) → **a kapu környezetfüggetlen**; a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
