@@ -459,8 +459,12 @@ miatt), a `description` igen; a magyar név a katalógus rendezési kulcsát
 422. A `GET /api/admin/v1/vessels/{id}` szerkesztői nézet is elkészült: a
 szerkeszthető mezők aktuális értékei (a `fields` térkép a `PATCH` mezőneveit
 használja, így nincs elveszett adat), a nyelvenkénti hivatalos nevek és
-leírások, valamint a mezőnkénti eredet. Az olvasás nem igényel
-CSRF-tokent, az írás igen. Az engedélyek és az előnézet még nincs bekötve.
+leírások, a hajóengedélyek, valamint a mezőnkénti eredet. Az olvasás nem
+igényel CSRF-tokent, az írás igen. Az engedélyek írása is elkészült: a
+`POST /api/admin/v1/vessels/{id}/certificates` engedélyt ad hozzá, a
+`DELETE /api/admin/v1/vessels/{id}/certificates/{cert_id}` töröl egyet (a
+törlés a `vessel_id`-vel is szűkít, mert a PostgreSQL-nek nincs
+oszlopszintű DELETE joga). Az előnézet még nincs bekötve.
 
 ### 3.2 A fordítások
 

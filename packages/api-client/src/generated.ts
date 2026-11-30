@@ -207,6 +207,46 @@ export interface paths {
         patch: operations["update_vessel_fields_api_admin_v1_vessels__vessel_id__patch"];
         trace?: never;
     };
+    "/api/admin/v1/vessels/{vessel_id}/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Vessel Certificate Endpoint
+         * @description Add a certificate to the vessel.
+         */
+        post: operations["add_vessel_certificate_endpoint_api_admin_v1_vessels__vessel_id__certificates_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/vessels/{vessel_id}/certificates/{cert_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Vessel Certificate Endpoint
+         * @description Delete one certificate of the vessel.
+         */
+        delete: operations["remove_vessel_certificate_endpoint_api_admin_v1_vessels__vessel_id__certificates__cert_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/vessels/{vessel_id}/i18n": {
         parameters: {
             query?: never;
@@ -1710,6 +1750,22 @@ export interface components {
             issued_at?: string | null;
         };
         /**
+         * VesselCertificateInput
+         * @description Egy hajoengely.
+         */
+        VesselCertificateInput: {
+            /** Authority */
+            authority?: string | null;
+            /** Cert Type */
+            cert_type: string;
+            /** Document Ref */
+            document_ref?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Issued At */
+            issued_at?: string | null;
+        };
+        /**
          * VesselDetail
          * @description A hajó adatlapja (a F-DET-01…16).
          *
@@ -1921,6 +1977,11 @@ export interface components {
          *     ertekeket kuldi, ezert nincs elveszett adat.**
          */
         VesselEditingView: {
+            /**
+             * Certificates
+             * @description a hajo engedelyei (a F-DET-02)
+             */
+            certificates?: components["schemas"]["VesselCertDetail"][];
             /** Eni */
             eni?: string | null;
             /**
@@ -2866,6 +2927,134 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    add_vessel_certificate_endpoint_api_admin_v1_vessels__vessel_id__certificates_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselCertificateInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The certificate type is missing or too long */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    remove_vessel_certificate_endpoint_api_admin_v1_vessels__vessel_id__certificates__cert_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+                /** @description Positive PostgreSQL bigint. */
+                cert_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Certificate not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Vessel editing unavailable */
             503: {

@@ -2853,6 +2853,71 @@
         "title": "VesselCertDetail",
         "type": "object"
       },
+      "VesselCertificateInput": {
+        "additionalProperties": false,
+        "description": "Egy hajoengely.",
+        "properties": {
+          "authority": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authority"
+          },
+          "cert_type": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Cert Type",
+            "type": "string"
+          },
+          "document_ref": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Ref"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "issued_at": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issued At"
+          }
+        },
+        "required": [
+          "cert_type"
+        ],
+        "title": "VesselCertificateInput",
+        "type": "object"
+      },
       "VesselDetail": {
         "description": "A hajó adatlapja (a F-DET-01…16).\n\n**A `verification_level` a SZÁMÍTOTT érték** (a\n`vessel_verification` nézetből) → **nem a tároltból** → **a\n`verification_source` jelzi az eltérést** (`stored_stale`).",
         "properties": {
@@ -3358,6 +3423,14 @@
       "VesselEditingView": {
         "description": "A szerkesztoi nezet (a `06` §3.1).\n\n**Minden szerkesztheto mezot, minden nyelven, az eredettel** ->\n**a felulet a `fields` terkepbol dolgozik, a `PATCH` ugyanezt a\nmezoneveket fogadja** -> **a ketto kozt a `PATCH` a visszafejtett\nertekeket kuldi, ezert nincs elveszett adat.**",
         "properties": {
+          "certificates": {
+            "description": "a hajo engedelyei (a F-DET-02)",
+            "items": {
+              "$ref": "#/components/schemas/VesselCertDetail"
+            },
+            "title": "Certificates",
+            "type": "array"
+          },
           "eni": {
             "anyOf": [
               {
@@ -5130,6 +5203,190 @@
           }
         },
         "summary": "Update Vessel Fields",
+        "tags": [
+          "editor vessels"
+        ]
+      }
+    },
+    "/api/admin/v1/vessels/{vessel_id}/certificates": {
+      "post": {
+        "description": "Add a certificate to the vessel.",
+        "operationId": "add_vessel_certificate_endpoint_api_admin_v1_vessels__vessel_id__certificates_post",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VesselCertificateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Vessel not found"
+          },
+          "422": {
+            "description": "The certificate type is missing or too long"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Add Vessel Certificate Endpoint",
+        "tags": [
+          "editor vessels"
+        ]
+      }
+    },
+    "/api/admin/v1/vessels/{vessel_id}/certificates/{cert_id}": {
+      "delete": {
+        "description": "Delete one certificate of the vessel.",
+        "operationId": "remove_vessel_certificate_endpoint_api_admin_v1_vessels__vessel_id__certificates__cert_id__delete",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "cert_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Cert Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Certificate not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Remove Vessel Certificate Endpoint",
         "tags": [
           "editor vessels"
         ]

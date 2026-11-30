@@ -8,6 +8,7 @@ visible next to the corrected one (the F-ADM-03).
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import text
@@ -15,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.db.session import require_private_parameters
 from duna.domain.text import normalize_search_text
-from duna.schemas.vessel import FieldOrigin, VesselEditingView
+from duna.schemas.vessel import FieldOrigin, VesselCertDetail, VesselEditingView
 
 # **A szerkeszthető mezők** (a `vessel_data_origin` mezőneveivel együtt) ->
 # **a `just vessel-quality-report` ugyanezeket a csoportokat vizsgálja.**
@@ -358,6 +359,20 @@ async def read_vessel_editing_view(
             .mappings()
             .all()
         )
+        certificates = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT id, cert_type, authority, issued_at, expires_at, document_ref
+                        FROM public.vessel_cert
+                        WHERE vessel_id = :vessel_id ORDER BY id
+                    """),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
     fields = {name: _snapshot(vessel[name]) for name in EDITABLE_FIELDS if name in vessel}
     return VesselEditingView(
         id=vessel["id"],
@@ -372,4 +387,103 @@ async def read_vessel_editing_view(
             for row in translations
         },
         origins=[FieldOrigin.model_validate(row) for row in origins],
+        certificates=[VesselCertDetail.model_validate(row) for row in certificates],
     )
+
+
+async def add_vessel_certificate(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    vessel_id: int,
+    cert_type: str,
+    authority: str | None,
+    issued_at: date | None,
+    expires_at: date | None,
+    document_ref: str | None,
+    actor_id: int,
+) -> str:
+    """Add a certificate to a vessel; the outcome is "created" or "not_found"."""
+    if vessel_id <= 0 or actor_id <= 0:
+        raise ValueError("A vessel and an actor are required")
+    if not cert_type.strip():
+        raise InvalidFieldValueError("The certificate type is required")
+    if len(cert_type) > 100:
+        raise InvalidFieldValueError("The certificate type is too long")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        vessel = await session.scalar(
+            text("SELECT id FROM public.vessel WHERE id = :vessel_id"),
+            {"vessel_id": vessel_id},
+        )
+        if vessel is None:
+            return "not_found"
+        await session.execute(
+            text("""
+                INSERT INTO public.vessel_cert
+                    (vessel_id, cert_type, authority, issued_at, expires_at, document_ref)
+                VALUES (:vessel_id, :cert_type, CAST(:authority AS text),
+                        CAST(:issued_at AS date), CAST(:expires_at AS date),
+                        CAST(:document_ref AS text))
+            """),
+            {
+                "vessel_id": vessel_id,
+                "cert_type": cert_type,
+                "authority": authority,
+                "issued_at": issued_at,
+                "expires_at": expires_at,
+                "document_ref": document_ref,
+            },
+        )
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:actor_id, 'INSERT', 'vessel_cert', :entity_id,
+                        jsonb_build_object('operation', 'certificate_add',
+                                           'vessel_id', CAST(:vessel_id AS bigint),
+                                           'cert_type', CAST(:cert_type AS text)))
+            """),
+            {
+                "actor_id": actor_id,
+                "entity_id": vessel_id,
+                "vessel_id": vessel_id,
+                "cert_type": cert_type,
+            },
+        )
+    return "created"
+
+
+async def remove_vessel_certificate(
+    factory: async_sessionmaker[AsyncSession], *, vessel_id: int, cert_id: int, actor_id: int
+) -> str:
+    """Delete one certificate of a vessel; the outcome is "removed" or "not_found"."""
+    if vessel_id <= 0 or cert_id <= 0 or actor_id <= 0:
+        raise ValueError("A vessel, a certificate and an actor are required")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        deleted = await session.scalar(
+            text("""
+                DELETE FROM public.vessel_cert
+                WHERE id = :cert_id AND vessel_id = :vessel_id RETURNING id
+            """),
+            {"cert_id": cert_id, "vessel_id": vessel_id},
+        )
+        if deleted is None:
+            return "not_found"
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:actor_id, 'DELETE', 'vessel_cert', :entity_id,
+                        jsonb_build_object('operation', 'certificate_remove',
+                                           'vessel_id', CAST(:vessel_id AS bigint),
+                                           'cert_id', CAST(:cert_id AS bigint)))
+            """),
+            {
+                "actor_id": actor_id,
+                "entity_id": cert_id,
+                "vessel_id": vessel_id,
+                "cert_id": cert_id,
+            },
+        )
+    return "removed"

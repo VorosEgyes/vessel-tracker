@@ -2129,6 +2129,13 @@ GRANT SELECT (vessel_id, lang, name, description),
 -- **A nyelvi kod ellenorzese** (hogy a hiba 422 legyen, ne adatbazis-hiba).
 GRANT SELECT (code)
     ON language TO vt_vessel_editor;
+-- **A hajoengelyek** (a `vessel_cert`) -> **a PostgreSQL-nak nincs
+-- oszlopszintu DELETE jog** -> **a torles a tabaszintu DELETE-et
+-- igenyli** -> **az API a `vessel_id`-vel is szukiti a torlest.**
+GRANT SELECT (id, vessel_id, cert_type, authority, issued_at, expires_at, document_ref),
+      INSERT (vessel_id, cert_type, authority, issued_at, expires_at, document_ref)
+    ON vessel_cert TO vt_vessel_editor;
+GRANT DELETE ON vessel_cert TO vt_vessel_editor;
 
 -- A forditasok szerkesztese a hianylistabol: a szoveget a
 -- `vt_translation_gap_reader` szándékosan nem latja -> **kulon szerep

@@ -132,7 +132,8 @@ def vessel(database, monkeypatch):
         with owner.begin() as conn:
             conn.execute(
                 sa.text(
-                    "DELETE FROM audit_log WHERE entity_type IN ('vessel', 'app_user') "
+                    "DELETE FROM audit_log "
+                    "WHERE entity_type IN ('vessel', 'vessel_cert', 'app_user') "
                     "AND (entity_id = ANY(:ids) OR actor_id = ANY(:ids))"
                 ),
                 {"ids": [vessel_id, editor_id]},
@@ -417,3 +418,111 @@ def test_the_editing_view_requires_a_session(vessel):
     client, _owner, vessel_id, _editor_id, _token = vessel
     response = client.get(f"/api/admin/v1/vessels/{vessel_id}")
     assert response.status_code == 401
+
+
+def add_certificate(client, token, vessel_id, body, csrf=None):
+    headers = {"cookie": f"vt_session={token}"}
+    if csrf is not None:
+        headers["X-CSRF-Token"] = csrf
+    return client.post(
+        f"/api/admin/v1/vessels/{vessel_id}/certificates", json=body, headers=headers
+    )
+
+
+def test_an_editor_adds_and_removes_a_certificate(vessel):
+    client, owner, vessel_id, editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = add_certificate(
+        client,
+        token,
+        vessel_id,
+        {"cert_type": "nemzetkozi hajozasi engedely", "authority": "hatosag"},
+        csrf,
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        certs = conn.execute(
+            sa.text("""
+                SELECT id, cert_type, authority FROM vessel_cert
+                WHERE vessel_id = :id ORDER BY id
+            """),
+            {"id": vessel_id},
+        ).all()
+        audit = conn.execute(
+            sa.text(
+                "SELECT actor_id, action, after FROM audit_log "
+                "WHERE entity_type = 'vessel_cert' AND after->>'operation' IS NOT NULL"
+            ),
+        ).all()
+    assert len(certs) == 1
+    assert certs[0][1] == "nemzetkozi hajozasi engedely"
+    assert certs[0][2] == "hatosag"
+    assert audit[0][0] == editor_id
+    assert audit[0][1] == "INSERT"
+
+    response = client.delete(
+        f"/api/admin/v1/vessels/{vessel_id}/certificates/{certs[0][0]}",
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        assert (
+            conn.execute(
+                sa.text("SELECT count(*) FROM vessel_cert WHERE vessel_id = :id"),
+                {"id": vessel_id},
+            ).scalar()
+            == 0
+        )
+
+
+def test_a_certificate_of_another_vessel_is_not_removed(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    with owner.begin() as conn:
+        other_id = conn.scalar(
+            sa.text("""
+                INSERT INTO vessel (slug, sort_name, vessel_type_code, flag_country_code)
+                VALUES (:slug, 'OTHER', (SELECT code FROM vessel_type LIMIT 1),
+                        (SELECT code FROM country LIMIT 1))
+                RETURNING id
+            """),
+            {"slug": f"other-vessel-{uuid4().hex}"},
+        )
+        cert_id = conn.scalar(
+            sa.text(
+                "INSERT INTO vessel_cert (vessel_id, cert_type) VALUES (:id, 'x') RETURNING id"
+            ),
+            {"id": other_id},
+        )
+    try:
+        response = client.delete(
+            f"/api/admin/v1/vessels/{vessel_id}/certificates/{cert_id}",
+            headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+        )
+        assert response.status_code == 404
+        with owner.connect() as conn:
+            assert (
+                conn.execute(
+                    sa.text("SELECT count(*) FROM vessel_cert WHERE id = :id"), {"id": cert_id}
+                ).scalar()
+                == 1
+            )
+    finally:
+        with owner.begin() as conn:
+            conn.execute(sa.text("DELETE FROM vessel_cert WHERE id = :id"), {"id": cert_id})
+            conn.execute(sa.text("DELETE FROM vessel WHERE id = :id"), {"id": other_id})
+
+
+def test_a_missing_certificate_type_is_rejected(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = add_certificate(client, token, vessel_id, {"cert_type": "  "}, csrf)
+    assert response.status_code == 422
+    with owner.connect() as conn:
+        assert (
+            conn.execute(
+                sa.text("SELECT count(*) FROM vessel_cert WHERE vessel_id = :id"),
+                {"id": vessel_id},
+            ).scalar()
+            == 0
+        )

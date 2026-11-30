@@ -246,6 +246,10 @@ class VesselEditingView(BaseModel):
     translations: dict[str, dict[str, str | None]] = Field(
         description="a nyelvenkenti hivatalos nevek es leirasok",
     )
+    certificates: list[VesselCertDetail] = Field(
+        default_factory=list,
+        description="a hajo engedelyei (a F-DET-02)",
+    )
     origins: list[FieldOrigin] = Field(
         default_factory=list,
         description="a mezonkenti eredet (F-DET-15)",

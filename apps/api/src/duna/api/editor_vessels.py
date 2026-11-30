@@ -1,7 +1,7 @@
 """Editor-only corrections of the vessel fields."""
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 
@@ -14,9 +14,11 @@ from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csr
 from duna.schemas.vessel import VesselEditingView
 from duna.services.vessel_editor import (
     InvalidFieldValueError,
+    add_vessel_certificate,
     patch_vessel_fields,
     patch_vessel_translations,
     read_vessel_editing_view,
+    remove_vessel_certificate,
 )
 
 router = APIRouter(prefix="/vessels", tags=["editor vessels"])
@@ -31,6 +33,18 @@ class VesselTranslationUpdate(BaseModel):
     lang: str = Field(min_length=2, max_length=2)
     name: str | None = Field(default=None, max_length=500)
     description: str | None = Field(default=None, max_length=500)
+
+
+class VesselCertificateInput(BaseModel):
+    """Egy hajoengely."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cert_type: str = Field(min_length=1, max_length=100)
+    authority: str | None = Field(default=None, max_length=200)
+    issued_at: date | None = None
+    expires_at: date | None = None
+    document_ref: str | None = Field(default=None, max_length=200)
 
 
 class VesselFieldUpdate(BaseModel):
@@ -179,3 +193,80 @@ async def read_vessel_for_editing(
     if view is None:
         raise HTTPException(status_code=404, detail="Vessel not found")
     return view
+
+
+@router.post(
+    "/{vessel_id}/certificates",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Vessel not found"},
+        422: {"description": "The certificate type is missing or too long"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def add_vessel_certificate_endpoint(
+    payload: VesselCertificateInput,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Add a certificate to the vessel."""
+    try:
+        result = await add_vessel_certificate(
+            factory,
+            vessel_id=vessel_id,
+            cert_type=payload.cert_type,
+            authority=payload.authority,
+            issued_at=payload.issued_at,
+            expires_at=payload.expires_at,
+            document_ref=payload.document_ref,
+            actor_id=_identity.id,
+        )
+    except InvalidFieldValueError:
+        raise HTTPException(status_code=422, detail="Invalid certificate value") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel editing unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Vessel not found")
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/{vessel_id}/certificates/{cert_id}",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Certificate not found"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def remove_vessel_certificate_endpoint(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+    cert_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Delete one certificate of the vessel."""
+    try:
+        result = await remove_vessel_certificate(
+            factory, vessel_id=vessel_id, cert_id=cert_id, actor_id=_identity.id
+        )
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel editing unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Certificate not found")
+    return Response(status_code=204)
