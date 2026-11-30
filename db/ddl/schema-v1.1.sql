@@ -2146,6 +2146,12 @@ GRANT SELECT (id, operator_id, home_port_id, destination_port_id),
 GRANT UPDATE (is_current)
     ON vessel_data_origin TO vt_vessel_editor;
 GRANT SELECT ON vessel_data_origin_conflicts TO vt_vessel_editor;
+-- **A kezdeményezés (a F-ADM-08) egy `feedback` sor** -> **a
+-- szerkeszto a feedback-et olvassa (a kérés tartalma) es a dontessel
+-- zarja le** -> **a statusz es a kezeles idobelyege a dontes resze.**
+GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handled_at),
+      UPDATE (status, handled_at)
+    ON feedback TO vt_vessel_editor;
 
 -- A forditasok szerkesztese a hianylistabol: a szoveget a
 -- `vt_translation_gap_reader` szándékosan nem latja -> **kulon szerep

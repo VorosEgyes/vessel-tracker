@@ -4,6 +4,86 @@
  */
 
 export interface paths {
+    "/api/admin/v1/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Open Claims
+         * @description List the open operator claims.
+         */
+        get: operations["list_open_claims_api_admin_v1_claims_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/claims/{claim_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Open Claim
+         * @description Read one claim with the current values of the vessel.
+         */
+        get: operations["read_open_claim_api_admin_v1_claims__claim_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/claims/{claim_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Open Claim
+         * @description Apply the claimed values and record the operator claimed origin.
+         */
+        post: operations["approve_open_claim_api_admin_v1_claims__claim_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/claims/{claim_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Open Claim
+         * @description Reject the claim with a justification.
+         */
+        post: operations["reject_open_claim_api_admin_v1_claims__claim_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/conflicts": {
         parameters: {
             query?: never;
@@ -988,6 +1068,57 @@ export interface components {
             nst_code: string | null;
         };
         /**
+         * ClaimDecision
+         * @description A keres jovahagyasa vagy elutasitasa.
+         */
+        ClaimDecision: {
+            /** Reason */
+            reason: string;
+            /** Values */
+            values?: {
+                [key: string]: string | number | boolean | null;
+            };
+        };
+        /**
+         * ClaimDetail
+         * @description Egy kérelem a hajo aktualis ertekeivel es az eredetekkel.
+         */
+        ClaimDetail: {
+            /** Claim */
+            claim: {
+                [key: string]: unknown;
+            };
+            /** Origins */
+            origins: components["schemas"]["FieldOrigin"][];
+            /** Vessel */
+            vessel: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * ClaimSummary
+         * @description Egy nyitott kérelem a listaban.
+         */
+        ClaimSummary: {
+            /** Body */
+            body: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Slug */
+            slug: string;
+            /** Sort Name */
+            sort_name: string;
+            /** Subject */
+            subject: string;
+            /** Vessel Id */
+            vessel_id: number;
+        };
+        /**
          * ConflictDecision
          * @description A szerkeszto dontese egy konfliktusos mezore.
          */
@@ -1386,6 +1517,12 @@ export interface components {
         Page_CargoType_: {
             /** Data */
             data: components["schemas"]["CargoType"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** Page[ClaimSummary] */
+        Page_ClaimSummary_: {
+            /** Data */
+            data: components["schemas"]["ClaimSummary"][];
             meta: components["schemas"]["PageMeta"];
         };
         /** Page[EditorFeedback] */
@@ -2343,6 +2480,258 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_open_claims_api_admin_v1_claims_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ClaimSummary_"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Claim handling unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_open_claim_api_admin_v1_claims__claim_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                claim_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimDetail"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claim not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Claim handling unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    approve_open_claim_api_admin_v1_claims__claim_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                claim_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claim not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The claim was already handled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The values or the reason are invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claim handling unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reject_open_claim_api_admin_v1_claims__claim_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                claim_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claim not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The reason is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claim handling unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_vessel_conflicts_api_admin_v1_conflicts_get: {
         parameters: {
             query?: {

@@ -273,6 +273,26 @@ class VesselConflict(BaseModel):
     origins: list[ConflictOrigin]
 
 
+class ClaimSummary(BaseModel):
+    """Egy nyitott kérelem a listaban."""
+
+    id: int
+    vessel_id: int
+    subject: str
+    body: str
+    created_at: datetime
+    sort_name: str
+    slug: str
+
+
+class ClaimDetail(BaseModel):
+    """Egy kérelem a hajo aktualis ertekeivel es az eredetekkel."""
+
+    claim: dict[str, object]
+    vessel: dict[str, object]
+    origins: list[FieldOrigin]
+
+
 class FeedbackCreate(BaseModel):
     """A public data correction, optionally not yet linked to a vessel."""
 

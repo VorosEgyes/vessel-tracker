@@ -25,6 +25,7 @@ from duna.api.auth import router as editor_auth_router
 from duna.api.editor_feedback import router as editor_feedback_router
 from duna.api.editor_translations import router as editor_translations_router
 from duna.api.editor_users import router as editor_users_router
+from duna.api.editor_vessels import claim_router as editor_claims_router
 from duna.api.editor_vessels import conflict_router as editor_conflicts_router
 from duna.api.editor_vessels import router as editor_vessels_router
 from duna.api.v1.articles import lookup_router as article_lookup_router
@@ -464,6 +465,7 @@ def create_app() -> FastAPI:
     app.include_router(editor_users_router, prefix="/api/admin/v1")
     app.include_router(editor_vessels_router, prefix="/api/admin/v1")
     app.include_router(editor_conflicts_router, prefix="/api/admin/v1")
+    app.include_router(editor_claims_router, prefix="/api/admin/v1")
 
     return app
 

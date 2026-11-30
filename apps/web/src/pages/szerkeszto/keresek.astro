@@ -1,0 +1,91 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Kérelmek · Vessel Tracker</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">VESSEL <span>TRACKER</span></a>
+    </header>
+    <main
+      id="editor-claims"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>Kérelmek</h1>
+        <p>
+          Az üzemeltetők hajótartozó állításai. A jóváhagyás a hajó mezőit írja,
+          és az értéket „üzemeltetői állítás" eredettel rögzíti, így az AIS
+          értéke is látható marad. Az elutasítás indoklással zárja le a
+          kérelmet.
+        </p>
+        <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
+        <a href="/szerkeszto/hajok/">Hajók</a>
+        <a href="/szerkeszto/konfliktusok/">Konfliktusok</a>
+      </section>
+      <section class="catalog-panel" aria-label="Kérelmek">
+        <p id="claim-status" role="status" aria-live="polite"></p>
+        <button id="claim-retry" type="button" hidden>Újrapróbálás</button>
+        <noscript>A kérelmek megjelenítéséhez JavaScript szükséges.</noscript>
+        <ul id="claim-list"></ul>
+        <nav id="claim-pagination" aria-label="Lapozás" hidden>
+          <button id="claim-previous" type="button">Előző</button>
+          <span id="claim-page"></span>
+          <button id="claim-next" type="button">Következő</button>
+        </nav>
+      </section>
+      <article id="claim-editor" hidden>
+        <h2 id="claim-editor-title"></h2>
+        <p id="claim-editor-body"></p>
+        <form id="claim-approve-form" class="editor-form">
+          <label for="claim-length">Hossz (m)</label>
+          <input
+            id="claim-length"
+            name="length_m"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="claim-beam">Szélesség (m)</label>
+          <input
+            id="claim-beam"
+            name="beam_m"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="claim-draught">Legnagyobb merülés (m)</label>
+          <input
+            id="claim-draught"
+            name="draught_max_m"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="claim-passengers">Utasszállító kapacitás</label>
+          <input
+            id="claim-passengers"
+            name="passenger_capacity"
+            type="number"
+          />
+          <label for="claim-reason">Indoklás</label>
+          <textarea id="claim-reason" name="reason" maxlength="1000"></textarea>
+          <button id="claim-approve" type="submit">Jóváhagyás</button>
+          <button id="claim-reject" type="button">Elutasítás</button>
+          <p id="claim-editor-message" role="status" aria-live="polite"></p>
+        </form>
+        <section aria-label="A hajó jelenlegi értékei">
+          <h3>A hajó jelenlegi értékei és eredete</h3>
+          <ul id="claim-values"></ul>
+        </section>
+      </article>
+    </main>
+    <script>
+      import "../../scripts/editor-claims";
+    </script>
+  </body>
+</html>

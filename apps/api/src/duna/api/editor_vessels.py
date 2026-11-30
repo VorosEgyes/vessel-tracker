@@ -11,7 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csrf
 from duna.schemas.common import Page, PageMeta
-from duna.schemas.vessel import VesselConflict, VesselEditingView
+from duna.schemas.vessel import (
+    ClaimDetail,
+    ClaimSummary,
+    VesselConflict,
+    VesselEditingView,
+)
+from duna.services.claim_editor import (
+    approve_claim,
+    list_claims,
+    read_claim,
+    reject_claim,
+)
 from duna.services.vessel_editor import (
     InvalidFieldValueError,
     add_vessel_certificate,
@@ -25,6 +36,7 @@ from duna.services.vessel_editor import (
 
 router = APIRouter(prefix="/vessels", tags=["editor vessels"])
 conflict_router = APIRouter(prefix="/conflicts", tags=["editor conflicts"])
+claim_router = APIRouter(prefix="/claims", tags=["editor claims"])
 logger = logging.getLogger(__name__)
 
 
@@ -353,4 +365,150 @@ async def decide_vessel_conflict(
         raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
     if result == "not_found":
         raise HTTPException(status_code=404, detail="No conflict for the field")
+    return Response(status_code=204)
+
+
+class ClaimDecision(BaseModel):
+    """A keres jovahagyasa vagy elutasitasa."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str = Field(min_length=1, max_length=1000)
+    values: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
+
+
+@claim_router.get(
+    "",
+    response_model=Page[ClaimSummary],
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        503: {"description": "Claim handling unavailable"},
+    },
+)
+async def list_open_claims(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
+    page: Annotated[int, Query(ge=1, le=9_223_372_036_854_775_807)] = 1,
+    per_page: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> Page[ClaimSummary]:
+    """List the open operator claims."""
+    offset = (page - 1) * per_page
+    if offset > 9_223_372_036_854_775_807:
+        raise HTTPException(status_code=422, detail="Claim page offset is too large")
+    try:
+        claims, _total = await list_claims(factory, limit=per_page + 1, offset=offset)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Claim handling unavailable")
+        raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
+    data = [ClaimSummary.model_validate(item) for item in claims[:per_page]]
+    return Page(
+        data=data,
+        meta=PageMeta(page=page, per_page=per_page, has_more=len(claims) > per_page),
+    )
+
+
+@claim_router.get(
+    "/{claim_id}",
+    response_model=ClaimDetail,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        404: {"description": "Claim not found"},
+        503: {"description": "Claim handling unavailable"},
+    },
+)
+async def read_open_claim(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
+    claim_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> ClaimDetail:
+    """Read one claim with the current values of the vessel."""
+    try:
+        detail = await read_claim(factory, claim_id=claim_id)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Claim handling unavailable")
+        raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    return ClaimDetail.model_validate(detail)
+
+
+@claim_router.post(
+    "/{claim_id}/approve",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Claim not found"},
+        409: {"description": "The claim was already handled"},
+        422: {"description": "The values or the reason are invalid"},
+        503: {"description": "Claim handling unavailable"},
+    },
+)
+async def approve_open_claim(
+    payload: ClaimDecision,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    claim_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Apply the claimed values and record the operator claimed origin."""
+    try:
+        result = await approve_claim(
+            factory,
+            claim_id=claim_id,
+            values=dict(payload.values),
+            reason=payload.reason,
+            actor_id=_identity.id,
+        )
+    except InvalidFieldValueError:
+        raise HTTPException(status_code=422, detail="Invalid value or reason") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Claim handling unavailable")
+        raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Claim not found")
+    if result == "already_handled":
+        raise HTTPException(status_code=409, detail="The claim was already handled")
+    return Response(status_code=204)
+
+
+@claim_router.post(
+    "/{claim_id}/reject",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Claim not found"},
+        422: {"description": "The reason is invalid"},
+        503: {"description": "Claim handling unavailable"},
+    },
+)
+async def reject_open_claim(
+    payload: ClaimDecision,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    claim_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Reject the claim with a justification."""
+    try:
+        result = await reject_claim(
+            factory, claim_id=claim_id, reason=payload.reason, actor_id=_identity.id
+        )
+    except InvalidFieldValueError:
+        raise HTTPException(status_code=422, detail="Invalid reason") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Claim handling unavailable")
+        raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Claim not found")
     return Response(status_code=204)

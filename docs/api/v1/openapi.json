@@ -435,6 +435,120 @@
         "title": "CargoType",
         "type": "object"
       },
+      "ClaimDecision": {
+        "additionalProperties": false,
+        "description": "A keres jovahagyasa vagy elutasitasa.",
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ClaimDecision",
+        "type": "object"
+      },
+      "ClaimDetail": {
+        "description": "Egy kérelem a hajo aktualis ertekeivel es az eredetekkel.",
+        "properties": {
+          "claim": {
+            "additionalProperties": true,
+            "title": "Claim",
+            "type": "object"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/FieldOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "vessel": {
+            "additionalProperties": true,
+            "title": "Vessel",
+            "type": "object"
+          }
+        },
+        "required": [
+          "claim",
+          "vessel",
+          "origins"
+        ],
+        "title": "ClaimDetail",
+        "type": "object"
+      },
+      "ClaimSummary": {
+        "description": "Egy nyitott kérelem a listaban.",
+        "properties": {
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          },
+          "sort_name": {
+            "title": "Sort Name",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "vessel_id": {
+            "title": "Vessel Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "vessel_id",
+          "subject",
+          "body",
+          "created_at",
+          "sort_name",
+          "slug"
+        ],
+        "title": "ClaimSummary",
+        "type": "object"
+      },
       "ConflictDecision": {
         "additionalProperties": false,
         "description": "A szerkeszto dontese egy konfliktusos mezore.",
@@ -1555,6 +1669,26 @@
           "meta"
         ],
         "title": "Page[CargoType]",
+        "type": "object"
+      },
+      "Page_ClaimSummary_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ClaimSummary"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[ClaimSummary]",
         "type": "object"
       },
       "Page_EditorFeedback_": {
@@ -4311,6 +4445,341 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/v1/claims": {
+      "get": {
+        "description": "List the open operator claims.",
+        "operationId": "list_open_claims_api_admin_v1_claims_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ClaimSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Claim handling unavailable"
+          }
+        },
+        "summary": "List Open Claims",
+        "tags": [
+          "editor claims"
+        ]
+      }
+    },
+    "/api/admin/v1/claims/{claim_id}": {
+      "get": {
+        "description": "Read one claim with the current values of the vessel.",
+        "operationId": "read_open_claim_api_admin_v1_claims__claim_id__get",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Claim Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "404": {
+            "description": "Claim not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Claim handling unavailable"
+          }
+        },
+        "summary": "Read Open Claim",
+        "tags": [
+          "editor claims"
+        ]
+      }
+    },
+    "/api/admin/v1/claims/{claim_id}/approve": {
+      "post": {
+        "description": "Apply the claimed values and record the operator claimed origin.",
+        "operationId": "approve_open_claim_api_admin_v1_claims__claim_id__approve_post",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Claim Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Claim not found"
+          },
+          "409": {
+            "description": "The claim was already handled"
+          },
+          "422": {
+            "description": "The values or the reason are invalid"
+          },
+          "503": {
+            "description": "Claim handling unavailable"
+          }
+        },
+        "summary": "Approve Open Claim",
+        "tags": [
+          "editor claims"
+        ]
+      }
+    },
+    "/api/admin/v1/claims/{claim_id}/reject": {
+      "post": {
+        "description": "Reject the claim with a justification.",
+        "operationId": "reject_open_claim_api_admin_v1_claims__claim_id__reject_post",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Claim Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Claim not found"
+          },
+          "422": {
+            "description": "The reason is invalid"
+          },
+          "503": {
+            "description": "Claim handling unavailable"
+          }
+        },
+        "summary": "Reject Open Claim",
+        "tags": [
+          "editor claims"
+        ]
+      }
+    },
     "/api/admin/v1/conflicts": {
       "get": {
         "description": "List the fields with more than one current origin.",

@@ -911,6 +911,19 @@ a `web` statikus build → **a dinamikus azonosító a panelben van**). A
 panel a mezőket, a nyelvenkénti neveket, az engedélyeket és a
 mezőnkénti eredetet mutatja, és a szerkesztői végpontokkal ment.
 
+**A megvalósítási állapot (az üzemeltetői önbevallás):** a kérelem a
+`feedback` táblában van (`category='data_correction'`, `status='new'`, a
+`feedback_claims_idx` index éppen ezt fedi) → **a `GET
+/api/admin/v1/claims` a nyitott kérelmeket listázza, a `GET
+/api/admin/v1/claims/{id}` a hajó aktuális értékeivel és az eredetekkel
+együtt adja a kérelmet** → **a `POST /api/admin/v1/claims/{id}/approve` a
+kérelemben megadott mezőket írja a hajóra, az `operator_claimed` eredetsorral
+rögzíti (az AIS érték megmarad), a kérelmet elfogadottra zárja és auditálja**
+→ **a `POST /api/admin/v1/claims/{id}/reject` indoklással zárja le a
+kérelmet**. A jóváhagyandó mezők a szerkeszthető mezők (a `06` §3.1 szerint);
+az indoklás kötelező. A `/szerkeszto/keresek/` oldal a listát, a részletet és
+a jóváhagyási űrlapot mutatja.
+
 **A konfliktuskezelés (a F-ADM-09) — a megvalósítási állapot:** a
 `GET /api/admin/v1/conflicts` a konfliktusos mezőket listázza (a
 `vessel_data_origin_conflicts` nézet alapján) a forrás értékével együtt, a

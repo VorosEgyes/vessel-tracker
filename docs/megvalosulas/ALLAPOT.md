@@ -196,6 +196,20 @@ ugyanazon az oldalon nyílik: a mezők, a nyelvenkénti nevek, az engedélyek
 .../certificates` az engedélyekre). A terv `/szerkeszto/hajok/{id}`
 útvonalát a statikus build miatt a panel helyettesíti.
 
+**Az üzemeltetői önbevallás (a F-ADM-08):** a kérelem a `feedback`
+táblában van (`category='data_correction'`, `status='new'` — a
+`feedback_claims_idx` index ezt fedi). A `GET /api/admin/v1/claims` a
+nyitott kérelmeket listázza, a `GET /api/admin/v1/claims/{id}` a hajó
+aktuális értékeivel és az eredetekkel együtt adja a kérelmet (az „egyeztetés
+az AIS-rekorddal"). A `POST /api/admin/v1/claims/{id}/approve` a
+kérelemben megadott mezőket írja a hajóra, az `operator_claimed`
+eredetsorral rögzíti (az AIS érték megmarad → a konfliktus látható), a
+kérelmet elfogadottra zárja és auditálja; a `POST
+/api/admin/v1/claims/{id}/reject` indoklással zárja le. Az indoklás
+kötelező, a jóváhagyandó mezők a szerkeszthető mezők. A
+`/szerkeszto/keresek/` oldal a listát, a részletet és a jóváhagyási űrlapot
+mutatja.
+
 **A konfliktuskezelés (a F-ADM-09):** a `GET /api/admin/v1/conflicts` a
 mezőnkénti eredetből a konfliktusos mezőket listázza a forrás értékével
 együtt, a `POST /api/admin/v1/conflicts/{vessel_id}/{field}` a szerkesztő
@@ -682,8 +696,8 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 765 teszt, 89,47% |
-| `just test-e2e` (a böngészős tesztek) | **zöld** — 133 teszt |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 772 teszt, 88,71% |
+| `just test-e2e` (a böngészős tesztek) | **zöld** — 137 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
@@ -695,7 +709,7 @@ valami döntés kell, amit a dokumentáció nem rögzít:
 |---|---|
 | **Az előnézet** (a F-ADM-06) | a `06` §4.3 a szerver memóriájában tartott `preview_state`-et javasolja, de a `web` statikus build → **a statikus architektúrához illő előnézet megoldása nincs megtervezve** |
 | **A tömeges import** (a F-ADM-07) | az elővalidátor kész, de a **szezonális szűrés szabályai és a tényleges publikálási infrastruktúra nyitott** → ezeket nem szabad kitalálni |
-| **Az üzemeltetői önbevallás** (a F-ADM-08) | a konfliktuskezelés (a F-ADM-09) elkészült, de a `06` §3.4 a kérelem `feedback` sorként kezeli és a jóváhagyás a `vessel_data_origin` `operator_claimed` sorát írja, és **a kérelmek nyilvános űrlapja, a `feedback` kategóriája és a jóváhagyandó értékek mezői nincsenek rögzítve** |
+| **A kérelmek nyilvános űrlapja** (a F-ADM-08) | a kérelmek adminoldala elkészült, de **a kérelmek a meglévő nyilvános visszajelzés űrlapon érkeznek** (a hajóoldalról, a `vessel_id`-vel) → **a külön, operátor-specifikus űrlap (a kitöltendő mezők, az igazolás) nincs megtervezve** |
 
 Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a
 session-, a login-, a jelszócsere-, a visszajelzés-, a fordításhiány-, a
@@ -1546,7 +1560,7 @@ készült el; az aktuális implementációt a 2b. fejezet írja le.
 | A2 | **a `vessel_service` write-oldala** (a `sort_name` csak a magyar névből készül; a stabil `slug`-ot a service tölti be) | kicsi | **elkészült és PostgreSQL-integrációs teszttel védett**; az admin endpoint/auth az A5 része |
 | A3 | **az `ingest` réteg** (a `04`): **a frame-validáció KÉSZ** (a `frames.py`) → **a mérési SQLite → PostgreSQL backfill KÉSZ** (hajó, statikus adatok, pozíciók; a `COPY`-val 760 006 pozíció 93 mp alatt) → **a `vessel_last_position` nézet és a „hol van" szöveg KÉSZ** → **a parser/dekóder adatminőségi eseményei KÉSZ** (`data_quality_event`, deduplikációval) → ⏳ **az élő MQTT → PostgreSQL ingest worker** R2-re tervezett, még hátravan | közepes | **a mérési adat megvan** (történeti NAS-feljegyzés; most nem ellenőriztük) → **nem kell megvárni a mérés végét** |
 | A4 | **a `apps/web`** (a `05`): az Astro frontend, a katalógusoldal | nagy | statikus katalógus és részleges hajóadatlap, élő API-s keresés, mozgás- és hazai vízterület-szűrés, rendezés/lapozás; canonical, nyelvhelyes hreflang, Vessel JSON-LD, darabolt sitemap-index és robots.txt kész; a rebuild-hook és az igazolt frontend-publikálás hátravan |
-| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület, az auditált fiókletiltás, a hajóadat-javítás, a hajónév-javítás, a hajóengedélyek, a szerkesztői nézet, a fordítások szerkesztése és a konfliktuskezelés is elkészült; az előnézet, a tömeges import és az éles telepítési ellenőrzés hátravan |
+| A5 | **a szerkesztői felület** (a `06`): az `/api/admin/v1/` | nagy | session-ellenőrzés, CSRF, opt-in login, auditált első-admin-létrehozás, feedback-olvasás és -döntés kész; a kötelező első jelszócsere-végpont, a bejelentkező felület, az auditált fiókletiltás, a hajóadat-javítás, a hajónév-javítás, a hajóengedélyek, a szerkesztői nézet, a fordítások szerkesztése, az üzemeltetői önbevallás és a konfliktuskezelés is elkészült; az előnézet, a tömeges import és az éles telepítési ellenőrzés hátravan |
 | A6 | **a `packages/api-client`** (a generált TS kliens az OpenAPI-ból) | kicsi | **elkészült** — generálás, típusellenőrzés és CI driftkapu |
 
 **A3 előkészítés:** a nyers AIS-üzenetek időzóna-független SHA-256
