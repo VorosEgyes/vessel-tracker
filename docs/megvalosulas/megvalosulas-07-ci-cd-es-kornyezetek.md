@@ -1116,6 +1116,7 @@ be, hogy a CI ne legyen piros) → **a valódi értékek beállítása a
 deployment feladata**.
 
 **NEM igazolt:** a `docker build` **helyben nem futott** (a gépen nincs
-Docker) → **a CI `build` jobja és a `build.yml` workflowja validálja az
-image-eket** → **a staging VPS, a titkok és a `DEPLOY_SSH_KEY` továbbra
-is hiányzik** → **a deployment-kapu nyitott**.
+Docker) → **a `build.yml` workflow igazolta** (a `af326940` futáson a
+postgres, az API és a web image is **buildelt és pusholt** a GHCR-be,
+a `:<sha>` és a `:latest` taggel) → **a staging VPS, a titkok és a
+`DEPLOY_SSH_KEY` továbbra is hiányzik** → **a deployment-kapu nyitott**.
