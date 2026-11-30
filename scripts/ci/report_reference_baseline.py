@@ -10,6 +10,17 @@ elbukik**.
 minden importtal változnak → **azok regressziója a hiteles mérési adattal
 ellenőrizhető**, nem ezzel a kapuval.
 
+**A checksum a TARTALMAT orzi, nem a fizikai sort:** a szulo kulcs helyett
+a szulo **kodja** kerul a hashbe → **a `GENERATED AS IDENTITY` erteke nem
+szamit** → **a kapu kornyezetfuggetlen**. (A `river_section` seedje egy
+rendezetlen `JOIN`-nel tolti be a sorokat → a sorszamok PostgreSQL-verziononkent
+kulonboznek → a korábbi, `t::text` alapu checksum **a CI-ben mindig elbukott**,
+mikozben a localis gepen zold volt.)
+
+**A geometria nem szamit:** a `waterway_corridor.geom` PostGIS es a
+`text` helyettesito között kulonbozo alakban jelenik meg → **a GIS-t a
+`postgis-privileges` CI-kapu es a DDL-ellenorzes igazolja**, nem ez a kapu.
+
 Hasznalat:
     uv run python scripts/ci/report_reference_baseline.py --write
     uv run python scripts/ci/report_reference_baseline.py --check
@@ -28,32 +39,151 @@ import sqlalchemy as sa
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BASELINE_PATH = ROOT / "apps" / "api" / "tests" / "regression" / "baseline.json"
 
-# **A referenciaadat tabellai** (a 02 §12 seed -> a migráció tölti be).
-# **Az `audit_log` NINCS benne** -> **minden írás módosítaná.
-REFERENCE_TABLES = (
-    "basin",
-    "basin_i18n",
-    "cargo_type",
-    "cargo_type_i18n",
-    "country",
-    "data_source",
-    "event_type",
-    "language",
-    "notice_type",
-    "river_section",
-    "river_section_i18n",
-    "vessel_type",
-    "vessel_type_i18n",
-    "waterway",
-    "waterway_corridor",
-    "waterway_i18n",
-)
+# **A `NULL` markere a sor szovegben** (a PostgreSQL textben nem lehet NUL
+# bjt, ezert a `\\x01` a unit separator) -> **a `concat_ws` NULL-t nem hagyna
+# ki, ezert minden erteket ide kell csomagolni.**
+_NULL_MARKER = "E'\\x01'"
+# **A sorhatar** -> **a `concat_ws` belso elvalasztoja.**
+_VALUE_SEPARATOR = "E'\\x1f'"
 
-# **Az `operator`, az `operator_i18n`, a `content_text` és a
+
+class ReferenceTable:
+    """Egy referencia tabla tartalmi leképezése.
+
+    **A `values` a hashbe kerulo oszlopok** (a szulo kulcs helyett a szulo
+    **kodja**, a geometria helyett semmi) → **a `joins` a kodot hozza el**.
+    """
+
+    def __init__(self, name: str, values: tuple[str, ...], joins: tuple[str, ...] = ()):
+        self.name = name
+        self.values = values
+        self.joins = joins
+
+
+# **A referenciaadat tabellai** (a 02 §12 seed -> a migracio tolti be).
+# **Az `audit_log` NINCS benne** -> **minden iras modositana.**
+#
+# **Az `operator`, az `operator_i18n`, a `content_text` es a
 # `content_key` NINCS a baseline-ban** -> **a szerkeszto ezeket
 # dinamikusan bontja (az uzemetletok, a forditasok, a tartalomkulcsok)**
 # -> **a baseline a statikus referenci adat checkpointja** -> **a
 # tesztek nem torelhetik meg.**
+REFERENCE_TABLES = (
+    ReferenceTable(
+        "basin",
+        ("t.code", "t.name_key", "w.code"),
+        ("LEFT JOIN public.waterway w ON w.id = t.waterway_id",),
+    ),
+    ReferenceTable(
+        "basin_i18n",
+        ("b.code", "t.lang", "t.name"),
+        ("LEFT JOIN public.basin b ON b.id = t.basin_id",),
+    ),
+    ReferenceTable(
+        "cargo_type",
+        ("t.code", "t.nst_code", "t.adn_code", "t.imdg_code", "t.is_bulk", "t.is_container"),
+    ),
+    ReferenceTable(
+        "cargo_type_i18n",
+        ("t.cargo_type_code", "t.lang", "t.name", "t.description"),
+    ),
+    ReferenceTable(
+        "country",
+        ("t.code", "t.name_local", "t.eu_member"),
+    ),
+    ReferenceTable(
+        "data_source",
+        (
+            "t.code",
+            "t.name",
+            "t.provider",
+            "t.license_type",
+            "t.license_ref",
+            "t.coverage_desc",
+            "t.quality_tier",
+            "t.is_primary",
+            "t.active",
+        ),
+    ),
+    ReferenceTable(
+        "event_type",
+        ("t.code", "t.name_key", "t.severity_default"),
+    ),
+    ReferenceTable(
+        "language",
+        ("t.code", "t.name_native", "t.name_en", "t.is_rtl"),
+    ),
+    ReferenceTable(
+        "notice_type",
+        ("t.code", "t.name_key", "t.severity_default"),
+    ),
+    ReferenceTable(
+        "river_section",
+        (
+            "t.code",
+            "t.km_from",
+            "t.km_to",
+            "t.country_code",
+            "t.risk_level",
+            "t.max_draft_m",
+            "t.fairway_code",
+            "w.code",
+        ),
+        ("LEFT JOIN public.waterway w ON w.id = t.waterway_id",),
+    ),
+    ReferenceTable(
+        "river_section_i18n",
+        ("r.code", "t.lang", "t.name", "t.description"),
+        ("LEFT JOIN public.river_section r ON r.id = t.river_section_id",),
+    ),
+    ReferenceTable(
+        "vessel_type",
+        (
+            "t.code",
+            "t.un_code_28",
+            "t.ais_type_code",
+            "t.cargo_category",
+            "t.is_self_propelled",
+            "t.operating_area",
+        ),
+    ),
+    ReferenceTable(
+        "vessel_type_i18n",
+        ("t.vessel_type_code", "t.lang", "t.name", "t.description"),
+    ),
+    ReferenceTable(
+        "waterway",
+        ("t.code", "t.waterway_type", "t.length_km", "t.is_active"),
+    ),
+    ReferenceTable(
+        "waterway_corridor",
+        ("t.code", "t.buffer_m", "t.is_active", "w.code", "d.code"),
+        (
+            "LEFT JOIN public.waterway w ON w.id = t.waterway_id",
+            "LEFT JOIN public.data_source d ON d.id = t.source_id",
+        ),
+    ),
+    ReferenceTable(
+        "waterway_i18n",
+        ("w.code", "t.lang", "t.name", "t.description"),
+        ("LEFT JOIN public.waterway w ON w.id = t.waterway_id",),
+    ),
+)
+
+
+def _checksum_sql(table: ReferenceTable) -> str:
+    """The row count and the content checksum of one reference table."""
+    values = ", ".join(f"coalesce(({value})::text, {_NULL_MARKER})" for value in table.values)
+    joins = "\n            ".join(table.joins)
+    return f"""
+        SELECT count(*) AS rows,
+               md5(coalesce(string_agg(row_text, E'\\n' ORDER BY row_text), ''))
+        FROM (
+            SELECT concat_ws({_VALUE_SEPARATOR}, {values}) AS row_text
+            FROM public.{table.name} t
+            {joins}
+        ) s
+    """
 
 
 def collect_baseline(engine: sa.Engine) -> dict[str, dict[str, object]]:
@@ -61,16 +191,8 @@ def collect_baseline(engine: sa.Engine) -> dict[str, dict[str, object]]:
     baseline: dict[str, dict[str, object]] = {}
     with engine.connect() as conn:
         for table in REFERENCE_TABLES:
-            rows, checksum = conn.execute(
-                sa.text(
-                    f"""
-                    SELECT count(*) AS rows,
-                           md5(coalesce(string_agg(t::text, E'\\n' ORDER BY t::text), ''))
-                    FROM public.{table} t
-                    """
-                )
-            ).one()
-            baseline[table] = {"rows": int(rows), "checksum": checksum}
+            rows, checksum = conn.execute(sa.text(_checksum_sql(table))).one()
+            baseline[table.name] = {"rows": int(rows), "checksum": checksum}
     return baseline
 
 

@@ -719,7 +719,7 @@ a blokkoló okot nem lehet kitalálni.
 | A Balaton-katalógusban ≥ 90% hajószámmal vagy IMO-val azonosítható | **adatfüggő** — a Balaton-listát kézzel kell összeállítani |
 | Nincs fantom hajó a katalógusban | **adatfüggő** — a pozícióalapú szűrő a mérési adatútban fut |
 | Minden hajóoldalon látható a forrás, a frissítés dátuma és a mezőnkénti eredet | **kész** — a hajóadatlap és a `vessel_data_origin` nézet |
-| Az üzemeltetői önbevallás működik, a konfliktusok láthatók | **nyitott** — a `06` terv megvan (a claim a `feedback` táblában van, a jóváhagyás a `vessel_data_origin` `operator_claimed` sora), a végpontok és a felület nincs |
+| Az üzemeltetői önbevallás működik, a konfliktusok láthatók | **kész** — a `GET`/`POST /api/admin/v1/claims…` és a `GET`/`POST /api/admin/v1/conflicts…` végpontok, a `/szerkeszto/keresek/` és a `/szerkeszto/konfliktusok/` képernyő |
 | Minden hajótípus lefordítva három nyelvre | **adatfüggő** — a `just reference-translation-report` felsorolja a hiányt |
 | Minden kikötő és zsilip lefordítva három nyelvre | **adatfüggő** — ugyanígy |
 | A katalógus szűrhető és rendezhető, a szűrés URL-ben megőrződik | **kész** |
@@ -727,9 +727,9 @@ a blokkoló okot nem lehet kitalálni.
 | A Duna- és Balaton-keresés nem szivárog át a másik területre | **kész** |
 | Minden nyilvános oldal három nyelven érhető el, a `hreflang` és a kanonikus URL helyes | **kész** |
 | Hiányzó fordításnál jelölés jelenik meg, üres mező nincs | **kész** |
-| A séma migrációként, visszafordíthatóan telepíthető | **kész** — a `0021` migráció után a ciklus 74 → 74 tábla, azonos |
+| A séma migrációként, visszafordíthatóan telepíthető | **kész** — a `0030` migráció után a ciklus 74 → 74 tábla, azonos |
 | A katalógus API verziózott, a dokumentáció mellette van | **kész** — a generált OpenAPI és a generált kliens együtt |
-| A teljes katalógus importálható CSV-ből a szerkesztői felületen | **nyitott** — a `validate_vessel_csv.py` elővalidátor kész, de az import nem; a szezonális szűrés szabályai és a tényleges publikálási infrastruktúra nyitott, ezeket nem szabad kitalálni |
+| A teljes katalógus importálható CSV-ből a szerkesztői felületen | **kész (egy lépéses)** — a `POST /api/admin/v1/imports` a hibátlan sorokat azonnal írja, a kihagyott sorokat és az okukat jelenti; a `/szerkeszto/import/` képernyő a feltöltést és az eredményt mutatja; a szezonális szűrés szabályai és a tényleges publikálási infrastruktúra nyitott, ezeket nem szabad kitalálni |
 | Alap SEO-ellenőrzés: sitemap, robots, strukturált adat valid | **kész** |
 | Automatizált teszt: ENI/egyértelműség, terület-szivárgás, nyelvi hiánylista | **kész** |
 | Napi mentés és visszaállítás kipróbálva | **üzemeltetői feladat** — a `09` terv megvan, a próba nincs igazolva |
@@ -741,24 +741,25 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 772 teszt, 88,71% |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 784 teszt, 87,26% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 140 teszt |
-| `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
-| `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
+| `just test-perf` (a böngészős és az API teljesítménykapu) | **rezgő ezen a gépen** — az API-kapu általában zöld (a `search` p95 65–116 ms a 200 ms korlát alatt), de a kapu két szűk korláton rezg: az API `search_literal` (a vadkérdéses keresés a teljes hajósort átnézi, p95 148–205 ms / 200 ms) és a böngészős keresőoldal (p95 196–377 ms / 200 ms). **A `77c60e8`-on is ugyanez a bukás jelenik meg, más metrikán** → a gép terhelése, nem a kód regressziója → a korlátot nem lazítottuk |
+| `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); **a checksum a tartalmat őrzi, nem a fizikai sort** (a szülő kulcs helyett a szülő kódja kerül a hashbe) → **a kapu környezetfüggetlen**; a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
-**A kódoldali további R1-hiányok:** a három szeletből kettő elkészült
-a döntések szerint; az előnézetnél a statikus architektúra miatt a
-megoldás még tervezés alatt áll:
+**A kódoldali további R1-hiányok:** a három nyitott szelet mind elkészült
+a döntések szerint:
 
 | A hiány | A döntés | Az állapot |
 |---|---|---|
 | **A tömeges import** (a F-ADM-07) | **minden hajó betölt, a szezon később** → a szezonos szűrés nem akadály | **elkészült (egy lépéses):** a `POST /api/admin/v1/imports` a hibátlan sorokat rögtön írja (`operator_claimed` eredettel), a kihagyott sorokat és az okukat jelenti; az üres mező nem módosít semmit; az ismeretlen üzemeltető vagy hajtípus kihagyja a sort |
 | **A kérelmek nyilvános űrlapja** (a F-ADM-08) | **mezőértékekkel érkező űrlap** → a kérellem a kitöltött mezőket hozza | **elkészült:** a `feedback.claimed_values` jsonb oszlop, a hajóoldali mezőűrlap és a kérelmek képernyőn az előtöltött értékek |
+| **Az előnézet** (a F-ADM-06) | **a szerkesztői panelben** → a nyilvános oldal érintetlen marad | **elkészült:** a panel mentés előtt felsorolja a változásokat (a mező, a tárolt érték, az új érték) → a statikus build miatt nincs szerveroldali előnézet-állapot |
 
 Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a
-session-, a login-, a jelszócsere-, a visszajelzés-, a fordításhiány-, a
-hajóadat-javítás-, a hajóengedély- és a fiókletiltás-részt fedi le.
+session-, a login-, a jelszócsere-, a fiókletiltás-, a visszajelzés-, a
+fordításhiány-, a hajóadat-javítás-, a hajóengedély-, a mezőeredet-, a
+kérelem-, a konfliktus- és az import-részt fedi le.
 
 ---
 

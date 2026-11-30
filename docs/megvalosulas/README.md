@@ -8,8 +8,9 @@ release-ek feladata. A részletes követelmények és a kiadási feltételek:
 ## Mi az aktuális?
 
 - **Működés és korlátok:** [ALLAPOT.md](ALLAPOT.md). Az R1 nem kész:
-  bejelentkezés és szerkesztői írások, hiteles adatok, release-tesztek
-  és igazolt telepítés még hiányoznak.
+  a hiteles adatok, a release-tesztek és az igazolt telepítés még
+  hiányoznak; a szerkesztői alap (a bejelentkezés, a jelszócsere, a
+  mezőjavítás, a kérelmek, a konfliktusok, az import) elkészült.
 - **Tényleges API-szerződés:** a [generált OpenAPI](../api/v1/openapi.json)
   és az [API-kód](../../apps/api/src/duna/api/).
 - **Adatbázis:** a [migrációk](../../db/migrations/versions/); az alap-DDL

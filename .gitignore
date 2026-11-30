@@ -43,3 +43,8 @@ htmlcov/
 # keletkeznek -> **nem kerulhetnek a repoba**)
 .mypy_cache/
 .ruff_cache/
+
+# A teszt-fixture-ek ideiglenes PostgreSQL-adatkonyvtara a repo gyokereben
+# (a `.<nev>-db-<hex>` minta) -> **egy megszakadt futas utan benne maradhat**
+# -> **nem kerulhet a repoba**
+.*-db-*/

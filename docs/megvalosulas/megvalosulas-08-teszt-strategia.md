@@ -88,6 +88,13 @@ gyökérben lévő [`justfile`](../../justfile) határozza meg:
 > **A regressziós kapu a jelenlegi készletet fogja baseline-nak** (a
 > referenciaadat checkpointja) → **a mérési pozíciók regressziója a 30 napos
 > hiteles mérési adattal még nem igazolt.**
+>
+> **A referenciaadat checksum a TARTALMAT orzi, nem a fizikai sort:** a
+> szülő kulcs helyett a szülő **kódja** kerül a hashbe (a
+> `GENERATED AS IDENTITY` értéke a betöltés sorrendjétől függ, ami
+> PostgreSQL-verzióként változhat) → **a kapu környezetfüggetlen**. A
+> geometria nem számít (a PostGIS és a `text` helyettesítő alakja eltér) →
+> **a GIS-t a `postgis-privileges` CI-kapu és a DDL-ellenőrzés igazolja.**
 
 
 ### 2.1a Tényleges ellenőrzés
