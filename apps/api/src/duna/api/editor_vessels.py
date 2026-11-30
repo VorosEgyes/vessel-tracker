@@ -31,6 +31,8 @@ from duna.services.vessel_editor import (
     patch_vessel_fields,
     patch_vessel_translations,
     read_vessel_editing_view,
+    read_vessel_origins,
+    record_vessel_origin,
     remove_vessel_certificate,
 )
 
@@ -95,6 +97,11 @@ class VesselFieldUpdate(BaseModel):
     draught_reference_text: str | None = Field(default=None, max_length=500)
     draught_reference: Literal["RNW", "lake_operator", "unknown"] | None = None
     destination_eta: datetime | None = None
+    # **A kapcsolatok** (az uzemetleto es a kikotok) -> **a F-ADM-01
+    # a "uzemelteto" javitasat is kozvetlen ulvonja.**
+    operator_id: int | None = Field(default=None, ge=0)
+    home_port_id: int | None = Field(default=None, ge=0)
+    destination_port_id: int | None = Field(default=None, ge=0)
 
 
 def get_vessel_editor_factory(request: Request) -> async_sessionmaker[AsyncSession]:
@@ -511,4 +518,121 @@ async def reject_open_claim(
         raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
     if result == "not_found":
         raise HTTPException(status_code=404, detail="Claim not found")
+    return Response(status_code=204)
+
+
+class OriginRecord(BaseModel):
+    """Egy mező eredetének rögzítése (a F-ADM-03)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field_name: str = Field(min_length=1, max_length=100)
+    origin: Literal["ais", "operator_claimed", "official", "editorial"]
+    source_code: str | None = Field(default=None, max_length=100)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+
+class VesselOrigin(BaseModel):
+    """Egy mező eredete."""
+
+    field_name: str
+    origin: Literal["ais", "operator_claimed", "official", "editorial"]
+    value_snapshot: str | None = None
+    observed_at: datetime
+    confidence: float | None = None
+    is_current: bool = True
+
+
+class DataSourceOption(BaseModel):
+    """Egy forras, amit a szerkeszto megjelolhat."""
+
+    id: int
+    code: str
+    name: str
+
+
+class VesselConflictField(BaseModel):
+    """Egy mező, ahol tobb aktualis eredet van."""
+
+    field_name: str
+    origin_count: int
+    origins: list[str]
+
+
+class VesselOrigins(BaseModel):
+    """A hajo mezonkenti eredetei es a konfliktusai."""
+
+    vessel_id: int
+    origins: list[VesselOrigin]
+    conflicts: list[VesselConflictField]
+    sources: list[DataSourceOption] = Field(default_factory=list)
+
+
+@router.get(
+    "/{vessel_id}/origins",
+    response_model=VesselOrigins,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        404: {"description": "Vessel not found"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def read_vessel_field_origins(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> VesselOrigins:
+    """Read the field origins of a vessel and the conflicts between them."""
+    try:
+        result = await read_vessel_origins(factory, vessel_id=vessel_id)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel editing unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if result is None:
+        raise HTTPException(status_code=404, detail="Vessel not found")
+    return VesselOrigins.model_validate(result)
+
+
+@router.post(
+    "/{vessel_id}/origins",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Vessel not found"},
+        422: {"description": "The field, the origin or the confidence is invalid"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def record_vessel_field_origin(
+    payload: OriginRecord,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Record the origin of a manually entered value."""
+    try:
+        result = await record_vessel_origin(
+            factory,
+            vessel_id=vessel_id,
+            field_name=payload.field_name,
+            origin=payload.origin,
+            source_code=payload.source_code,
+            confidence=payload.confidence,
+            actor_id=_identity.id,
+        )
+    except InvalidFieldValueError:
+        raise HTTPException(status_code=422, detail="Invalid origin record") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel editing unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Vessel not found")
     return Response(status_code=204)

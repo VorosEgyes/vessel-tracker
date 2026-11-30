@@ -2150,6 +2150,15 @@ GRANT SELECT (id, operator_id, home_port_id, destination_port_id),
 GRANT UPDATE (is_current)
     ON vessel_data_origin TO vt_vessel_editor;
 GRANT SELECT ON vessel_data_origin_conflicts TO vt_vessel_editor;
+-- **A forras rogzitese** (a `source_id` a `data_source` kodjarabol jon) ->
+-- **a forrasok listaja, hogy a szerkeszto ne az azonositot lassa.**
+-- (A kapcsolatok javitasanak a joga fent adott: a `0026` migracio.)
+GRANT SELECT (source_id),
+      INSERT (source_id),
+      UPDATE (source_id)
+    ON vessel_data_origin TO vt_vessel_editor;
+GRANT SELECT (id, code, name, is_primary, active)
+    ON data_source TO vt_vessel_editor;
 -- **A kezdeményezés (a F-ADM-08) egy `feedback` sor** -> **a
 -- szerkeszto a feedback-et olvassa (a kérés tartalma) es a dontessel
 -- zarja le** -> **a statusz es a kezeles idobelyege a dontes resze.**

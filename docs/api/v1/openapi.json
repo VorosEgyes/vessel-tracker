@@ -617,6 +617,30 @@
         "title": "ConflictOrigin",
         "type": "object"
       },
+      "DataSourceOption": {
+        "description": "Egy forras, amit a szerkeszto megjelolhat.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "DataSourceOption",
+        "type": "object"
+      },
       "Data_ArticleDetail_": {
         "properties": {
           "data": {
@@ -1597,6 +1621,59 @@
           "founded"
         ],
         "title": "Operator",
+        "type": "object"
+      },
+      "OriginRecord": {
+        "additionalProperties": false,
+        "description": "Egy mező eredetének rögzítése (a F-ADM-03).",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "field_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Field Name",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "ais",
+              "operator_claimed",
+              "official",
+              "editorial"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "source_code": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Code"
+          }
+        },
+        "required": [
+          "field_name",
+          "origin"
+        ],
+        "title": "OriginRecord",
         "type": "object"
       },
       "OwnershipPeriod": {
@@ -3269,6 +3346,33 @@
         "title": "VesselConflict",
         "type": "object"
       },
+      "VesselConflictField": {
+        "description": "Egy mező, ahol tobb aktualis eredet van.",
+        "properties": {
+          "field_name": {
+            "title": "Field Name",
+            "type": "string"
+          },
+          "origin_count": {
+            "title": "Origin Count",
+            "type": "integer"
+          },
+          "origins": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Origins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "field_name",
+          "origin_count",
+          "origins"
+        ],
+        "title": "VesselConflictField",
+        "type": "object"
+      },
       "VesselDetail": {
         "description": "A hajó adatlapja (a F-DET-01…16).\n\n**A `verification_level` a SZÁMÍTOTT érték** (a\n`vessel_verification` nézetből) → **nem a tároltból** → **a\n`verification_source` jelzi az eltérést** (`stored_stale`).",
         "properties": {
@@ -3942,6 +4046,18 @@
             ],
             "title": "Destination Eta"
           },
+          "destination_port_id": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Destination Port Id"
+          },
           "draught_max_m": {
             "anyOf": [
               {
@@ -4038,6 +4154,18 @@
             ],
             "title": "Has Toilet"
           },
+          "home_port_id": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Home Port Id"
+          },
           "is_passenger_certified": {
             "anyOf": [
               {
@@ -4060,6 +4188,18 @@
               }
             ],
             "title": "Length M"
+          },
+          "operator_id": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator Id"
           },
           "passenger_capacity": {
             "anyOf": [
@@ -4352,6 +4492,101 @@
           "detail"
         ],
         "title": "VesselNotFound",
+        "type": "object"
+      },
+      "VesselOrigin": {
+        "description": "Egy mező eredete.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "field_name": {
+            "title": "Field Name",
+            "type": "string"
+          },
+          "is_current": {
+            "default": true,
+            "title": "Is Current",
+            "type": "boolean"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "ais",
+              "operator_claimed",
+              "official",
+              "editorial"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "value_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Snapshot"
+          }
+        },
+        "required": [
+          "field_name",
+          "origin",
+          "observed_at"
+        ],
+        "title": "VesselOrigin",
+        "type": "object"
+      },
+      "VesselOrigins": {
+        "description": "A hajo mezonkenti eredetei es a konfliktusai.",
+        "properties": {
+          "conflicts": {
+            "items": {
+              "$ref": "#/components/schemas/VesselConflictField"
+            },
+            "title": "Conflicts",
+            "type": "array"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/VesselOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/DataSourceOption"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "vessel_id": {
+            "title": "Vessel Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vessel_id",
+          "origins",
+          "conflicts"
+        ],
+        "title": "VesselOrigins",
         "type": "object"
       },
       "VesselTranslationUpdate": {
@@ -6409,6 +6644,166 @@
           }
         },
         "summary": "Update Vessel Translation",
+        "tags": [
+          "editor vessels"
+        ]
+      }
+    },
+    "/api/admin/v1/vessels/{vessel_id}/origins": {
+      "get": {
+        "description": "Read the field origins of a vessel and the conflicts between them.",
+        "operationId": "read_vessel_field_origins_api_admin_v1_vessels__vessel_id__origins_get",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VesselOrigins"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "404": {
+            "description": "Vessel not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Read Vessel Field Origins",
+        "tags": [
+          "editor vessels"
+        ]
+      },
+      "post": {
+        "description": "Record the origin of a manually entered value.",
+        "operationId": "record_vessel_field_origin_api_admin_v1_vessels__vessel_id__origins_post",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OriginRecord"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Vessel not found"
+          },
+          "422": {
+            "description": "The field, the origin or the confidence is invalid"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Record Vessel Field Origin",
         "tags": [
           "editor vessels"
         ]

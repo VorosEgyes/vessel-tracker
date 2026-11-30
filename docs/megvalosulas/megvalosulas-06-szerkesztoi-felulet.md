@@ -443,8 +443,10 @@ elkészült. A külön `vt_vessel_editor` szerepen, egy tranzakcióban írja a
 szerkeszthető mezőket, a `vessel_data_origin` `editorial` sorát (a
 bizalmi szint 1,00 → a szerkesztői javítás az AIS érték elé kerül, de az
 AIS sor megmarad) és a titokmentes auditot. A szerkeszthető mezők: a
-méretmezők, a műszaki mezők és a szöveges mezők — ugyanazok a csoportok,
-amiket a `just vessel-quality-report` vizsgál. Az azonosítók
+méretmezők, a műszaki mezők, a szöveges mezők és a **kapcsolatok**
+(`operator_id`, `home_port_id`, `destination_port_id`) — a kapcsolatok
+is ugyanazok a csoportok közül valók, amiket a
+`just vessel-quality-report` vizsgál. Az azonosítók
 (`mmsi`/`eni`/`imo`) nem szerkeszthetők: ezeket a kanonikus
 `vessel_identifier` tábla tartja, és a `vessel` BEFORE UPDATE trigger
 minden esetben felülírja őket. A válaszok: 204 a javításkor, 401 érvénytelen
@@ -465,6 +467,19 @@ igényel CSRF-tokent, az írás igen. Az engedélyek írása is elkészült: a
 `DELETE /api/admin/v1/vessels/{id}/certificates/{cert_id}` töröl egyet (a
 törlés a `vessel_id`-vel is szűkít, mert a PostgreSQL-nek nincs
 oszlopszintű DELETE joga). Az előnézet még nincs bekötve.
+
+**Az eredet-rögzítés is elkészült:** a
+`GET /api/admin/v1/vessels/{id}/origins` a hajó mezőnkénti eredeteit, a
+konfliktusait (a `vessel_data_origin_conflicts` nézet) és a **jelölhető
+forrásokat** adja vissza — a forrás a `data_source` **kódjával** jön
+(`code`), hogy a szerkesztő a nevet lássa, ne az azonosítót. A
+`POST /api/admin/v1/vessels/{id}/origins` egy mező eredetét rögzíti
+(`field_name`, `origin`, `source_code`, `confidence`): a tárolt érték a
+mező **aktuális értéke**, tehát az eredet mindig az érvényben lévő
+értékre vonatkozik; az ismételt rögzítés ugyanabba a sorba ír (a
+`(vessel_id, field_name, origin)` egyedi kulcs miatt). A válaszok: 204 a
+rögzítéskor, 401/403/404/422/503 a többi végponthoz igazodva. Az
+ismeretlen mező, az ismeretlen eredet és az ismeretlen forráskód 422.
 
 ### 3.2 A fordítások
 

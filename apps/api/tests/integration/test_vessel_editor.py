@@ -677,3 +677,116 @@ def test_a_field_without_a_conflict_is_reported(vessel):
         headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
     )
     assert response.status_code == 404
+
+
+def test_an_editor_corrects_the_operator_and_the_ports(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    with owner.begin() as conn:
+        operator_id = conn.scalar(
+            sa.text(
+                "INSERT INTO operator (legal_name, country_code) VALUES ('Test Operator', 'HU') RETURNING id"
+            )
+        )
+        port_id = conn.scalar(
+            sa.text("""
+                INSERT INTO port (code, port_type, waterway_id, country_code)
+                VALUES ('PT-TEST', 'public_port', (SELECT id FROM waterway LIMIT 1), 'HU')
+                RETURNING id
+            """)
+        )
+    response = client.patch(
+        f"/api/admin/v1/vessels/{vessel_id}",
+        json={"operator_id": operator_id, "home_port_id": port_id},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text("SELECT operator_id, home_port_id FROM vessel WHERE id = :id"),
+            {"id": vessel_id},
+        ).one()
+        origin = conn.execute(
+            sa.text("""
+                SELECT origin, value_snapshot FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name = 'operator_id' AND is_current
+            """),
+            {"id": vessel_id},
+        ).all()
+    assert row == (operator_id, port_id)
+    assert origin == [("editorial", str(operator_id))]
+
+
+def test_the_origins_are_listed_with_the_conflicts_and_the_sources(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    with owner.begin() as conn:
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, confidence, is_current)
+                VALUES (:id, 'length_m', 'ais', '85.50', 0.9, true)
+            """),
+            {"id": vessel_id},
+        )
+    response = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}/origins",
+        headers={"cookie": f"vt_session={token}"},
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["vessel_id"] == vessel_id
+    assert {item["field_name"] for item in payload["origins"]} == {"length_m"}
+    assert payload["conflicts"][0]["field_name"] == "length_m"
+    assert payload["conflicts"][0]["origin_count"] == 2
+    assert payload["sources"], "a forrasok listaja kell"
+
+
+def test_an_editor_records_the_origin_of_a_field(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    with owner.connect() as conn:
+        source_code = conn.scalar(
+            sa.text("SELECT code FROM data_source WHERE active ORDER BY is_primary DESC LIMIT 1")
+        )
+    response = client.post(
+        f"/api/admin/v1/vessels/{vessel_id}/origins",
+        json={"field_name": "length_m", "origin": "official", "source_code": source_code},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        origin = conn.execute(
+            sa.text("""
+                SELECT origin, source_id, value_snapshot FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name = 'length_m' AND origin = 'official'
+            """),
+            {"id": vessel_id},
+        ).one()
+        audit = (
+            conn.execute(
+                sa.text(
+                    "SELECT after FROM audit_log WHERE entity_type = 'vessel' "
+                    "AND after->>'operation' = 'origin_recorded'"
+                ),
+            )
+            .mappings()
+            .all()
+        )
+    assert origin[0] == "official"
+    assert origin[1] is not None
+    assert origin[2] == "88.25"
+    assert audit[0]["after"]["field_name"] == "length_m"
+
+
+def test_an_unknown_source_code_is_rejected(vessel):
+    client, _owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = client.post(
+        f"/api/admin/v1/vessels/{vessel_id}/origins",
+        json={"field_name": "length_m", "origin": "official", "source_code": "nincs-ilyen"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 422

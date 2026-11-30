@@ -407,6 +407,30 @@ export interface paths {
         patch: operations["update_vessel_translation_api_admin_v1_vessels__vessel_id__i18n_patch"];
         trace?: never;
     };
+    "/api/admin/v1/vessels/{vessel_id}/origins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Vessel Field Origins
+         * @description Read the field origins of a vessel and the conflicts between them.
+         */
+        get: operations["read_vessel_field_origins_api_admin_v1_vessels__vessel_id__origins_get"];
+        put?: never;
+        /**
+         * Record Vessel Field Origin
+         * @description Record the origin of a manually entered value.
+         */
+        post: operations["record_vessel_field_origin_api_admin_v1_vessels__vessel_id__origins_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/article": {
         parameters: {
             query?: never;
@@ -1169,6 +1193,18 @@ export interface components {
             /** Value Snapshot */
             value_snapshot?: string | null;
         };
+        /**
+         * DataSourceOption
+         * @description Egy forras, amit a szerkeszto megjelolhat.
+         */
+        DataSourceOption: {
+            /** Code */
+            code: string;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
         /** Data[ArticleDetail] */
         Data_ArticleDetail_: {
             data: components["schemas"]["ArticleDetail"];
@@ -1505,6 +1541,23 @@ export interface components {
             name_language: string | null;
             /** Website */
             website: string | null;
+        };
+        /**
+         * OriginRecord
+         * @description Egy mező eredetének rögzítése (a F-ADM-03).
+         */
+        OriginRecord: {
+            /** Confidence */
+            confidence?: number | null;
+            /** Field Name */
+            field_name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "ais" | "operator_claimed" | "official" | "editorial";
+            /** Source Code */
+            source_code?: string | null;
         };
         /**
          * OwnershipPeriod
@@ -2057,6 +2110,18 @@ export interface components {
             vessel_id: number;
         };
         /**
+         * VesselConflictField
+         * @description Egy mező, ahol tobb aktualis eredet van.
+         */
+        VesselConflictField: {
+            /** Field Name */
+            field_name: string;
+            /** Origin Count */
+            origin_count: number;
+            /** Origins */
+            origins: string[];
+        };
+        /**
          * VesselDetail
          * @description A hajó adatlapja (a F-DET-01…16).
          *
@@ -2322,6 +2387,8 @@ export interface components {
             destination?: string | null;
             /** Destination Eta */
             destination_eta?: string | null;
+            /** Destination Port Id */
+            destination_port_id?: number | null;
             /** Draught Max M */
             draught_max_m?: string | null;
             /** Draught Reference */
@@ -2338,10 +2405,14 @@ export interface components {
             has_restaurant?: boolean | null;
             /** Has Toilet */
             has_toilet?: boolean | null;
+            /** Home Port Id */
+            home_port_id?: number | null;
             /** Is Passenger Certified */
             is_passenger_certified?: boolean | null;
             /** Length M */
             length_m?: string | null;
+            /** Operator Id */
+            operator_id?: number | null;
             /** Passenger Capacity */
             passenger_capacity?: number | null;
             /** Power Kw */
@@ -2483,6 +2554,47 @@ export interface components {
         VesselNotFound: {
             /** Detail */
             detail: string;
+        };
+        /**
+         * VesselOrigin
+         * @description Egy mező eredete.
+         */
+        VesselOrigin: {
+            /** Confidence */
+            confidence?: number | null;
+            /** Field Name */
+            field_name: string;
+            /**
+             * Is Current
+             * @default true
+             */
+            is_current: boolean;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "ais" | "operator_claimed" | "official" | "editorial";
+            /** Value Snapshot */
+            value_snapshot?: string | null;
+        };
+        /**
+         * VesselOrigins
+         * @description A hajo mezonkenti eredetei es a konfliktusai.
+         */
+        VesselOrigins: {
+            /** Conflicts */
+            conflicts: components["schemas"]["VesselConflictField"][];
+            /** Origins */
+            origins: components["schemas"]["VesselOrigin"][];
+            /** Sources */
+            sources?: components["schemas"]["DataSourceOption"][];
+            /** Vessel Id */
+            vessel_id: number;
         };
         /**
          * VesselTranslationUpdate
@@ -3838,6 +3950,132 @@ export interface operations {
                 content?: never;
             };
             /** @description No field was given or a field value is invalid */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_vessel_field_origins_api_admin_v1_vessels__vessel_id__origins_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselOrigins"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    record_vessel_field_origin_api_admin_v1_vessels__vessel_id__origins_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OriginRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The field, the origin or the confidence is invalid */
             422: {
                 headers: {
                     [name: string]: unknown;

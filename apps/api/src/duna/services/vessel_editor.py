@@ -623,3 +623,159 @@ async def decide_conflict(
             },
         )
     return "decided"
+
+
+async def read_vessel_origins(
+    factory: async_sessionmaker[AsyncSession], *, vessel_id: int
+) -> dict[str, object] | None:
+    """Read the field origins of a vessel and the conflicts between them."""
+    if vessel_id <= 0:
+        raise ValueError("A vessel is required")
+    require_private_parameters(factory)
+    async with factory() as session:
+        vessel = await session.scalar(
+            text("SELECT id FROM public.vessel WHERE id = :vessel_id"),
+            {"vessel_id": vessel_id},
+        )
+        if vessel is None:
+            return None
+        origins = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT field_name, origin, value_snapshot, observed_at,
+                               confidence, is_current
+                        FROM public.vessel_data_origin
+                        WHERE vessel_id = :vessel_id
+                        ORDER BY field_name, origin
+                    """),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        conflicts = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT field_name, origin_count, origins
+                        FROM public.vessel_data_origin_conflicts
+                        WHERE vessel_id = :vessel_id
+                        ORDER BY field_name
+                    """),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        sources = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT id, code, name FROM public.data_source
+                        WHERE active ORDER BY is_primary DESC, name
+                    """)
+                )
+            )
+            .mappings()
+            .all()
+        )
+    return {
+        "vessel_id": vessel_id,
+        "origins": [dict(row) for row in origins],
+        "conflicts": [dict(row) for row in conflicts],
+        "sources": [dict(row) for row in sources],
+    }
+
+
+async def record_vessel_origin(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    vessel_id: int,
+    field_name: str,
+    origin: str,
+    source_code: str | None,
+    confidence: float | None,
+    actor_id: int,
+) -> str:
+    """Record the origin of a manually entered value; "recorded" or "not_found".
+
+    The stored snapshot is the value the vessel currently holds for the field,
+    so the origin always refers to the value in effect.
+    """
+    if vessel_id <= 0 or actor_id <= 0:
+        raise ValueError("A vessel and an actor are required")
+    if field_name not in EDITABLE_FIELDS:
+        raise InvalidFieldValueError("The field is not editable")
+    if origin not in ("ais", "operator_claimed", "official", "editorial"):
+        raise InvalidFieldValueError("The origin is not known")
+    if confidence is not None and not 0 <= confidence <= 1:
+        raise InvalidFieldValueError("The confidence must be between 0 and 1")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        source_id = None
+        if source_code is not None:
+            # **A forras a kodjarol jon** (nem az azonositojarol) ->
+            # **a szerkeszto a nevet latja, nem a szamot.**
+            source_id = await session.scalar(
+                text("SELECT id FROM public.data_source WHERE code = :code AND active"),
+                {"code": source_code},
+            )
+            if source_id is None:
+                raise InvalidFieldValueError("The source code is not known")
+        row = (
+            (
+                await session.execute(
+                    text(f"SELECT {field_name} FROM public.vessel WHERE id = :vessel_id"),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if row is None:
+            return "not_found"
+        snapshot = _snapshot(row[field_name])
+        await session.execute(
+            text("""
+                INSERT INTO public.vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, source_id,
+                     observed_at, confidence, is_current)
+                VALUES (:vessel_id, :field_name, :origin, :value_snapshot,
+                        CAST(:source_id AS bigint), now(), :confidence, true)
+                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                              source_id = EXCLUDED.source_id,
+                              observed_at = EXCLUDED.observed_at,
+                              confidence = EXCLUDED.confidence
+            """),
+            {
+                "vessel_id": vessel_id,
+                "field_name": field_name,
+                "origin": origin,
+                "value_snapshot": snapshot,
+                "source_id": source_id,
+                "confidence": confidence,
+            },
+        )
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:actor_id, 'UPDATE', 'vessel', :entity_id,
+                        jsonb_build_object('operation', 'origin_recorded',
+                                           'field_name', CAST(:field_name AS text),
+                                           'origin', CAST(:origin AS text),
+                                           'source_id', CAST(:source_id AS bigint)))
+            """),
+            {
+                "actor_id": actor_id,
+                "entity_id": vessel_id,
+                "field_name": field_name,
+                "origin": origin,
+                "source_id": source_id,
+            },
+        )
+    return "recorded"

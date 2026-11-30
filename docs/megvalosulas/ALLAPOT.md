@@ -191,6 +191,20 @@ CSRF-tokent). A `POST`/`DELETE .../certificates` végpontok az engedélyeket
 kezelik (a törlés a `vessel_id`-vel is szűkít). A válaszok: 204, 401, 403,
 404, 422, 503. Az előnézet még nincs bekötve.
 
+**A mezőeredet rögzítése és a kapcsolatok javítása:** a `PATCH
+/api/admin/v1/vessels/{id}` a kapcsolatmezőket (`operator_id`,
+`home_port_id`, `destination_port_id`) is írja → **a F-ADM-01 az üzemeltető
+javítását is közvetlenül felvonja**. A `GET
+/api/admin/v1/vessels/{id}/origins` a mezőnkénti eredeteket, a
+konfliktusokat és a jelölhető forrásokat adja (a forrás a `data_source`
+**kódjával** jön, hogy a szerkesztő a nevet lássa), a `POST
+/api/admin/v1/vessels/{id}/origins` egy mező eredetét rögzíti a mező
+**aktuális értékével** (az eredet mindig az érvényben lévő értékre
+vonatkozik). A `0030` migráció a `vessel_data_origin.source_id` írási jogát
+és a `data_source` olvasási jogát adja a `vt_vessel_editor` szerepnek — **a
+kapcsolatmezők írási joga a `0026` migrációból jön**, ezt a `0030` nem
+ismétli meg, mert a visszavonása a `0026` jogát venné el.
+
 **Az előnézet a szerkesztői panelben (a F-ADM-06):** a hajószerkesztő
 panel a mentés előtti változásokat felsorolja (a mező, a tárolt érték és az
 új érték) → **a nyilvános oldal érintetlen marad, és a `web` statikus
