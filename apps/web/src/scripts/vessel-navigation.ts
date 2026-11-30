@@ -32,6 +32,21 @@ const lang = languages.find((item) => item === root.dataset.detailLang);
 const area = areas.find((item) => item === root.dataset.detailArea);
 if (!lang || !area) throw new Error("Vessel page has invalid language or area");
 
+/** A kérelemben megadott mezőértékek (csak a megváltozottak). */
+function claimedValues(): Record<string, string | number> {
+  const values: Record<string, string | number> = {};
+  for (const input of correctionForm!.querySelectorAll<HTMLInputElement>(
+    "[data-original]",
+  )) {
+    const original = input.dataset.original ?? "";
+    const value = input.value.trim();
+    if (value === original) continue;
+    if (!value) continue;
+    values[input.name] = input.type === "number" ? Number(value) : value;
+  }
+  return values;
+}
+
 sendCorrection.addEventListener("click", async () => {
   if (!correctionForm.reportValidity()) return;
   sendCorrection.disabled = true;
@@ -44,6 +59,7 @@ sendCorrection.addEventListener("click", async () => {
       apiBase,
       Number(root.dataset.vesselId),
       submittedBody,
+      claimedValues(),
     );
     correctionStatus.textContent = correctionMessages[lang][result];
     if (result === "success") {

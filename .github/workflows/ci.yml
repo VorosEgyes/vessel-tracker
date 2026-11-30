@@ -141,12 +141,14 @@ jobs:
       # **a `just db-migrate` MINT letrehozta a semat** ->
       # **a `just test-integration` a valodi DB-n fut** ->
       # **a 70%-os alkalmazasreteg-kapu a CI-ben ervenyes**
-      - run: just test-integration
-
       # **A REFERENCIAADAT REGRESSZIOJA** (a 08 §7) -> **a baseline a
       # jelenlegi keszlet** -> **a seed vagy a migracio veletlen
-      # elcsuszasasnak meg kell buknia** -> **a `just db-migrate` UTAN**
+      # elcsuszasasnak meg kell buknia** -> **a `just db-migrate` UTAN,
+      # az integracio elott** (az integracios tesztek dynamicusan
+      # modositanak az operatorokat)
       - run: just test-regression
+
+      - run: just test-integration
 
       # **A MODELLEK ELLENORZESE** (a 03 §5.1a) -> **a `db/models.py`
       # a `02` DDL ORM-reprezentacioja** -> **a kezi modellek

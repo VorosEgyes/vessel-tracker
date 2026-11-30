@@ -205,6 +205,13 @@ ugyanazon az oldalon nyílik: a mezők, a nyelvenkénti nevek, az engedélyek
 .../certificates` az engedélyekre). A terv `/szerkeszto/hajok/{id}`
 útvonalát a statikus build miatt a panel helyettesíti.
 
+**A kérelmek mezőértékekkel érkeznek:** a hajóoldali észrevétel űrlap
+mellett a hossz, a szélesség, a merülés és az utaskapacitás mezői is
+kitölthetők → **a csak a megváltozott értékek a `feedback.claimed_values`
+jsonb oszlopba kerülnek** → **a kérelmek képernyőn az értékek látszanak és a
+jóváhagyási űrlap előtölti őket** → **a jóváhagyás a kérelem értékeit is
+alkalmazhatja, ha a kérés nem ad meg másikat**.
+
 **Az üzemeltetői önbevallás (a F-ADM-08):** a kérelem a `feedback`
 táblában van (`category='data_correction'`, `status='new'` — a
 `feedback_claims_idx` index ezt fedi). A `GET /api/admin/v1/claims` a
@@ -706,7 +713,7 @@ a blokkoló okot nem lehet kitalálni.
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
 | `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 772 teszt, 88,71% |
-| `just test-e2e` (a böngészős tesztek) | **zöld** — 137 teszt |
+| `just test-e2e` (a böngészős tesztek) | **zöld** — 139 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
@@ -717,7 +724,7 @@ döntés megvan:
 | A hiány | A döntés | Ami hátra van |
 |---|---|---|
 | **A tömeges import** (a F-ADM-07) | **minden hajó betölt, a szezon később** → a szezonos szűrés nem akadály | a feltöltés, az ellenőrző előnézet és a commit (a `06` §3.6 végpontjai) |
-| **A kérelmek nyilvános űrlapja** (a F-ADM-08) | **mezőértékekkel érkező űrlap** → a kérellem a kitöltött mezőket hozza | a `feedback` jsonb oszlopa, a nyilvános űrlap és a kérelmek képernyőn a megadott értékek |
+| **A kérelmek nyilvános űrlapja** (a F-ADM-08) | **mezőértékekkel érkező űrlap** → a kérellem a kitöltött mezőket hozza | **elkészült:** a `feedback.claimed_values` jsonb oszlop, a hajóoldali mezőűrlap és a kérelmek képernyőn az előtöltött értékek |
 
 Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a
 session-, a login-, a jelszócsere-, a visszajelzés-, a fordításhiány-, a

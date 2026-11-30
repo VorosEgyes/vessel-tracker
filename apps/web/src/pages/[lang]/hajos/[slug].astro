@@ -833,6 +833,44 @@ const vesselJsonLd = JSON.stringify({
               minlength="3"
               maxlength="2000"
               required></textarea>
+            <div class="claim-fields">
+              <label for="claim-length">{t.length}</label>
+              <input
+                id="claim-length"
+                name="length_m"
+                type="text"
+                inputmode="decimal"
+                value={vessel.length_m ?? ""}
+                data-original={vessel.length_m ?? ""}
+              />
+              <label for="claim-beam">{detail.beam}</label>
+              <input
+                id="claim-beam"
+                name="beam_m"
+                type="text"
+                inputmode="decimal"
+                value={vessel.beam_m ?? ""}
+                data-original={vessel.beam_m ?? ""}
+              />
+              <label for="claim-draught">{detail.draught}</label>
+              <input
+                id="claim-draught"
+                name="draught_max_m"
+                type="text"
+                inputmode="decimal"
+                value={vessel.draught_max_m ?? ""}
+                data-original={vessel.draught_max_m ?? ""}
+              />
+              <label for="claim-passengers">{detail.passengers}</label>
+              <input
+                id="claim-passengers"
+                name="passenger_capacity"
+                type="number"
+                min="0"
+                value={vessel.passenger_capacity ?? ""}
+                data-original={vessel.passenger_capacity ?? ""}
+              />
+            </div>
             <button type="button" id="send-correction">
               {detail.correctionSubmit}
             </button>

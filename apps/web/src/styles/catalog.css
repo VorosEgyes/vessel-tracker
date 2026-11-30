@@ -333,6 +333,15 @@ td {
   color: white;
   font-weight: 700;
 }
+.claim-fields {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+  width: min(100%, 24rem);
+}
+.claim-fields input {
+  width: 100%;
+}
 #correction-status {
   color: #176f60;
 }

@@ -846,6 +846,37 @@
             "title": "Category",
             "type": "string"
           },
+          "claimed_values": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a kérelemben megadott mezőértékek (a F-ADM-08) -> a szerkesztő a jóváhagyáskor ezeket alkalmazhatja",
+            "title": "Claimed Values"
+          },
           "subject": {
             "const": "data_correction",
             "default": "data_correction",

@@ -109,10 +109,28 @@ async function openClaim(claim: Claim) {
     }
     const detail = result.data as ClaimDetail;
     const vessel = detail.vessel as Record<string, unknown>;
+    const claimRecord = detail.claim as Record<string, unknown>;
+    const claimed = (claimRecord.claimed_values ?? {}) as Record<
+      string,
+      unknown
+    >;
+    // **A kérelmekben megadott értékek előtöltik a jóváhagyási űrlapot.**
+    for (const [name, value] of Object.entries(claimed)) {
+      const input = approveForm!.querySelector<HTMLInputElement>(
+        `[name="${name}"]`,
+      );
+      if (input && value !== null && value !== undefined)
+        input.value = String(value);
+    }
     const rows = document.createDocumentFragment();
     for (const field of VALUE_FIELDS) {
       const row = document.createElement("li");
       row.textContent = `${field}: ${String(vessel[field] ?? "nincs érték")}`;
+      rows.append(row);
+    }
+    for (const [name, value] of Object.entries(claimed)) {
+      const row = document.createElement("li");
+      row.textContent = `Kérelem szerinti ${name}: ${String(value)}`;
       rows.append(row);
     }
     for (const origin of detail.origins) {

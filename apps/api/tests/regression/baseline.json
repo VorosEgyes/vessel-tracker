@@ -15,14 +15,6 @@
     "checksum": "36cfbd83a17126aff4fe83b2e11ed8cd",
     "rows": 9
   },
-  "content_key": {
-    "checksum": "0e02a9bfc63a99f8327edda117b02b46",
-    "rows": 4
-  },
-  "content_text": {
-    "checksum": "d41d8cd98f00b204e9800998ecf8427e",
-    "rows": 0
-  },
   "country": {
     "checksum": "2fb29eaaf69697592f7b35a1407817d4",
     "rows": 24
@@ -42,14 +34,6 @@
   "notice_type": {
     "checksum": "d41d8cd98f00b204e9800998ecf8427e",
     "rows": 0
-  },
-  "operator": {
-    "checksum": "3a34ae15c0143451c743ca1174213b8a",
-    "rows": 5
-  },
-  "operator_i18n": {
-    "checksum": "8cfddb24250bbbaceae1a4c6d8354635",
-    "rows": 6
   },
   "river_section": {
     "checksum": "cca2aacd0428014e821c49a96135d789",

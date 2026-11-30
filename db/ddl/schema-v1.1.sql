@@ -1297,6 +1297,10 @@ CREATE TABLE feedback (
                  ('data_correction','translation','map','source',
                   'feature','other')),
     body       text NOT NULL,
+    -- **A kérelemben megadott mezőértékek** (a F-ADM-08) ->
+    -- **a szerkesztő a jóváhagyáskor ezeket alkalmazza** ->
+    -- **a szabad szöveg mellett a konkrét állítás is megmarad.**
+    claimed_values jsonb,
     status     text NOT NULL DEFAULT 'new'
                CHECK (status IN ('new','accepted','rejected')),
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -2149,7 +2153,8 @@ GRANT SELECT ON vessel_data_origin_conflicts TO vt_vessel_editor;
 -- **A kezdeményezés (a F-ADM-08) egy `feedback` sor** -> **a
 -- szerkeszto a feedback-et olvassa (a kérés tartalma) es a dontessel
 -- zarja le** -> **a statusz es a kezeles idobelyege a dontes resze.**
-GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handled_at),
+GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handled_at,
+              claimed_values),
       UPDATE (status, handled_at)
     ON feedback TO vt_vessel_editor;
 

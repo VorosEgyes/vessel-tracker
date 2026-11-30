@@ -8,6 +8,8 @@ value stays visible next to it.
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -80,7 +82,7 @@ async def read_claim(
             (
                 await session.execute(
                     text("""
-                        SELECT id, vessel_id, subject, body, created_at
+                        SELECT id, vessel_id, subject, body, created_at, claimed_values
                         FROM public.feedback
                         WHERE id = :id AND category = :category AND status = 'new'
                           AND vessel_id IS NOT NULL
@@ -124,8 +126,10 @@ async def read_claim(
             .mappings()
             .all()
         )
+    record = dict(claim)
+    record["claimed_values"] = _decode_claimed(record.get("claimed_values"))
     return {
-        "claim": dict(claim),
+        "claim": record,
         "vessel": dict(vessel),
         "origins": [dict(row) for row in origins],
     }
@@ -145,13 +149,7 @@ async def approve_claim(
     """
     if claim_id <= 0 or actor_id <= 0:
         raise ValueError("A claim and an actor are required")
-    if not values:
-        raise InvalidFieldValueError("At least one value is required")
     validate_reason(reason)
-    normalized = normalize_field_values(values)
-    unknown = set(normalized) - set(EDITABLE_FIELDS)
-    if unknown:
-        raise InvalidFieldValueError("The field is not editable")
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
@@ -159,7 +157,7 @@ async def approve_claim(
             (
                 await session.execute(
                     text("""
-                        SELECT id, vessel_id FROM public.feedback
+                        SELECT id, vessel_id, claimed_values FROM public.feedback
                         WHERE id = :id AND category = :category AND status = 'new'
                           AND vessel_id IS NOT NULL
                         FOR UPDATE
@@ -173,6 +171,16 @@ async def approve_claim(
         if claim is None:
             return "not_found"
         vessel_id = claim["vessel_id"]
+        # **A kérelem maga is tartalmazhatja az értékeket** -> **ha a
+        # kérés nem ad meg másikat, a kérelem értékei a jóváhagyandók.**
+        claimed = _decode_claimed(claim["claimed_values"])
+        requested = values or claimed or {}
+        if not isinstance(requested, dict) or not requested:
+            raise InvalidFieldValueError("At least one value is required")
+        normalized = normalize_field_values(requested)
+        unknown = set(normalized) - set(EDITABLE_FIELDS)
+        if unknown:
+            raise InvalidFieldValueError("The field is not editable")
         assignments = ", ".join(f"{name} = :{name}" for name in normalized)
         await session.execute(
             text(f"UPDATE public.vessel SET {assignments} WHERE id = :vessel_id"),
@@ -264,6 +272,18 @@ async def reject_claim(
             {"actor_id": actor_id, "entity_id": claim_id, "reason": reason},
         )
     return "rejected"
+
+
+def _decode_claimed(value: object) -> dict[str, object]:
+    """A `claimed_values` jsonb dekódolása (az asyncpg szövegként adja)."""
+    if value is None:
+        return {}
+    if isinstance(value, str):
+        if not value:
+            return {}
+        decoded = json.loads(value)
+        return decoded if isinstance(decoded, dict) else {}
+    return value if isinstance(value, dict) else {}
 
 
 def _snapshot(value: object) -> str | None:

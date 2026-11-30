@@ -26,6 +26,7 @@ export async function submitCorrection(
   baseUrl: string,
   vesselId: number | null,
   body: string,
+  claimedValues?: Record<string, string | number | boolean | null>,
 ): Promise<"success" | "rateLimit" | "error"> {
   const response = await fetch(
     `${baseUrl.replace(/\/+$/, "")}/api/v1/feedback`,
@@ -38,6 +39,9 @@ export async function submitCorrection(
         subject: "data_correction",
         category: "data_correction",
         body,
+        ...(claimedValues && Object.keys(claimedValues).length
+          ? { claimed_values: claimedValues }
+          : {}),
       }),
     },
   );

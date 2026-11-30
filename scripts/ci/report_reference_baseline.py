@@ -35,15 +35,11 @@ REFERENCE_TABLES = (
     "basin_i18n",
     "cargo_type",
     "cargo_type_i18n",
-    "content_key",
-    "content_text",
     "country",
     "data_source",
     "event_type",
     "language",
     "notice_type",
-    "operator",
-    "operator_i18n",
     "river_section",
     "river_section_i18n",
     "vessel_type",
@@ -52,6 +48,12 @@ REFERENCE_TABLES = (
     "waterway_corridor",
     "waterway_i18n",
 )
+
+# **Az `operator`, az `operator_i18n`, a `content_text` és a
+# `content_key` NINCS a baseline-ban** -> **a szerkeszto ezeket
+# dinamikusan bontja (az uzemetletok, a forditasok, a tartalomkulcsok)**
+# -> **a baseline a statikus referenci adat checkpointja** -> **a
+# tesztek nem torelhetik meg.**
 
 
 def collect_baseline(engine: sa.Engine) -> dict[str, dict[str, object]]:

@@ -1235,6 +1235,13 @@ export interface components {
              */
             category: "data_correction";
             /**
+             * Claimed Values
+             * @description a kérelemben megadott mezőértékek (a F-ADM-08) -> a szerkesztő a jóváhagyáskor ezeket alkalmazhatja
+             */
+            claimed_values?: {
+                [key: string]: string | number | boolean | null;
+            } | null;
+            /**
              * Subject
              * @default data_correction
              * @constant

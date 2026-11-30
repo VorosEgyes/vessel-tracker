@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections import deque
@@ -95,14 +96,20 @@ async def create_feedback(
 
     await anon_session.execute(
         text(
-            "INSERT INTO feedback (vessel_id, subject, category, body) "
-            "VALUES (:vessel_id, :subject, :category, :body)"
+            "INSERT INTO feedback (vessel_id, subject, category, body, claimed_values) "
+            "VALUES (:vessel_id, :subject, :category, :body, "
+            "CAST(:claimed_values AS jsonb))"
         ),
         {
             "vessel_id": payload.vessel_id,
             "subject": payload.subject,
             "category": payload.category,
             "body": payload.body,
+            "claimed_values": (
+                json.dumps(payload.claimed_values, sort_keys=True)
+                if payload.claimed_values
+                else None
+            ),
         },
     )
     feedback_id = await anon_session.scalar(text("SELECT currval('feedback_id_seq')"))

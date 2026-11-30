@@ -233,6 +233,56 @@ def test_a_rejection_closes_the_claim_with_a_reason(claim):
     assert audit[0][0]["reason"] == "Nincs elegendo bizonyitek"
 
 
+def test_the_claimed_values_are_applied_without_a_new_request(claim):
+    client, owner, claim_id, vessel_id, _editor_id, token = claim
+    csrf = csrf_token(client, token)
+    with owner.begin() as conn:
+        conn.execute(
+            sa.text("UPDATE feedback SET claimed_values = :values WHERE id = :id"),
+            {
+                "id": claim_id,
+                "values": '{"length_m": "120.50"}',
+            },
+        )
+    response = client.post(
+        f"/api/admin/v1/claims/{claim_id}/approve",
+        json={"reason": "A kérelemben megadott ertek"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        length = conn.execute(
+            sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).one()[0]
+        origin = conn.execute(
+            sa.text("""
+                SELECT origin, value_snapshot FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name = 'length_m' AND is_current
+            """),
+            {"id": vessel_id},
+        ).all()
+    assert str(length) == "120.50"
+    assert origin == [("operator_claimed", "120.50")]
+
+
+def test_a_claim_without_values_needs_an_explicit_value(claim):
+    client, owner, claim_id, _vessel_id, _editor_id, token = claim
+    csrf = csrf_token(client, token)
+    response = client.post(
+        f"/api/admin/v1/claims/{claim_id}/approve",
+        json={"reason": "nincs ertek"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 422
+    with owner.connect() as conn:
+        assert (
+            conn.execute(
+                sa.text("SELECT status FROM feedback WHERE id = :id"), {"id": claim_id}
+            ).one()[0]
+            == "new"
+        )
+
+
 def test_an_unknown_claim_is_reported(claim):
     client, _owner, _claim_id, _vessel_id, _editor_id, token = claim
     csrf = csrf_token(client, token)

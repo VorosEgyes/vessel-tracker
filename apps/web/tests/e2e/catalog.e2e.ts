@@ -1670,6 +1670,29 @@ test("empty search offers the localised catalogue and treats the query as text",
   ).toBe(true);
 });
 
+test("the vessel page sends the corrected field values with the claim", async ({
+  page,
+}) => {
+  let payload: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/feedback", async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { id: 1, status: "new" } });
+  });
+  await page.goto("/hu/hajos/browser-test-vessel/");
+  await expect(page.locator("#claim-length")).toHaveValue("85.50");
+  await page.locator("#correction-body").fill("A hossz rossz");
+  await page.locator("#claim-length").fill("91.25");
+  await page.locator("#send-correction").click();
+  await expect(page.locator("#correction-status")).toContainText("rögzítettük");
+  expect(payload).toMatchObject({
+    subject: "data_correction",
+    category: "data_correction",
+    body: "A hossz rossz",
+    claimed_values: { length_m: "91.25" },
+  });
+  expect(typeof payload?.vessel_id).toBe("number");
+});
+
 test("empty search can submit an unlinked correction and preserves failures", async ({
   page,
 }) => {

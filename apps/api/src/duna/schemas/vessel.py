@@ -302,6 +302,13 @@ class FeedbackCreate(BaseModel):
     subject: Literal["data_correction"] = "data_correction"
     category: Literal["data_correction"] = "data_correction"
     body: str = Field(min_length=3, max_length=2000)
+    claimed_values: dict[str, str | int | float | bool | None] | None = Field(
+        default=None,
+        description=(
+            "a kérelemben megadott mezőértékek (a F-ADM-08) -> "
+            "a szerkesztő a jóváhagyáskor ezeket alkalmazhatja"
+        ),
+    )
 
     @field_validator("body")
     @classmethod
