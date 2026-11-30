@@ -30,15 +30,15 @@ környezetbe, a repóban lévő `infra/deploy.sh` útvonalán.
 ```
 0. a repo checkoutja a VPS-en (/opt/duna)
 1. a GitHub beállítások (a secret, a var-ok)
-2. a DB login szerepek (a NOLOGIN szerepeket a migráció hozza létre)
-3. a /srv/app előkészítése (a .env, az adatok, a mentések)
-4. a build (a web image a SITE_URL-lel épül -> a var-ok ELŐTT kell!)
-5. a deploy (a migráció -> az up -d -> a smoke teszt -> a crontab)
-6. az első admin (a bootstrap) + a jelszócsere
-7. az ellenőrzés
+2. a /srv/app előkészítése (a .env, az adatok, a mentések)
+3. a build (a web image a SITE_URL-lel épül -> a var-ok ELŐTT kell!)
+4. a deploy (a migráció -> a LOGIN szerepek -> az up -d -> a smoke teszt
+   -> a crontab)
+5. az első admin (a bootstrap) + a jelszócsere
+6. az ellenőrzés
 ```
 
-**A 4. és az 5. lépés között nem lehet átugrani:** a web image a
+**A 3. és a 4. lépés között nem lehet átugrani:** a web image a
 `SITE_URL`-t és a `PUBLIC_API_BASE_URL`-t **a buildben égeti be** → **a
 beállítások utólagos módosítása nem hat a már buildelt image-re**.
 
@@ -52,7 +52,7 @@ beállítások utólagos módosítása nem hat a már buildelt image-re**.
 |---|---|---|
 | **Docker + a compose v2** | a `docker compose` (nem a `docker-compose`) kell | `docker compose version` |
 | **`curl` és `jq`** | a `infra/smoke.sh` mindkettőt használja | `curl --version && jq --version` |
-| **`git`** | a deploy a cél-commitra checkoutol (lásd a 4. lépést) | `git --version` |
+| **`git`** | a deploy a cél-commitra checkoutol (lásd a 4. lépést) → **a deploy workflow csinálja** | `git --version` |
 | **a PostgreSQL kliens** (`pg_basebackup`, `pg_dump`) | **a `infra/backup.sh` a HOSTON fut** (a host cronja) → **a hoszton kell lenniük** | `pg_basebackup --version` |
 | **a DB elérhető a hoszton** | a `pg_basebackup` a hoszton csatlakozik → **a compose a `127.0.0.1:5432`-en publikalja** (nem publikus) | `nc -z 127.0.0.1 5432` |
 | **root vagy `sudo`** | a crontab a `/etc/cron.d/duna-ops`-ba kerül (a `07` §6.1a) | `sudo -n true` |
@@ -83,10 +83,16 @@ beállítást ellenőrizni kell a build naplójában**.
 
 **A migrációk a `postgres` NOLOGIN szerepeket hoznak létre** (a `02`
 §5.1–§5.3) → **de a LOGIN szerepeket (a jelszavakkal) az üzemeltető
-csinálja** → **ez a leggyakoribb elakadáspont**.
+adja meg** → **ez a leggyakoribb elakadáspont**.
 
-Minden DB-funkció **külön LOGIN szerepet** kap (a `02` §9), és a
-NOLOGIN szerepbe **`SET LOCAL ROLE`-lal** lép:
+**A `deploy.sh` ezeket automatikusan létrehozza** (a
+`infra/create-login-roles.sh`): **a `.env` URL-jeiből veszi a LOGIN
+nevet és a jelszót** → **nincs külön jelszó-változó** → **a `.env` a
+hiteles forrás**. A sorrend a deployen belül: **a migráció** (a
+NOLOGIN szerepek) → **a LOGIN szerepek** (a `GRANT` a NOLOGIN szerepekre)
+→ **az `up -d`**.
+
+**A kapcsolódás a szerepekhez:**
 
 | A beállítás | A NOLOGIN szerep |
 |---|---|
@@ -105,22 +111,19 @@ NOLOGIN szerepbe **`SET LOCAL ROLE`-lal** lép:
 | `FEEDBACK_LIMITER_DATABASE_URL` | `vt_feedback_limiter` |
 | `TRANSLATION_READER_DATABASE_URL` | `vt_translation_gap_reader` |
 
-A **létrehozás** (a `postgres` superuserrel, a konténerben):
+**Az `INHERIT` és a `NOINHERIT` különbsége** (a script automatikusan
+dönt):
 
-```sql
--- a pelda: a hajoszerkeszto
-CREATE ROLE duna_vessel_editor LOGIN NOINHERIT PASSWORD '<titok>';
-GRANT vt_vessel_editor TO duna_vessel_editor;
-```
+- a **`SET LOCAL ROLE`-lal lepo** URL-ek (a session, a szerkesztő, az
+  import, ...) → **a LOGIN szerep `NOINHERIT`** → **a `SET LOCAL
+  ROLE` kulcsolja a jogot** (a `duna/db/session.py` mintája);
+- **a `DATABASE_URL` (a `public_api`) és az `ANON_DATABASE_URL` (az
+  `anon`) NEM `SET LOCAL ROLE`-lal lép** → **a LOGIN szerepnek
+  `INHERIT` kell** → **a tagsági jogot örökli**.
 
-**A `NOINHERIT` rendben van**, mert a kapcsolat `SET LOCAL ROLE`-lal
-lép a NOLOGIN szerepbe (a `duna/db/session.py` mintája) → **a
-bejelentkezett szerepnek a tagsága kell, nem az öröklött joga**.
-
-> **Az `anon` kivételes:** az `ANON_DATABASE_URL` **nem** `SET LOCAL
-> ROLE`-lal lép → **a LOGIN szerepnek magának kell birtokolnia a
-> `feedback` írási jogát** → vagy `INHERIT` a tagsággal, vagy közvetlen
-> `GRANT`.
+> **A `NOINHERIT` a `SET LOCAL ROLE` mellett rendben van** → **a
+> `public_api` és az `anon` kivétel** → **a script ezt a két URL-t
+> `INHERIT`-tel hozza létre.**
 
 ---
 
@@ -142,22 +145,7 @@ legyen** (a `git checkout` elbukik, ha van helyi módosítás).
 A fenti táblázat szerint (`gh variable set`, `gh secret set`). A
 `SITE_URL` és a `PUBLIC_API_BASE_URL` **a build előtt** kell.
 
-### 2. A DB login szerepek
-
-A 3.3 táblázata szerint, a `postgres` superuserrel:
-
-```bash
-docker compose -f infra/compose/staging.yml exec -T postgres \
-  psql -U postgres -d duna -v ON_ERROR_STOP=1
-```
-
-> **A séma a migráció után jön létre** → **a LOGIN szerepeket a
-> `deploy.sh` **után** érdemes létrehozni** (a `CREATE ROLE` a
-> migrációban jön, a `GRANT` a beállítás után) → **a sorrend: először a
-> deploy (a migrációval), aztán a login szerepek, aztán a `docker
-> compose up -d` újra** → a `deploy.sh` újrafuttatása elég.
-
-### 3. A `/srv/app` előkészítése
+### 2. A `/srv/app` előkészítése
 
 ```bash
 sudo mkdir -p /srv/app/data /srv/app/backups
@@ -197,7 +185,7 @@ GHCR_TOKEN=...
 > létezik** → **a `127.0.0.1` kell**. A `pg_dump` a `+asyncpg` URL-t
 > nem érti → **a `postgresql://` forma kell**.
 
-### 4. A build
+### 3. A build
 
 A web image a katalógust **az élő API-ból** tölti be a buildben → **a
 build a CI-ben fut**:
@@ -209,7 +197,7 @@ gh workflow run build.yml --ref main
 **A build után ellenőrizd a naplót:** a `SITE_URL` és a
 `PUBLIC_API_BASE_URL` a `--build-arg` értékeként kell megjelennie.
 
-### 5. A deploy
+### 4. A deploy
 
 ```bash
 cd /opt/duna
@@ -217,15 +205,19 @@ IMAGE_TAG=<sha> ./infra/deploy.sh staging
 ```
 
 **A sorrend a scripten belül** (a `07` §5.3):
-`stop api` → `docker login` (a GHCR) → **a migráció** → `up -d` →
-**a smoke teszt** → **a crontab telepítése**.
+`stop api` → `docker login` (a GHCR) → **a migráció** → **a DB LOGIN
+szerepek** → `up -d` → **a smoke teszt** → **a crontab telepítése**.
 
 **A `stop api` a migráció előtt** (a `pg_cron` és a `pg_dump` miatt).
 
-**Ha a smoke teszt a katalógusnál bukik el:** az üres katalógus már
-**figyelmeztetés**, nem hiba → **a valódi ellenőrzés a 7. lépés**.
+**A LOGIN szerepek a migráció UTAN, az `up -d` előtt** (a `02` §9) → **a
+NOLOGIN szerepeket a migráció hozza létre** → **a `GRANT` csak utána
+mehet** → **a `create-login-roles.sh` ezt a sorrendet betartja**.
 
-### 6. Az első admin
+**Ha a smoke teszt a katalógusnál figyelmeztet:** az üres katalógus
+**nem hiba** → **a valódi ellenőrzés a 6. lépés**.
+
+### 5. Az első admin
 
 ```bash
 cd /opt/duna
@@ -247,7 +239,7 @@ jelszavát** → **a `LOGIN_ENABLED=true` env var kell ehhez**
 > **A bootstrap csak egyszer futhat:** ha már van emberi admin, a
 > script **nem módosít semmit** és hibával kilép (a `02` §5.3).
 
-### 7. Az ellenőrzés
+### 6. Az ellenőrzés
 
 ```bash
 cd /opt/duna && ./infra/smoke.sh staging          # a teljes smoke teszt
@@ -271,8 +263,8 @@ curl -s "$SITE_URL/hu/duna/hajok/" | head -20      # a statikus oldal
 |---|---|---|
 | `a POSTGRES_PASSWORD is required` | a compose a **helyettesítést a shell környezetből** olvassa, nem az `env_file`-ból | a `deploy.sh` a `/srv/app/.env`-ből betölti → **a fájl létezzen** |
 | `permission denied for database` a migrációnál | a `DATABASE_URL` a szűk `public_api` | **a `MIGRATION_DATABASE_URL` a superuser** (a `deploy.sh` a `-e` kapcsolóval felülírja) |
-| `role "vt_vessel_editor" does not exist` | a migráció még nem futott | **a `deploy.sh` először a migrációt futtatja** → **a login szerepeket utána** |
-| `permission denied to set role` | a LOGIN szerep nem tagja a NOLOGIN szerepnek | `GRANT vt_vessel_editor TO duna_vessel_editor;` |
+| `role "vt_vessel_editor" does not exist` | a migráció még nem futott | **a `deploy.sh` először a migrációt futtatja** → **a LOGIN szerepek utána jönnek** (a `create-login-roles.sh`) |
+| `permission denied to set role` | a LOGIN szerep nem tagja a NOLOGIN szerepnek | **a `create-login-roles.sh` adja a `GRANT`-ot** → **a `.env` URL-jének meg kell lennie** (különben a script kihagyja) |
 | a régi kód fut az új image-ekkel | a workflow **nem checkoutolt** a cél-commitot | **a deploy workflow `git fetch` + `git checkout ${IMAGE_TAG}`** (a `4abe430` után) |
 | a smoke teszt a `pg_cron`-nál bukik | a stock PostGIS image nincs `pg_cron`-nal | **a custom image kell** (`infra/docker/postgres/Dockerfile`) → a GHCR-ból húzva |
 | a `pg_stat_statements` nincs | az extension nincs a DB-ben | **nem hiba:** a watchdog figyelmeztet (a `09` §5.1) |

@@ -136,6 +136,14 @@ else
   docker compose -f "$COMPOSE" run --rm api alembic upgrade head
 fi
 
+# **A LOGIN SZEREPEK** -> **a migracio hozta letre a NOLOGIN
+# szerepeket** -> **a LOGIN szerepeknek ezek TAGJAINAK kell lenniuk**
+# -> **a szerepeket a migracio UTAN, az `up -d` ELOTT kell letrehozni**
+# -> **a `create-login-roles.sh` a `.env` URL-jeiből veszi a nevet es a
+# jelszot** (a `02` §9).
+echo "==> a DB LOGIN szerepek"
+COMPOSE_FILE="$COMPOSE" ./infra/create-login-roles.sh
+
 echo "==> a compose indítása"
 docker compose -f "$COMPOSE" up -d
 
