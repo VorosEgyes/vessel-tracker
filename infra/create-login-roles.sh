@@ -40,21 +40,32 @@ env_value() {
   value=$(sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1)
   value=${value#\"}
   value=${value%\"}
+  value=${value#\'}
+  value=${value%\'}
   printf '%s' "$value"
 }
 
-# **A LOGIN nevet a URL-bol** (a `postgresql+asyncpg://user:pw@host/db`).
-url_login() {
-  printf '%s' "$1" | sed -E 's|^[a-zA-Z0-9+]+://([^:@/]+).*$|\1|'
-}
+# A SQLAlchemy URL parser a username/password reszeken unquote-ot hasznal,
+# nem unquote_plus-t. A base64 biztonsagosan viszi at a sorvegeket is.
+url_credentials() {
+  printf '%s' "$1" | python3 -c '
+import base64
+import re
+import sys
+from urllib.parse import unquote
 
-# **A jelszot a URL-bol** -> **a `%xx` es a `+` a jelsz specialis
-# karakterei** -> **a kódolt alakot a PostgreSQL a `CREATE ROLE`
-# utan dekodolja?** -> **NEM** -> **a jelszot URL-ENCODED formaban kell
-# megadni, es a script dekodolja**.
-url_password() {
-  printf '%s' "$1" | sed -E 's|^[a-zA-Z0-9+]+://[^:@/]+:([^@/]*)@.*$|\1|' \
-    | sed -e 's/%3A/:/g' -e 's/%2F/\//g' -e 's/%40/@/g' -e 's/%25/%/g'
+url = sys.stdin.read()
+match = re.match(r"[\w+]+://(?P<username>[^:/]*)(?::(?P<password>[^@]*))?@", url)
+if not match or not match.group("username") or not match.group("password"):
+    sys.exit(1)
+encoded = [match.group(name) for name in ("username", "password")]
+if any(re.search(r"%(?![0-9a-fA-F]{2})", value) for value in encoded):
+    sys.exit(1)
+username, password = (unquote(value, errors="strict") for value in encoded)
+if "\0" in username or "\0" in password:
+    sys.exit(1)
+print(":".join(base64.b64encode(value.encode()).decode() for value in (username, password)))
+'
 }
 
 # **A tabla: "<env var>|<NOLOGIN szerep>|<INHERIT|NOINHERIT>"**
@@ -84,24 +95,23 @@ for entry in "${MAPPING[@]}"; do
   IFS='|' read -r variable role inherit <<< "$entry"
   url=$(env_value "$variable")
   [ -n "$url" ] || continue
-  login=$(url_login "$url")
-  password=$(url_password "$url")
-  if [ -z "$login" ] || [ "$login" = "$url" ]; then
-    echo "HIBA: a ${variable} nem tartalmaz login nevet -> a szerep nem hozhato letre"
+  if ! credentials=$(url_credentials "$url" 2> /dev/null); then
+    echo "HIBA: a ${variable} nem tartalmaz ervenyes login nevet es jelszot"
     exit 1
   fi
-  if [ -z "$password" ]; then
-    echo "HIBA: a ${variable} nem tartalmaz jelszot -> a szerep nem hozhato letre"
-    exit 1
-  fi
-  echo "==> a ${variable}: a ${login} LOGIN szerep (${inherit}, a ${role} tagja)"
+  IFS=: read -r login_encoded password_encoded <<< "$credentials"
+  login=$(printf '%s' "$login_encoded" | base64 -d; printf '.')
+  login=${login%.}
+  password=$(printf '%s' "$password_encoded" | base64 -d; printf '.')
+  password=${password%.}
+  echo "==> a ${variable} LOGIN szerep (${inherit}, a ${role} tagja)"
   # **A `:'valtozo'` a psql literal (apos tronyekkel)** -> **a
   # dollar-IDEZOJELT megben a psql NEM helyettesiti** -> **aertekek
   # a SET parancsokban menjenek (kulon SET-ekben)** ->
   # **a `current_setting` olvassa vissza**.
-  psql_run -U "${PGUSER:-postgres}" -d "${PGDATABASE:-duna}" -v ON_ERROR_STOP=1 \
+  if ! psql_run -U "${PGUSER:-postgres}" -d "${PGDATABASE:-duna}" -v ON_ERROR_STOP=1 \
       -v duna_login="$login" -v duna_password="$password" \
-      -v duna_role="$role" -v duna_inherit="$inherit" <<'SQL'
+      -v duna_role="$role" -v duna_inherit="$inherit" > /dev/null 2>&1 <<'SQL'
 SET duna.login = :'duna_login';
 SET duna.password = :'duna_password';
 SET duna.role = :'duna_role';
@@ -122,6 +132,10 @@ BEGIN
 END
 $$;
 SQL
+  then
+    echo "HIBA: a ${variable} LOGIN szerep nem hozhato letre"
+    exit 1
+  fi
 done
 
 echo "==> a LOGIN szerepek keszen allnak"

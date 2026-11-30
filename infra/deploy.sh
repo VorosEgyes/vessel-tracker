@@ -18,6 +18,7 @@ cd "$(dirname "$0")/.."
 # `infra/compose/${ENVIRONMENT}.yml`).
 export REGISTRY="${REGISTRY:-ghcr.io}"
 export IMAGE_TAG="${IMAGE_TAG:-latest}"
+export WEB_IMAGE_TAG="${ENVIRONMENT}-${IMAGE_TAG}"
 # **A VPS-en a `/srv/app` a runtime konyvtar** (a `07` §7.2: a `.env`,
 # az adatok, a mentesek) -> **a kod a `/opt/duna` alatt van** (a
 # deploy workflow oda `cd`-el).
@@ -104,9 +105,6 @@ CRON
   chown root:root "$CRON_FILE" 2>/dev/null || true
 }
 
-echo "==> a compose leállítása (a migráció előtt)"
-docker compose -f "$COMPOSE" stop api
-
 echo "==> a registry bejelentkezés"
 # **A GHCR csomagok privátak** (a GitHub defaultja) -> **a VPS-nek
 # be kell jelentkeznie, mielőtt a compose huz** -> **a token a
@@ -121,6 +119,20 @@ if [ -n "$GHCR_USER_VALUE" ] && [ -n "$GHCR_TOKEN_VALUE" ]; then
 else
   echo "    a GHCR_USER/GHCR_TOKEN nincs a ${DUNA_ENV_FILE}-ben -> a huzas a gepen mar bejelentkezve"
 fi
+
+echo "==> a képek frissítése"
+docker compose -f "$COMPOSE" pull
+
+WAL_DIR="${BACKUP_DIR}/wal"
+if [ ! -d "$WAL_DIR" ] || ! docker run --rm --pull never --user postgres \
+    --entrypoint /bin/sh --mount "type=bind,src=${WAL_DIR},dst=/wal" \
+    "${REGISTRY}/vorosegyes/vessel-tracker-postgres:${IMAGE_TAG}" -c 'test -w /wal'; then
+  echo "HIBA: a WAL archivum nem irhato a postgres felhasznalo szamara: ${WAL_DIR}" >&2
+  exit 1
+fi
+
+echo "==> a compose leállítása (a migráció előtt)"
+docker compose -f "$COMPOSE" stop api
 
 echo "==> a migráció"
 if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then

@@ -105,6 +105,10 @@ jobs:
   web:
     runs-on: ubuntu-latest
     needs: [postgres]
+    environment: ${{ (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')) && 'production' || 'staging' }}
+    env:
+      SITE_URL: ${{ vars.SITE_URL }}
+      PUBLIC_API_BASE_URL: ${{ vars.PUBLIC_API_BASE_URL }}
     permissions:
       contents: read
       packages: write
@@ -116,34 +120,21 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # **A Python 3.12 KELL** (a `pgserver` csak cp312 wheel) ->
-      # **a `build_web_image.py` a sajat PostgreSQL-jet inditja**.
-      - uses: astral-sh/setup-uv@v5
-        with:
-          version: "0.5"
-          python-version: "3.12"
-      # **A buildnek a KATALOGUS kell** (a `getStaticPaths` a build
-      # idoeben hivja az API-t, a `05` §1) -> **a `build_web_image.py`
-      # elindit egy ideiglenes PostgreSQL-t es egy API-t** -> **a Docker
-      # builder a `--network=host` miatt eleri** -> **a buildnel a
-      # `SITE_URL` es a `PUBLIC_API_BASE_URL` is kotelezo** (az
-      # `astro.config.mjs` a `SITE_URL` nelk elbukik).
-      #
-      # **A `PUBLIC_API_BASE_URL` a JS-be BEGEG** -> **a nem beallitott
-      # repo-variablok helyett a localhost kerul be** -> **a CI nem lesz
-      # piros a hianyzó operatori beallitas miatt** -> **a valodi
-      # ertekek beallitasa a deployment feladata** (a `07` §10 Q1/Q3).
       - name: a web image buildje
         run: |
-          if [ -f apps/web/Dockerfile ]; then
-            uv sync --frozen --extra dev
-            uv run python scripts/ci/build_web_image.py \
-              --tag ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:${{ github.sha }} \
-              --latest-tag ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:latest \
-              --site-url "${{ vars.SITE_URL || 'http://localhost:4321' }}" \
-              --public-api-base-url "${{ vars.PUBLIC_API_BASE_URL || 'http://localhost:8000' }}"
-            docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:${{ github.sha }}
-            docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:latest
-          else
-            echo "a web Dockerfile meg nincs a repoban -> a build kihagyva"
-          fi
+          set -euo pipefail
+          : "${SITE_URL:?a SITE_URL a célkörnyezetben kötelező}"
+          : "${PUBLIC_API_BASE_URL:?a PUBLIC_API_BASE_URL a célkörnyezetben kötelező}"
+          case "$GITHUB_REF" in
+            refs/heads/main) target=staging ;;
+            refs/heads/release/*|refs/tags/v*) target=production ;;
+            *) echo "HIBA: a web image csak main vagy release ref alapján építhető"; exit 1 ;;
+          esac
+          image="${REGISTRY}/${IMAGE_PREFIX}/vessel-tracker-web"
+          python3 scripts/ci/build_web_image.py \
+            --tag "${image}:${target}-${GITHUB_SHA}" \
+            --latest-tag "${image}:${target}-latest" \
+            --site-url "$SITE_URL" \
+            --public-api-base-url "$PUBLIC_API_BASE_URL"
+          docker push "${image}:${target}-${GITHUB_SHA}"
+          docker push "${image}:${target}-latest"

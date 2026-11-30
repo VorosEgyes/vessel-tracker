@@ -14,5 +14,5 @@ ENVIRONMENT="${DUNA_ENVIRONMENT:-production}"
 COMPOSE="infra/compose/${ENVIRONMENT}.yml"
 
 # **A `python` a kontener vevenvirtualtereeben van** (`/app/.venv/bin`).
-exec docker compose -f "$COMPOSE" exec -T api \
+exec docker compose --env-file "${DUNA_ENV_FILE:-/srv/app/.env}" -f "$COMPOSE" exec -T api \
   python infra/watchdog/watchdog.py

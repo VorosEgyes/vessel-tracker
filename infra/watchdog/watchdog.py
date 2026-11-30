@@ -37,6 +37,9 @@ THRESHOLDS = {
     # (a STALE_RECEIVER_INTERVAL env var: R1 = 10 nap, R2: 30 perc)
     # a prof C-5 / preshaz P-H-8 findingje szerint
 }
+RESTORE_DRILL_BLOCKED = (
+    "A visszaállítási próba blokkolva van; nincs biztonságos staging útvonal (A9)"
+)
 
 
 def disk_usage_percent(path: str = "/var/lib/postgresql") -> float:
@@ -151,6 +154,7 @@ async def check(conn: asyncpg.Connection) -> list[str]:
     """)
     if r["n"] > 0:
         problems.append(f"{r['n']} sikertelen visszaállítási próba (A9)")
+    problems.append(RESTORE_DRILL_BLOCKED)
 
     # --- A10: a job_run 24 orara nem futott ---
     r = await conn.fetchrow("""
@@ -198,11 +202,16 @@ def _database_dsn() -> str:
 async def main() -> int:
     """A watchdog belepesi pontja."""
     dsn = _database_dsn()
-    conn = await asyncpg.connect(dsn)
     try:
-        problems = await check(conn)
-    finally:
-        await conn.close()
+        conn = await asyncpg.connect(dsn)
+        try:
+            problems = await check(conn)
+        finally:
+            await conn.close()
+    except (asyncpg.PostgresError, OSError) as exc:
+        print(f"HIBA: a watchdog adatbázis-ellenőrzése sikertelen: {exc}", file=sys.stderr)
+        await notify([RESTORE_DRILL_BLOCKED])
+        raise
     if not problems:
         print("a watchdog nem talalt problemat")
         return 0

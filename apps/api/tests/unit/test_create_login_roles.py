@@ -1,0 +1,104 @@
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+from sqlalchemy.engine import make_url
+
+ROOT = Path(__file__).resolve().parents[4]
+
+
+@pytest.fixture
+def role_runner(tmp_path):
+    env_file = tmp_path / "env"
+    log = tmp_path / "psql.json"
+    psql = tmp_path / "psql"
+    psql.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, os, sys\n"
+        'open(os.environ["PSQL_LOG"], "w").write(json.dumps(sys.argv[1:]))\n'
+        'print("credential leak from psql", file=sys.stderr)\n'
+        'sys.exit(int(os.environ.get("PSQL_FAIL", "0")))\n'
+    )
+    psql.chmod(0o755)
+
+    def run(url, *, fail=False):
+        env_file.write_text(f"DATABASE_URL={url}\n")
+        result = subprocess.run(
+            ["bash", str(ROOT / "infra/create-login-roles.sh")],
+            env=os.environ
+            | {
+                "DUNA_ENV_FILE": str(env_file),
+                "PSQL_BIN": str(psql),
+                "PSQL_LOG": str(log),
+                "PSQL_FAIL": str(int(fail)),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result, json.loads(log.read_text()) if log.exists() else None
+
+    return run
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql+asyncpg://%C3%A1r%76%40%3A+user:p%C3%A1%2f%40%25%3a+%20word@host/db",
+        "postgresql://user%0A:pass%0A@host/db",
+        "postgresql://user:pass:with/slash@host/db",
+    ],
+)
+def test_credentials_match_sqlalchemy(role_runner, url):
+    result, args = role_runner(url)
+    parsed = make_url(url)
+    assert result.returncode == 0, result.stderr
+    assert f"duna_login={parsed.username}" in args
+    assert f"duna_password={parsed.password}" in args
+    assert "duna_role=public_api" in args
+    assert "duna_inherit=INHERIT" in args
+    assert parsed.username not in result.stdout
+    assert parsed.password not in result.stdout
+    assert "credential leak" not in result.stderr
+
+
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_quoted_environment_url(role_runner, quote):
+    result, args = role_runner(f"{quote}postgresql://user:pass%40word@host/db{quote}")
+    assert result.returncode == 0
+    assert "duna_login=user" in args
+    assert "duna_password=pass@word" in args
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "postgresql://host/db",
+        "postgresql://user@host/db",
+        "postgresql://user:@host/db",
+        "postgresql://:secret@host/db",
+        "postgresql://user%00:secret@host/db",
+        "postgresql://user:secret%00@host/db",
+        "postgresql://%ZZuser:secret@host/db",
+        "postgresql://user:secret%2G@host/db",
+        "postgresql://user:secret%ff@host/db",
+    ],
+)
+def test_missing_or_unusable_credentials_fail_without_psql(role_runner, url):
+    result, args = role_runner(url)
+    assert result.returncode != 0
+    assert args is None
+    assert url not in result.stdout + result.stderr
+    assert "secret" not in result.stdout + result.stderr
+
+
+def test_psql_error_does_not_expose_credentials(role_runner):
+    result, args = role_runner("postgresql://hiddenuser:hiddenpass@host/db", fail=True)
+    assert args is not None
+    assert result.returncode != 0
+    assert "HIBA" in result.stdout
+    assert "hiddenuser" not in result.stdout + result.stderr
+    assert "hiddenpass" not in result.stdout + result.stderr
+    assert "credential leak" not in result.stdout + result.stderr

@@ -28,7 +28,7 @@ services:
       - -c
       - archive_mode=on
       - -c
-      - archive_command=test ! -d /srv/app/backups/wal && mkdir -p /srv/app/backups/wal && cp %p /srv/app/backups/wal/%f
+      - archive_command=mkdir -p /srv/app/backups/wal && (cp -n %p /srv/app/backups/wal/%f || test -f /srv/app/backups/wal/%f) && cmp -s %p /srv/app/backups/wal/%f
       - -c
       - archive_timeout=900
     volumes:
@@ -62,7 +62,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: ${REGISTRY:-ghcr.io}/vorosegyes/vessel-tracker-web:${IMAGE_TAG:-latest}
+    image: ${REGISTRY:-ghcr.io}/vorosegyes/vessel-tracker-web:${WEB_IMAGE_TAG:-staging-latest}
     depends_on:
       - api
     ports:

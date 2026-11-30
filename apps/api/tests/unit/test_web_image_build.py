@@ -1,0 +1,156 @@
+import importlib.util
+import os
+import re
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[4]
+spec = importlib.util.spec_from_file_location(
+    "build_web_image", ROOT / "scripts/ci/build_web_image.py"
+)
+assert spec is not None and spec.loader is not None
+runner = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(runner)
+
+
+def test_image_build_uses_target_api_for_both_build_and_browser(monkeypatch):
+    calls = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+        ],
+    )
+    assert runner.main() == 0
+    assert "API_BASE_URL=https://api.example" in calls[0]
+    assert "PUBLIC_API_BASE_URL=https://api.example" in calls[0]
+
+
+@pytest.mark.parametrize("api", ["", "https://user:secret@api.example", "file:///tmp/api"])
+def test_image_build_rejects_missing_or_unsafe_api(monkeypatch, api):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            api,
+        ],
+    )
+    with pytest.raises(SystemExit):
+        runner.main()
+
+
+@pytest.mark.parametrize(
+    ("ref", "target"),
+    [
+        ("refs/heads/main", "staging"),
+        ("refs/heads/release/1", "production"),
+        ("refs/tags/v1", "production"),
+    ],
+)
+def test_workflow_publishes_separate_environment_tags(tmp_path, ref, target):
+    workflow = (ROOT / ".github/workflows/build.yml").read_text()
+    match = re.search(r"      - name: a web image buildje\n        run: \|\n(.*)", workflow, re.S)
+    assert match
+    script = textwrap.dedent(match.group(1))
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    for name in ("python3", "docker"):
+        command = bindir / name
+        command.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n')
+        command.chmod(0o755)
+    log = tmp_path / "calls"
+    env = os.environ | {
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "CALLS": str(log),
+        "SITE_URL": "https://site.example",
+        "PUBLIC_API_BASE_URL": "https://api.example",
+        "REGISTRY": "ghcr.io",
+        "IMAGE_PREFIX": "example",
+        "GITHUB_REF": ref,
+        "GITHUB_SHA": "a" * 40,
+    }
+    result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert f"vessel-tracker-web:{target}-{'a' * 40}" in log.read_text()
+    assert f"vessel-tracker-web:{target}-latest" in log.read_text()
+
+
+def test_workflow_does_not_publish_when_api_is_unconfigured(tmp_path):
+    workflow = (ROOT / ".github/workflows/build.yml").read_text()
+    script = textwrap.dedent(
+        workflow.split("      - name: a web image buildje\n        run: |\n")[1]
+    )
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env=os.environ | {"SITE_URL": "https://site.example", "PUBLIC_API_BASE_URL": ""},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert "PUBLIC_API_BASE_URL" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("build_result", "success"), [("completed:success", True), ("completed:failure", False)]
+)
+def test_staging_waits_for_matching_build_before_deploy(tmp_path, build_result, success):
+    workflow = (ROOT / ".github/workflows/deploy-staging.yml").read_text()
+    script = textwrap.dedent(
+        workflow.split("      - name: a deploy a staging VPS-re", 1)[1].split(
+            "        run: |\n", 1
+        )[1]
+    )
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "calls"
+    for name, body in {
+        "gh": 'printf "gh %s\\n" "$*" >> "$CALLS"; printf "%s\\n" "$BUILD_RESULT"',
+        "ssh-keyscan": "echo host-key",
+        "ssh": 'printf "ssh %s\\n" "$*" >> "$CALLS"',
+    }.items():
+        command = bindir / name
+        command.write_text("#!/bin/sh\n" + body + "\n")
+        command.chmod(0o755)
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    sha = "a" * 40
+    result = subprocess.run(
+        ["bash", "-c", script],
+        env=os.environ
+        | {
+            "PATH": f"{bindir}:{os.environ['PATH']}",
+            "HOME": str(home),
+            "CALLS": str(log),
+            "BUILD_RESULT": build_result,
+            "IMAGE_TAG": sha,
+            "DEPLOY_HOST": "host",
+            "DEPLOY_USER": "user",
+            "DEPLOY_SSH_KEY": "test-key",
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) is success
+    calls = log.read_text()
+    assert f"--commit {sha}" in calls
+    assert "--branch main" in calls
+    assert ("ssh " in calls) is success

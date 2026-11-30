@@ -20,6 +20,7 @@ set -euo pipefail
 ENVIRONMENT="${1:-${DUNA_ENVIRONMENT:-staging}}"
 BASE_URL="${2:-${DUNA_BASE_URL:-http://127.0.0.1:8000}}"
 COMPOSE="infra/compose/${ENVIRONMENT}.yml"
+ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
 
 echo "==> a health check (${BASE_URL})"
 curl -fsS "${BASE_URL}/health" | jq -e '.status == "ok"'
@@ -47,7 +48,7 @@ STATUS=$(curl -sS -o /dev/null -w '%{http_code}' "${BASE_URL}/api/v1/vessels/999
 [ "$STATUS" = "404" ] || { echo "HIBA: a 404 helyett ${STATUS} jott (a base URL: ${BASE_URL})"; exit 1; }
 
 echo "==> a DB elérhetőség"
-docker compose -f "$COMPOSE" exec -T postgres \
+docker compose --env-file "$ENV_FILE" -f "$COMPOSE" exec -T postgres \
   pg_isready -U postgres -d duna
 
 echo "==> a pg_cron (a custom image — a CI-ban nem fut)"
@@ -55,7 +56,7 @@ echo "==> a pg_cron (a custom image — a CI-ban nem fut)"
 # schema-ban csak a `drop-*` jobok vannak** (a `position_pYYYYMM01`
 # particiokat az alkalmazas hozza létre a betolteskor, a `02` §5.1
 # szerint) -> **a smoke teszt a valos jobneveket keresi**.
-JOBS=$(docker compose -f "$COMPOSE" exec -T postgres \
+JOBS=$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE" exec -T postgres \
   psql -U postgres -d duna -tAc \
   "SELECT count(*) FROM cron.job WHERE jobname IN \
      ('drop-position-partitions','drop-raw-partitions','drop-water-level-partitions')")

@@ -56,7 +56,7 @@ mkdir -p "${BACKUP_DIR}"
 
 # a teljes mentés (a konzisztens pillanatkép)
 # **A `-d` a kapcsolati string** -> **a `PG*` env varokbol is olvas**
-pg_basebackup --format=tar --gzip --pgdata \
+pg_basebackup --format=tar --gzip \
   --label="full-${STAMP}" \
   -d "${LIBPQ_URL}" \
   -D "${BACKUP_DIR}/full-${STAMP}"

@@ -37,9 +37,40 @@ jobs:
       contents: read
       packages: write
     steps:
+      - name: a release branch nevenek ellenorzese
+        env:
+          RELEASE_BRANCH: ${{ inputs.release_branch }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_BRANCH" =~ ^release/[^/]+$ ]] ||
+             ! git check-ref-format --branch "$RELEASE_BRANCH" > /dev/null; then
+            echo "HIBA: ervenyes release/* branch szukseges"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.release_branch }}
+          ref: refs/heads/${{ inputs.release_branch }}
+          fetch-depth: 0
+
+      - name: a release branch es az image ellenorzese
+        id: release
+        env:
+          IMAGE_TAG: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          if ! git merge-base HEAD refs/remotes/origin/main > /dev/null; then
+            echo "HIBA: a release branchnek nincs kozos ose a main-nel"
+            exit 1
+          fi
+          head_sha=$(git rev-parse HEAD)
+          if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]] || [ "$IMAGE_TAG" != "$head_sha" ]; then
+            echo "HIBA: az image tag a release branch HEAD teljes SHA-ja kell legyen"
+            exit 1
+          fi
+          echo "sha=$head_sha" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -56,25 +87,12 @@ jobs:
       - run: if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else echo "a frontend meg nincs a repoban -> a pnpm install kihagyva"; fi
       - run: uv sync --frozen --extra dev
 
-      # A release-terv 9.: a release branch a main-bol indult ->
-      # a production mindig egy masolat -> **a main nincs kozvetlenul
-      # a production-on** (ez a kovetelmeny, nem a workflow)
-      - name: a release branch ellenorzese
-        run: |
-          set -euo pipefail
-          git fetch origin main
-          if ! git merge-base --is-ancestor origin/main HEAD; then
-            echo "HIBA: a release branch nem a main-bol indult!"
-            exit 1
-          fi
-          echo "OK: a release branch a main-bol indult"
-
       - name: a deploy a production VPS-re
         env:
           DEPLOY_HOST: ${{ vars.PRODUCTION_HOST }}
           DEPLOY_USER: ${{ vars.PRODUCTION_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          IMAGE_TAG: ${{ inputs.image_tag }}
+          IMAGE_TAG: ${{ steps.release.outputs.sha }}
         run: |
           set -euo pipefail
           # **A PRODUCTION KORNYEZET NINCS BEALLITVA** -> a deploy
@@ -93,9 +111,10 @@ jobs:
           # **A KOD FRISSITESE A VPS-EN** -> **a `IMAGE_TAG` a
           # `github.sha`** -> **a checkout a DEPLOY-CSOMAGBAN** ->
           # **kulonben a regi kod futna az uj image-ekkel**.
+          # A deploy rootkent olvassa a vedett /srv/app/.env fajlt.
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && git fetch --quiet origin && git checkout --quiet ${IMAGE_TAG} && IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh production"
+            "cd /opt/duna && git fetch --quiet origin && git checkout --quiet ${IMAGE_TAG} && sudo -n env IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh production"
           rm -f ~/.ssh/deploy_key
 
       # A deploy utan a smoke teszt a VPS-en futott (a deploy.sh
@@ -112,5 +131,5 @@ jobs:
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && ./infra/smoke.sh production"
+            "cd /opt/duna && sudo -n ./infra/smoke.sh production"
           rm -f ~/.ssh/deploy_key

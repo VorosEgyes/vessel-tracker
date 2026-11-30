@@ -37,7 +37,7 @@ helyi ellenőrzésben már látszanak.**
 | **a domain és a TLS** | a `web` konténer a 80-as porton publikál; **a TLS-t a gazda reverse proxyje zárja le** (a `07` §10 Q1) | a domain + a tanúsítvány + a proxy |
 | **a tartalom és a fordítások** | a `német` fordítások a tartalomcsapaté (a `07` §10) | a `just reference-translation-report` hiánylistája |
 | **a hajós adat** | **a seedben nincs hajó** (a `02` §12) | a mérési adat vagy a CSV-import |
-| **a mentés próbája** | a `09` §3.2 a drill hetente, a staging kompozban fut | a `pg_basebackup` a hoszton (a 4.1) |
+| **a mentés próbája** | a drill biztonsági okból blokkolt | stagingre történő mentésátadás, elkülönített tárhely és production-monitoring kapcsolat |
 | **a VPS lemezméretének tervezése** | a `09` §10 Q6: **a lemez mérete ismeretlen** → a 90 napos `position` TTL (~15–25 GB) tervezése **blokkoló** | a lemez mérete |
 
 ---
@@ -219,6 +219,7 @@ uv run python scripts/validate_vessel_csv.py hajo.csv
 | **Docker + a compose v2** | a `docker compose` (nem a `docker-compose`) kell | `docker compose version` |
 | **`curl` és `jq`** | a `infra/smoke.sh` mindkettőt használja | `curl --version && jq --version` |
 | **`git`** | a deploy a cél-commitra checkoutol | `git --version` |
+| **Python 3** | a DB-login URL-eket a szereplétrehozó dekódolja | `python3 --version` |
 | **a PostgreSQL kliens** (`pg_basebackup`, `pg_dump`) | **a `infra/backup.sh` a HOSTON fut** (a host cronja) → **a hoszton kell lenniük** | `pg_basebackup --version` |
 | **a DB elérhető a hoszton** | a `pg_basebackup` a hoszton csatlakozik → **a compose a `127.0.0.1:5432`-en publikalja** (nem publikus) | `nc -z 127.0.0.1 5432` |
 | **root vagy `sudo`** | a crontab a `/etc/cron.d/duna-ops`-ba kerül (a `07` §6.1a) | `sudo -n true` |
@@ -236,14 +237,16 @@ productionben az (a `09` §10 Q6).
 | `DEPLOY_SSH_KEY` | **secret** | az SSH kulcs a VPS-hez |
 | `STAGING_HOST` | **variable** | a VPS címe |
 | `STAGING_USER` | **variable** | a deploy felhasználója |
-| `SITE_URL` | **variable** | **a web image-be égett** → pl. `https://staging.example.org` |
-| `PUBLIC_API_BASE_URL` | **variable** | **a web image-be égett** → a böngésző által hívott API URL (a CORS miatt a `web` originje kell) |
+| `SITE_URL` | **environment variable** a staging és production környezetben | a megfelelő webhely URL-je |
+| `PUBLIC_API_BASE_URL` | **environment variable** a staging és production környezetben | az adott környezet nyilvános, buildkor is elérhető API-ja |
 | `GHCR_USER` + `GHCR_TOKEN` | **a VPS-en a `/srv/app/.env`-ben** | a privát GHCR-képek húzása (a GitHub Packages alapból privát) |
 
-**A `SITE_URL` és a `PUBLIC_API_BASE_URL` nélkül a web image
-localhosttal épül** → **a nyilvános oldal nem a valódi API-t hívja** →
-**a `build.yml` ezt figyelmeztetésként kiírja, nem áll le** → **a
-beállítást ellenőrizni kell a build naplójában.**
+Mindkét URL kötelező; hiányukban a web build hibával leáll. A `main`
+staging, a `release/*` és a verziótag production web image-et készít,
+elkülönített tagekkel. A build az adott API aktuális tartalmát használja:
+tartalomváltozás után új build és deploy kell. Az első buildhez az API-nak
+és a hiteles adatoknak már rendelkezésre kell állniuk; ennek telepítési
+és adatbetöltési folyamata még nem igazolt.
 
 ### 4.3 A DB-szerepek
 
@@ -308,10 +311,16 @@ sudo install -m 600 -o root -g root /dev/null /srv/app/.env
 sudo editor /srv/app/.env
 ```
 
+A `/srv/app/backups/wal` könyvtárat külön elő kell készíteni úgy, hogy
+a PostgreSQL image `postgres` felhasználója írni tudja. A deploy ezt
+a szolgáltatás leállítása előtt ellenőrzi. Az archiválás ütköző vagy
+hiányos fájlt nem ír felül: ilyen hibát az üzemeltetőnek kell kivizsgálnia.
+
 A `.env`:
 
 ```ini
 # a migracio (a postgres superuser) — a `02` §9
+POSTGRES_PASSWORD=<a postgres jelszo>
 MIGRATION_DATABASE_URL=postgresql+asyncpg://postgres:<jelszo>@postgres:5432/duna
 # az app (a szuk public_api szerep)
 DATABASE_URL=postgresql+asyncpg://duna_public_api:<jelszo>@postgres:5432/duna
@@ -331,8 +340,8 @@ GHCR_USER=...
 GHCR_TOKEN=...
 ```
 
-**3. A build** (a web image a katalógust **az élő API-ból** tölti be
-a buildben → **a build a CI-ben fut**):
+**3. A build** (csak az elérhető, megfelelő adatokkal feltöltött staging
+API és a 4.2 szerinti beállítások után):
 
 ```bash
 gh workflow run build.yml --ref main
@@ -345,11 +354,11 @@ gh workflow run build.yml --ref main
 
 ```bash
 cd /opt/duna
-IMAGE_TAG=<sha> ./infra/deploy.sh staging
+sudo env IMAGE_TAG=<sha> ./infra/deploy.sh staging
 ```
 
 **A sorrend a scripten belül** (a `07` §5.3):
-`stop api` → `docker login` (a GHCR) → **a migráció** → **a DB LOGIN
+`docker login` → `compose pull` → `stop api` → **a migráció** → **a DB LOGIN
 szerepek** → `up -d` → **a smoke teszt** → **a crontab telepítése**.
 
 **A `stop api` a migráció előtt** (a `pg_cron` és a `pg_dump` miatt).
@@ -361,9 +370,8 @@ cd /opt/duna
 # **A `VT_BOOTSTRAP_DATABASE_URL` a superuser** -> **a `DATABASE_URL`
 # NEM elég** -> **a TTY KELL** (a script a `getpass`-szal kéri a
 # jelszot) -> **a `docker compose exec` TTY-t allokal** (a `-T` NEM).
-docker compose -f infra/compose/staging.yml exec \
-  -e VT_BOOTSTRAP_DATABASE_URL="$MIGRATION_DATABASE_URL" \
-  api python scripts/bootstrap_local_admin.py --email admin@example.org
+sudo docker compose --env-file /srv/app/.env -f infra/compose/staging.yml exec \
+  api sh -c 'VT_BOOTSTRAP_DATABASE_URL="$MIGRATION_DATABASE_URL" exec python scripts/bootstrap_local_admin.py --email admin@example.org'
 ```
 
 > **A bootstrap csak egyszer futhat:** ha már van emberi admin, a
@@ -372,9 +380,9 @@ docker compose -f infra/compose/staging.yml exec \
 **6. Az ellenőrzés**
 
 ```bash
-cd /opt/duna && ./infra/smoke.sh staging          # a teljes smoke teszt
-docker compose -f infra/compose/staging.yml ps   # mind fut-e
-docker compose -f infra/compose/staging.yml logs --tail=50 api
+cd /opt/duna && sudo ./infra/smoke.sh staging
+sudo docker compose --env-file /srv/app/.env -f infra/compose/staging.yml ps
+sudo docker compose --env-file /srv/app/.env -f infra/compose/staging.yml logs --tail=50 api
 curl -s http://127.0.0.1:8000/health | jq         # {"status":"ok","database":"ok"}
 ```
 
@@ -390,12 +398,13 @@ nem megy közvetlenül.**
 # **a release branch** a main-ből
 git checkout -b release/1 main && git push origin release/1
 # **a deploy** (a `deploy-production.yml` workflow, a manuális)
-gh workflow run deploy-production.yml -f image_tag=<sha>
+gh workflow run deploy-production.yml -f release_branch=release/1 -f image_tag=<release-branch-teljes-head-sha>
 ```
 
-**A különbség a staginghez:** a `production.yml` compose → **a
-`release/1` branch checkoutja a VPS-en** → **a production `job_run`-t
-a watchdog figyeli** (a `09` §5.1).
+Az image SHA-jának a kiválasztott release branch HEAD-jével kell egyeznie.
+Az automatizált fizikai visszaállítási próba jelenleg hibával leáll;
+a watchdog A9 ezt jelzi. A PITR és a production `job_run`-ba jelentő
+staginges próba nincs igazolva.
 
 ---
 
@@ -423,24 +432,9 @@ a watchdog figyeli** (a `09` §5.1).
 
 ## 7. A rollback
 
-**A `07` §6.2 szerint** (a productionön a `release/*` branch újraindításával,
-a `git revert` + `alembic downgrade`):
-
-```bash
-cd /opt/duna
-docker compose -f infra/compose/staging.yml stop api
-docker compose -f infra/compose/staging.yml run --rm \
-  -e DATABASE_URL="$MIGRATION_DATABASE_URL" api alembic downgrade -1
-docker compose -f infra/compose/staging.yml up -d
-```
-
-**A `downgrade -1` csak EGY migrációt von vissza** → **a többire a
-`git checkout <korábbi sha>` kell** (a `git revert` a kódon, a
-`downgrade` a sémán).
-
-**A `0031` és a `0030` a `downgrade`-je tiszta** (a `0031` az angol
-neveket törli, a `0030` a jogosultságokat vonja vissza) → **a
-`downgrade` nem hagy árva adatot**.
+Az automatikus rollback és a visszaállítás még nem igazolt. Migrációt
+visszavonni csak az érintett adatok, függőségek és mentés ellenőrzése,
+valamint eldobható környezetben végzett próba után szabad.
 
 ---
 

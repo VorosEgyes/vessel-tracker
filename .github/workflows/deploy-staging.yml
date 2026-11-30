@@ -32,6 +32,7 @@ jobs:
     environment: staging
     permissions:
       contents: read
+      actions: read
       packages: write
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +58,7 @@ jobs:
           DEPLOY_HOST: ${{ vars.STAGING_HOST }}
           DEPLOY_USER: ${{ vars.STAGING_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          GH_TOKEN: ${{ github.token }}
           # **A `IMAGE_TAG` a CI FUTAS commitja** -> **a
           # `workflow_run` trigger eseten a `github.sha` a main
           # aktualis HEAD-je lenne** (nem a validalt commit) -> **a
@@ -74,6 +76,19 @@ jobs:
             echo "a staging kornyezet nincs beallitva (a DEPLOY_HOST / DEPLOY_SSH_KEY hianyzik) -> a deploy kihagyva"
             exit 0
           fi
+          for attempt in $(seq 1 180); do
+            result=$(gh run list --workflow build.yml --branch main --commit "$IMAGE_TAG" --limit 1 \
+              --json status,conclusion --jq '.[] | "\(.status):\(.conclusion)"')
+            case "$result" in
+              completed:success) break ;;
+              completed:*) echo "HIBA: a Build workflow sikertelen: $result"; exit 1 ;;
+            esac
+            if [ "$attempt" -eq 180 ]; then
+              echo "HIBA: a Build workflow nem fejeződött be időben"
+              exit 1
+            fi
+            sleep 10
+          done
           # a kulcs a runner idejere kerul (a 0600 a kovetelmeny)
           install -m 600 /dev/null ~/.ssh/deploy_key
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
@@ -91,5 +106,5 @@ jobs:
           # (a 07 §6.1a) es a smoke tesztet (a 07 §9)
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && git fetch --quiet origin main && git checkout --quiet ${IMAGE_TAG} && IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh staging"
+            "cd /opt/duna && git fetch --quiet origin main && git checkout --quiet ${IMAGE_TAG} && sudo -n env IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh staging"
           rm -f ~/.ssh/deploy_key
