@@ -741,10 +741,10 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 784 teszt, 87,26% |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 787 teszt, 87,26% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 140 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **rezgő ezen a gépen** — az API-kapu általában zöld (a `search` p95 65–116 ms a 200 ms korlát alatt), de a kapu két szűk korláton rezg: az API `search_literal` (a vadkérdéses keresés a teljes hajósort átnézi, p95 148–205 ms / 200 ms) és a böngészős keresőoldal (p95 196–377 ms / 200 ms). **A `77c60e8`-on is ugyanez a bukás jelenik meg, más metrikán** → a gép terhelése, nem a kód regressziója → a korlátot nem lazítottuk |
-| `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); **a checksum a tartalmat őrzi, nem a fizikai sort** (a szülő kulcs helyett a szülő kódja kerül a hashbe) → **a kapu környezetfüggetlen**; a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
+| `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); **a checksum a tartalmat őrzi, nem a fizikai sort** (a szülő kulcs helyett a szülő kódja) és **bájt szerint rendez** (`COLLATE "C"`) → **a kapu környezetfüggetlen**; a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
 **A kódoldali további R1-hiányok:** a három nyitott szelet mind elkészült

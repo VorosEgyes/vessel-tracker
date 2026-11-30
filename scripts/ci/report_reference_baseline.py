@@ -21,6 +21,11 @@ mikozben a localis gepen zold volt.)
 `text` helyettesito között kulonbozo alakban jelenik meg → **a GIS-t a
 `postgis-privileges` CI-kapu es a DDL-ellenorzes igazolja**, nem ez a kapu.
 
+**A rendezes bajt szerinti (`COLLATE "C"`):** a nyelvi collation
+(`en_US.UTF-8`) mas sorrendben teszi a sorokat, mint a `C` → **a checksum a
+collationtol fuggetlen** (a CI PostGIS image-e es a helyi gep collationje
+kulonbozik).
+
 Hasznalat:
     uv run python scripts/ci/report_reference_baseline.py --write
     uv run python scripts/ci/report_reference_baseline.py --check
@@ -172,12 +177,18 @@ REFERENCE_TABLES = (
 
 
 def _checksum_sql(table: ReferenceTable) -> str:
-    """The row count and the content checksum of one reference table."""
+    """The row count and the content checksum of one reference table.
+
+    **A `COLLATE "C"` a rendezesre kotelezo:** a nyelvi collation
+    (`en_US.UTF-8`) mas sorrendben teszi a sorokat, mint a `C` -> **a
+    checksum a collationtol fuggetlen** (a CI PostGIS image-e mas
+    collationnel fut, mint a helyi gep).
+    """
     values = ", ".join(f"coalesce(({value})::text, {_NULL_MARKER})" for value in table.values)
     joins = "\n            ".join(table.joins)
     return f"""
         SELECT count(*) AS rows,
-               md5(coalesce(string_agg(row_text, E'\\n' ORDER BY row_text), ''))
+               md5(coalesce(string_agg(row_text, E'\\n' ORDER BY row_text COLLATE "C"), ''))
         FROM (
             SELECT concat_ws({_VALUE_SEPARATOR}, {values}) AS row_text
             FROM public.{table.name} t

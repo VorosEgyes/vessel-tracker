@@ -93,8 +93,10 @@ gyökérben lévő [`justfile`](../../justfile) határozza meg:
 > szülő kulcs helyett a szülő **kódja** kerül a hashbe (a
 > `GENERATED AS IDENTITY` értéke a betöltés sorrendjétől függ, ami
 > PostgreSQL-verzióként változhat) → **a kapu környezetfüggetlen**. A
-> geometria nem számít (a PostGIS és a `text` helyettesítő alakja eltér) →
-> **a GIS-t a `postgis-privileges` CI-kapu és a DDL-ellenőrzés igazolja.**
+> rendezés **bájt szerinti** (`COLLATE "C"`) → **a nyelvi collation
+> (`en_US.UTF-8`, ICU) más sorrendet adna**. A geometria nem számít (a
+> PostGIS és a `text` helyettesítő alakja eltér) → **a GIS-t a
+> `postgis-privileges` CI-kapu és a DDL-ellenőrzés igazolja.**
 
 
 ### 2.1a Tényleges ellenőrzés

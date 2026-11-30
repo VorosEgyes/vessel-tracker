@@ -40,6 +40,19 @@ def test_the_checksum_never_hashes_a_geometry():
             assert "geom" not in value, f"{table.name}: a geometria a hashbe kerul"
 
 
+def test_the_checksum_orders_the_rows_by_bytes():
+    """A rendezes bajt szerinti -> **a checksum a collationtol fuggetlen**.
+
+    A nyelvi collation (`en_US.UTF-8`) mas sorrendben teszi a sorokat,
+    mint a `C` -> **a CI PostGIS image-e es a helyi gep collationje
+    kulonbozik** -> **a rendezest a `COLLATE "C"` szabja meg**.
+    """
+    baseline = _module()
+    for table in baseline.REFERENCE_TABLES:
+        sql = baseline._checksum_sql(table)
+        assert 'ORDER BY row_text COLLATE "C"' in sql, f"{table.name}: a rendezes nem bajt szerinti"
+
+
 def test_the_committed_baseline_covers_every_reference_table():
     """A baseline fajlban minden referencia tabla szerepel."""
     baseline = _module()
