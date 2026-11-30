@@ -187,6 +187,15 @@ CSRF-tokent). A `POST`/`DELETE .../certificates` végpontok az engedélyeket
 kezelik (a törlés a `vessel_id`-vel is szűkít). A válaszok: 204, 401, 403,
 404, 422, 503. Az előnézet még nincs bekötve.
 
+**A szerkesztői hajólista és a hajószerkesztő képernyő:** a
+`/szerkeszto/hajok/` oldal a nyilvános katalógust böngészi (a vízterület,
+a kereső és a lapozás szűrői), és a kiválasztott hajó szerkesztő panelje
+ugyanazon az oldalon nyílik: a mezők, a nyelvenkénti nevek, az engedélyek
+és a mezőnkénti eredet. A panel a szerkesztői végpontokkal ment (a
+`PATCH` a mezőkre, a `PATCH .../i18n` a névre, a `POST`/`DELETE
+.../certificates` az engedélyekre). A terv `/szerkeszto/hajok/{id}`
+útvonalát a statikus build miatt a panel helyettesíti.
+
 **A fordítások szerkesztése:** a `GET/PATCH
 /api/admin/v1/translations/{key}/{lang}` és a `POST
 /api/admin/v1/translations/{key}/{lang}/review` végpontok külön, szűk
@@ -665,8 +674,8 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 759 teszt, 89,85% |
-| `just test-e2e` (a böngészős tesztek) | **zöld** — 126 teszt |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 759 teszt, 89,94% |
+| `just test-e2e` (a böngészős tesztek) | **zöld** — 130 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |

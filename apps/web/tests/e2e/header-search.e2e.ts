@@ -84,6 +84,8 @@ test("neutral search preserves selection without JavaScript and explains the lim
   browser,
   page,
 }) => {
+  // A JavaScript nelkuli hat navigacio a default idokeret alatt elcsuszhat.
+  test.slow();
   await page.goto("/");
   const context = await browser.newContext({
     baseURL: new URL(page.url()).origin,

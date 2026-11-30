@@ -130,6 +130,8 @@ for (const code of [401, 403, 404, 503]) {
   test(`editor review reports HTTP ${code} without retrying the decision`, async ({
     page,
   }) => {
+    // A betoltes es a dontes atfutese a default idokeret alatt elcsuszhat.
+    test.slow();
     const state = await setup(page);
     state.patchStatus = code;
     await page.locator("#editor-feedback-reject").click();

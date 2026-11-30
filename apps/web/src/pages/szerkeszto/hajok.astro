@@ -1,0 +1,188 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Hajók · Vessel Tracker</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">VESSEL <span>TRACKER</span></a>
+    </header>
+    <main
+      id="editor-vessels"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>Hajók</h1>
+        <p>
+          A katalógus hajói szerkeszthetők: a javítás a mezőnkénti eredetet is
+          rögzíti, így az AIS értéke látható marad. A képernyő a nyilvános
+          katalógust böngészi, a szerkesztéshez szerkesztői munkamenet kell.
+        </p>
+        <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
+        <a href="/szerkeszto/visszajelzesek/">Visszajelzések</a>
+        <a href="/szerkeszto/forditasok/">Fordítások</a>
+      </section>
+      <section class="catalog-panel" aria-label="Hajók">
+        <form id="vessel-filter">
+          <label>
+            Vízterület
+            <select name="area">
+              <option value="duna">Duna</option>
+              <option value="balaton">Balaton</option>
+            </select>
+          </label>
+          <label>
+            Kereső
+            <input type="search" name="q" maxlength="200" />
+          </label>
+          <button type="submit">Szűrés</button>
+        </form>
+        <p id="vessel-status" role="status" aria-live="polite"></p>
+        <button id="vessel-retry" type="button" hidden>Újrapróbálás</button>
+        <noscript>A hajólista megjelenítéséhez JavaScript szükséges.</noscript>
+        <ul id="vessel-list"></ul>
+        <nav id="vessel-pagination" aria-label="Lapozás" hidden>
+          <button id="vessel-previous" type="button">Előző</button>
+          <span id="vessel-page"></span>
+          <button id="vessel-next" type="button">Következő</button>
+        </nav>
+      </section>
+      <article id="vessel-editor" hidden>
+        <h2 id="vessel-editor-title"></h2>
+        <form id="vessel-fields-form" class="editor-form">
+          <label for="vessel-length">Hossz (m)</label>
+          <input
+            id="vessel-length"
+            name="length_m"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="vessel-beam">Szélesség (m)</label>
+          <input
+            id="vessel-beam"
+            name="beam_m"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="vessel-draught">Legnagyobb merülés (m)</label>
+          <input
+            id="vessel-draught"
+            name="draught_max_m"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="vessel-gross">Bruttó űrtartalom</label>
+          <input
+            id="vessel-gross"
+            name="gross_tonnage"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="vessel-deadweight">Teherkapacitás</label>
+          <input
+            id="vessel-deadweight"
+            name="deadweight_t"
+            type="text"
+            inputmode="decimal"
+          />
+          <label for="vessel-power">Teljesítmény (kW)</label>
+          <input id="vessel-power" name="power_kw" type="number" />
+          <label for="vessel-teu">TEU</label>
+          <input id="vessel-teu" name="teu" type="number" />
+          <label for="vessel-passengers">Utasszállító kapacitás</label>
+          <input
+            id="vessel-passengers"
+            name="passenger_capacity"
+            type="number"
+          />
+          <label for="vessel-build-year">Építési év</label>
+          <input id="vessel-build-year" name="build_year" type="number" />
+          <label for="vessel-destination">Célállomás</label>
+          <input
+            id="vessel-destination"
+            name="destination"
+            type="text"
+            maxlength="500"
+          />
+          <label for="vessel-enclosed-deck">Zárt fedélzet</label>
+          <select id="vessel-enclosed-deck" name="has_enclosed_deck">
+            <option value="">Ismeretlen</option>
+            <option value="true">Igen</option>
+            <option value="false">Nem</option>
+          </select>
+          <label for="vessel-toilet">WC</label>
+          <select id="vessel-toilet" name="has_toilet">
+            <option value="">Ismeretlen</option>
+            <option value="true">Igen</option>
+            <option value="false">Nem</option>
+          </select>
+          <label for="vessel-restaurant">Étterem</label>
+          <select id="vessel-restaurant" name="has_restaurant">
+            <option value="">Ismeretlen</option>
+            <option value="true">Igen</option>
+            <option value="false">Nem</option>
+          </select>
+          <button id="vessel-fields-save" type="submit">Mezők mentése</button>
+          <p id="vessel-fields-message" role="status" aria-live="polite"></p>
+        </form>
+        <form id="vessel-names-form" class="editor-form">
+          <label for="vessel-name-lang">Nyelv</label>
+          <select id="vessel-name-lang" name="lang">
+            <option value="hu">magyar</option>
+            <option value="de">német</option>
+            <option value="en">angol</option>
+          </select>
+          <label for="vessel-name">Hivatalos név</label>
+          <input id="vessel-name" name="name" type="text" maxlength="500" />
+          <label for="vessel-description">Leírás</label>
+          <input
+            id="vessel-description"
+            name="description"
+            type="text"
+            maxlength="500"
+          />
+          <button id="vessel-names-save" type="submit">Név mentése</button>
+          <p id="vessel-names-message" role="status" aria-live="polite"></p>
+        </form>
+        <section aria-label="Engedélyek">
+          <h3>Engedélyek</h3>
+          <ul id="vessel-certificates"></ul>
+          <form id="vessel-certificate-form" class="editor-form">
+            <label for="vessel-cert-type">Engedély típusa</label>
+            <input
+              id="vessel-cert-type"
+              name="cert_type"
+              type="text"
+              maxlength="100"
+            />
+            <label for="vessel-cert-authority">Hatóság</label>
+            <input
+              id="vessel-cert-authority"
+              name="authority"
+              type="text"
+              maxlength="200"
+            />
+            <button id="vessel-cert-add" type="submit"
+              >Engedély hozzáadása</button
+            >
+            <p id="vessel-cert-message" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+        <section aria-label="Eredetek">
+          <h3>mezőnkénti eredet</h3>
+          <ul id="vessel-origins"></ul>
+        </section>
+      </article>
+    </main>
+    <script>
+      import "../../scripts/editor-vessels";
+    </script>
+  </body>
+</html>

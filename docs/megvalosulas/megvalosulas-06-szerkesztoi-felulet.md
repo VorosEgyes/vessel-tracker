@@ -902,6 +902,15 @@ módosításkor keletkezik** (lásd a B-H-4 blokk).
 hiányzó `lang` szerint** listázza a `published` státuszú, de **lefordítatlan**
 szövegeket → **ez méri a F-NF-16-ot (a 100% átnézett fordítás)**.
 
+**A hajólista és a hajószerkesztő képernyő:** a `/szerkeszto/hajok/`
+oldal a **nyilvános katalógust** böngészi (a vízterület, a kereső és a
+lapozás szűrői) → **a katalógus adatai nyilvánosak, a szerkesztéshez
+kell a munkamenet** → **a kiválasztott hajó szerkesztő panelje ugyanazon
+az oldalon nyílik** (nem a terv `/szerkeszto/hajok/{id}` útvonalán, mert
+a `web` statikus build → **a dinamikus azonosító a panelben van**). A
+panel a mezőket, a nyelvenkénti neveket, az engedélyeket és a
+mezőnkénti eredetet mutatja, és a szerkesztői végpontokkal ment.
+
 **A konfliktusok képernyő — a valós forrás (a `bori` reviewer B-H-4
 findingje):**
 

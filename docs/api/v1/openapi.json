@@ -3535,9 +3535,7 @@
           "beam_m": {
             "anyOf": [
               {
-                "type": "number"
-              },
-              {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -3560,9 +3558,7 @@
           "deadweight_t": {
             "anyOf": [
               {
-                "type": "number"
-              },
-              {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -3598,9 +3594,7 @@
           "draught_max_m": {
             "anyOf": [
               {
-                "type": "number"
-              },
-              {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -3640,9 +3634,7 @@
           "gross_tonnage": {
             "anyOf": [
               {
-                "type": "number"
-              },
-              {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -3709,9 +3701,7 @@
           "length_m": {
             "anyOf": [
               {
-                "type": "number"
-              },
-              {
+                "maxLength": 64,
                 "type": "string"
               },
               {

@@ -2,7 +2,6 @@
 
 import logging
 from datetime import date, datetime
-from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response
@@ -52,11 +51,13 @@ class VesselFieldUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    length_m: Decimal | None = None
-    beam_m: Decimal | None = None
-    draught_max_m: Decimal | None = None
-    gross_tonnage: Decimal | None = None
-    deadweight_t: Decimal | None = None
+    # **A decimális mezok stringként jonnek** -> **a szoveges forma
+    # megorzi a szamjegyeket** (a kimenet is igy adja vissza).
+    length_m: str | None = Field(default=None, max_length=64)
+    beam_m: str | None = Field(default=None, max_length=64)
+    draught_max_m: str | None = Field(default=None, max_length=64)
+    gross_tonnage: str | None = Field(default=None, max_length=64)
+    deadweight_t: str | None = Field(default=None, max_length=64)
     power_kw: int | None = None
     teu: int | None = None
     passenger_capacity: int | None = None

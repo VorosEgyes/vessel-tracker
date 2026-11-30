@@ -2022,23 +2022,23 @@ export interface components {
          */
         VesselFieldUpdate: {
             /** Beam M */
-            beam_m?: number | string | null;
+            beam_m?: string | null;
             /** Build Year */
             build_year?: number | null;
             /** Deadweight T */
-            deadweight_t?: number | string | null;
+            deadweight_t?: string | null;
             /** Destination */
             destination?: string | null;
             /** Destination Eta */
             destination_eta?: string | null;
             /** Draught Max M */
-            draught_max_m?: number | string | null;
+            draught_max_m?: string | null;
             /** Draught Reference */
             draught_reference?: ("RNW" | "lake_operator" | "unknown") | null;
             /** Draught Reference Text */
             draught_reference_text?: string | null;
             /** Gross Tonnage */
-            gross_tonnage?: number | string | null;
+            gross_tonnage?: string | null;
             /** Has Enclosed Deck */
             has_enclosed_deck?: boolean | null;
             /** Has Reported Accessibility */
@@ -2050,7 +2050,7 @@ export interface components {
             /** Is Passenger Certified */
             is_passenger_certified?: boolean | null;
             /** Length M */
-            length_m?: number | string | null;
+            length_m?: string | null;
             /** Passenger Capacity */
             passenger_capacity?: number | null;
             /** Power Kw */
