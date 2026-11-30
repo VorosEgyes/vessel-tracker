@@ -671,13 +671,18 @@ a blokkoló okot nem lehet kitalálni.
 | `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
-**A kódoldali további R1-hiányok:** a hajóadatok szerkesztéséből a
-szerkesztői nézet és a fordításírás (a `06` §3.1), a fordítások
-szerkesztése (a `06` §3.2), az előnézet (a F-ADM-06), a tömeges import
-(a F-ADM-07) és az üzemeltetői önbevallás (a F-ADM-08/09).
+**A kódoldali további R1-hiányok:** három szelet maradt, és mindegyiknél
+valami döntés kell, amit a dokumentáció nem rögzít:
+
+| A hiány | Mi kell hozzá |
+|---|---|
+| **Az előnézet** (a F-ADM-06) | a `06` §4.3 a szerver memóriájában tartott `preview_state`-et javasolja, de a `web` statikus build → **a statikus architektúrához illő előnézet megoldása nincs megtervezve** |
+| **A tömeges import** (a F-ADM-07) | az elővalidátor kész, de a **szezonális szűrés szabályai és a tényleges publikálási infrastruktúra nyitott** → ezeket nem szabad kitalálni |
+| **Az üzemeltetői önbevallás** (a F-ADM-08/09) | a `06` §3.4 a kérelem `feedback` sorként kezeli és a jóváhagyás a `vessel_data_origin` `operator_claimed` sorát írja, de **a kérelmek nyilvános űrlapja, a `feedback` kategóriája és a jóváhagyandó értékek mezői nincsenek rögzítve** |
+
 Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a
-session-, a login-, a jelszócsere-, a visszajelzés- és a fordításihány-
-részt fedi le.
+session-, a login-, a jelszócsere-, a visszajelzés-, a fordításhiány-, a
+hajóadat-javítás-, a hajóengedély- és a fiókletiltás-részt fedi le.
 
 ---
 
