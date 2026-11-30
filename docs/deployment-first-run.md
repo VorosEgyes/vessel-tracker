@@ -1,0 +1,472 @@
+# Az első telepítés és ellenőrzés (útmutató)
+
+**A cél:** a `vessel-tracker` R1 első **értékes** futtatása, majd a
+lépcsőzetes kiadás (helyi → tesztkörnyezet → production).
+
+**A helyzet (2026-11-30):** **a VPS, a titkok és a domain még nem
+léteznek** → **az első ellenőrzés HELYBEN történik** → **a
+tesztkörnyezet és a production a későbbi lépcsők** → **a repóban
+minden megvan, ami a helyi próbához kell.**
+
+> **A `07` – CI/CD-terv §3.2, §5.3, §6.1a, §9 és a `09` – üzemeltetés-terv
+> §3.1, §3.2, §5.1 a szerződések forrásai.** A repóban a `infra/` és a
+> `apps/*/Dockerfile` a megvalósítás; **ez a dokumentum a sorrendet és a
+> csapdákat mondja el.**
+
+---
+
+## 1. A három lépcső
+
+| Lépcső | Mire való | Mikor | Hol |
+|---|---|---|---|
+| **a helyi ellenőrzés** | **a teljes lánc bizonyítása a saját gépeden** (a DB, a migráció, az API, a szerkesztő, a statikus oldal) | **most** | a fejlesztői gép |
+| **a tesztkörnyezet (staging)** | a valódi VPS-en, a valódi image-ekkel, a heti mentéssel és a watchdogdal | **a VPS és a titkok után** | a VPS |
+| **a production** | a jóváhagyott release (a `release/*` branchről) | **a `release-terv` 9. szerint** | a VPS |
+
+**A sorrend kötelező:** **a helyi** → **a staging** → **a production**.
+**Miért:** a helyi lánc a leggyorsabb visszajelzés, és a staging
+ugyanazt a kódot futtatja más környezetben → **a staging hibái a
+helyi ellenőrzésben már látszanak.**
+
+---
+
+## 2. Amit egyik szint sem csinál
+
+| Nincs benne | Miért | Mi kell hozzá |
+|---|---|---|
+| **a domain és a TLS** | a `web` konténer a 80-as porton publikál; **a TLS-t a gazda reverse proxyje zárja le** (a `07` §10 Q1) | a domain + a tanúsítvány + a proxy |
+| **a tartalom és a fordítások** | a `német` fordítások a tartalomcsapaté (a `07` §10) | a `just reference-translation-report` hiánylistája |
+| **a hajós adat** | **a seedben nincs hajó** (a `02` §12) | a mérési adat vagy a CSV-import |
+| **a mentés próbája** | a `09` §3.2 a drill hetente, a staging kompozban fut | a `pg_basebackup` a hoszton (a 4.1) |
+| **a VPS lemezméretének tervezése** | a `09` §10 Q6: **a lemez mérete ismeretlen** → a 90 napos `position` TTL (~15–25 GB) tervezése **blokkoló** | a lemez mérete |
+
+---
+
+## 3. A helyi ellenőrzés (az első lépcső)
+
+### 3.1 A két helyi út
+
+| Út | Mire való | Kell |
+|---|---|---|
+| **A. Docker nélkül** (a `scripts/dev/preview.py`) | **a teljes lánc egy parancssal**: a PostgreSQL (a `pgserver`), a migráció, a mérési adat betöltése, az API, a statikus build, a kiszolgálás | a `uv`, a `pnpm` |
+| **B. A compose-pal** (a `infra/compose/local.yml`) | **a konténeres út** (a staginghez hasonló) | a Docker + a compose v2 |
+
+**Az A út ajánlott az első próbához:** **nincs Docker kell**, és a
+`preview.py` **már megvan és működik** (a `07` §3.1b).
+
+### 3.2 Az A út lépésről lépésre
+
+```bash
+cd ~/dev/vessel-tracker
+
+# **A teljes lánc egy parancsban:** a pgserver -> a migracio ->
+# **a meresi adat betoltes** -> az API (8000) -> a statikus build ->
+# a kiszolgalas (8931).
+uv run python scripts/dev/preview.py --public-url http://127.0.0.1:8000
+```
+
+**Amit ez indít:**
+
+| A rész | Hol | Megjegyzés |
+|---|---|---|
+| a PostgreSQL | a `pgserver` (a `DATABASE_URL` nélkül) | **a `/tmp`-ben** → **a kilépéskor törlődik** |
+| a migráció | a `db/migrations/` | **az `alembic upgrade head`** → **a `pg_cron` nélkül** (a stock PostgreSQL) → **a 3.6 korlátai** |
+| a mérési adat | `/opt/data/martin/work/ais-data/*.db` | **ha nincs, a katalógus üres marad** (a `02` §12) |
+| az API | `http://127.0.0.1:8000` | a `duna.main:app` |
+| a statikus build | az `apps/web/dist/` | **a `getStaticPaths` a buildben hívja az API-t** → **a katalógus a buildbe kerül** |
+| a kiszolgálás | `http://127.0.0.1:8931` | a statikus fájlok |
+
+**A `--public-url`** → **a böngésző által hívott API URL** → **a buildkor
+a HTML-be kerül** → **a helyi ellenőrzéshez a `127.0.0.1:8000` kell**
+(ne a `localhost`, mert a böngésző más originnek számítja → **a CORS**).
+
+**A szerkesztői felület** (a `/szerkeszto/...`) → **a `preview.py`
+szerkesztői DB-kapcsolatai nincsenek beállítva** → **a szerkesztő
+503-at ad** → **a szerkesztő teszteléséhez a 3.5 pont kell.**
+
+### 3.3 A B út (a compose-pal)
+
+```bash
+cd ~/dev/vessel-tracker
+
+# **1. a DB** (a compose csak a postgres szolgaltatasat)
+docker compose -f infra/compose/local.yml up -d postgres
+
+# **2. a migracio** (a hoszton, a publikalt porton) -> **a
+# `DATABASE_URL` a `127.0.0.1`-t hasznalja** (a `postgres` hosztnev a
+# compose halozaton belul ltezik csak)
+export DATABASE_URL=postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/duna
+just db-migrate
+
+# **3. az API** (a kontenerben, a sajat halozatan)
+docker compose -f infra/compose/local.yml up -d api
+
+# **4. a frontend build** (a hoston) -> **a `build_frontend.py` a
+# `DATABASE_URL`-t hasznalja** (a fenti env var!) -> **a katalogus a
+# buildbe kerul**
+just build-frontend
+
+# **5. a web** (az nginx a kesz `dist/`-et szolgalja ki)
+docker compose -f infra/compose/local.yml up -d web
+```
+
+> **A `just up` recept NEM jó erre a sorrendre:** a `db-migrate`-et
+> **a compose elindítása előtt** futtatja → **a `DATABASE_URL` beállítva
+> a migráció elbukik** (a DB még nem áll) → **a compose el sem indul**;
+> **a `DATABASE_URL` nélkül a migráció kimarad** → **a séma nem lesz meg**
+> → **az API konténer nem indul el**. A fenti kézi sorrend ezt megoldja:
+> **a `db-migrate` a DB után**, a **`build-frontend` az API után** fut
+> (a `build_frontend.py` a `DATABASE_URL` env varját használja → **a
+> fenti export nélkül a `pgserver`-es ideiglenes adatbázist indítana**
+> → **a build üres katalógust égetne be**).
+
+### 3.4 A helyi ellenőrzőlista
+
+```bash
+# **a health**
+curl -s http://127.0.0.1:8000/health | jq
+# -> {"status":"ok","database":"ok"}
+
+# **a katalogus** (a hullamhossz-ellenorzes: a `meta.total` a teljes
+# katalogrend)
+curl -s "http://127.0.0.1:8000/api/v1/vessels?area=duna&per_page=1" | jq '.meta'
+
+# **a statikus oldal** (a build kimenete)
+curl -s http://127.0.0.1:8931/hu/duna/hajok/ | head -30
+
+# **a hajoadatlap** (a slug a fenti valaszbol)
+curl -s "http://127.0.0.1:8000/api/v1/vessels?area=duna&per_page=1" | jq -r '.data[0].slug'
+```
+
+**Amit a böngészőben nézni kell:**
+
+| Oldal | Mire |
+|---|---|
+| `http://127.0.0.1:8931/hu/duna/hajok/` | a katalógus betölt (a `meta.total` a buildben **bevágott** → **a build előtti állapotot mutatja**) |
+| `.../en/duna/hajok/` | az angol oldal (a hajtípus-nevek már fordítottak, a `0031` óta) |
+| `.../de/duna/hajok/` | a német oldal (a **hiányzó fordítások** a `07` §10 szerint a tartalomcsapaté) |
+| egy hajóadatlap | **a forrás és a frissítés dátuma** (a F-NF-04) és a **mezőnkénti eredet** |
+| a kereső | a `?q=` → a találat → **a nyelvváltás megtartja a keresést** |
+
+### 3.5 A szerkesztő tesztelése (a DB-szerepekkel)
+
+**A `preview.py` a szerkesztői DB-kapcsolatokat nem állítja be** → **a
+szerkesztő 503-at ad** → **a teljes szerkesztői lánc teszteléséhez**:
+
+```bash
+# **a szerepek** (a `create-login-roles.sh` a .env URL-jeiből veszi a
+# LOGIN neveket es a jelszavokat) -> **a pgserver eseten a psql
+# kozvetlen** (a `PSQL_BIN`) -> **a `PGHOST` a socket konyvtar**
+export PSQL_BIN="$(dirname "$(find ~/.venv -name psql -type f | head -1)")/psql"
+export PGHOST=<a pgserver socket konyvtara>
+export PGUSER=postgres
+export PGDATABASE=postgres
+export DUNA_ENV_FILE="$PWD/.env"   # **a helyi .env** (a .gitignore ban van)
+COMPOSE_FILE=infra/compose/local.yml ./infra/create-login-roles.sh
+```
+
+> **A helyi `.env`-ben a `DATABASE_URL` a hosztoldali URL**
+> (`127.0.0.1`, a `pgserver` socketen) → **a compose-s belüli URL más**
+> (`postgres:5432`) → **a két URL-t külön kell írni** → **a
+> `create-login-roles.sh` a LOGIN neveket a hosztoldali URL-ből veszi**
+> → **a név ugyanaz, a jelszó is** → **a szerep a compose-ban is jó**.
+
+**A `.env` (a helyihez)** → **a `DATABASE_URL` a hosztoldali URL**
+(→ `127.0.0.1`) → **a `POSTGRES_PASSWORD`** → **a `LOGIN_ENABLED=true`**
+(a bejelentkező felülethez) → **a `CORS_ORIGINS`** (a web originje).
+
+**Utána a szerkesztői lánc:**
+
+```bash
+# **az elso admin** (a bootstrap) -> **a TTY kell** (a getpass)
+uv run python scripts/bootstrap_local_admin.py --email admin@example.org
+# **a jelszocsere** a /szerkeszto/jelszocsere/ oldalon ->
+# **a `password_change_required` jeloles miatt**
+# **a bejelentkezes** a /szerkeszto/bejelentkezes/ oldalon
+```
+
+**A CSV-import** (a `POST /api/admin/v1/imports`) → **a szerkesztői
+felületről** → **előbb az offline validátorral** (ugyanaz a
+szabályrendszer):
+
+```bash
+uv run python scripts/validate_vessel_csv.py hajo.csv
+```
+
+> **A `validate_vessel_csv.py` nem ír a DB-be** (az offline
+> elővalidátor, a `07` §3.6) → **a DB-be a szerkesztői felület
+> importál** → **a hibás sorok kimaradnak, a válasz felsorolja őket**.
+
+### 3.6 A helyi korlátok (amiket a helyi próba NEM igazol)
+
+| Nem igazolt itt | Miért | Hol igazolódik |
+|---|---|---|
+| **a Docker image-ek** | a gépen nincs Docker | **a CI `build` jobja** (a `build.yml` → a GHCR) |
+| **a `pg_cron`** | a `pgserver` a stock PostgreSQL (nincs `pg_cron`) | **a staging** (a custom image) |
+| **a `pg_stat_statements`** | ugyanígy | **a staging** (a custom image) |
+| **a mentés és a drill** | a `pg_basebackup` a hoszton fut | **a staging** (a `09` §3.2) |
+| **a domain és a TLS** | nincs | **a staging/production** |
+| **a többnyelvű tartalom** | a német hiányzik | **a tartalomcsapat** |
+
+---
+
+## 4. A tesztkörnyezet (staging) — a VPS létezése után
+
+### 4.1 A VPS-en
+
+| Kell | Miért | Ellenőrzés |
+|---|---|---|
+| **Docker + a compose v2** | a `docker compose` (nem a `docker-compose`) kell | `docker compose version` |
+| **`curl` és `jq`** | a `infra/smoke.sh` mindkettőt használja | `curl --version && jq --version` |
+| **`git`** | a deploy a cél-commitra checkoutol | `git --version` |
+| **a PostgreSQL kliens** (`pg_basebackup`, `pg_dump`) | **a `infra/backup.sh` a HOSTON fut** (a host cronja) → **a hoszton kell lenniük** | `pg_basebackup --version` |
+| **a DB elérhető a hoszton** | a `pg_basebackup` a hoszton csatlakozik → **a compose a `127.0.0.1:5432`-en publikalja** (nem publikus) | `nc -z 127.0.0.1 5432` |
+| **root vagy `sudo`** | a crontab a `/etc/cron.d/duna-ops`-ba kerül (a `07` §6.1a) | `sudo -n true` |
+| **a `/opt/duna`** (a repo checkoutja) | a deploy workflow ide `cd`-el | a deploy felhasználójának **írási joga kell legyen** (a `git checkout` miatt) |
+| **a `/srv/app`** | a runtime: a `.env`, az adatok, a mentések (a `07` §7.2) | `mkdir -p /srv/app/{data,backups}` |
+
+**A lemez:** egy teszt-környezetben a `position` tábla kicsi (a mérési
+adat nélkül nincs pozíció) → **a lemezméret itt nem blokkoló**. A
+productionben az (a `09` §10 Q6).
+
+### 4.2 A GitHubban
+
+| Beállítás | Hol | Mire |
+|---|---|---|
+| `DEPLOY_SSH_KEY` | **secret** | az SSH kulcs a VPS-hez |
+| `STAGING_HOST` | **variable** | a VPS címe |
+| `STAGING_USER` | **variable** | a deploy felhasználója |
+| `SITE_URL` | **variable** | **a web image-be égett** → pl. `https://staging.example.org` |
+| `PUBLIC_API_BASE_URL` | **variable** | **a web image-be égett** → a böngésző által hívott API URL (a CORS miatt a `web` originje kell) |
+| `GHCR_USER` + `GHCR_TOKEN` | **a VPS-en a `/srv/app/.env`-ben** | a privát GHCR-képek húzása (a GitHub Packages alapból privát) |
+
+**A `SITE_URL` és a `PUBLIC_API_BASE_URL` nélkül a web image
+localhosttal épül** → **a nyilvános oldal nem a valódi API-t hívja** →
+**a `build.yml` ezt figyelmeztetésként kiírja, nem áll le** → **a
+beállítást ellenőrizni kell a build naplójában.**
+
+### 4.3 A DB-szerepek
+
+**A migrációk a `postgres` NOLOGIN szerepeket hoznak létre** (a `02`
+§5.1–§5.3) → **de a LOGIN szerepeket (a jelszavakkal) az üzemeltető
+adja meg** → **ez a leggyakoribb elakadáspont.**
+
+**A `deploy.sh` ezeket automatikusan létrehozza** (a
+`infra/create-login-roles.sh`): **a `.env` URL-jeiből veszi a LOGIN
+nevet és a jelszót** → **nincs külön jelszó-változó** → **a `.env` a
+hiteles forrás**. A sorrend a deployen belül: **a migráció** (a
+NOLOGIN szerepek) → **a LOGIN szerepek** (a `GRANT` a NOLOGIN szerepekre)
+→ **az `up -d`**.
+
+| A beállítás | A NOLOGIN szerep |
+|---|---|
+| `DATABASE_URL` | `public_api` (a weboldal olvasó kapcsolata) |
+| `ANON_DATABASE_URL` | `anon` (a visszajelzés írása) |
+| `ADMIN_DATABASE_URL` | `vt_session_reader` (a szerkesztői session) |
+| `LOGIN_SESSION_DATABASE_URL` | `vt_login_session` |
+| `LOGIN_LIMITER_DATABASE_URL` | `vt_login_limiter` |
+| `PASSWORD_CHANGE_DATABASE_URL` | `vt_password_change` |
+| `USER_ADMIN_DATABASE_URL` | `vt_user_admin` |
+| `VESSEL_EDITOR_DATABASE_URL` | `vt_vessel_editor` |
+| `TRANSLATION_EDITOR_DATABASE_URL` | `vt_translation_editor` |
+| `VESSEL_IMPORT_DATABASE_URL` | `vt_vessel_import` |
+| `FEEDBACK_READER_DATABASE_URL` | `vt_feedback_reader` |
+| `FEEDBACK_REVIEW_DATABASE_URL` | `vt_feedback_review_caller` |
+| `FEEDBACK_LIMITER_DATABASE_URL` | `vt_feedback_limiter` |
+| `TRANSLATION_READER_DATABASE_URL` | `vt_translation_gap_reader` |
+
+**Az `INHERIT` és a `NOINHERIT` különbsége** (a script automatikusan
+dönt):
+
+- a **`SET LOCAL ROLE`-lal lepo** URL-ek (a session, a szerkesztő, az
+  import, ...) → **a LOGIN szerep `NOINHERIT`** → **a `SET LOCAL
+  ROLE` kulcsolja a jogot** (a `duna/db/session.py` mintája);
+- **a `DATABASE_URL` (a `public_api`) és az `ANON_DATABASE_URL` (az
+  `anon`) NEM `SET LOCAL ROLE`-lal lép** → **a LOGIN szerepnek
+  `INHERIT` kell** → **a tagsági jogot örökli**.
+
+### 4.4 A lépések
+
+**0. A repo checkoutja**
+
+```bash
+sudo mkdir -p /opt/duna && sudo chown "$USER" /opt/duna
+git clone https://github.com/VorosEgyes/vessel-tracker.git /opt/duna
+cd /opt/duna && git fetch --quiet origin main && git checkout --quiet <sha>
+```
+
+**A deploy a `/opt/duna` alatt várja a repót** → **a checkout tiszta
+legyen** (a `git checkout` elbukik, ha van helyi módosítás).
+
+**1. A GitHub beállítások** → a 4.2 táblázata szerint.
+
+**2. A `/srv/app` előkészítése**
+
+```bash
+sudo mkdir -p /srv/app/data /srv/app/backups
+sudo install -m 600 -o root -g root /dev/null /srv/app/.env
+sudo editor /srv/app/.env
+```
+
+A `.env`:
+
+```ini
+# a migracio (a postgres superuser) — a `02` §9
+MIGRATION_DATABASE_URL=postgresql+asyncpg://postgres:<jelszo>@postgres:5432/duna
+# az app (a szuk public_api szerep)
+DATABASE_URL=postgresql+asyncpg://duna_public_api:<jelszo>@postgres:5432/duna
+# a tobbi szerep (a 4.3 tabla)
+ANON_DATABASE_URL=...
+ADMIN_DATABASE_URL=...
+# a hoszt oldali PostgreSQL kliens (a `infra/backup.sh` a host cronjan fut)
+# **a `postgres` a compose halozaton belul ltezik** -> **a hoston a
+# `127.0.0.1`** -> **a `pg_dump` nem ismeri a `+asyncpg` utagot**
+BACKUP_DATABASE_URL=postgresql://postgres:<jelszo>@127.0.0.1:5432/duna
+PGHOST=127.0.0.1
+PGPORT=5432
+PGUSER=postgres
+PGPASSWORD=<a postgres jelszo>
+# a GHCR a privat kepekhez
+GHCR_USER=...
+GHCR_TOKEN=...
+```
+
+**3. A build** (a web image a katalógust **az élő API-ból** tölti be
+a buildben → **a build a CI-ben fut**):
+
+```bash
+gh workflow run build.yml --ref main
+```
+
+**A build után ellenőrizd a naplót:** a `SITE_URL` és a
+`PUBLIC_API_BASE_URL` a `--build-arg` értékeként kell megjelennie.
+
+**4. A deploy**
+
+```bash
+cd /opt/duna
+IMAGE_TAG=<sha> ./infra/deploy.sh staging
+```
+
+**A sorrend a scripten belül** (a `07` §5.3):
+`stop api` → `docker login` (a GHCR) → **a migráció** → **a DB LOGIN
+szerepek** → `up -d` → **a smoke teszt** → **a crontab telepítése**.
+
+**A `stop api` a migráció előtt** (a `pg_cron` és a `pg_dump` miatt).
+
+**5. Az első admin**
+
+```bash
+cd /opt/duna
+# **A `VT_BOOTSTRAP_DATABASE_URL` a superuser** -> **a `DATABASE_URL`
+# NEM elég** -> **a TTY KELL** (a script a `getpass`-szal kéri a
+# jelszot) -> **a `docker compose exec` TTY-t allokal** (a `-T` NEM).
+docker compose -f infra/compose/staging.yml exec \
+  -e VT_BOOTSTRAP_DATABASE_URL="$MIGRATION_DATABASE_URL" \
+  api python scripts/bootstrap_local_admin.py --email admin@example.org
+```
+
+> **A bootstrap csak egyszer futhat:** ha már van emberi admin, a
+> script **nem módosít semmit** és hibával kilép (a `02` §5.3).
+
+**6. Az ellenőrzés**
+
+```bash
+cd /opt/duna && ./infra/smoke.sh staging          # a teljes smoke teszt
+docker compose -f infra/compose/staging.yml ps   # mind fut-e
+docker compose -f infra/compose/staging.yml logs --tail=50 api
+curl -s http://127.0.0.1:8000/health | jq         # {"status":"ok","database":"ok"}
+```
+
+---
+
+## 5. A production — a jóváhagyott release után
+
+**A `release-terv` 9. szerint** a release a `main`-ből induló
+`release/*` branchről megy (csak bugfix) → **a productionre a `main`
+nem megy közvetlenül.**
+
+```bash
+# **a release branch** a main-ből
+git checkout -b release/1 main && git push origin release/1
+# **a deploy** (a `deploy-production.yml` workflow, a manuális)
+gh workflow run deploy-production.yml -f image_tag=<sha>
+```
+
+**A különbség a staginghez:** a `production.yml` compose → **a
+`release/1` branch checkoutja a VPS-en** → **a production `job_run`-t
+a watchdog figyeli** (a `09` §5.1).
+
+---
+
+## 6. A gyakori csapdák
+
+| A tünet | Az ok | A megoldás |
+|---|---|---|
+| `a POSTGRES_PASSWORD is required` | a compose a **helyettesítést a shell környezetből** olvassa, nem az `env_file`-ból | a `deploy.sh` a `/srv/app/.env`-ből betölti → **a fájl létezzen** |
+| `permission denied for database` a migrációnál | a `DATABASE_URL` a szűk `public_api` | **a `MIGRATION_DATABASE_URL` a superuser** (a `deploy.sh` a `-e` kapcsolóval felülírja) |
+| `role "vt_vessel_editor" does not exist` | a migráció még nem futott | **a `deploy.sh` először a migrációt futtatja** → **a LOGIN szerepek utána jönnek** |
+| `permission denied to set role` | a LOGIN szerep nem tagja a NOLOGIN szerepnek | **a `create-login-roles.sh` adja a `GRANT`-ot** → **a `.env` URL-jének meg kell lennie** (különben a script kihagyja) |
+| a régi kód fut az új image-ekkel | a workflow **nem checkoutolt** a cél-commitot | **a deploy workflow `git fetch` + `git checkout ${IMAGE_TAG}`** |
+| a smoke teszt a `pg_cron`-nál bukik | a stock PostGIS image nincs `pg_cron`-nal | **a custom image kell** (a `infra/docker/postgres/Dockerfile`) → a GHCR-ból húzva |
+| a `pg_stat_statements` nincs | az extension nincs a DB-ben | **nem hiba:** a watchdog figyelmeztet (a `09` §5.1) |
+| a web image a localhostot hívja | a `SITE_URL`/`PUBLIC_API_BASE_URL` nem volt beállítva a build előtt | **a build újrafuttatása** a beállítás után |
+| a `pg_basebackup` nem tud csatlakozni | a `postgres` hosztnév a compose hálózatán belül létezik csak | **a `BACKUP_DATABASE_URL` a `127.0.0.1`-t használja** |
+| a `pg_dump` elbukik a URL-en | a `postgresql+asyncpg://` a SQLAlchemy alakja, **a libpq nem ismeri** | **a `postgresql://` forma** |
+| `a bootstrap_local_admin.py: nem található` a konténerben | a `scripts/` nem volt az image-ben | **a `Dockerfile` bemásolja** → **a `docker compose exec` (TTY-vel) futtatja** |
+| **a `just up` a friss gépen elbukik** | a recept a `db-migrate`-et **a compose előtt** futtatja | **a 3.3 kézi sorrendje** |
+| **`a 8000. port foglalt`** | egy másik preview/API fut | **a `--api-port 8001`** (a `preview.py` ezt világosan jelzi) |
+| **a build üres katalógust éget be** | a `build_frontend.py` a `DATABASE_URL` nélkül a **saját pgserverét** indítja | **a `DATABASE_URL` legyen exportálva** a build előtt |
+| `a staging kornyezet nincs beallitva -> a deploy kihagyva` | a `STAGING_HOST` vagy a `DEPLOY_SSH_KEY` hiányzik | **a GitHub beállításai** → **a deploy kihagyása nem hiba** |
+
+---
+
+## 7. A rollback
+
+**A `07` §6.2 szerint** (a productionön a `release/*` branch újraindításával,
+a `git revert` + `alembic downgrade`):
+
+```bash
+cd /opt/duna
+docker compose -f infra/compose/staging.yml stop api
+docker compose -f infra/compose/staging.yml run --rm \
+  -e DATABASE_URL="$MIGRATION_DATABASE_URL" api alembic downgrade -1
+docker compose -f infra/compose/staging.yml up -d
+```
+
+**A `downgrade -1` csak EGY migrációt von vissza** → **a többire a
+`git checkout <korábbi sha>` kell** (a `git revert` a kódon, a
+`downgrade` a sémán).
+
+**A `0031` és a `0030` a `downgrade`-je tiszta** (a `0031` az angol
+neveket törli, a `0030` a jogosultságokat vonja vissza) → **a
+`downgrade` nem hagy árva adatot**.
+
+---
+
+## 8. Amit vissza kell adni
+
+**A helyi ellenőrzés után:**
+
+1. **A `curl /health`** → `{"status":"ok","database":"ok"}`.
+2. **A katalógus API** → a `meta.total` → **a hajószám**.
+3. **A statikus oldal** → a böngészőben → **a katalógus betölt**.
+4. **A `--public-url` ellenőrzése** → a böngésző hálózatfülön **az API-t hívja** (nem a `localhost`-ot).
+5. **A szerkesztő** (a 3.5 után) → a bejelentkezés, a jelszócsere, egy
+   mezőjavítás, a CSV-import → **a naplóban az `audit_log`**.
+6. **A maradék problémák** — a `preview.py` minden `FIGYELEM` sora.
+
+**A staging után:**
+
+1. **A smoke teszt kimenete** (minden lépés) → a `infra/smoke.sh` zöld.
+2. **A `docker compose ps`** → mind a három szolgáltatás `running`.
+3. **A nyilvános oldal** (a `SITE_URL`-en) → a katalógus betölt, és a
+   böngésző **az API-t hívja**.
+4. **A `/etc/cron.d/duna-ops`** → a **három** cron sor a helyén (a
+   heti mentés, a heti visszaállítási próba, az óránkénti watchdog).
+5. **A `git log -1` a `/opt/duna`-ban** → a deployelt sha.
+
+---
+
+*Ez a dokumentum a `07` – CI/CD-terv §11 kiegészítése. A terv a
+szerződések forrása; ez a dokumentum a **végrehajtási sorrend**.*

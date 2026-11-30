@@ -78,8 +78,9 @@ közös munkafán a [két-agent szabályok](ket-agent-munkafolyamat.md) védenek
 | Tesztelés | [08](megvalosulas-08-teszt-strategia.md) | tesztek és release-kapuk |
 | Üzemeltetés | [09](megvalosulas-09-uzemeltetés-es-observability.md) | mentés, monitorozás, üzemeltetés |
 
-**Az első telepítés** (egy tesztkörnyezetben): a
-[tesztkörnyezet-útmutató](../deployment-test-env.md) — a sorrend, a
+**Az első telepítés és ellenőrzés:** a
+[telepítési útmutató](../deployment-first-run.md) — **a helyi ellenőrzés
+először** (a teljes lánc a saját gépeden), majd a staging, a
 DB-szerepek, a `.env`, a gyakori csapdák és a rollback.
 
 Az egyes követelmények tervbeli megfeleltetése:

@@ -23,6 +23,17 @@ set -euo pipefail
 ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
 COMPOSE_FILE="${COMPOSE_FILE:-infra/compose/staging.yml}"
 
+# **A PSQL HOGYAN?** -> **a compose-on keresztul** (a staging/production
+# VPS-en) -> **vagy kozvetlenul** (a Docker nelkuli helyi uton, a
+# `pgserver` socketen) -> **a `PSQL_BIN` env var a kozvetlen
+# `psql`)** -> **a `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD` env varok
+# ekkor szuksegesek**.
+if [ -n "${PSQL_BIN:-}" ]; then
+  psql_run() { "$PSQL_BIN" "$@"; }
+else
+  psql_run() { docker compose -f "$COMPOSE_FILE" exec -T postgres psql "$@"; }
+fi
+
 # **A beallitasok a fajlbol.**
 env_value() {
   local value
@@ -88,8 +99,7 @@ for entry in "${MAPPING[@]}"; do
   # dollar-IDEZOJELT megben a psql NEM helyettesiti** -> **aertekek
   # a SET parancsokban menjenek (kulon SET-ekben)** ->
   # **a `current_setting` olvassa vissza**.
-  docker compose -f "$COMPOSE_FILE" exec -T postgres \
-    psql -U postgres -d duna -v ON_ERROR_STOP=1 \
+  psql_run -U "${PGUSER:-postgres}" -d "${PGDATABASE:-duna}" -v ON_ERROR_STOP=1 \
       -v duna_login="$login" -v duna_password="$password" \
       -v duna_role="$role" -v duna_inherit="$inherit" <<'SQL'
 SET duna.login = :'duna_login';

@@ -186,11 +186,15 @@ def _serve_static(directory: pathlib.Path, port: int) -> _StaticServer:
         ) from exc
 
 
-def _build_frontend(public_url: str, api_port: int) -> None:
+def _build_frontend(public_url: str, api_port: int, site_url: str) -> None:
     """**A frontend újraépítése** a helyes `PUBLIC_API_BASE_URL`-lel.
 
     **A `data-api-base` a buildkor kerul a HTML-be** -> **a NAS-IP-vel
     kell buildelni**, hogy a bongeszo a NAS API-jat hívja.
+
+    **A `SITE_URL` KOTELezo a buildhez** (a `astro.config.mjs` a
+    production buildet eldobja, ha nincs) -> **a `--public-url` hostja a
+    web porttal** -> **a site sajat URL-je**.
     """
     pnpm = shutil.which("pnpm")
     if not pnpm:
@@ -199,6 +203,10 @@ def _build_frontend(public_url: str, api_port: int) -> None:
     env = dict(os.environ)
     env["API_BASE_URL"] = f"http://127.0.0.1:{api_port}"
     env["PUBLIC_API_BASE_URL"] = public_url
+    # **A `SITE_URL` nelkul a build elbukik** ("SITE_URL is required for
+    # production builds") -> **a regi `dist/` maradna** -> **a preview
+    # a stale oldalt szolgalna ki**.
+    env["SITE_URL"] = site_url
     proc = subprocess.run(
         [pnpm, "--filter", "./apps/web", "build"],
         cwd=str(REPO_ROOT),
@@ -240,13 +248,18 @@ def main() -> int:
 
     api_port = args.api_port
     public_url = args.public_url or f"http://127.0.0.1:{api_port}"
-    # **a CORS** -> **a web origin** -> **a `file://` nem, csak a HTTP**
+    # **A SITE SAJAT URL-JE** (a `astro.config.mjs` a `SITE_URL` nelkul
+    # eldobja a production buildet) -> **a `--public-url` hostja a web
+    # porttal** -> **az a host, ahol a statikus oldal elerheto**.
+    site_host = public_url.replace("http://", "").replace("https://", "").split(":")[0]
+    site_url = f"http://{site_host}:{args.web_port}"
+    # **A CORS** -> **a web origin** -> **a `file://` nem, csak a HTTP**
     web_origins = [
         "http://localhost:4321",
         "http://127.0.0.1:4321",
         f"http://localhost:{args.web_port}",
         f"http://127.0.0.1:{args.web_port}",
-        f"http://{public_url.replace('http://', '').split(':')[0]}:{args.web_port}",
+        f"http://{site_host}:{args.web_port}",
     ]
     # **A `pydantic-settings` a listát JSON-ként várja** (a vesszővel
     # elválasztott string NEM JSON -> a `SettingsError`) ->
@@ -285,7 +298,7 @@ def main() -> int:
         print("az API kesz")
 
         if not args.no_build:
-            _build_frontend(public_url, api_port)
+            _build_frontend(public_url, api_port, site_url)
 
         if not WEB_DIST.exists():
             print(f"HIBA: nincs frontend build: {WEB_DIST} (a `just build-frontend`)")

@@ -1122,5 +1122,6 @@ a `:<sha>` és a `:latest` taggel) → **a staging VPS, a titkok és a
 `DEPLOY_SSH_KEY` továbbra is hiányzik** → **a deployment-kapu nyitott**.
 
 **Az első telepítés menete:** a
-[tesztkörnyezet-útmutató](../deployment-test-env.md) (a sorrend, a
-DB-szerepek, a `.env`, a csapdák és a rollback).
+[telepítési útmutató](../deployment-first-run.md) (a helyi ellenőrzés
+először, majd a staging, a DB-szerepek, a `.env`, a csapdák és a
+rollback).
