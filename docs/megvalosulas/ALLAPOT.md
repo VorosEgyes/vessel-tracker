@@ -646,9 +646,10 @@ engedélyezés és jóváhagyás továbbra is hiányzik; a CSV nem minősül
 megbízhatónak vagy importálhatónak.
 
 Az önálló `just reference-translation-report` a hajók, hajótípusok,
-üzemeltetők, kikötők, zsilipek, víziutak, folyószakaszok és medencék
-HU/DE/EN hiányzó, NULL vagy kizárólag whitespace-ből álló névfordításait
-sorolja fel (`kind`, `code`, `lang`, `issue`); az
+üzemeltetők, kikötők, zsilipek, víziutak, folyószakaszok, medencék és
+**rakománytípusok** HU/DE/EN hiányzó, NULL vagy kizárólag
+whitespace-ből álló névfordításait sorolja fel (`kind`, `code`, `lang`,
+`issue`); az
 üzemeltető és a hajó `code` mezője az ID szöveges alakja. A hajó hivatalos
 neve nem feltétlenül fordítandó: a jelzés csak a nyelvi sor hiányát mutatja.
 Az inaktív kikötőket is
@@ -656,6 +657,31 @@ tartalmazza. A riport nem ad ki szöveget, és a hiánylistát
 konzisztens, csak olvasó PostgreSQL-pillanatképből számítja. Csak a nevek
 jelenlétét vizsgálja: a leírások, más adattípusok, tartalmi helyesség,
 elavulás és szakértői lektorálás nem igazolt.
+
+**Az angol referencia-nevek a `0031` migrációban megvannak** (93
+hajótípus, 10 folyószakasz, 4 üzemeltető, 7 rakománytípus) → **a forrása
+a `02` §5.1 által megadott nemzetközi lista** (a CESNI angol hajótípus-
+lista a belvízi ERI-kódokhoz, az UN-IMO hajótípus-megfeleltetés a SOLAS-
+kódokhoz) → **a német a `07` §10 szerint a tartalomcsapat feladata** (113
+elem).
+
+**A magyar SOLAS-címkék hatnak ellent a nemzetközi jelentésnek** → **a
+tartalomcsapatnak javítania kell** (a `0031` az angol nevet a
+nemzetközi jelentés szerint adja, magyar oldalon a címke még a seed
+szerint szól):
+
+| A kód | A magyar seed név | A nemzetközi jelentés |
+|---|---|---|
+| `SOLAS_31` | halászhajó (túzhalog) | towing (vontatás) |
+| `SOLAS_33` | sócsaró | dredging or underwater ops (kotrás) |
+| `SOLAS_40` | nagyhajó | high speed craft (nagy sebességű hajó) |
+| `SOLAS_52` | hulladékszállító | tug (vontató) |
+| `SOLAS_53` | kórházhajó | port tender (kikötői szolgálati hajó) |
+| `SOLAS_58` | személyszállító hajó | medical transport (egészségügyi szállító) |
+
+**A magyar helységnevek accentusa a seedben elveszett** (a
+`Dunafoldvar` helyesen `Dunaföldvár`) → **a nyilvános magyar oldalon
+személynevként jött ki** → **a `0031` javította** (6 név).
 
 **Cikk-API:** a publikált cikkek lapozott listája és slug szerinti
 részlete elkészült. A cím és törzs nélküli fordítások nem nyilvánosak;
@@ -727,8 +753,8 @@ a blokkoló okot nem lehet kitalálni.
 | Nincs fantom hajó a katalógusban | **adatfüggő** — a pozícióalapú szűrő a mérési adatútban fut |
 | Minden hajóoldalon látható a forrás, a frissítés dátuma és a mezőnkénti eredet | **kész** — a hajóadatlap és a `vessel_data_origin` nézet |
 | Az üzemeltetői önbevallás működik, a konfliktusok láthatók | **kész** — a `GET`/`POST /api/admin/v1/claims…` és a `GET`/`POST /api/admin/v1/conflicts…` végpontok, a `/szerkeszto/keresek/` és a `/szerkeszto/konfliktusok/` képernyő |
-| Minden hajótípus lefordítva három nyelvre | **adatfüggő** — a `just reference-translation-report` felsorolja a hiányt |
-| Minden kikötő és zsilip lefordítva három nyelvre | **adatfüggő** — ugyanígy |
+| Minden hajótípus lefordítva három nyelvre | **részben kész** — **az angol nevek a `0031` migrációban megvannak** (93 hajótípus, 11 folyószakasz, 5 üzemeltető, 7 rakománytípus) → **a német még hiányzik** (113 elem) → **a `07` §10 szerint a német a tartalomcsapat feladata** → a `just reference-translation-report` felsorolja |
+| Minden kikötő és zsilip lefordítva három nyelvre | **részben kész** — **az angol nevek megvannak** (a `0031` migráció) → **a német hiányzik** → ugyanígy |
 | A katalógus szűrhető és rendezhető, a szűrés URL-ben megőrződik | **kész** |
 | A kereső pontos egyezéssel azonosítóra és szubsztringre névre működik | **kész** — az akcentusfüggetlenség a választott idegen nyelvű névnél még hiányos |
 | A Duna- és Balaton-keresés nem szivárog át a másik területre | **kész** |

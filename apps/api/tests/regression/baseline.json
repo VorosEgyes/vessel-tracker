@@ -12,8 +12,8 @@
     "rows": 8
   },
   "cargo_type_i18n": {
-    "checksum": "3af9aa1bd91b0cee27e62d1547e1210c",
-    "rows": 9
+    "checksum": "cdf56fd86bda2bdb3214eaf4abd81369",
+    "rows": 16
   },
   "country": {
     "checksum": "248d001b3af17d2ebc455e3c8723d51b",
@@ -40,16 +40,16 @@
     "rows": 11
   },
   "river_section_i18n": {
-    "checksum": "cce1196778c4ecb08637d0bd6dbbcbf4",
-    "rows": 12
+    "checksum": "1e2a65a2a50810ef3c5d7dca539479fa",
+    "rows": 22
   },
   "vessel_type": {
     "checksum": "cdd538e9109c260a1e481afc730ef740",
     "rows": 93
   },
   "vessel_type_i18n": {
-    "checksum": "e5e952a33d6d1f4cec067f5a137e72b8",
-    "rows": 93
+    "checksum": "6b3860ca622256dfe2c859516344a249",
+    "rows": 186
   },
   "waterway": {
     "checksum": "8c443ee71c126f5966bd439345be0ce7",

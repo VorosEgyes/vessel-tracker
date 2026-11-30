@@ -3844,6 +3844,12 @@ VALUES
     ('SOLAS_99', 99, NULL, true, 'duna');
 
 -- A magyar nevek (a `vessel_type_i18n`, a lang='hu')
+--
+-- **AZ ANGOL NEVEK A `0031` MIGRACIÓBAN VANNAK** (a seed csak a
+-- magyart tolti be) -> **a forrasuk a CESNI angol hajtotipus-lista (a
+-- belvizi ERI-kodok) es az UN-IMO hajtotipus-megfeleltetes (a SOLAS-
+-- kodok)** -> **a nemet a `07` §10 szerint a tartalomcsapat feladata**
+-- (a `just reference-translation-report` felsorolja a maradékot).
 INSERT INTO vessel_type_i18n (vessel_type_code, lang, name, description)
 VALUES
     ('UNKNOWN', 'hu', 'ismeretlen típus', NULL),

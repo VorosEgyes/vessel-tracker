@@ -50,6 +50,11 @@ def translation_gaps(conn: Connection) -> list[dict[str, object]]:
                 SELECT 'basin', b.code, l.lang, t.lang IS NULL, t.name
                 FROM basin b CROSS JOIN languages l
                 LEFT JOIN basin_i18n t ON t.basin_id = b.id AND t.lang = l.lang
+                UNION ALL
+                SELECT 'cargo_type', c.code, l.lang, t.lang IS NULL, t.name
+                FROM cargo_type c CROSS JOIN languages l
+                LEFT JOIN cargo_type_i18n t
+                  ON t.cargo_type_code = c.code AND t.lang = l.lang
             )
             SELECT kind, code, lang, CASE WHEN missing THEN 'missing' ELSE 'empty' END AS issue
             FROM names
