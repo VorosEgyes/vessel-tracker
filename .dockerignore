@@ -1,0 +1,41 @@
+# **A build kontextus** (a `07` §3.2) -> **a root `.dockerignore`** ->
+# **a `docker build .` a repo gyokeret kuldi el** -> **a lokalis
+# artefaktumok nem kerulhetnek az image-be** (a `.venv`, a
+# `node_modules`, a `.git`) -> **a build gyorsabb es a kisebb**.
+
+# A verziokezeles es a CI
+.git
+.github
+.gitignore
+
+# A Python
+.venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.hypothesis
+.coverage
+.coverage.*
+htmlcov
+
+# A Node
+node_modules
+**/node_modules
+.astro
+**/.astro
+**/dist
+
+# A helyi adat es a teszt-artefaktumok
+data
+**/data
+apps/web/test-results
+apps/web/playwright-report
+.vessel-editor-db-*
+.*-db-*/
+
+# A lokalis nyers AIS-adat (a `data/`) nem kerulhet a buildbe
+*.dump
+*.sql.gz
+pgdata

@@ -272,7 +272,12 @@ check-release: check test-app test-e2e test-perf test-regression
 # a Docker image-ek buildje
 build:
     if [ -f apps/api/Dockerfile ]; then docker build -f apps/api/Dockerfile -t duna-api:local .; else echo "az API Dockerfile meg nincs a repoban -> kihagyva"; fi
-    if [ -f apps/web/Dockerfile ]; then docker build -f apps/web/Dockerfile -t duna-web:local .; else echo "a web Dockerfile meg nincs a repoban -> kihagyva"; fi
+    # **A web image-nek a KATALOGUS kell** (a `getStaticPaths` a build
+    # idejeben hívja az API-t, a `05` §1) -> **a sima `docker build`
+    # elbukna** -> **a `build_web_image.py` elindít egy ideiglenes
+    # PostgreSQL-t és egy API-t** -> **a `--network=host` miatt a
+    # builder eléri** (Linux-only).
+    if [ -f apps/web/Dockerfile ]; then {{UV}} python scripts/ci/build_web_image.py --tag duna-web:local; else echo "a web Dockerfile meg nincs a repoban -> kihagyva"; fi
 
 # a frontend statikus build (a 05 §1)
 build-frontend:

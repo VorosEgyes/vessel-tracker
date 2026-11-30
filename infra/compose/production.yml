@@ -1,0 +1,70 @@
+# **A production compose** (a `07` §6.1 — a manuális, jóváhagyott
+# release; a `release-terv` 9.).
+#
+# **A staging-tol a kulonbség:**
+# - **a `web` a 80-as porton publikal** (a reverse proxy elott) ->
+#   **a TLS-t a gazdaja reverse proxyje zaroja le** (a domain es a
+#   tanusitvany az operator dolga — a `07` §10 Q1/Q3);
+# - **a `mqtt` nincs** (a `07` §2.1: a production MQTT csak R2-tol);
+# - **a `restore-drill` a stagingen fut** (a `09` §3.2) -> **a
+#   production DB-re a drill eredmenye kerul** (a `job_run` tabla).
+#
+# **A titkok a FALJLRENDSZEREN vannak** (a `07` §7.2: a `/srv/app/.env`
+# 0600, root) -> **a repo-ban nincs semmilyen jelszo**.
+
+name: duna-production
+
+services:
+  postgres:
+    image: ${REGISTRY:-ghcr.io}/vorosegyes/vessel-tracker-postgres:${IMAGE_TAG:-latest}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?a POSTGRES_PASSWORD a .env-ben}
+      POSTGRES_DB: duna
+    # **A WAL archivum a PITR-hez** (a `09` §3: `archive_mode = on`) ->
+    # **a `archive_command` a `/srv/app/backups/wal` konyvtarba ir**.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_cron,pg_stat_statements
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=test ! -d /srv/app/backups/wal && mkdir -p /srv/app/backups/wal && cp %p /srv/app/backups/wal/%f
+      - -c
+      - archive_timeout=900
+    volumes:
+      - duna-postgres:/var/lib/postgresql/data
+      - ${BACKUP_DIR:-/srv/app/backups}/wal:/srv/app/backups/wal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d duna"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  api:
+    image: ${REGISTRY:-ghcr.io}/vorosegyes/vessel-tracker-api:${IMAGE_TAG:-latest}
+    env_file:
+      - ${DUNA_ENV_FILE:-/srv/app/.env}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?a DATABASE_URL a .env-ben}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - ${DATA_DIR:-/srv/app/data}:/srv/app/data
+    restart: unless-stopped
+
+  web:
+    image: ${REGISTRY:-ghcr.io}/vorosegyes/vessel-tracker-web:${IMAGE_TAG:-latest}
+    depends_on:
+      - api
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    restart: unless-stopped
+
+volumes:
+  duna-postgres:

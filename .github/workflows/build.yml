@@ -82,10 +82,19 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       # **A Dockerfile meg nincs a repoban** (az `apps/api/`) -> a
       # build felteteles (a `just build` szabálya, a 07 §3.1)
+      # **A push a REGISTRY-be** (a `07` §10 Q2: a compose onnan huzza
+      # a `IMAGE_TAG`-gel) -> **a tag a `github.sha`** (a deploy
+      # workflow ezt adja at) -> **a kod verzioja es az image verzioja
+      # egyezik**.
       - name: az API image buildje
         run: |
           if [ -f apps/api/Dockerfile ]; then
-            docker build -f apps/api/Dockerfile -t vessel-tracker-api:ci .
+            docker build -f apps/api/Dockerfile \
+              -t ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:${{ github.sha }} \
+              -t ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:latest \
+              .
+            docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:${{ github.sha }}
+            docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:latest
           else
             echo "az API Dockerfile meg nincs a repoban -> a build kihagyva"
           fi
@@ -107,12 +116,33 @@ jobs:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # **A Dockerfile meg nincs a repoban** (az `apps/web/`) -> a
-      # build felteteles (a `just build` szabálya, a 07 §3.1)
+      # **A Python 3.12 KELL** (a `pgserver` csak cp312 wheel) ->
+      # **a `build_web_image.py` a sajat PostgreSQL-jet inditja**.
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.5"
+          python-version: "3.12"
+      # **A buildnek a KATALOGUS kell** (a `getStaticPaths` a build
+      # idoeben hivja az API-t, a `05` §1) -> **a `build_web_image.py`
+      # elindit egy ideiglenes PostgreSQL-t es egy API-t** -> **a Docker
+      # builder a `--network=host` miatt eleri** -> **a buildnel a
+      # `SITE_URL` es a `PUBLIC_API_BASE_URL` is kotelezo** (az
+      # `astro.config.mjs` a `SITE_URL` nelk elbukik).
+      #
+      # **A `PUBLIC_API_BASE_URL` a JS-be BEGEG** -> **a nem beallitott
+      # repo-variablok helyett a localhost kerul be** -> **a CI nem lesz
+      # piros a hianyzó operatori beallitas miatt** -> **a valodi
+      # ertekek beallitasa a deployment feladata** (a `07` §10 Q1/Q3).
       - name: a web image buildje
         run: |
           if [ -f apps/web/Dockerfile ]; then
-            docker build -f apps/web/Dockerfile -t vessel-tracker-web:ci .
+            uv sync --frozen --extra dev
+            uv run python scripts/ci/build_web_image.py \
+              --tag ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:${{ github.sha }} \
+              --site-url "${{ vars.SITE_URL || 'http://localhost:4321' }}" \
+              --public-api-base-url "${{ vars.PUBLIC_API_BASE_URL || 'http://localhost:8000' }}"
+            docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:${{ github.sha }}
+            docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:latest
           else
             echo "a web Dockerfile meg nincs a repoban -> a build kihagyva"
           fi

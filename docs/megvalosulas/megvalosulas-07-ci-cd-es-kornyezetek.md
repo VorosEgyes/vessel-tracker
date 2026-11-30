@@ -1080,3 +1080,42 @@ docker compose -f "infra/compose/${BASE}.yml" exec -T postgres \
 *Ez a terv a `docs/megvalosulas/` sorozat **hetedik** darabja. A `01` –
 stack-terv §4.2 már előírta a `07-ci-cd-es-kornyezetek.md` fájl nevét.
 Következik: 08 – teszt-stratégia, 09 – üzemeltetés és observability.*
+
+---
+
+## 11. A megvalósítás állapota (2026-11-30)
+
+**A telepítési infrastruktúra a repóban van:** az `apps/api/Dockerfile`,
+az `apps/web/Dockerfile`, a `infra/compose/{local,staging,production}.yml`,
+az `infra/{deploy,smoke,backup,restore-drill}.sh`, az
+`infra/watchdog/{watchdog.py,watchdog.sh,check-pull.sh}`, az
+`infra/docker/nginx/default.conf` és a `.env.example`.
+
+**A terv literáljának hibái, amiket a megvalósítás javított** (a kód az
+igazság):
+
+| A terv hibája | A javítás |
+|---|---|
+| **a `smoke.sh` a `/healthz`-t szólja** (a `07` §9) | **a kódban `/health` van** (`duna/main.py`) → **a `/health`** |
+| **a `smoke.sh` a `curl -f`-et használja a 404-as asserton** → **a `curl -f` a 404-nal 22-vel kilép** → **a `pipefail` miatt a `set -e` elbukna** | **a `-f` nélküli `curl` + a `-w '%{http_code}'`** → **a 404 ellenőrizhető** |
+| **a `smoke.sh` a `${BASE}`-et egyszerre a base URL-re és a compose fájl nevére használja** | **két változó:** az első a környezet, a második a base URL (a `DUNA_BASE_URL` az alapértelmezett) |
+| **a `deploy.sh` nem hívja az `install_crontab`-ot** (a `07` §6.1a) | **a deploy a smoke teszt UTAN telepíti a cront** |
+| **a `watchdog.py`-nak nincs belépési pontja** (a `09` §5.1 a `notify()`-nel zár) | **a `main()` a `DATABASE_URL`-ből csatlakozik** (`asyncpg`, a `+asyncpg` uta tag levetve) |
+| **a watchdog a `vessel_last_position.last_position_ts` oszlopot nézi** | **a nézet oszlopa `ts`** (a `02` §5.1) |
+| **a `watchdog.py` a `pg_stat_statements`-t keresi** (a séma nem hozza létre) | **a hiány kezelve:** figyelmeztetés, nem bukás |
+| **a `pg_cron` job ellenőrzés a `create-position-partitions` nevet keresi** (a `07` §5.2) | **a valós jobnevek** (`drop-position-partitions` és társai) → **a partíciókat az alkalmazás hozza létre** (a `02` §5.1) |
+| **a `restore-drill.sh` nincs beütemezve** (a `09` §3.2 heti, kötelező) | **a crontab bejegyzi** (a friss mentés UTÁN) → **az A9 riasztás életre kel** |
+| **az `api` image az `alembic.ini`-t és a `db/migrations/`-t nem tartalmazza** → **a deploy migrációja nem futna** | **a `COPY` sorok kiegészítve** → **az `alembic upgrade head` a konténerben fut** |
+| **a `README.md` hiányzik** (a `pyproject.toml` `readme` mezője miatt) | **a `COPY` sor kiegészítve** → **a `uv sync` projekt-buildje sikeres** |
+
+**A szabadon hagyott döntések** (a `07` §10 Q1/Q3/Q6): a registry a
+**GHCR** (a `build.yml` már ezt pusholja), a `PUBLIC_API_BASE_URL` a
+**JS-be beég** → **a web image a `SITE_URL`/`PUBLIC_API_BASE_URL`
+repo-variablokkal épül** (a hiányzott változó esetén a localhost kerül
+be, hogy a CI ne legyen piros) → **a valódi értékek beállítása a
+deployment feladata**.
+
+**NEM igazolt:** a `docker build` **helyben nem futott** (a gépen nincs
+Docker) → **a CI `build` jobja és a `build.yml` workflowja validálja az
+image-eket** → **a staging VPS, a titkok és a `DEPLOY_SSH_KEY` továbbra
+is hiányzik** → **a deployment-kapu nyitott**.

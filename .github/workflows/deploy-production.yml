@@ -109,5 +109,5 @@ jobs:
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && ./infra/smoke.sh"
+            "cd /opt/duna && ./infra/smoke.sh production"
           rm -f ~/.ssh/deploy_key
