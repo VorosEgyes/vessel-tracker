@@ -23,6 +23,7 @@ from starlette.responses import Response
 
 from duna.api.auth import router as editor_auth_router
 from duna.api.editor_feedback import router as editor_feedback_router
+from duna.api.editor_import import router as editor_import_router
 from duna.api.editor_translations import router as editor_translations_router
 from duna.api.editor_users import router as editor_users_router
 from duna.api.editor_vessels import claim_router as editor_claims_router
@@ -50,6 +51,7 @@ from duna.db.session import (
     create_translation_reader_engine,
     create_user_admin_engine,
     create_vessel_editor_engine,
+    create_vessel_import_engine,
     healthcheck,
 )
 from duna.services.argon2_slot import Argon2Slot
@@ -92,11 +94,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     user_admin_engine = None
     vessel_editor_engine = None
     translation_editor_engine = None
+    vessel_import_engine = None
     app.state.argon2_slot = Argon2Slot()
     app.state.password_change = None
     app.state.user_admin_session_factory = None
     app.state.vessel_editor_session_factory = None
     app.state.translation_editor_session_factory = None
+    app.state.vessel_import_session_factory = None
     try:
         anon_engine = create_anon_engine()
         app.state.anon_engine = anon_engine
@@ -289,6 +293,28 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 )
             except (ValueError, ArgumentError):
                 logger.error("Invalid translation editor configuration")
+        import_url = settings.vessel_import_database_url
+        if import_url is not None:
+            try:
+                url = make_url(import_url.get_secret_value())
+                if url.drivername != "postgresql+asyncpg" or not url.username:
+                    raise ValueError("Invalid vessel import connection")
+                for other in (
+                    settings.database_url,
+                    settings.anon_database_url,
+                    settings.admin_database_url,
+                    settings.vessel_editor_database_url.get_secret_value()
+                    if settings.vessel_editor_database_url is not None
+                    else None,
+                ):
+                    if other is not None and make_url(other).username == url.username:
+                        raise ValueError("The vessel import requires a separate login")
+                vessel_import_engine = create_vessel_import_engine(import_url.get_secret_value())
+                app.state.vessel_import_session_factory = create_session_factory(
+                    vessel_import_engine
+                )
+            except (ValueError, ArgumentError):
+                logger.error("Invalid vessel import configuration")
         try:
             configured = (
                 settings.feedback_limiter_database_url is not None
@@ -347,6 +373,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await vessel_editor_engine.dispose()
         if translation_editor_engine is not None:
             await translation_editor_engine.dispose()
+        if vessel_import_engine is not None:
+            await vessel_import_engine.dispose()
         if feedback_reader_engine is not None:
             await feedback_reader_engine.dispose()
         if admin_engine is not None:
@@ -367,6 +395,7 @@ def create_app() -> FastAPI:
         or settings.user_admin_database_url is not None
         or settings.vessel_editor_database_url is not None
         or settings.translation_editor_database_url is not None
+        or settings.vessel_import_database_url is not None
     ) and "*" in settings.cors_origins:
         raise RuntimeError("Editor authentication requires explicit CORS origins")
 
@@ -466,6 +495,7 @@ def create_app() -> FastAPI:
     app.include_router(editor_vessels_router, prefix="/api/admin/v1")
     app.include_router(editor_conflicts_router, prefix="/api/admin/v1")
     app.include_router(editor_claims_router, prefix="/api/admin/v1")
+    app.include_router(editor_import_router, prefix="/api/admin/v1")
 
     return app
 

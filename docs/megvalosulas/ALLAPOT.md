@@ -205,6 +205,21 @@ ugyanazon az oldalon nyílik: a mezők, a nyelvenkénti nevek, az engedélyek
 .../certificates` az engedélyekre). A terv `/szerkeszto/hajok/{id}`
 útvonalát a statikus build miatt a panel helyettesíti.
 
+**A tömeges import (a F-ADM-07):** a `POST /api/admin/v1/imports` a
+feltöltött CSV-t **egy lépésben** feldolgozza → **a hibátlan sorok
+azonnal bekerülnek** (a név a `'hu'` sorba, a `sort_name` a normalizált
+alakba, az ENI a `vessel_identifier`-be, az eredet `operator_claimed`), a
+hibás sorok kimaradnak, és a válasz felsorolja őket és az okukat → **az
+üres mező nem módosít semmit**, az ismeretlen üzemeltető vagy hajtípus
+kihagyja a sort → **nincs staging és nincs külön jóváhagyás**. A szabályrendszer
+a `duna.domain.csv_vessels` modulban van → **az offline elővalidátor és az
+import ugyanazt használja**. A CSV oszlopai: `eni`, `name`, `area`,
+`hajotipus_code`, `operator_legal_name`, `length_m`, `beam_m`,
+`draught_max_m`. A külön `vt_vessel_import` szerep a hajokat, az
+azonosítókat, az eredeteket és az auditot írhatja, a referenciákat
+(hajtípus, üzemeltető) csak olvashatja. A `/szerkeszto/import/` oldal a
+feltöltést és az eredményt mutatja.
+
 **A kérelmek mezőértékekkel érkeznek:** a hajóoldali észrevétel űrlap
 mellett a hossz, a szélesség, a merülés és az utaskapacitás mezői is
 kitölthetők → **a csak a megváltozott értékek a `feedback.claimed_values`
@@ -713,17 +728,18 @@ a blokkoló okot nem lehet kitalálni.
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
 | `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 772 teszt, 88,71% |
-| `just test-e2e` (a böngészős tesztek) | **zöld** — 139 teszt |
+| `just test-e2e` (a böngészős tesztek) | **zöld** — 140 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
 | `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
-**A kódoldali további R1-hiányok:** két szelet maradt, mindkettőhöz a
-döntés megvan:
+**A kódoldali további R1-hiányok:** a három szeletből kettő elkészült
+a döntések szerint; az előnézetnél a statikus architektúra miatt a
+megoldás még tervezés alatt áll:
 
-| A hiány | A döntés | Ami hátra van |
+| A hiány | A döntés | Az állapot |
 |---|---|---|
-| **A tömeges import** (a F-ADM-07) | **minden hajó betölt, a szezon később** → a szezonos szűrés nem akadály | a feltöltés, az ellenőrző előnézet és a commit (a `06` §3.6 végpontjai) |
+| **A tömeges import** (a F-ADM-07) | **minden hajó betölt, a szezon később** → a szezonos szűrés nem akadály | **elkészült (egy lépéses):** a `POST /api/admin/v1/imports` a hibátlan sorokat rögtön írja (`operator_claimed` eredettel), a kihagyott sorokat és az okukat jelenti; az üres mező nem módosít semmit; az ismeretlen üzemeltető vagy hajtípus kihagyja a sort |
 | **A kérelmek nyilvános űrlapja** (a F-ADM-08) | **mezőértékekkel érkező űrlap** → a kérellem a kitöltött mezőket hozza | **elkészült:** a `feedback.claimed_values` jsonb oszlop, a hajóoldali mezőűrlap és a kérelmek képernyőn az előtöltött értékek |
 
 Ezek a `06` terv szerinti végpontok, nem találgatás; a jelenlegi kód a

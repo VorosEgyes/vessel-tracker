@@ -1037,6 +1037,77 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "ImportIssue": {
+        "description": "Egy kihagyott sor hibaja (a hibakod nem tartalmaz erteket).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "record_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Index"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "ImportIssue",
+        "type": "object"
+      },
+      "ImportResultView": {
+        "description": "Az import eredmenye.",
+        "properties": {
+          "errors": {
+            "description": "a kihagyott sorok hibai",
+            "items": {
+              "$ref": "#/components/schemas/ImportIssue"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "records": {
+            "description": "a fajlban ellenorzott sorok szama",
+            "title": "Records",
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "a kihagyott sorok szama",
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "written": {
+            "description": "a beirt hajok szama",
+            "title": "Written",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "written",
+          "skipped",
+          "records"
+        ],
+        "title": "ImportResultView",
+        "type": "object"
+      },
       "LocationPart": {
         "description": "Az utolsó ismert hely egy önálló, esetleg fordított része.",
         "properties": {
@@ -5305,6 +5376,84 @@
         "summary": "Decide Editor Feedback",
         "tags": [
           "editor feedback"
+        ]
+      }
+    },
+    "/api/admin/v1/imports": {
+      "post": {
+        "description": "Write the usable rows of the uploaded CSV and report the skipped ones.",
+        "operationId": "import_vessel_list_api_admin_v1_imports_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResultView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "413": {
+            "description": "The CSV is too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "The CSV import is unavailable"
+          }
+        },
+        "summary": "Import Vessel List",
+        "tags": [
+          "editor import"
         ]
       }
     },

@@ -179,6 +179,26 @@ export interface paths {
         patch: operations["decide_editor_feedback_api_admin_v1_feedback__feedback_id__patch"];
         trace?: never;
     };
+    "/api/admin/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Vessel List
+         * @description Write the usable rows of the uploaded CSV and report the skipped ones.
+         */
+        post: operations["import_vessel_list_api_admin_v1_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/login": {
         parameters: {
             query?: never;
@@ -1317,6 +1337,44 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * ImportIssue
+         * @description Egy kihagyott sor hibaja (a hibakod nem tartalmaz erteket).
+         */
+        ImportIssue: {
+            /** Code */
+            code: string;
+            /** Field */
+            field?: string | null;
+            /** Record Index */
+            record_index?: number | null;
+        };
+        /**
+         * ImportResultView
+         * @description Az import eredmenye.
+         */
+        ImportResultView: {
+            /**
+             * Errors
+             * @description a kihagyott sorok hibai
+             */
+            errors?: components["schemas"]["ImportIssue"][];
+            /**
+             * Records
+             * @description a fajlban ellenorzott sorok szama
+             */
+            records: number;
+            /**
+             * Skipped
+             * @description a kihagyott sorok szama
+             */
+            skipped: number;
+            /**
+             * Written
+             * @description a beirt hajok szama
+             */
+            written: number;
         };
         /**
          * LocationPart
@@ -3024,6 +3082,67 @@ export interface operations {
                 };
             };
             /** @description Feedback review unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    import_vessel_list_api_admin_v1_imports_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportResultView"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The CSV is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description The CSV import is unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

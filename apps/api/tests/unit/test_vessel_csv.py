@@ -1,6 +1,5 @@
 """The offline CLI validates bounded CSV without claiming import readiness."""
 
-import importlib.util
 import json
 import os
 import subprocess
@@ -10,14 +9,14 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[4] / "scripts/validate_vessel_csv.py"
-spec = importlib.util.spec_from_file_location("validate_vessel_csv", SCRIPT)
-assert spec is not None and spec.loader is not None
-validator = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(validator)
+# **A szabályrendszer a `duna.domain.csv_vessels` modulban van** ->
+# **a CLI es az import ugyanazt hasznalja.**
+from duna.domain import csv_vessels as validator
 
-HEADER = b"eni,name,hajotipus_code,operator_legal_name,length_m,beam_m,draught_max_m\n"
-ROW = b"01234567,NAME,ERI_8000,,9999.99,999.99,99.99\n"
+SCRIPT = Path(__file__).resolve().parents[4] / "scripts/validate_vessel_csv.py"
+
+HEADER = b"eni,name,area,hajotipus_code,operator_legal_name,length_m,beam_m,draught_max_m\n"
+ROW = b"01234567,NAME,duna,ERI_8000,,9999.99,999.99,99.99\n"
 
 
 def codes(data: bytes) -> list[str]:
@@ -25,11 +24,11 @@ def codes(data: bytes) -> list[str]:
 
 
 def test_valid_optional_values_and_leading_zero_identity():
-    result = validator.validate(HEADER + ROW + b"1234567,N,T,,,,\n")
+    result = validator.validate(HEADER + ROW + b"1234567,N,duna,T,,,,\n")
     assert result["errors"] == [
         {"record_index": 2, "field": "eni", "code": "invalid_eni"},
     ]
-    result = validator.validate(HEADER + b"01234567,N,T,,,,\n")
+    result = validator.validate(HEADER + b"01234567,N,duna,T,,,,\n")
     assert result["status"] == "prevalidation_passed"
     assert result["records_checked"] == 1
     assert result["pending_checks"] == [
@@ -53,14 +52,14 @@ def test_valid_optional_values_and_leading_zero_identity():
         (HEADER + b'01234567,N"AME,T,,,,\n', "invalid_quoting"),
         (HEADER + b'01234567,"NAME"x,T,,,,\n', "invalid_quoting"),
         (HEADER + b'01234567,"NAME,T,,,,\n', "invalid_quoting"),
-        (HEADER + b"01234567,N,T,,,\n", "invalid_structure"),
-        (HEADER + b"01234567,N,T,,,,,extra\n", "invalid_structure"),
-        (HEADER + b"00000000,N,T,,,,\n", "placeholder_eni"),
+        (HEADER + b"01234567,N,duna,T,,,\n", "invalid_structure"),
+        (HEADER + b"01234567,N,duna,T,,,,,extra\n", "invalid_structure"),
+        (HEADER + b"00000000,N,duna,T,,,,\n", "placeholder_eni"),
         (HEADER + b",N,T,,,,\n", "invalid_eni"),
         (HEADER + "１２３４５６７８,N,T,,,,\n".encode(), "invalid_eni"),
-        (HEADER + b"01234567, ,T,,,,\n", "required_value"),
-        (HEADER + b"01234567,N, ,,,,\n", "required_value"),
-        (HEADER + b"01234567,N\x00,T,,,,\n", "nul_character"),
+        (HEADER + b"01234567, ,duna,T,,,,\n", "required_value"),
+        (HEADER + b"01234567,N, ,duna,,,,\n", "required_value"),
+        (HEADER + b"01234567,N\x00,duna,T,,,,\n", "nul_character"),
     ],
 )
 def test_rejected_inputs(data: bytes, expected: str):
@@ -70,14 +69,14 @@ def test_rejected_inputs(data: bytes, expected: str):
 @pytest.mark.parametrize("newline", [b"\n", b"\r\n", b"\r"])
 def test_quoted_newlines_and_escaped_quotes_count_one_record(newline: bytes):
     data = HEADER.rstrip(b"\n") + newline
-    data += b'01234567,"PRIVATE' + newline + b'""NAME""",T,,,,'
+    data += b'01234567,"PRIVATE' + newline + b'""NAME""",duna,T,,,,'
     result = validator.validate(b"\xef\xbb\xbf" + data + newline)
     assert result["errors"] == []
     assert result["records_checked"] == 1
 
 
 def test_all_duplicate_occurrences_are_reported_without_values():
-    data = HEADER + ROW + b"11234567,OTHER,T,,,,\n" + ROW + ROW
+    data = HEADER + ROW + b"11234567,OTHER,duna,T,,,,\n" + ROW + ROW
     result = validator.validate(data)
     assert result["errors"] == [
         {"record_index": index, "field": "eni", "code": "duplicate_eni"} for index in (1, 3, 4)
@@ -87,7 +86,7 @@ def test_all_duplicate_occurrences_are_reported_without_values():
     assert validator.validate(data) == result
 
 
-@pytest.mark.parametrize("invalid_row", [b"01234567,N\n", b"01234567,N,T,,,,,extra\n"])
+@pytest.mark.parametrize("invalid_row", [b"01234567,N\n", b"01234567,N,duna,T,,,,,extra\n"])
 def test_duplicate_in_structurally_invalid_row_is_not_hidden(invalid_row: bytes):
     result = validator.validate(HEADER + ROW + invalid_row)
     assert result["errors"] == [
@@ -99,7 +98,7 @@ def test_duplicate_in_structurally_invalid_row_is_not_hidden(invalid_row: bytes)
 
 @pytest.mark.parametrize("count", [10_000, 10_001])
 def test_record_limit(count: int):
-    rows = b"".join(f"{index:08d},N,T,,,,\n".encode() for index in range(1, count + 1))
+    rows = b"".join(f"{index:08d},N,duna,T,,,,\n".encode() for index in range(1, count + 1))
     result = validator.validate(HEADER + rows)
     if count == 10_000:
         assert result["errors"] == []
@@ -124,7 +123,7 @@ def test_record_limit(count: int):
     ],
 )
 def test_numeric_rejections(field: str, maximum: str, value: str, expected: str):
-    row = ["01234567", "N", "T", "", "", "", ""]
+    row = ["01234567", "N", "duna", "T", "", "", "", ""]
     row[validator.COLUMNS.index(field)] = value
     assert codes(HEADER + (",".join(row) + "\n").encode()) == [expected]
     row[validator.COLUMNS.index(field)] = maximum
@@ -136,16 +135,16 @@ def test_numeric_rejections(field: str, maximum: str, value: str, expected: str)
 
 
 def test_field_and_input_limits(monkeypatch: pytest.MonkeyPatch):
-    row = b"01234567," + b"N" * 4096 + b",T,,,,\n"
+    row = b"01234567," + b"N" * 4096 + b",duna,T,,,,\n"
     assert codes(HEADER + row) == []
-    assert codes(HEADER + row.replace(b",T", b"N,T")) == ["field_limit"]
+    assert codes(HEADER + row.replace(b",duna,", b"N,duna,")) == ["field_limit"]
     monkeypatch.setattr(validator, "MAX_BYTES", len(HEADER + ROW))
     assert codes(HEADER + ROW) == []
     assert codes(HEADER + ROW + b"\n") == ["input_limit"]
 
 
 def test_excess_columns_are_rejected_before_materializing_row(monkeypatch: pytest.MonkeyPatch):
-    row = b"01234567,N,T,,,," + b"," * 121 + b"\n"
+    row = b"01234567,N,duna,T,,,," + b"," * 120 + b"\n"
     assert codes(HEADER + row) == ["invalid_structure"]
 
     def unexpected_reader(*args, **kwargs):
@@ -160,7 +159,7 @@ def test_actual_twenty_megabyte_boundary_and_cli(tmp_path: Path):
     rows = []
     for index in range(1, 5001):
         prefix = f"{index:08d},".encode()
-        suffix = b",T,,,,\n"
+        suffix = b",duna,T,,,,\n"
         size = 4000 - (len(HEADER) if index == 1 else 0)
         rows.append(prefix + b"N" * (size - len(prefix) - len(suffix)) + suffix)
     data = HEADER + b"".join(rows)
