@@ -741,7 +741,7 @@ a blokkoló okot nem lehet kitalálni.
 | A kapu | A legutóbbi eredmény |
 |---|---|
 | `just check` (lint, typecheck, unit, property, integráció, DDL, modellek, OpenAPI, kliens) | **zöld** |
-| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 787 teszt, 87,26% |
+| `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 788 teszt, 87,26% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 140 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **az API-rész zöld** (a keresés p95 65–116 ms a F-NF-03 200 ms korlátja alatt); **a böngészős rész rezgő ezen a gépen** (a keresőoldal hideg betöltése p95 196–377 ms / 200 ms, az API `search_literal` p95 148–205 ms / 200 ms) → **a `77c60e8`-on is ugyanez a bukás jelenik meg, más metrikán** → a gép terhelése, nem a kód regressziója → **a korlátot nem lazítottuk** (a F-NF-03 dokumentált követelmény) |
 | `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); **a checksum a tartalmat őrzi, nem a fizikai sort** (a szülő kulcs helyett a szülő kódja) és **bájt szerint rendez** (`COLLATE "C"`) → **a kapu környezetfüggetlen**; a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
