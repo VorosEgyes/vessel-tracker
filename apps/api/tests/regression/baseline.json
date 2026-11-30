@@ -1,0 +1,82 @@
+{
+  "basin": {
+    "checksum": "6be1dbf23d671ee95946b3b7bc8dde23",
+    "rows": 4
+  },
+  "basin_i18n": {
+    "checksum": "4429921f1aa7a861c7f35fa634f6a041",
+    "rows": 8
+  },
+  "cargo_type": {
+    "checksum": "23e68410ea350557d681ff71c21886d8",
+    "rows": 8
+  },
+  "cargo_type_i18n": {
+    "checksum": "36cfbd83a17126aff4fe83b2e11ed8cd",
+    "rows": 9
+  },
+  "content_key": {
+    "checksum": "0e02a9bfc63a99f8327edda117b02b46",
+    "rows": 4
+  },
+  "content_text": {
+    "checksum": "d41d8cd98f00b204e9800998ecf8427e",
+    "rows": 0
+  },
+  "country": {
+    "checksum": "2fb29eaaf69697592f7b35a1407817d4",
+    "rows": 24
+  },
+  "data_source": {
+    "checksum": "8d1280a33f3f3760438ab878a3517b84",
+    "rows": 5
+  },
+  "event_type": {
+    "checksum": "d41d8cd98f00b204e9800998ecf8427e",
+    "rows": 0
+  },
+  "language": {
+    "checksum": "5bccce6fdf71fa7519a407ea34b89751",
+    "rows": 3
+  },
+  "notice_type": {
+    "checksum": "d41d8cd98f00b204e9800998ecf8427e",
+    "rows": 0
+  },
+  "operator": {
+    "checksum": "3a34ae15c0143451c743ca1174213b8a",
+    "rows": 5
+  },
+  "operator_i18n": {
+    "checksum": "8cfddb24250bbbaceae1a4c6d8354635",
+    "rows": 6
+  },
+  "river_section": {
+    "checksum": "cca2aacd0428014e821c49a96135d789",
+    "rows": 11
+  },
+  "river_section_i18n": {
+    "checksum": "71a9591acd510828e3365edda10ae625",
+    "rows": 12
+  },
+  "vessel_type": {
+    "checksum": "dfe3f651fd7bbd0e9ca5f4d2c2a5a6fa",
+    "rows": 93
+  },
+  "vessel_type_i18n": {
+    "checksum": "f01caa84574b5379d755a08a00817183",
+    "rows": 93
+  },
+  "waterway": {
+    "checksum": "d3d5746c887bd1eee80bad9d468872b9",
+    "rows": 2
+  },
+  "waterway_corridor": {
+    "checksum": "d41d8cd98f00b204e9800998ecf8427e",
+    "rows": 0
+  },
+  "waterway_i18n": {
+    "checksum": "9409f198a98f325e88006c0e53e99e97",
+    "rows": 6
+  }
+}

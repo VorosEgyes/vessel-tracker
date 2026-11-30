@@ -143,6 +143,11 @@ jobs:
       # **a 70%-os alkalmazasreteg-kapu a CI-ben ervenyes**
       - run: just test-integration
 
+      # **A REFERENCIAADAT REGRESSZIOJA** (a 08 §7) -> **a baseline a
+      # jelenlegi keszlet** -> **a seed vagy a migracio veletlen
+      # elcsuszasasnak meg kell buknia** -> **a `just db-migrate` UTAN**
+      - run: just test-regression
+
       # **A MODELLEK ELLENORZESE** (a 03 §5.1a) -> **a `db/models.py`
       # a `02` DDL ORM-reprezentacioja** -> **a kezi modellek
       # elcsuszasat a CI elkapja** (pl. a `country.name` vs. a

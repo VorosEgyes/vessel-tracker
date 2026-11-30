@@ -174,9 +174,10 @@ test-perf-api:
 test-perf-moving:
     {{UV}} python scripts/ci/run_perf_api.py --moving
 
-# az adat-regresszió (a mérési adat a baseline, a 08 §7)
+# az adat-regresszió (a 08 §7) -> **a `DATABASE_URL` nelkul a
+# runner sajat, migralt PostgreSQL-t indit** -> **a kapu mindig ervenyes**
 test-regression:
-    if [ -d {{TESTS}}/regression ]; then {{UV}} python -m pytest {{TESTS}}/regression; else echo "HIBA: a meresi regresszios teszt hianyzik" >&2; exit 1; fi
+    {{UV}} python scripts/ci/run_integration.py {{TESTS}}/regression
 
 # az API-tesztek (a testcontainers DB-vel)
 test-api:
@@ -244,6 +245,11 @@ vessel-quality-report:
 
 reference-translation-report:
     {{UV}} python scripts/ci/report_reference_translations.py
+
+# A referenciaadat baseline (a regressziós kapuhoz) -> **a --write a
+# jelenlegi keszletet rogziti** -> **a `just test-regression` ellenorzi**
+reference-baseline:
+    {{UV}} python scripts/ci/report_reference_baseline.py --write
 
 test-reversible:
     # **a migracio VISSZAFORDITATOSAGA** (a 07 §8.1 8. lepese) ->

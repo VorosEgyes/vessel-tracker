@@ -75,16 +75,19 @@ gyökérben lévő [`justfile`](../../justfile) határozza meg:
 | integrációs | `just test-integration` | ✅ |
 | e2e | `just test-e2e` | ❌ (a `check-release`-ben) |
 | teljesítmény | `just test-perf` | ❌ (a `check-release`-ben) |
-| regresszió | `just test-regression` | ❌ (a `check-release`-ben) |
+| regresszió | `just test-regression` | ✅ (a referenciaadat baseline-ja; a `check-release`-ben) |
 
 > **A `just check`** = a lint + a typecheck + az 5 gyors szint + a
 > DDL-validáció. Ez a teljes fejlesztői kapu, nem minden apró módosítás
 > kötelező helyi tesztparancsa.
 > **A `just check-release`** = a `check` + az e2e + a teljesítmény + a
 > regresszió.
-> A hiányzó vagy hibás e2e-, teljesítmény- vagy mérési regressziós teszt
+> A hiányzó vagy hibás e2e-, teljesítmény- vagy regressziós teszt
 > hibát ad, nem jelent sikeres release-kaput. Az első tizenhárom e2e-teszt
 > már fut, de nem fedi le az összes tervezett forgatókönyvet.
+> **A regressziós kapu a jelenlegi készletet fogja baseline-nak** (a
+> referenciaadat checkpointja) → **a mérési pozíciók regressziója a 30 napos
+> hiteles mérési adattal még nem igazolt.**
 
 
 ### 2.1a Tényleges ellenőrzés

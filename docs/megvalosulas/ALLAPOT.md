@@ -56,8 +56,12 @@ a pozíciók és az ismételt betöltés utáni adatbázisállapot ellenőrzött
 A statikus írás és a pozícióírás külön tranzakció: pozícióhiba után az
 előbbi megmaradhat, míg a sikertelen pozíciótranzakció visszagördül.
 Ez nem a teljes üzenetfolyam replaye: a 30 napos
-hiteles mérési adat és baseline hiányában a regressziós release-kapu
-továbbra sincs igazolva.
+hiteles mérési adat hiányában a mérési adat regressziója továbbra sincs
+igazolva → **a `just test-regression` kapu a jelenlegi készletet fogja
+baseline-nak** (a referenciaadatot: a migrációban beépült seedet) → **a
+seed vagy a migráció véletlen elcsúszása, illetve a kézi
+referenciaadat-módosítás elbukik**, de a mérési pozíciók regresszióját
+nem fedi.
 Az azonos nevű, eltérő MMSI-jű hajók betöltése már nem használhatja
 egymás slugját: az új ütköző slug MMSI-utótagot kap, meglévő MMSI-nél
 pedig megmarad az eredeti azonosító és slug. Ha az aktív MMSI-azonosító
@@ -699,7 +703,7 @@ a blokkoló okot nem lehet kitalálni.
 | `just test-app` (a teljes `duna` 85%-os lefedettségi küszöbe) | **zöld** — 772 teszt, 88,71% |
 | `just test-e2e` (a böngészős tesztek) | **zöld** — 137 teszt |
 | `just test-perf` (a böngészős és az API teljesítménykapu) | **zöld** — minden p95 a korlát alatt |
-| `just test-regression` (a mérési adat regressziója) | **nem futtatható** — nincs a 30 napos hiteles mérési adat és a baseline; ezt az üzemeltető adja |
+| `just test-regression` (a regresszió) | **zöld** — a baseline a **jelenlegi készlet** (a referenciaadat, a repóban: `apps/api/tests/regression/baseline.json`); a mérési pozíciók regressziója a 30 napos hiteles mérési adattal még nem igazolt |
 | `just test-reversible` (a migráció visszafordítása) | **zöld** — 74 → 74 tábla; a helyi gépen nincs `just`, az `alembic` ciklussal igazolt |
 
 **A kódoldali további R1-hiányok:** három szelet maradt, és mindegyiknél
