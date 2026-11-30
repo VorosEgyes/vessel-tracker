@@ -95,6 +95,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag", default="vessel-tracker-web:ci", help="az image neve")
     parser.add_argument(
+        "--latest-tag",
+        default=None,
+        help="a masodik tag (a `:latest`) -> **a build mindket taggel megy**",
+    )
+    parser.add_argument(
         "--site-url",
         default=os.environ.get("SITE_URL", "http://localhost:4321"),
         help="a site URL (a `SITE_URL`)",
@@ -141,25 +146,28 @@ def main() -> int:
         # **A `--network=host`** -> **a builder a gazda loopback-jet
         # eri el** -> **a build a felszolo API-bol tolti be a
         # katalogust**.
-        _run_command(
-            [
-                docker,
-                "build",
-                "--network=host",
-                "-f",
-                "apps/web/Dockerfile",
-                "-t",
-                args.tag,
-                "--build-arg",
-                f"SITE_URL={args.site_url}",
-                "--build-arg",
-                f"API_BASE_URL={base_url}",
-                "--build-arg",
-                f"PUBLIC_API_BASE_URL={public_url}",
-                ".",
-            ],
-            env=dict(os.environ),
-        )
+        command = [
+            docker,
+            "build",
+            "--network=host",
+            "-f",
+            "apps/web/Dockerfile",
+            "-t",
+            args.tag,
+            "--build-arg",
+            f"SITE_URL={args.site_url}",
+            "--build-arg",
+            f"API_BASE_URL={base_url}",
+            "--build-arg",
+            f"PUBLIC_API_BASE_URL={public_url}",
+        ]
+        if args.latest_tag:
+            # **A masodik tag** -> **a push mindkettohoz mukodjon**
+            # (a 2026-11-30-i CI: a build jo volt, de a `:latest` push
+            # elbukott, mert **a build csak egy taggel ment**).
+            command += ["-t", args.latest_tag]
+        command.append(".")
+        _run_command(command, env=dict(os.environ))
     finally:
         api.terminate()
         try:

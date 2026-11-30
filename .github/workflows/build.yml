@@ -139,6 +139,7 @@ jobs:
             uv sync --frozen --extra dev
             uv run python scripts/ci/build_web_image.py \
               --tag ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:${{ github.sha }} \
+              --latest-tag ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:latest \
               --site-url "${{ vars.SITE_URL || 'http://localhost:4321' }}" \
               --public-api-base-url "${{ vars.PUBLIC_API_BASE_URL || 'http://localhost:8000' }}"
             docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-web:${{ github.sha }}
