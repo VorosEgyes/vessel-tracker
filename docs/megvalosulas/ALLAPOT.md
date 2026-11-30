@@ -18,7 +18,7 @@ típusellenőrzés, a 788 teszt 87,26% lefedettséggel, a DDL-validáció, a
 séma-drift, a modell-ellenőrzés, az OpenAPI és a generált kliens); a
 `just test-e2e` 140 teszt zöld; a migráció-visszafordítás 74 → 74 tábla
 (a `0030` migráció után igazolt, a jogosultságok before/after ellenőrzéssel);
-a `just test-regression` zöld. **A GitHub CI zöld** a `4abe430`-on (a lint, a
+a `just test-regression` zöld. **A GitHub CI zöld** a `c066ea3`-on (a lint, a
 teszt, a PostGIS-jogosultságok, a frontend build, az E2E, a build) és a
 kézi indítású `performance` jobban is (a böngészős kereső p95 123 ms a
 200 ms korlát alatt). A helyi gépen a teljesítménykapu rezgő a 200 ms-os
