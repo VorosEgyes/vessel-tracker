@@ -25,8 +25,17 @@ echo "==> a health check (${BASE_URL})"
 curl -fsS "${BASE_URL}/health" | jq -e '.status == "ok"'
 
 echo "==> a katalógus (a Duna)"
-curl -fsS "${BASE_URL}/api/v1/vessels?area=duna&per_page=1" \
-  | jq -e '.data | length >= 1'
+# **A vevo valaszoljon rendben** -> **a burkolo (a `Page`) jo alakja** ->
+# **a `curl -f` a HTTP hibara kilep** -> **a hibas valasz elbukik**.
+# **AZ URES KATALOGUS FIGYELMEZTETES, NEM HIBA** -> **a nem ures
+# katalogus a KIADAS feltetele** (a `release-terv` §3.5 es a `02` §12.4
+# ellenorzo lista) -> **a deploy a hatos kornyezetben is zold lehet** ->
+# **a smoke teszt a DEPLOYMENT ellenorzi, nem az adatot**.
+CATALOG=$(curl -fsS "${BASE_URL}/api/v1/vessels?area=duna&per_page=1")
+echo "$CATALOG" | jq -e '.data | type == "array"'
+if [ "$(echo "$CATALOG" | jq '.data | length')" -lt 1 ]; then
+  echo "FIGYELEM: a katalogus ures -> a kiadas feltetele nem teljesul (a `release-terv` §3.5)"
+fi
 
 echo "==> a kereső"
 curl -fsS "${BASE_URL}/api/v1/search?q=duna&area=duna" | jq -e '.data'

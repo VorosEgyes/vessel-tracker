@@ -1120,3 +1120,7 @@ Docker) → **a `build.yml` workflow igazolta** (a `af326940` futáson a
 postgres, az API és a web image is **buildelt és pusholt** a GHCR-be,
 a `:<sha>` és a `:latest` taggel) → **a staging VPS, a titkok és a
 `DEPLOY_SSH_KEY` továbbra is hiányzik** → **a deployment-kapu nyitott**.
+
+**Az első telepítés menete:** a
+[tesztkörnyezet-útmutató](../deployment-test-env.md) (a sorrend, a
+DB-szerepek, a `.env`, a csapdák és a rollback).

@@ -41,6 +41,11 @@ COPY db/tools ./db/tools
 # `httpx` itt van) -> **a host cronja a `docker compose exec`-tel
 # hívja** -> **a scriptnek a image-ben kell lennie**.
 COPY infra/watchdog ./infra/watchdog
+# **A bootstrap script** (az elsso admin letrehozasa, a `02` §5.3) ->
+# **a `duna` csomag a venvben van, a scriptnek is a kepben kell
+# lennie** -> **a kontenerbol futtathato** (a `docker compose exec`
+# TTY-vel).
+COPY scripts/bootstrap_local_admin.py ./scripts/bootstrap_local_admin.py
 # **A nem root felhasznalo** (a `09` §4.1: a kontener nem fut rootkent).
 RUN useradd --create-home --uid 10001 duna \
     && chown -R duna:duna /app

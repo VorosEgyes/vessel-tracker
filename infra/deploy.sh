@@ -31,6 +31,35 @@ export DUNA_BASE_URL="${DUNA_BASE_URL:-http://127.0.0.1:${API_PORT}}"
 
 COMPOSE="infra/compose/${ENVIRONMENT}.yml"
 
+# **AZ ENV FIJL ERTEKEI** -> **a compose a helyettesitesi valtozokat a
+# SHELL KORNYEZETBOL olvasja** (nem az `env_file`-bol: az a KONTENER
+# kornyezete) -> **a szukseges ertekeket a `/srv/app/.env`-bol kell
+# kiolvasni** -> **kulonben a compose a `POSTGRES_PASSWORD`/`DATABASE_URL`
+# hianyara elbukik** ("is required").
+env_value() {
+  local value
+  value=$(sed -n "s/^$1=//p" "$DUNA_ENV_FILE" | tail -n 1)
+  value=${value#\"}
+  value=${value%\"}
+  value=${value#\'}
+  value=${value%\'}
+  printf '%s' "$value"
+}
+
+if [ -f "$DUNA_ENV_FILE" ]; then
+  export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(env_value POSTGRES_PASSWORD)}"
+  export DATABASE_URL="${DATABASE_URL:-$(env_value DATABASE_URL)}"
+  # **A MIGRACIO SUPERUSER kell** (a `CREATE ROLE`-ok a `02` §9 szerint
+  # a `postgres` superuserrel jonnek) -> **az app viszont a szuk
+  # `public_api` szerepkorrel menjen** (a `02` §9) -> **a migracio a
+  # `MIGRATION_DATABASE_URL`-lel fut** -> **ha nincs megadva, a ket
+  # URL azonos** (egyszeru teszt-kornyezet).
+  MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-$(env_value MIGRATION_DATABASE_URL)}"
+else
+  echo "HIBA: a ${DUNA_ENV_FILE} nem ltezik -> a deploy nem mehet (a `02` §9: a titkok a fajl rendszeren vannak)"
+  exit 1
+fi
+
 # infra/deploy.sh — a cron telepítése (a production VPS-en)
 #
 # **A `09` §5.1 (a watchdog) es a §3.1 (a heti mentés) a host
@@ -78,8 +107,34 @@ CRON
 echo "==> a compose leállítása (a migráció előtt)"
 docker compose -f "$COMPOSE" stop api
 
+echo "==> a registry bejelentkezés"
+# **A GHCR csomagok privátak** (a GitHub defaultja) -> **a VPS-nek
+# be kell jelentkeznie, mielőtt a compose huz** -> **a token a
+# `/srv/app/.env`-ben van** (`GHCR_USER` + `GHCR_TOKEN`) -> **ha nincs,
+# a kep nyilvanos vagy mar a gepen van**.
+GHCR_USER_VALUE="${GHCR_USER:-$(env_value GHCR_USER)}"
+GHCR_TOKEN_VALUE="${GHCR_TOKEN:-$(env_value GHCR_TOKEN)}"
+if [ -n "$GHCR_USER_VALUE" ] && [ -n "$GHCR_TOKEN_VALUE" ]; then
+  printf '%s' "$GHCR_TOKEN_VALUE" \
+    | docker login "${REGISTRY}" -u "$GHCR_USER_VALUE" --password-stdin > /dev/null
+  echo "    a ${REGISTRY} bejelentkezve (${GHCR_USER_VALUE})"
+else
+  echo "    a GHCR_USER/GHCR_TOKEN nincs a ${DUNA_ENV_FILE}-ben -> a huzas a gepen mar bejelentkezve"
+fi
+
 echo "==> a migráció"
-docker compose -f "$COMPOSE" run --rm api alembic upgrade head
+if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
+  # **A `-e` felulirja a service kornyezetét** -> **a migracio a
+  # superuserrel fut** -> **az app a szuk `public_api` szerepkorrel marad**
+  # (a `02` §9).
+  docker compose -f "$COMPOSE" run --rm \
+    -e DATABASE_URL="${MIGRATION_DATABASE_URL}" api alembic upgrade head
+else
+  # **Nincs kulon migracios URL** -> **a ket URL azonos** (a
+  # teszt-kornyezet egyszerubbsege) -> **a `MIGRATION_DATABASE_URL` a
+  # `.env`-ben ajanlott**.
+  docker compose -f "$COMPOSE" run --rm api alembic upgrade head
+fi
 
 echo "==> a compose indítása"
 docker compose -f "$COMPOSE" up -d

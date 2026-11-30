@@ -90,9 +90,12 @@ jobs:
           # A deploy script: a migracio (a 07 §5.3), a crontabat
           # (a 07 §6.1a), a smoke teszt (a 07 §9), a rollback
           # (a 07 §6.2)
+          # **A KOD FRISSITESE A VPS-EN** -> **a `IMAGE_TAG` a
+          # `github.sha`** -> **a checkout a DEPLOY-CSOMAGBAN** ->
+          # **kulonben a regi kod futna az uj image-ekkel**.
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh production"
+            "cd /opt/duna && git fetch --quiet origin && git checkout --quiet ${IMAGE_TAG} && IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh production"
           rm -f ~/.ssh/deploy_key
 
       # A deploy utan a smoke teszt a VPS-en futott (a deploy.sh

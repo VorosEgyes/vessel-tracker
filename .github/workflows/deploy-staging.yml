@@ -57,7 +57,12 @@ jobs:
           DEPLOY_HOST: ${{ vars.STAGING_HOST }}
           DEPLOY_USER: ${{ vars.STAGING_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          IMAGE_TAG: ${{ github.sha }}
+          # **A `IMAGE_TAG` a CI FUTAS commitja** -> **a
+          # `workflow_run` trigger eseten a `github.sha` a main
+          # aktualis HEAD-je lenne** (nem a validalt commit) -> **a
+          # `workflow_run.head_sha` a helyes forras** (a
+          # `workflow_dispatch` eseten a `github.sha`).
+          IMAGE_TAG: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -euo pipefail
           # **A STAGING KORNYEZET NINCS BEALLITVA** (a `STAGING_HOST`
@@ -75,9 +80,16 @@ jobs:
           # a host kulcs ellenorzes: a known_hosts-bol, ne a StrictHostKeyChecking=no
           # (a 07 §7.1: a host azonositasa kovetelmeny)
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
+          # **A KOD FRISSITESE A VPS-EN** -> **a `IMAGE_TAG` a
+          # `github.sha`** -> **a checkout a DEPLOY-CSOMAGBAN** ->
+          # **kulonben a regi kod futna az uj image-ekkel** (a
+          # `release-terv` 9: a kod es az adat verzioja egyutt).
+          # **A `git fetch origin main`** behozza a shat -> **a
+          # checkout detashozott HEAD`en hagyja a checkoutot** -> **a
+          # kovetkezo deploy egy masik shara ugrik**.
           # a deploy script maga telepiti a migraciot, a crontabatot
           # (a 07 §6.1a) es a smoke tesztet (a 07 §9)
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh staging"
+            "cd /opt/duna && git fetch --quiet origin main && git checkout --quiet ${IMAGE_TAG} && IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh staging"
           rm -f ~/.ssh/deploy_key
