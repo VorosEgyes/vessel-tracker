@@ -526,3 +526,154 @@ def test_a_missing_certificate_type_is_rejected(vessel):
             ).scalar()
             == 0
         )
+
+
+def add_ais_origin(owner, vessel_id, field_name, value):
+    with owner.begin() as conn:
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, confidence, is_current)
+                VALUES (:vessel_id, :field_name, 'ais', :value, 0.9, true)
+            """),
+            {"vessel_id": vessel_id, "field_name": field_name, "value": value},
+        )
+
+
+def test_the_conflicts_are_listed_with_both_values(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    add_ais_origin(owner, vessel_id, "length_m", "85.50")
+    response = client.get("/api/admin/v1/conflicts", headers={"cookie": f"vt_session={token}"})
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["meta"]["has_more"] is False
+    conflict = payload["data"][0]
+    assert conflict["vessel_id"] == vessel_id
+    assert conflict["field_name"] == "length_m"
+    values = {item["origin"]: item["value_snapshot"] for item in conflict["origins"]}
+    assert values == {"ais": "85.50", "editorial": "88.25"}
+
+
+def test_the_ais_value_wins_and_the_editorial_origin_is_archived(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    add_ais_origin(owner, vessel_id, "length_m", "85.50")
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/length_m",
+        json={"decision": "ais"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        current = (
+            conn.execute(
+                sa.text("""
+                SELECT origin FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name = 'length_m' AND is_current
+            """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+        length = conn.execute(
+            sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).one()[0]
+    assert current == ["ais"]
+    assert str(length) == "88.25"
+
+
+def test_the_operator_claim_wins_and_the_vessel_value_follows(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    add_ais_origin(owner, vessel_id, "length_m", "85.50")
+    with owner.begin() as conn:
+        conn.execute(
+            sa.text("""
+                UPDATE vessel_data_origin SET origin = 'operator_claimed'
+                WHERE vessel_id = :id AND field_name = 'length_m' AND origin = 'editorial'
+            """),
+            {"id": vessel_id},
+        )
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/length_m",
+        json={"decision": "operator_claimed"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        current = (
+            conn.execute(
+                sa.text("""
+                SELECT origin FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name = 'length_m' AND is_current
+            """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+        length = conn.execute(
+            sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).one()[0]
+    assert current == ["operator_claimed"]
+    assert str(length) == "88.25"
+
+
+def test_both_values_stay_current(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    add_ais_origin(owner, vessel_id, "length_m", "85.50")
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/length_m",
+        json={"decision": "both"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        current = (
+            conn.execute(
+                sa.text("""
+                SELECT origin FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name = 'length_m' AND is_current
+                ORDER BY origin
+            """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert current == ["ais", "editorial"]
+
+
+def test_an_unknown_field_or_decision_is_rejected(vessel):
+    client, _owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/not_a_field",
+        json={"decision": "ais"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 422
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/length_m",
+        json={"decision": "unknown"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 422
+
+
+def test_a_field_without_a_conflict_is_reported(vessel):
+    client, _owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/length_m",
+        json={"decision": "ais"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 404

@@ -911,6 +911,16 @@ a `web` statikus build → **a dinamikus azonosító a panelben van**). A
 panel a mezőket, a nyelvenkénti neveket, az engedélyeket és a
 mezőnkénti eredetet mutatja, és a szerkesztői végpontokkal ment.
 
+**A konfliktuskezelés (a F-ADM-09) — a megvalósítási állapot:** a
+`GET /api/admin/v1/conflicts` a konfliktusos mezőket listázza (a
+`vessel_data_origin_conflicts` nézet alapján) a forrás értékével együtt, a
+`POST /api/admin/v1/conflicts/{vessel_id}/{field}` pedig a szerkesztő
+döntését rögzíti: az AIS értéke az igaz → a szerkesztői sor archiválódik; az
+üzemeltetői állítás az igaz → a `vessel` oszlop az üzemeltetői értéket kapja
+és az AIS sor archiválódik; mindkettő igaz → mindkettő aktuális marad. A
+`value_snapshot` megmarad, a döntés auditált. A `/szerkeszto/konfliktusok/`
+oldal a listát és a három döntési gombot mutatja.
+
 **A konfliktusok képernyő — a valós forrás (a `bori` reviewer B-H-4
 findingje):**
 

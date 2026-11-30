@@ -1,0 +1,49 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Konfliktusok · Vessel Tracker</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">VESSEL <span>TRACKER</span></a>
+    </header>
+    <main
+      id="editor-conflicts"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>Konfliktusok</h1>
+        <p>
+          Az a mező, amelynek több aktuális eredete van: a forrás értéke és a
+          szerkesztői érték egymás mellett látható, a döntés az egyiket
+          archiválja. A „mindkettő" választáskor mindkettő aktuális marad.
+        </p>
+        <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
+        <a href="/szerkeszto/hajok/">Hajók</a>
+      </section>
+      <section class="catalog-panel" aria-label="Konfliktusok">
+        <p id="conflict-status" role="status" aria-live="polite"></p>
+        <button id="conflict-retry" type="button" hidden>Újrapróbálás</button>
+        <noscript
+          >A konfliktusok megjelenítéséhez JavaScript szükséges.</noscript
+        >
+        <ul id="conflict-list"></ul>
+        <nav id="conflict-pagination" aria-label="Lapozás" hidden>
+          <button id="conflict-previous" type="button">Előző</button>
+          <span id="conflict-page"></span>
+          <button id="conflict-next" type="button">Következő</button>
+        </nav>
+      </section>
+    </main>
+    <script>
+      import "../../scripts/editor-conflicts";
+    </script>
+  </body>
+</html>

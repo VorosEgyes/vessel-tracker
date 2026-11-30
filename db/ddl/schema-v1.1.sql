@@ -2136,6 +2136,16 @@ GRANT SELECT (id, vessel_id, cert_type, authority, issued_at, expires_at, docume
       INSERT (vessel_id, cert_type, authority, issued_at, expires_at, document_ref)
     ON vessel_cert TO vt_vessel_editor;
 GRANT DELETE ON vessel_cert TO vt_vessel_editor;
+-- **A konfliktusok** (a F-ADM-09) -> **a nézet a ketto aktualis
+-- eredetet mutatja**, a dontes az `is_current` jelolest allitja ->
+-- **a `vessel` oszlopra a gyoztes ertek kerul** (a parameter tipusat
+-- a PostgreSQL az oszlop tipusa szerint vezeti le).
+GRANT SELECT (id, operator_id, home_port_id, destination_port_id),
+      UPDATE (operator_id, home_port_id, destination_port_id)
+    ON vessel TO vt_vessel_editor;
+GRANT UPDATE (is_current)
+    ON vessel_data_origin TO vt_vessel_editor;
+GRANT SELECT ON vessel_data_origin_conflicts TO vt_vessel_editor;
 
 -- A forditasok szerkesztese a hianylistabol: a szoveget a
 -- `vt_translation_gap_reader` szándékosan nem latja -> **kulon szerep

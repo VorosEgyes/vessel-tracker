@@ -435,6 +435,74 @@
         "title": "CargoType",
         "type": "object"
       },
+      "ConflictDecision": {
+        "additionalProperties": false,
+        "description": "A szerkeszto dontese egy konfliktusos mezore.",
+        "properties": {
+          "decision": {
+            "enum": [
+              "ais",
+              "operator_claimed",
+              "both"
+            ],
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision"
+        ],
+        "title": "ConflictDecision",
+        "type": "object"
+      },
+      "ConflictOrigin": {
+        "description": "Egy mező egyik aktuális eredete.",
+        "properties": {
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "observed_at": {
+            "format": "date-time",
+            "title": "Observed At",
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "ais",
+              "operator_claimed",
+              "official",
+              "editorial"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "value_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Snapshot"
+          }
+        },
+        "required": [
+          "origin",
+          "observed_at"
+        ],
+        "title": "ConflictOrigin",
+        "type": "object"
+      },
       "Data_ArticleDetail_": {
         "properties": {
           "data": {
@@ -1709,6 +1777,26 @@
         "title": "Page[VesselCertDetail]",
         "type": "object"
       },
+      "Page_VesselConflict_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/VesselConflict"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[VesselConflict]",
+        "type": "object"
+      },
       "Page_VesselIdentifierDetail_": {
         "properties": {
           "data": {
@@ -2916,6 +3004,33 @@
           "cert_type"
         ],
         "title": "VesselCertificateInput",
+        "type": "object"
+      },
+      "VesselConflict": {
+        "description": "Egy mező, ahol tobb aktuális eredet van (a F-ADM-09).",
+        "properties": {
+          "field_name": {
+            "title": "Field Name",
+            "type": "string"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/ConflictOrigin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "vessel_id": {
+            "title": "Vessel Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "vessel_id",
+          "field_name",
+          "origins"
+        ],
+        "title": "VesselConflict",
         "type": "object"
       },
       "VesselDetail": {
@@ -4196,6 +4311,187 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/admin/v1/conflicts": {
+      "get": {
+        "description": "List the fields with more than one current origin.",
+        "operationId": "list_vessel_conflicts_api_admin_v1_conflicts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_VesselConflict_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "List Vessel Conflicts",
+        "tags": [
+          "editor conflicts"
+        ]
+      }
+    },
+    "/api/admin/v1/conflicts/{vessel_id}/{field_name}": {
+      "post": {
+        "description": "Resolve a conflicting field: the AIS value, the operator claim, or both.",
+        "operationId": "decide_vessel_conflict_api_admin_v1_conflicts__vessel_id___field_name__post",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_name",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Field Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConflictDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "No conflict for the field"
+          },
+          "422": {
+            "description": "The field or the decision is not known"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Decide Vessel Conflict",
+        "tags": [
+          "editor conflicts"
+        ]
+      }
+    },
     "/api/admin/v1/csrf": {
       "get": {
         "description": "Issue a session-bound token without exposing the session cookie.",

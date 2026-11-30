@@ -37,10 +37,21 @@ BOOLEAN_FIELDS = (
 )
 TEXT_FIELDS = ("destination", "draught_reference_text")
 REFERENCE_FIELDS = ("draught_reference", "destination_eta")
+# **A kapcsolatok** (az operator es a kikotok) -> **a F-ADM-01 a
+# "uzemelteto" javitasat is kozvetlen ulvonja** -> **ezek is
+# szerkeszthetok.**
+RELATION_FIELDS = ("operator_id", "home_port_id", "destination_port_id")
 # **A fordulhato mezok** (a `vessel_i18n` oszlopai) -> **a neve nem
 # torolhato** (a `NOT NULL` miatt), a leirasa igen.
 TRANSLATABLE_FIELDS = ("name", "description")
-EDITABLE_FIELDS = NUMERIC_FIELDS + INTEGER_FIELDS + BOOLEAN_FIELDS + TEXT_FIELDS + REFERENCE_FIELDS
+EDITABLE_FIELDS = (
+    NUMERIC_FIELDS
+    + INTEGER_FIELDS
+    + BOOLEAN_FIELDS
+    + TEXT_FIELDS
+    + REFERENCE_FIELDS
+    + RELATION_FIELDS
+)
 
 # **A `draught_reference` értékei** (a `02` §5.1 szerint).
 DRAUGHT_REFERENCES = ("RNW", "lake_operator", "unknown")
@@ -75,9 +86,11 @@ def _normalize(name: str, value: object) -> object:
             return Decimal(str(value))
         except InvalidOperation:
             raise InvalidFieldValueError(f"{name} must be a number") from None
-    if name in INTEGER_FIELDS:
+    if name in INTEGER_FIELDS or name in RELATION_FIELDS:
         if isinstance(value, bool) or not isinstance(value, int):
             raise InvalidFieldValueError(f"{name} must be an integer")
+        if value < 0:
+            raise InvalidFieldValueError(f"{name} must not be negative")
         return value
     if name in BOOLEAN_FIELDS:
         if not isinstance(value, bool):
@@ -487,3 +500,126 @@ async def remove_vessel_certificate(
             },
         )
     return "removed"
+
+
+async def list_conflicts(
+    factory: async_sessionmaker[AsyncSession], *, limit: int, offset: int
+) -> tuple[list[dict[str, object]], int]:
+    """List the fields with more than one current origin and their values."""
+    require_private_parameters(factory)
+    async with factory() as session:
+        total = await session.scalar(
+            text("SELECT count(*) FROM public.vessel_data_origin_conflicts")
+        )
+        rows = (
+            (
+                await session.execute(
+                    text("""
+                        WITH page AS (
+                            SELECT vessel_id, field_name
+                            FROM public.vessel_data_origin_conflicts
+                            ORDER BY vessel_id, field_name
+                            LIMIT :limit OFFSET :offset
+                        )
+                        SELECT page.vessel_id, page.field_name, origin.origin,
+                               origin.value_snapshot, origin.observed_at,
+                               origin.confidence
+                        FROM page
+                        JOIN public.vessel_data_origin origin
+                          ON origin.vessel_id = page.vessel_id
+                         AND origin.field_name = page.field_name
+                         AND origin.is_current
+                        ORDER BY page.vessel_id, page.field_name, origin.origin
+                    """),
+                    {"limit": limit, "offset": offset},
+                )
+            )
+            .mappings()
+            .all()
+        )
+    grouped: dict[tuple[int, str], list[dict[str, object]]] = {}
+    for row in rows:
+        key = (row["vessel_id"], row["field_name"])
+        grouped.setdefault(key, []).append(dict(row))
+    conflicts = [
+        {"vessel_id": vessel_id, "field_name": field_name, "origins": origins}
+        for (vessel_id, field_name), origins in grouped.items()
+    ]
+    return conflicts, int(total or 0)
+
+
+async def decide_conflict(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    vessel_id: int,
+    field_name: str,
+    decision: str,
+    actor_id: int,
+) -> str:
+    """Resolve a conflicting field; the outcome is "decided" or "not_found"."""
+    if vessel_id <= 0 or actor_id <= 0:
+        raise ValueError("A vessel and an actor are required")
+    if field_name not in EDITABLE_FIELDS:
+        raise InvalidFieldValueError("The field is not editable")
+    if decision not in ("ais", "operator_claimed", "both"):
+        raise InvalidFieldValueError("The decision is not known")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        rows = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT origin, value_snapshot FROM public.vessel_data_origin
+                        WHERE vessel_id = :vessel_id AND field_name = :field_name
+                          AND is_current
+                    """),
+                    {"vessel_id": vessel_id, "field_name": field_name},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        if len(rows) < 2:
+            return "not_found"
+        if decision == "both":
+            return "decided"
+        winner = "ais" if decision == "ais" else "operator_claimed"
+        await session.execute(
+            text("""
+                UPDATE public.vessel_data_origin SET is_current = false
+                WHERE vessel_id = :vessel_id AND field_name = :field_name
+                  AND is_current AND origin <> :winner
+            """),
+            {
+                "vessel_id": vessel_id,
+                "field_name": field_name,
+                "winner": winner,
+            },
+        )
+        if decision == "operator_claimed":
+            value = next(
+                (row["value_snapshot"] for row in rows if row["origin"] == "operator_claimed"),
+                None,
+            )
+            if value is not None:
+                await session.execute(
+                    text(f"UPDATE public.vessel SET {field_name} = :value WHERE id = :vessel_id"),
+                    {"value": value, "vessel_id": vessel_id},
+                )
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:actor_id, 'UPDATE', 'vessel', :vessel_id,
+                        jsonb_build_object('operation', 'conflict_decision',
+                                           'field_name', CAST(:field_name AS text),
+                                           'decision', CAST(:decision AS text)))
+            """),
+            {
+                "actor_id": actor_id,
+                "vessel_id": vessel_id,
+                "field_name": field_name,
+                "decision": decision,
+            },
+        )
+    return "decided"

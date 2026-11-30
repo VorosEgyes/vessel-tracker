@@ -256,6 +256,23 @@ class VesselEditingView(BaseModel):
     )
 
 
+class ConflictOrigin(BaseModel):
+    """Egy mező egyik aktuális eredete."""
+
+    origin: Literal["ais", "operator_claimed", "official", "editorial"]
+    value_snapshot: str | None = None
+    observed_at: datetime
+    confidence: float | None = None
+
+
+class VesselConflict(BaseModel):
+    """Egy mező, ahol tobb aktuális eredet van (a F-ADM-09)."""
+
+    vessel_id: int
+    field_name: str
+    origins: list[ConflictOrigin]
+
+
 class FeedbackCreate(BaseModel):
     """A public data correction, optionally not yet linked to a vessel."""
 

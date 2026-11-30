@@ -4,6 +4,46 @@
  */
 
 export interface paths {
+    "/api/admin/v1/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Vessel Conflicts
+         * @description List the fields with more than one current origin.
+         */
+        get: operations["list_vessel_conflicts_api_admin_v1_conflicts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/conflicts/{vessel_id}/{field_name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Vessel Conflict
+         * @description Resolve a conflicting field: the AIS value, the operator claim, or both.
+         */
+        post: operations["decide_vessel_conflict_api_admin_v1_conflicts__vessel_id___field_name__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/csrf": {
         parameters: {
             query?: never;
@@ -947,6 +987,37 @@ export interface components {
             /** Nst Code */
             nst_code: string | null;
         };
+        /**
+         * ConflictDecision
+         * @description A szerkeszto dontese egy konfliktusos mezore.
+         */
+        ConflictDecision: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "ais" | "operator_claimed" | "both";
+        };
+        /**
+         * ConflictOrigin
+         * @description Egy mező egyik aktuális eredete.
+         */
+        ConflictOrigin: {
+            /** Confidence */
+            confidence?: number | null;
+            /**
+             * Observed At
+             * Format: date-time
+             */
+            observed_at: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "ais" | "operator_claimed" | "official" | "editorial";
+            /** Value Snapshot */
+            value_snapshot?: string | null;
+        };
         /** Data[ArticleDetail] */
         Data_ArticleDetail_: {
             data: components["schemas"]["ArticleDetail"];
@@ -1383,6 +1454,12 @@ export interface components {
             data: components["schemas"]["VesselCertDetail"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** Page[VesselConflict] */
+        Page_VesselConflict_: {
+            /** Data */
+            data: components["schemas"]["VesselConflict"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         /** Page[VesselIdentifierDetail] */
         Page_VesselIdentifierDetail_: {
             /** Data */
@@ -1764,6 +1841,18 @@ export interface components {
             expires_at?: string | null;
             /** Issued At */
             issued_at?: string | null;
+        };
+        /**
+         * VesselConflict
+         * @description Egy mező, ahol tobb aktuális eredet van (a F-ADM-09).
+         */
+        VesselConflict: {
+            /** Field Name */
+            field_name: string;
+            /** Origins */
+            origins: components["schemas"]["ConflictOrigin"][];
+            /** Vessel Id */
+            vessel_id: number;
         };
         /**
          * VesselDetail
@@ -2254,6 +2343,126 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_vessel_conflicts_api_admin_v1_conflicts_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_VesselConflict_"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    decide_vessel_conflict_api_admin_v1_conflicts__vessel_id___field_name__post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+                field_name: string;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConflictDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No conflict for the field */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The field or the decision is not known */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     editor_csrf_token_api_admin_v1_csrf_get: {
         parameters: {
             query?: never;
