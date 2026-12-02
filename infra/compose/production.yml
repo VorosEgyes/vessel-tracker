@@ -33,6 +33,13 @@ services:
       - archive_command=mkdir -p /srv/app/backups/wal && (cp -n %p /srv/app/backups/wal/%f || test -f /srv/app/backups/wal/%f) && cmp -s %p /srv/app/backups/wal/%f
       - -c
       - archive_timeout=900
+      # **A `cron.database_name` a `duna`** (a `POSTGRES_DB`) ->
+      # **a pg_cron csak ebben az adatbazisban fut** (a default
+      # `postgres`) -> **kulonben a `CREATE EXTENSION pg_cron`
+      # elbukik** -> **a retenciós jobok (a `02` §12) sosem lennek
+      # utemezve** -> **a DB korlatlanul hizik** (a `09` §10 Q6).
+      - -c
+      - cron.database_name=duna
       # **A PITR: a visszaallitas az archivumbol olvas** -> **a
       # `restore_command` nelkul az archivum sose fogy el** (a `09` §3).
       # **A `-c` KELL** -> **a PostgreSQL csak a `-c <nev>=<ertek>` alakban

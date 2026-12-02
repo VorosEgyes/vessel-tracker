@@ -50,4 +50,4 @@ RUN set -eux; \
 # **A `pg_cron` a `cron.database_name`-t a `postgresql.conf`-ban is
 # beállítja** -> a conf módosítása a beindítás előtt történik, ezért
 # a `shared_preload_libraries` a CMD argumentuma.
-CMD ["postgres", "-c", "shared_preload_libraries=pg_cron,pg_stat_statements"]
+CMD ["postgres", "-c", "shared_preload_libraries=pg_cron,pg_stat_statements", "-c", "cron.database_name=duna"]

@@ -70,3 +70,36 @@ def test_the_archive_and_the_restore_command_are_set(path):
         return
     assert any(setting.startswith("archive_command=") for setting in settings)
     assert any(setting.startswith("restore_command=") for setting in settings)
+
+
+@pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda path: path.name)
+def test_the_cron_database_matches_the_database(path):
+    """**A `pg_cron` a `cron.database_name`-ban megadott adatbazisban
+    fut** (a default `postgres`) -> **a `CREATE EXTENSION pg_cron` csak
+    abban az adatbazisban sikerul** -> **ha a GUC nem a `POSTGRES_DB`,
+    a retenciós jobok (a `02` §12) SOSEM lesznek utemezve** ->
+    **a DB korlatlanul hizik** (a `09` §10 Q6) ->
+    **a GUC-nak a `POSTGRES_DB`-vel egyeznie kell**.
+    """
+    document = yaml.safe_load(path.read_text())
+    postgres = document["services"]["postgres"]
+    database = postgres["environment"]["POSTGRES_DB"]
+    command = postgres.get("command")
+    if command is None:
+        # **a `local.yml` a custom image CMD-jet hasznalja** ->
+        # **az image CMD-je tartalmazza a GUC-ot** (a
+        # `test_the_image_cron_database` ellenorzi).
+        return
+    settings = [command[index] for index in range(2, len(command), 2)]
+    assert f"cron.database_name={database}" in settings, (
+        f"{path.name}: a cron.database_name-nak a POSTGRES_DB-nek kell "
+        f"egyeznie ({database}); a beallitasok: {settings}"
+    )
+
+
+def test_the_image_cron_database_matches_the_database():
+    """**A custom image CMD-je** -> **a `local.yml` a CMD-et hasznalja**
+    -> **a GUC itt is a `duna` kell legyen**.
+    """
+    dockerfile = (ROOT / "infra/docker/postgres/Dockerfile").read_text()
+    assert "cron.database_name=duna" in dockerfile
