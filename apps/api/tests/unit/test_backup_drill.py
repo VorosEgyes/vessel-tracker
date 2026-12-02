@@ -189,3 +189,47 @@ def test_the_pull_policy_is_opt_in(tmp_path, policy, expected):
     calls = log.read_text()
     assert "pull" in calls
     assert ("--ignore-pull-failures" in calls) is expected
+
+
+def test_the_deploy_waits_for_the_database_before_the_migration(tmp_path):
+    """**A FRISS INSTALLACIÓ** -> **a postgres kontener ekkor indul el**
+    -> **a `docker compose run` a fuggoseget elinditja, de NEM VAR meg
+    az egészseget** -> **a migracio a DB inicializalasa elott futna**
+    -> **"Connection refused"** -> **a deploy elbukik** ->
+    **a `--wait` a health checkre var, a migracio ELOTT**.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    # **A MOCK MINDENBEN SIKERES** -> **a deploy a crontab telepitesen
+    # all meg** (a root jog hianyzik a tesztben) -> **a hivasok sorrendje
+    # vizsgalhato**.
+    docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nexit 0\n')
+    docker.chmod(0o755)
+    env_file = tmp_path / "env"
+    env_file.write_text(
+        "POSTGRES_PASSWORD=test\n"
+        "DATABASE_URL=postgresql://test:test@host/db\n"
+        "MIGRATION_DATABASE_URL=postgresql://super:super@host/db\n"
+    )
+    log = tmp_path / "calls"
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/deploy.sh"), "staging"],
+        env=os.environ
+        | {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "CALLS": str(log),
+            "DUNA_ENV_FILE": str(env_file),
+            "BACKUP_DIR": str(tmp_path),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    calls = log.read_text().splitlines()
+    wait = [index for index, call in enumerate(calls) if "up -d --wait" in call]
+    migration = [index for index, call in enumerate(calls) if "alembic upgrade head" in call]
+    assert wait, f"a deploy nem var a DB-re: {calls}"
+    assert migration, f"a migracio nem futott: {calls}"
+    assert wait[0] < migration[0], f"a DB-varas a migracio UTAN van: {calls}"

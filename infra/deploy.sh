@@ -182,6 +182,15 @@ trap 'if [ $? -ne 0 ]; then rollback; fi' EXIT
 echo "==> a compose leállítása (a migráció előtt)"
 docker compose -f "$COMPOSE" stop api
 
+echo "==> a DB egészségének megvárása"
+# **A FRISS INSTALLACIO** -> **a postgres kontener ekkor indul el** ->
+# **a `docker compose run` a fuggoseget elinditja, de NEM VAR meg az
+# egészseget** -> **a migracio a DB inicializalasa elott futna** ->
+# **"Connection refused"** -> **a deploy elbukik** ->
+# **a `--wait` a health checkre var** (a meglevo, futo DB-n azonnal
+# visszatér).
+docker compose -f "$COMPOSE" up -d --wait --wait-timeout 180 postgres
+
 echo "==> a migráció"
 # **A `-e` felulirja a service kornyezetét** -> **a migracio a
 # superuserrel fut** -> **az app a szuk `public_api` szerepkorrel marad**
