@@ -209,11 +209,31 @@ async def notify(messages: list[str]) -> None:
 
 
 def _database_dsn() -> str:
-    """**A DB URL** -> **az `asyncpg` nem ismeri a `+asyncpg` utotagot**."""
-    url = os.environ.get("DATABASE_URL", "")
-    if not url:
-        raise SystemExit("HIBA: a DATABASE_URL nincs beallitva (a kontener env-je vagy a .env)")
-    return url.replace("postgresql+asyncpg://", "postgresql://")
+    """**A DB URL** -> **az `asyncpg` nem ismeri a `+asyncpg` utotagot**.
+
+    **A WATCHDOGNAK A SUPERUSER KAPCSOLAT KELL** -> **a `cron.job`
+    (a `pg_cron` katalogusa) es a `job_run` tabla csak a superusernek
+    olvashato** (a `02` §9: a `public_api` szerep a publikus olvasasra
+    van szukkentve) -> **a `DATABASE_URL` (a `public_api`) NEM elég** ->
+    **a `MIGRATION_DATABASE_URL` (a `postgres` superuser) kell**.
+
+    **A NAS-PROBABAN DERULT KI:** a `job_run` olvasasa
+    "permission denied for table job_run" hibaval elbukott -> **a
+    visszaallitasi proba (az A9) ellenorzese SOHA nem futott le**.
+
+    **A sorrend:** **a `WATCHDOG_DATABASE_URL`** (a kesz
+    felhasznalo kulcs) -> **a `MIGRATION_DATABASE_URL`** (a superuser)
+    -> **a `DATABASE_URL`** (a kesz kulcs, a nem elegendo atmeneti
+    allapot).
+    """
+    for name in ("WATCHDOG_DATABASE_URL", "MIGRATION_DATABASE_URL", "DATABASE_URL"):
+        url = os.environ.get(name, "")
+        if url:
+            return url.replace("postgresql+asyncpg://", "postgresql://")
+    raise SystemExit(
+        "HIBA: a DB URL nincs beallitva (a kontener env-je vagy a .env): "
+        "a WATCHDOG_DATABASE_URL vagy a MIGRATION_DATABASE_URL kell"
+    )
 
 
 async def main() -> int:

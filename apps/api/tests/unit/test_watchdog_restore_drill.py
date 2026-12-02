@@ -86,3 +86,37 @@ async def test_a9_reported_when_watchdog_database_access_fails(monkeypatch):
     assert sent[0] == watchdog.RESTORE_DRILL_BLOCKED
     assert len(sent) == 2
     assert "nem futott le" in sent[1]
+
+
+def test_the_watchdog_uses_a_privileged_database_url(monkeypatch):
+    """**A `cron.job` (a `pg_cron` katalogusa) es a `job_run` tabla csak a
+    superusernek olvashato** (a `02` §9: a `public_api` a publikus
+    olvasasra van szukkentve) -> **a `DATABASE_URL` (a `public_api`) NEM
+    elég** -> **a watchdognak a superuser kell** ->
+    **a NAS-proban: "permission denied for table job_run"** ->
+    **a visszaallitasi proba (az A9) ellenorzese SOHA nem futott le**.
+
+    **A sorrend:** a `WATCHDOG_DATABASE_URL` -> a
+    `MIGRATION_DATABASE_URL` (a superuser) -> a `DATABASE_URL` (a kesz
+    kulcs, a nem elegendo atmeneti allapot).
+    """
+    monkeypatch.setenv("WATCHDOG_DATABASE_URL", "postgresql+asyncpg://a:b@host/w")
+    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql+asyncpg://c:d@host/m")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://e:f@host/d")
+    assert watchdog._database_dsn() == "postgresql://a:b@host/w"
+
+    monkeypatch.delenv("WATCHDOG_DATABASE_URL")
+    assert watchdog._database_dsn() == "postgresql://c:d@host/m"
+
+    monkeypatch.delenv("MIGRATION_DATABASE_URL")
+    assert watchdog._database_dsn() == "postgresql://e:f@host/d"
+
+
+def test_the_watchdog_without_a_database_url_fails_loudly(monkeypatch):
+    """**Nincs DB URL** -> **a hiba vilagos** (nem egy csendes
+    "everything is fine")**.
+    """
+    for name in ("WATCHDOG_DATABASE_URL", "MIGRATION_DATABASE_URL", "DATABASE_URL"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(SystemExit):
+        watchdog._database_dsn()
