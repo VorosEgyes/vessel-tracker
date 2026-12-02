@@ -1,6 +1,24 @@
 ---
 import "../styles/catalog.css";
 import LanguagePreference from "../components/LanguagePreference.astro";
+
+const site = Astro.site;
+const canonical = site ? new URL("/", site).href : "";
+// **A JSON-LD** (a `05` §4.3: a `WebSite` + a `SearchAction` a
+// kezdolapra) -> **a strukturalt adat a keresoknek**.
+const siteJsonLd = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "Vessel Tracker",
+  url: site ? site.origin : "",
+  potentialAction: {
+    "@type": "SearchAction",
+    target: site
+      ? `${site.origin}/{lang}/kereses?q={search_term_string}`
+      : "{lang}/kereses?q={search_term_string}",
+    "query-input": "required name=search_term_string",
+  },
+}).replace(/</g, "\\u003c");
 ---
 
 <!doctype html>
@@ -9,6 +27,21 @@ import LanguagePreference from "../components/LanguagePreference.astro";
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Vessel Tracker</title>
+    <meta
+      name="description"
+      content="A Duna és a Balaton hajóinak katalógusa három nyelven."
+    />
+    <!-- **A KEZDOLAP CANONICAL** -> **a hat katalogus belepesi pont
+    koperencia nem indexelodik** (a `05` §4.1) -> **a nyelvsemleges
+    oldal a canonical** -> **a `x-default` a sajat maga** (a hreflang a
+    nyelvariansokra vonatkozik, a kezdolapon nincs ilyen). -->
+    {canonical && <link rel="canonical" href={canonical} />}
+    {
+      canonical && (
+        <link rel="alternate" hreflang="x-default" href={canonical} />
+      )
+    }
+    <script type="application/ld+json" set:html={siteJsonLd} />
   </head>
   <body>
     <header class="site-header">

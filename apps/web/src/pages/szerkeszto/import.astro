@@ -30,7 +30,7 @@ import "../../styles/catalog.css";
         <a href="/szerkeszto/hajok/">Hajók</a>
       </section>
       <section class="catalog-panel" aria-label="Hajóimport">
-        <form id="import-form" class="editor-form">
+        <form id="import-form" class="editor-form" method="post" action="#">
           <label for="import-file">CSV-fájl</label>
           <input
             id="import-file"
@@ -39,7 +39,7 @@ import "../../styles/catalog.css";
             accept=".csv,text/csv"
             required
           />
-          <button id="import-submit" type="submit">Import</button>
+          <button id="import-submit" type="submit" disabled>Import</button>
           <p id="import-status" role="status" aria-live="polite"></p>
         </form>
         <section id="import-result" hidden>

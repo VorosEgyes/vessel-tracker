@@ -37,6 +37,10 @@ const client = createApiClient({
 });
 // **A jelzes: a gomb csak a script betoltesa utan mukodik.**
 root!.dataset.importReady = "true";
+// **A gomb a HTML-ben `disabled`** -> **a natív bekuldés (a
+// `method="post"` miatt a fajl a URL-be menne) nem tortenhat meg** ->
+// **a script bekapcsolja**.
+submit!.disabled = false;
 
 async function csrfToken(): Promise<string | null> {
   const response = await client.GET("/api/admin/v1/csrf", {

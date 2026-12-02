@@ -22,6 +22,11 @@ if (!root || !form || !current || !next || !confirm || !status || !submit)
 
 const client = editorApi(root.dataset.apiBase || "");
 
+// **A GOMB A SCRIPt BETOLTESE UTAN EGYENKENT EGYEDUL** ->
+// **a HTML `disabled` attribute miatt a natív bekuldés nem tortenhat
+// meg** (a `method="post"` miatt a jelszo nem a URL-be menne).
+submit.disabled = false;
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!form.reportValidity()) return;

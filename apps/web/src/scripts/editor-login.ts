@@ -22,6 +22,11 @@ const client = editorApi(root.dataset.apiBase || "");
 if (new URLSearchParams(location.search).get("allapot") === "megvaltozott")
   status.textContent = "A jelszó megváltozott. Jelentkezz be újra.";
 
+// **A GOMB A SCRIPt BETOLTESE UTAN EGYENKENT EGYEDUL** ->
+// **a HTML `disabled` attribute miatt a natív bekuldés nem tortenhat
+// meg** (a `method="post"` miatt a jelszo nem a URL-be menne).
+submit.disabled = false;
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!form.reportValidity()) return;

@@ -1,5 +1,16 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** A vissza-linket a `vessel-navigation.ts` dusitja (a szurok visszaallitasahoz
+ * kell a `?catalog_query=...`) -> **a link a statikus HTML-ben query nelkul
+ * mutat a katalogusba** -> **ha a kattintas a dusitas ELOTT tortenik, a
+ * szurok elvesznek** -> **a teszt megvarja a dusitott href-et** (a `?` a
+ * jelzoje). */
+async function clickBackToCatalog(page: Page) {
+  const link = page.getByRole("link", { name: /Vissza a katalógushoz/ });
+  await expect(link).toHaveAttribute("href", /\?/);
+  await link.click();
+}
 
 test("lock lists and return links work in all languages without JavaScript", async ({
   browser,
@@ -524,7 +535,7 @@ test("Balaton passenger capacity range is inclusive and survives the return link
   await expect(page.locator("#results a")).toHaveCount(1);
   await expect(page.locator("#results")).toContainText("REGISTRY TEST");
   await page.locator("#results a").click();
-  await page.getByRole("link", { name: /Vissza a katalógushoz/ }).click();
+  await clickBackToCatalog(page);
   await expect(
     page.locator('#filters input[name="min_passengers"]'),
   ).toHaveValue("100");
@@ -613,7 +624,7 @@ test("Balaton amenity filters preserve false and show known values on the detail
   await expect(
     page.locator("dt", { hasText: "Fedélzeti étterem" }).locator("+ dd"),
   ).toContainText("Üzemeltetői adat");
-  await page.getByRole("link", { name: /Vissza a katalógushoz/ }).click();
+  await clickBackToCatalog(page);
   await expect(
     page.locator('#filters select[name="has_enclosed_deck"]'),
   ).toHaveValue("true");
@@ -652,7 +663,7 @@ test("Balaton amenity filters preserve false and show known values on the detail
   await expect(
     page.locator("dt", { hasText: "Fedélzeti étterem" }).locator("+ dd"),
   ).toContainText("Nem");
-  await page.getByRole("link", { name: /Vissza a katalógushoz/ }).click();
+  await clickBackToCatalog(page);
   await expect(
     page.locator('#filters select[name="has_restaurant"]'),
   ).toHaveValue("false");
@@ -698,7 +709,7 @@ test("reported accessibility filters and detail retain their stated limits", asy
     page.locator("dt", { hasText: "Jelzett akadálymentesség" }).locator("+ dd"),
   ).toContainText("Üzemeltetői adat");
   await expect(page.locator("main")).toContainText("aktuális elérhetőséget");
-  await page.getByRole("link", { name: /Vissza a katalógushoz/ }).click();
+  await clickBackToCatalog(page);
   await expect(
     page.locator('#filters select[name="has_reported_accessibility"]'),
   ).toHaveValue("true");
@@ -725,7 +736,7 @@ test("reported accessibility filters and detail retain their stated limits", asy
   await expect(
     page.locator("dt", { hasText: "Jelzett akadálymentesség" }).locator("+ dd"),
   ).toContainText("Nem");
-  await page.getByRole("link", { name: /Vissza a katalógushoz/ }).click();
+  await clickBackToCatalog(page);
   await expect(
     page.locator('#filters select[name="has_reported_accessibility"]'),
   ).toHaveValue("false");

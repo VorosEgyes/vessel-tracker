@@ -67,7 +67,16 @@ const labels = vesselTypeMessages[lang];
                   {language !== lang &&
                     ` · ${t.fallbackLanguage}: ${language.toUpperCase()}`}
                 </li>
-              ) : null;
+              ) : (
+                // **A NEVENKULI REKORD IS MEGJELENIK** (a kod + a
+                // jeloles) -> **a lista nem hagyhat el rekordot**
+                // (a `05` §5.1: "a jelzes, nem az ures mező").
+                <li>
+                  <span>
+                    {type.code} · {t.missing}
+                  </span>
+                </li>
+              );
             })
           }
         </ul>

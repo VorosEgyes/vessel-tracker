@@ -165,6 +165,17 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
     }));
   });
   return [
+    // **A KEZDOLAP** (a nyelvsemleges valaszto) -> **a canonicalja
+    // sajat maga** -> **a `x-default` alternativaval** (a `05` §4.1).
+    {
+      location: new URL("/", site).href,
+      alternates: [
+        {
+          language: "x-default",
+          location: new URL("/", site).href,
+        },
+      ],
+    },
     ...catalogUrls,
     ...vesselUrls,
     ...portUrls,

@@ -26,7 +26,12 @@ import "../../styles/catalog.css";
         </p>
       </section>
       <section class="catalog-panel" aria-label="Bejelentkezés">
-        <form id="editor-login-form" class="editor-form">
+        <form
+          id="editor-login-form"
+          class="editor-form"
+          method="post"
+          action="#"
+        >
           <label for="editor-login-email">E-mail-cím</label>
           <input
             id="editor-login-email"
@@ -45,7 +50,9 @@ import "../../styles/catalog.css";
             maxlength="1024"
             required
           />
-          <button id="editor-login-submit" type="submit">Bejelentkezés</button>
+          <button id="editor-login-submit" type="submit" disabled
+            >Bejelentkezés</button
+          >
           <p id="editor-login-status" role="status" aria-live="polite"></p>
         </form>
         <noscript>A bejelentkezéshez JavaScript szükséges.</noscript>
