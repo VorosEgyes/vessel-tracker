@@ -120,7 +120,13 @@ def test_deploy_rejects_unwritable_wal_before_stopping_api(tmp_path):
     wal = tmp_path / "backups" / "wal"
     wal.mkdir(parents=True)
     env_file = tmp_path / "env"
-    env_file.write_text("POSTGRES_PASSWORD=test\nDATABASE_URL=postgresql://test:test@host/db\n")
+    env_file.write_text(
+        "POSTGRES_PASSWORD=test\n"
+        "DATABASE_URL=postgresql://test:test@host/db\n"
+        # **A MIGRACIO URL KOTELEZO** (a deploy megall, ha hianyzik) ->
+        # **a WAL-ellenorzesig el kell jutnia**.
+        "MIGRATION_DATABASE_URL=postgresql://super:super@host/db\n"
+    )
     log = tmp_path / "calls"
     result = subprocess.run(
         ["bash", str(ROOT / "infra/deploy.sh"), "staging"],

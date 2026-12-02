@@ -319,11 +319,16 @@ hiányos fájlt nem ír felül: ilyen hibát az üzemeltetőnek kell kivizsgáln
 A `.env`:
 
 ```ini
-# a migracio (a postgres superuser) — a `02` §9
-POSTGRES_PASSWORD=<a postgres jelszo>
+# a migracio (a postgres superuser) — a `02` §9 -> **KOTELEZO** ->
+# **a deploy MEGALL, ha hianyzik** (a migracio a `CREATE ROLE`-ok
+# miatt superuser kell)
 MIGRATION_DATABASE_URL=postgresql+asyncpg://postgres:<jelszo>@postgres:5432/duna
-# az app (a szuk public_api szerep)
+# az app (a szuk public_api LOGIN szerep) -> **a sablonban NEM a
+# `postgres`!** -> **a `create-login-roles.sh` ezt a szerepet hozza
+# letre** a URL-ből
 DATABASE_URL=postgresql+asyncpg://duna_public_api:<jelszo>@postgres:5432/duna
+# a postgres szolgaltatas jelszava (a compose)
+POSTGRES_PASSWORD=<a postgres jelszo>
 # a tobbi szerep (a 4.3 tabla)
 ANON_DATABASE_URL=...
 ADMIN_DATABASE_URL=...
@@ -348,7 +353,8 @@ gh workflow run build.yml --ref main
 ```
 
 **A build után ellenőrizd a naplót:** a `SITE_URL` és a
-`PUBLIC_API_BASE_URL` a `--build-arg` értékeként kell megjelennie.
+`PUBLIC_API_BASE_URL` a `--build-arg` értékeként kell megjelennie, **a
+katalógus nem lehet üres** (a build üres katalógussal elbukik).
 
 **4. A deploy**
 
@@ -358,10 +364,32 @@ sudo env IMAGE_TAG=<sha> ./infra/deploy.sh staging
 ```
 
 **A sorrend a scripten belül** (a `07` §5.3):
-`docker login` → `compose pull` → `stop api` → **a migráció** → **a DB LOGIN
-szerepek** → `up -d` → **a smoke teszt** → **a crontab telepítése**.
+`docker login` → `compose pull` → **a WAL-ellenőrzés** → `stop api` →
+**a migráció** → **a DB LOGIN szerepek** → `up -d --wait` → **a crontab
+telepítése** → **a smoke teszt**.
 
-**A `stop api` a migráció előtt** (a `pg_cron` és a `pg_dump` miatt).
+**A `stop api` a migráció előtt** (a `pg_cron` és a `pg_dump` miatt) →
+**de ha a migráció elbukik, a `trap` visszainditja a korábbi API-
+konténert** → **a site nem marad le**.
+
+> **AZ ELSŐ TELEPÍTÉS KÖRKÖRE** (a `07` §6.1): **a web image az
+> élő cél-API-ra épül** → **az első telepítéskor nincs még API** → **a
+> `compose pull` nem találja a web image-et** → **a bootstrap sorrend:**
+>
+> ```bash
+> # 1. a DB és az API (a web image nélkül)
+> sudo env IMAGE_TAG=<sha> ./infra/deploy.sh staging --api-only
+> # 2. a mérési adat betöltése (vagy a CSV-import) -> **a katalógus
+> #    NEM lehet üres** -> **a build üres katalógussal elbukik**
+> # 3. a CI építi a web image-et (a staging API már él és a katalógusa nem üres)
+> gh workflow run build.yml --ref main
+> # 4. a teljes deploy
+> sudo env IMAGE_TAG=<sha> ./infra/deploy.sh staging
+> ```
+>
+> **A 2. lépés kimaradhatatlan:** a `build_web_image.py` a cél-API
+> `meta.total` értékét ellenőrzi → **a 0 katalógus buildhiba** (nem
+> figyelmeztetés) → **a zöld build üres oldalt adna**.
 
 **5. Az első admin**
 

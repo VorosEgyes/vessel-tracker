@@ -67,3 +67,14 @@ pg_dump --schema-only --no-owner --no-privileges \
 
 # a régi mentések takarítása (a 4 hetesek meg tartása)
 find "${BACKUP_DIR}" -maxdepth 1 -name 'full-*' -mtime +28 -exec rm -rf {} +
+find "${BACKUP_DIR}" -maxdepth 1 -name 'schema-*.sql' -mtime +28 -delete
+
+# **A WAL SEGMENTEK** -> **a PITR archive** -> **a lemez megtelne**
+# (a `09` §3: a heti teljes mentes mellett a WAL is kell) ->
+# **a `restore_command` a `/srv/app/backups/wal`-bol olvas** ->
+# **a 14 napos archivum a PITR ablakot fedi** (a `09` §3: a 7 napos
+# ablak -> **a 14 nap a biztonsagos hatar**).
+WAL_DIR="${BACKUP_DIR}/wal"
+if [ -d "$WAL_DIR" ]; then
+  find "$WAL_DIR" -maxdepth 1 -name '0000*' -mtime +14 -delete
+fi

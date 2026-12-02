@@ -12,6 +12,15 @@
 set -euo pipefail
 
 ENVIRONMENT="${1:?staging|production}"
+# **A `--api-only` a BOOTSTRAP** (a `07` §6.1) -> **a web image az
+# elo cel-API-RA epul** -> **az elso deploykor a web image meg nem
+# ltezik** -> **a `docker compose pull` elbukna** -> **a `--api-only`
+# csak a DB-t es az API-t allitja fel** -> **utana a CI epiti a web
+# image-et** -> **aztan a teljes deploy**. A sorrend:
+# **1.** `./infra/deploy.sh staging --api-only`
+# **2.** a CI epiti a web image-et (`gh workflow run build.yml`)
+# **3.** `./infra/deploy.sh staging`
+API_ONLY="${2:-}"
 cd "$(dirname "$0")/.."
 
 # **A registry es a tag** -> **a compose ezekbol olvas** (a
@@ -50,12 +59,17 @@ env_value() {
 if [ -f "$DUNA_ENV_FILE" ]; then
   export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(env_value POSTGRES_PASSWORD)}"
   export DATABASE_URL="${DATABASE_URL:-$(env_value DATABASE_URL)}"
-  # **A MIGRACIO SUPERUSER kell** (a `CREATE ROLE`-ok a `02` §9 szerint
+  # **A MIGRACIO SUPERUSER KELL** (a `CREATE ROLE`-ok a `02` §9 szerint
   # a `postgres` superuserrel jonnek) -> **az app viszont a szuk
-  # `public_api` szerepkorrel menjen** (a `02` §9) -> **a migracio a
-  # `MIGRATION_DATABASE_URL`-lel fut** -> **ha nincs megadva, a ket
-  # URL azonos** (egyszeru teszt-kornyezet).
+  # `public_api` szerepkorrel menjen** -> **a migracio a
+  # `MIGRATION_DATABASE_URL`-lel fut** -> **ha nincs megadva, a deploy
+  # MEGALL** (nem a restricted URL-lel fut, mert az a `CREATE ROLE`-ok
+  # miatt elbukna, es a site leallna).
   MIGRATION_DATABASE_URL="${MIGRATION_DATABASE_URL:-$(env_value MIGRATION_DATABASE_URL)}"
+  if [ -z "$MIGRATION_DATABASE_URL" ]; then
+    echo "HIBA: a MIGRATION_DATABASE_URL nincs a ${DUNA_ENV_FILE}-ben -> a migracio superuser nelkul nem fut" >&2
+    exit 1
+  fi
 else
   echo "HIBA: a ${DUNA_ENV_FILE} nem ltezik -> a deploy nem mehet (a `02` §9: a titkok a fajl rendszeren vannak)"
   exit 1
@@ -81,11 +95,11 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # a heti teljes mentes (a 09 §3.1) — vasarnap 03:00 (a hetfoi lehuzas ELOTT)
 17 3 * * 0 root /opt/duna/infra/backup.sh >> /var/log/duna-backup.log 2>&1
 
-# **A visszaallitasi proba** (a 09 §3.2 — heti, kotelezo) -> **a friss
-# mentes UTAN** (a 03:17-es backup utan) -> **az eredmenye a production
-# `job_run` tabla-ba kerul** (a P-C-7 findingje) -> **a watchdog A9
-# riasztasa elethet**.
-17 5 * * 0 root /opt/duna/infra/restore-drill.sh >> /var/log/duna-restore-drill.log 2>&1
+# **A visszaallitasi proba** (a `09` §3.2) -> **JELENLEG BLOKKOLVA**
+# (a `infra/restore-drill.sh` a `staging` helyreallit utvonalat varja) ->
+# **a cron bejegyzete NEM kerul a crontabba** -> **a heti hiba nem ismetlodik** ->
+# **ha a drill ujra engedélyezett, a bejegyzés VISSZAKERUL** (a `09` §3.2).
+# 17 5 * * 0 root /opt/duna/infra/restore-drill.sh >> /var/log/duna-restore-drill.log 2>&1
 
 # a riasztasi watchdog (a 09 §5.1) — orankent
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
@@ -121,32 +135,47 @@ else
 fi
 
 echo "==> a képek frissítése"
-docker compose -f "$COMPOSE" pull
+if [ "$API_ONLY" = "--api-only" ]; then
+  docker compose -f "$COMPOSE" pull postgres api
+else
+  docker compose -f "$COMPOSE" pull
+fi
 
 WAL_DIR="${BACKUP_DIR}/wal"
-if [ ! -d "$WAL_DIR" ] || ! docker run --rm --pull never --user postgres \
+# **A WAL KONYVTAR** -> **a postgres felhasznalo irhat hozza** ->
+# **a deploy letrehozza, ha meg nincs** (a `09` §3.1: az archivum a
+# gazda lemezen van) -> **a hiba nem a gamesultsag, hanem a hiany**.
+mkdir -p "$WAL_DIR"
+if ! docker run --rm --pull never --user postgres \
     --entrypoint /bin/sh --mount "type=bind,src=${WAL_DIR},dst=/wal" \
     "${REGISTRY}/vorosegyes/vessel-tracker-postgres:${IMAGE_TAG}" -c 'test -w /wal'; then
   echo "HIBA: a WAL archivum nem irhato a postgres felhasznalo szamara: ${WAL_DIR}" >&2
+  echo "     (a `postgres` UID-je: $(docker run --rm --pull never "${REGISTRY}/vorosegyes/vessel-tracker-postgres:${IMAGE_TAG}" id -u postgres 2>/dev/null || echo 'nincs'))" >&2
   exit 1
 fi
+
+# **A KORABBI API-KONTENER** -> **a hiba eseten a REGIT indul vissza**
+# (a migracio tranzakciokent fut -> a sema a regi allapotban marad ->
+# a regi image-ek mukodnek) -> **a site nem marad le**.
+PREVIOUS_API_CONTAINER=$(docker compose -f "$COMPOSE" ps -q api 2>/dev/null || true)
+
+rollback() {
+  if [ -n "${PREVIOUS_API_CONTAINER:-}" ]; then
+    echo "HIBA: a deploy nem sikerult -> a korábbi API-kontener visszainditasa (${PREVIOUS_API_CONTAINER})" >&2
+    docker start "$PREVIOUS_API_CONTAINER" > /dev/null 2>&1 || true
+  fi
+}
+trap 'if [ $? -ne 0 ]; then rollback; fi' EXIT
 
 echo "==> a compose leállítása (a migráció előtt)"
 docker compose -f "$COMPOSE" stop api
 
 echo "==> a migráció"
-if [ -n "${MIGRATION_DATABASE_URL:-}" ]; then
-  # **A `-e` felulirja a service kornyezetét** -> **a migracio a
-  # superuserrel fut** -> **az app a szuk `public_api` szerepkorrel marad**
-  # (a `02` §9).
-  docker compose -f "$COMPOSE" run --rm \
-    -e DATABASE_URL="${MIGRATION_DATABASE_URL}" api alembic upgrade head
-else
-  # **Nincs kulon migracios URL** -> **a ket URL azonos** (a
-  # teszt-kornyezet egyszerubbsege) -> **a `MIGRATION_DATABASE_URL` a
-  # `.env`-ben ajanlott**.
-  docker compose -f "$COMPOSE" run --rm api alembic upgrade head
-fi
+# **A `-e` felulirja a service kornyezetét** -> **a migracio a
+# superuserrel fut** -> **az app a szuk `public_api` szerepkorrel marad**
+# (a `02` §9).
+docker compose -f "$COMPOSE" run --rm \
+  -e DATABASE_URL="${MIGRATION_DATABASE_URL}" api alembic upgrade head
 
 # **A LOGIN SZEREPEK** -> **a migracio hozta letre a NOLOGIN
 # szerepeket** -> **a LOGIN szerepeknek ezek TAGJAINAK kell lenniuk**
@@ -157,12 +186,22 @@ echo "==> a DB LOGIN szerepek"
 COMPOSE_FILE="$COMPOSE" ./infra/create-login-roles.sh
 
 echo "==> a compose indítása"
-docker compose -f "$COMPOSE" up -d
+# **A `--wait` megvárja, hogy a kontener EGESZSEG** (a health check) ->
+# **a smoke teszt nem versenyez az API indulásával** -> **a deploy nem
+# bukik el feleslegesen** (a `07` §9).
+if [ "$API_ONLY" = "--api-only" ]; then
+  docker compose -f "$COMPOSE" up -d --wait --wait-timeout 120 postgres api
+else
+  docker compose -f "$COMPOSE" up -d --wait --wait-timeout 120
+fi
+
+echo "==> a cron telepítése"
+# **A MONITORING A GAZDAN MUKODIK, NEM AZ APPLIKACION** ->
+# **a crontab a smoke elott telepedik** -> **akkor is van mentes es
+# watchdog, ha a smoke elbukik**.
+install_crontab
 
 echo "==> a health check"
 ./infra/smoke.sh "${ENVIRONMENT}"
-
-echo "==> a cron telepítése"
-install_crontab
 
 echo "==> a deploy kész (${ENVIRONMENT}, image: ${REGISTRY}/vorosegyes/vessel-tracker-*@${IMAGE_TAG})"

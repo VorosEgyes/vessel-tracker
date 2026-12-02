@@ -42,15 +42,26 @@ RESTORE_DRILL_BLOCKED = (
 )
 
 
-def disk_usage_percent(path: str = "/var/lib/postgresql") -> float:
+def disk_usage_percent(path: str | None = None) -> float:
     """A lemez hasznalatanak szazaleka (a A8 riasztas).
 
     A `pg_database_size` a DB-re vonatkozik, nem a lemezre ->
     a hoszt oldali `df`-bol olvasunk.
+
+    **A PATH A KONTENERBEN NEM LETEZIK** -> **a `/var/lib/postgresql`
+    a PostgreSQL imageben van, a watchdog viszont az API kontenerben fut**
+    (a `python:3.14-slim` image) -> **a `FileNotFoundError` az OSSZES
+    ELLENORZEST MEGHIUSITOTTA** -> **a default a gyokerc (`/`)**, ami
+    mindig ltezik -> **a `WATCHDOG_DISK_PATH` env varral a gazda
+    lemezere lehet mutatni** (a `09` §4.1).
     """
-    st = os.statvfs(path)
-    total = st.f_blocks * st.frsize
-    free = st.f_bavail * st.frsize
+    target = path or os.environ.get("WATCHDOG_DISK_PATH", "/")
+    st = os.statvfs(target)
+    # **A `f_bsize` a POSIX neve** (a `frsize` nem ltezik) ->
+    # **a hiba az AttributeError volt** -> **a teljes ellenorzes
+    # megszakadt** -> **egyik riasztas sem ment ki**.
+    total = st.f_blocks * st.f_bsize
+    free = st.f_bavail * st.f_bsize
     return 100 * (total - free) / total
 
 
@@ -141,9 +152,15 @@ async def check(conn: asyncpg.Connection) -> list[str]:
             problems.append(f"{r['n']} lekérdezés lassabb 100 ms-nál (A7)")
 
     # --- A8: a lemez megtelt ---
-    disk_pct = disk_usage_percent()
-    if disk_pct > 85:
-        problems.append(f"a lemez {disk_pct:.0f}%-on tele (a határ 85%) (A8)")
+    # **A meres HIBA nem abortalhatja a tobbi ellenorzest** ->
+    # **a hiba maga egy problema** -> **a tobbi feltetel is lefut**.
+    try:
+        disk_pct = disk_usage_percent()
+    except (OSError, ValueError, AttributeError) as exc:
+        problems.append(f"a lemez használata nem mérhető ({exc}) (A8)")
+    else:
+        if disk_pct > 85:
+            problems.append(f"a lemez {disk_pct:.0f}%-on tele (a határ 85%) (A8)")
 
     # --- A9: a visszaallitasi proba (a job_run 'restore-drill') ---
     r = await conn.fetchrow("""
@@ -210,7 +227,14 @@ async def main() -> int:
             await conn.close()
     except (asyncpg.PostgresError, OSError) as exc:
         print(f"HIBA: a watchdog adatbázis-ellenőrzése sikertelen: {exc}", file=sys.stderr)
-        await notify([RESTORE_DRILL_BLOCKED])
+        # **A hiba is egy riasztas** -> **a kezelo tudjon rola** ->
+        # **nem csak a drill-blokkolas megy ki**.
+        await notify(
+            [
+                RESTORE_DRILL_BLOCKED,
+                f"a watchdog ellenőrzése nem futott le: {exc}",
+            ]
+        )
         raise
     if not problems:
         print("a watchdog nem talalt problemat")

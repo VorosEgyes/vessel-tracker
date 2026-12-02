@@ -21,6 +21,7 @@ def test_image_build_uses_target_api_for_both_build_and_browser(monkeypatch):
     calls = []
     monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
     monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(runner, "_catalogue_count", lambda _: 42)
     monkeypatch.setattr(
         sys,
         "argv",
@@ -37,6 +38,82 @@ def test_image_build_uses_target_api_for_both_build_and_browser(monkeypatch):
     assert runner.main() == 0
     assert "API_BASE_URL=https://api.example" in calls[0]
     assert "PUBLIC_API_BASE_URL=https://api.example" in calls[0]
+
+
+def test_image_build_rejects_an_empty_catalogue(monkeypatch):
+    """**Az ures katalogus buildhiba** -> **a zold deploy ures oldalt adna**."""
+    calls = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(runner, "_catalogue_count", lambda _: 0)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+        ],
+    )
+    with pytest.raises(SystemExit):
+        runner.main()
+    assert calls == []
+
+
+def test_image_build_allows_an_empty_catalogue_when_explicitly_allowed(monkeypatch):
+    """**A `--allow-empty-catalogue` a helyi proba** -> **a build halad**."""
+    calls = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(runner, "_catalogue_count", lambda _: 0)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+            "--allow-empty-catalogue",
+        ],
+    )
+    assert runner.main() == 0
+    assert len(calls) == 1
+
+
+def test_image_build_fails_when_the_catalogue_is_unreachable(monkeypatch):
+    """**A nem elerheto katalogus is buildhiba** -> **nem megy ki a deploy**."""
+    calls = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+
+    def _boom(_):
+        raise OSError("nincs DNS")
+
+    monkeypatch.setattr(runner, "_catalogue_count", _boom)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+        ],
+    )
+    with pytest.raises(SystemExit):
+        runner.main()
+    assert calls == []
 
 
 @pytest.mark.parametrize("api", ["", "https://user:secret@api.example", "file:///tmp/api"])
