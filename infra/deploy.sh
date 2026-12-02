@@ -135,10 +135,22 @@ else
 fi
 
 echo "==> a képek frissítése"
+# **A HÚZÁS POLITIKÁJA** -> **a VPS-en a registry image-ek frissülnek**
+# (az alapértelmezett: `always` -> **a produkciós út változatlan**) ->
+# **a `DUNA_PULL_POLICY=ignore-failures` a HIÁNYZÓ image-eket húzza,
+# és a húzási hibát ELNYELI** -> **a NAS-on (ahol a Postgres image
+# helyben épül, és a registry private) a helyi image megmarad** ->
+# **a `--ignore-pull-failures` a compose opciója** (a 2.20-as
+# compose-ban már létezik; a `--policy` csak újabb verzióban).
+PULL_FLAGS=()
+if [ "${DUNA_PULL_POLICY:-always}" = "ignore-failures" ]; then
+  PULL_FLAGS=(--ignore-pull-failures)
+  echo "    (a húzási hibák elnyelve -> a helyi image-ek megmaradnak)"
+fi
 if [ "$API_ONLY" = "--api-only" ]; then
-  docker compose -f "$COMPOSE" pull postgres api
+  docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}" postgres api
 else
-  docker compose -f "$COMPOSE" pull
+  docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}"
 fi
 
 WAL_DIR="${BACKUP_DIR}/wal"

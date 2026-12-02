@@ -146,3 +146,46 @@ def test_deploy_rejects_unwritable_wal_before_stopping_api(tmp_path):
     calls = log.read_text()
     assert "compose -f infra/compose/staging.yml pull" in calls
     assert " stop " not in calls
+
+
+@pytest.mark.parametrize(
+    ("policy", "expected"),
+    [("", False), ("ignore-failures", True)],
+)
+def test_the_pull_policy_is_opt_in(tmp_path, policy, expected):
+    """**A huzas POLITIKaja opt-in** -> **a produkcios ut (a VPS-en,
+    a registry image-ek) VALTOZATLAN** -> **a NAS-on (a helyi image-ek)
+    a huzas nem bukik el** -> **a `--ignore-pull-failures` a compose
+    opcioja**.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    docker = bin_dir / "docker"
+    docker.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\nexit 1\n')
+    docker.chmod(0o755)
+    env_file = tmp_path / "env"
+    env_file.write_text(
+        "POSTGRES_PASSWORD=test\n"
+        "DATABASE_URL=postgresql://test:test@host/db\n"
+        "MIGRATION_DATABASE_URL=postgresql://super:super@host/db\n"
+    )
+    log = tmp_path / "calls"
+    env = os.environ | {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(log),
+        "DUNA_ENV_FILE": str(env_file),
+        "BACKUP_DIR": str(tmp_path),
+    }
+    if policy:
+        env["DUNA_PULL_POLICY"] = policy
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/deploy.sh"), "staging"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    calls = log.read_text()
+    assert "pull" in calls
+    assert ("--ignore-pull-failures" in calls) is expected
