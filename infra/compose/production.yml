@@ -35,6 +35,10 @@ services:
       - archive_timeout=900
       # **A PITR: a visszaallitas az archivumbol olvas** -> **a
       # `restore_command` nelkul az archivum sose fogy el** (a `09` §3).
+      # **A `-c` KELL** -> **a PostgreSQL csak a `-c <nev>=<ertek>` alakban
+      # fogad GUC-ot** -> **`restore_command=...` egy pozicios argumentum
+      # lenne** -> **a szerver el sem indulna** ("invalid argument").
+      - -c
       - restore_command=cp /srv/app/backups/wal/%f %p
     volumes:
       - duna-postgres:/var/lib/postgresql/data
