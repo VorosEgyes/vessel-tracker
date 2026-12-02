@@ -51,4 +51,4 @@ def test_the_watchdog_selects_the_compose_by_the_environment():
     targetna**.
     """
     launcher = (ROOT / "infra/watchdog/watchdog.sh").read_text()
-    assert '${DUNA_ENVIRONMENT:-production}' in launcher
+    assert "${DUNA_ENVIRONMENT:-production}" in launcher
