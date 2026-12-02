@@ -233,6 +233,58 @@ jobs:
           printf '%s\n' "$output" | grep -F 'vt_session_reader already has database privileges'
           test "$(psql -At -h localhost -U postgres -d duna_postgis_regression -c 'SELECT version_num FROM alembic_version')" = 20261128_0004
 
+  # ==================================================================
+  # A migracio a KONTENERBEN (a deploy kulcslepese, a 07 §5.3)
+  #
+  # **A CI eddig a HOSTON futtatta a migraciot** -> **a kontenerben
+  # futo lepes (a `docker compose run --rm api alembic upgrade head`)
+  # NEM VOLT ELLENORZIVE** -> **a hianyzó `psql` kliens, a
+  # `cron.database_name` es a `pg_cron` PUBLIC grantei miatt a
+  # stagingen/productionben a deploy MINDIG elbukott** (a
+  # 2026-12-02-i NAS-telepitesen derult ki).
+  #
+  # **A CUSTOM POSTGRES IMAGE** (a `pg_cron` + a PostGIS) ->
+  # **a produkcios kornyezettel egyezik** -> **a migracio a
+  # kesz image-ben, a kesz DB-en fut**.
+  # ==================================================================
+  container-migration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: a custom postgres image (a pg_cron + a PostGIS)
+        run: docker build -f infra/docker/postgres/Dockerfile -t duna-postgres:ci .
+      - name: az api image (a psql klienssel)
+        run: docker build -f apps/api/Dockerfile -t duna-api:ci .
+      - name: a postgres inditasa
+        run: |
+          docker run -d --name duna-pg \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+            -e POSTGRES_DB=duna -e POSTGRES_HOST_AUTH_METHOD=trust \
+            duna-postgres:ci
+          for _ in $(seq 1 90); do
+            docker exec duna-pg pg_isready -U postgres -d duna && break
+            sleep 2
+          done
+      - name: a migracio a kontenerben (a deploy parancsa)
+        run: |
+          docker run --rm --network container:duna-pg \
+            -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/duna" \
+            duna-api:ci alembic upgrade head
+      - name: a retenciós jobok ellenorzese (a pg_cron)
+        run: |
+          docker exec duna-pg psql -U postgres -d duna -tAc \
+            "SELECT count(*) FROM cron.job WHERE jobname IN ('drop-position-partitions','drop-raw-partitions','drop-water-level-partitions')" \
+            | grep -E "^[1-9]"
+      - name: a PUBLIC jogok ellenorzese (a kesz szerepek nem latjak)
+        run: |
+          docker exec duna-pg psql -U postgres -d duna -tAc "
+            SELECT count(*) FROM pg_class c
+              JOIN pg_namespace n ON n.oid = c.relnamespace
+             CROSS JOIN LATERAL aclexplode(c.relacl) a
+             WHERE a.grantee = 0 AND n.nspname IN ('cron', 'topology')
+               AND c.relname IN ('job', 'job_run_details', 'topology', 'layer')" \
+            | grep -E "^0$"
+
   frontend-build:
     runs-on: ubuntu-latest
     services:
@@ -335,12 +387,13 @@ jobs:
   # ==================================================================
   build:
     runs-on: ubuntu-latest
-    needs: [lint, test, postgis-privileges, frontend-build, frontend-e2e, performance]
+    needs: [lint, test, postgis-privileges, container-migration, frontend-build, frontend-e2e, performance]
     if: >-
       always() &&
       needs.lint.result == 'success' &&
       needs.test.result == 'success' &&
       needs.postgis-privileges.result == 'success' &&
+      needs.container-migration.result == 'success' &&
       needs.frontend-build.result == 'success' &&
       (needs.frontend-e2e.result == 'success' ||
        (github.event_name == 'pull_request' && needs.frontend-e2e.result == 'skipped')) &&
