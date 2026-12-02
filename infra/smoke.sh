@@ -45,7 +45,7 @@ echo "==> a katalógus (a Duna)"
 CATALOG=$(curl -fsS "${BASE_URL}/api/v1/vessels?area=duna&per_page=1")
 echo "$CATALOG" | jq -e '.data | type == "array"'
 if [ "$(echo "$CATALOG" | jq '.data | length')" -lt 1 ]; then
-  echo "FIGYELEM: a katalogus ures -> a kiadas feltetele nem teljesul (a `release-terv` §3.5)"
+  echo "FIGYELEM: a katalogus ures -> a kiadas feltetele nem teljesul (a release-terv 3.5 pontja)"
 fi
 
 echo "==> a kereső"
