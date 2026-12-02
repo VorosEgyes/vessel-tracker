@@ -40,11 +40,27 @@ def main() -> int:
     parser.add_argument("--site-url", required=True, type=_http_url)
     parser.add_argument("--public-api-base-url", required=True, type=_http_url)
     parser.add_argument(
+        "--build-api-base-url",
+        type=_http_url,
+        help=(
+            "a BUILD oldali API-cim (a default a public) -> **a build a "
+            "sajat halozatanabol hívja az API-t** -> **a reverse proxy "
+            "előtti (a http) cim is jo lehet**"
+        ),
+    )
+    parser.add_argument(
         "--allow-empty-catalogue",
         action="store_true",
         help="a ures katalogus is megengedett (a helyi proba)",
     )
     args = parser.parse_args()
+
+    # **A BUILD OLDALI CIM** -> **a `getStaticPaths` a buildben ezt
+    # hívja** (a `05` §5.2) -> **a build a sajat halozatanabol** ->
+    # **a reverse proxy (a TLS) elotte nem allhat** -> **a default a
+    # public cim**, de a **helyi/NAS probanál a közvetlen (a http)
+    # cim kell**.
+    build_api_base_url = args.build_api_base_url or args.public_api_base_url
 
     docker = shutil.which("docker")
     if not docker:
@@ -53,12 +69,16 @@ def main() -> int:
     # **A KATALOGUS NEM lehet URES** -> **a build egy ures oldalt adna**
     # -> **a deploy zold lenne, de a site ures** (a `07` §9: a smoke
     # teszt csak figyelmeztet) -> **a build itt elbukik**.
+    # **A KATALOGUS ELLENORZESE A BUILD OLDALI CIMEN** -> **a build
+    # azt a celkornyezetet latja, amit a build is** (a reverse proxy
+    # elotti cim) -> **a TLS-es (a self-signed) cimnel a build nem
+    # hitelesitene a tanusitvanyt**.
     if not args.allow_empty_catalogue:
         try:
-            total = _catalogue_count(args.public_api_base_url)
+            total = _catalogue_count(build_api_base_url)
         except Exception as exc:
             raise SystemExit(
-                f"HIBA: a célkörnyezet katalógusa nem elérhető ({args.public_api_base_url}): {exc}"
+                f"HIBA: a célkörnyezet katalógusa nem elérhető ({build_api_base_url}): {exc}"
             ) from None
         if total < 1:
             raise SystemExit(
@@ -79,7 +99,7 @@ def main() -> int:
         "--build-arg",
         f"SITE_URL={args.site_url}",
         "--build-arg",
-        f"API_BASE_URL={args.public_api_base_url}",
+        f"API_BASE_URL={build_api_base_url}",
         "--build-arg",
         f"PUBLIC_API_BASE_URL={args.public_api_base_url}",
     ]

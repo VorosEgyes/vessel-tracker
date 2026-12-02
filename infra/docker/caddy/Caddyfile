@@ -1,0 +1,36 @@
+# **A Caddy a NAS proxyjanak** (a `infra/compose/nas-proxy.yml`).
+#
+# **A SAJAT CA** (`tls internal`) -> **a Caddy a sajt CA-jat kezeli** ->
+# **a bongeszo a nem ismert CA miatt figyelmeztet** (a keszoleget el
+# kell fogadni) -> **ez a NAS-probAHoz valo** -> **a productionben a
+# domainhez tartozo valodi tanusitvanyt az operator adja** (a `07` §10).
+
+{
+	admin off
+	auto_https disable_redirects
+}
+
+{$VT_SITE_ADDRESS} {
+	tls internal
+	encode zstd gzip
+
+	# **AZ API** -> **a `handle` (nem a `handle_path`) -> **a `/api`
+	# PREFIXET NEM BONTJUK LE** -> **az API a `/api/v1/...` utvonalat
+	# varja** (a `duna/api/v1`).
+	handle /api/* {
+		reverse_proxy api:8000
+	}
+
+	# **A WEB** (a statikus image) -> **a `/api` nelkuli minden
+	# utvonal**.
+	handle {
+		reverse_proxy web:80
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}

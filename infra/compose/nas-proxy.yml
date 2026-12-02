@@ -1,0 +1,36 @@
+# **A NAS PROXY** (a staging compose-hoz csatlakozva) ->
+# **a `duna-staging` PROJEKTHEZ tartozik** (a `name:` ugyanaz) ->
+# **a `web` es az `api` service nevei a kozos halozaton elerhetoek**.
+#
+# **A CEL:** a `LOGIN_ORIGINS` csak HTTPS lehet (a `editor_login.py`
+# indulaskorlata) -> **a NAS-on nincs domain** -> **a Caddy a SAJAT CA-val
+# (a `tls internal`) oldja meg** -> **a bongeszo figyelmeztet a nem ismert
+# CA miatt** (a keszoleget el kell fogadni) -> **a productionben a
+# domainhez tartozo valodi tanusitvanyt az operator adja** (a `07` §10
+# Q1/Q3) -> **ez a komponens a NAS-probAHoz valo**.
+#
+# **A WEB A STATIKUS IMAGE** (a `web` service) -> **az API A `/api`
+# UTVONALON** (a `handle`, nem a `handle_path` -> **a prefixet NEM
+# bontjuk le** -> **az API az `/api/v1/...` utvonalat varja**).
+
+name: duna-staging
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    # **A Caddyfile a repoban** (a `infra/docker/caddy/Caddyfile`) ->
+    # **a reverse proxy a projekt halozaton** ->
+    # **a `web` es az `api` a service neveivel elerheto**.
+    volumes:
+      - ../docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      # **A SITE ADDRESS** (a host:port) -> **a Caddy a sajt CA-val
+      # erre a cimre ad tanusitvanyt** -> **a `LOGIN_ORIGINS` es a
+      # `CORS_ORIGINS` UGYANAZ a cim legyen** (a `deployment-first-run.md`).
+      VT_SITE_ADDRESS: ${VT_SITE_ADDRESS:?a VT_SITE_ADDRESS kotelezo}
+    ports:
+      - "${PROXY_PORT:-8443}:443"
+    depends_on:
+      - web
+      - api
+    restart: unless-stopped

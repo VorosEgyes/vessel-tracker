@@ -116,6 +116,65 @@ def test_image_build_fails_when_the_catalogue_is_unreachable(monkeypatch):
     assert calls == []
 
 
+def test_the_build_and_the_browser_use_their_own_api_url(monkeypatch):
+    """**A build a sajat halozatanabol hívja az API-t** -> **a build
+    oldali cim** (a reverse proxy elotti, a http is jo) -> **a
+    bongeszo oldali cim** (a public, a https) -> **a ketto külon
+    lehet** (a NAS-proban a self-signed TLS miatt kell).
+    """
+    calls = []
+    checked = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(runner, "_catalogue_count", lambda url: checked.append(url) or 42)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+            "--build-api-base-url",
+            "http://127.0.0.1:8001",
+        ],
+    )
+    assert runner.main() == 0
+    assert "API_BASE_URL=http://127.0.0.1:8001" in calls[0]
+    assert "PUBLIC_API_BASE_URL=https://api.example" in calls[0]
+    # **a katalogus-ellenorzes a BUILD oldali cimen** -> **a build azt
+    # latja, amit a build is**.
+    assert checked == ["http://127.0.0.1:8001"]
+
+
+def test_the_build_api_url_defaults_to_the_public_one(monkeypatch):
+    """**A default a public cim** -> **a produkcios ut valtozatlan**."""
+    calls = []
+    checked = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(runner, "_catalogue_count", lambda url: checked.append(url) or 42)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+        ],
+    )
+    assert runner.main() == 0
+    assert "API_BASE_URL=https://api.example" in calls[0]
+    assert checked == ["https://api.example"]
+
+
 @pytest.mark.parametrize("api", ["", "https://user:secret@api.example", "file:///tmp/api"])
 def test_image_build_rejects_missing_or_unsafe_api(monkeypatch, api):
     monkeypatch.setattr(
