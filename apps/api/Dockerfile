@@ -24,6 +24,17 @@ RUN uv sync --frozen
 
 FROM python:3.14-slim
 WORKDIR /app
+# **A `postgresql-client` KELL** -> **az elso migracio (`0001`) a
+# `psql` subprocessszel futtatja a semat** (a `psycopg` a simple query
+# protokollban nem engedi a tobbos statementes SQL-t) ->
+# **a `psql`-t a `PGPGBIN`-bol, a PATH-bol vagy a venv `pgserver`
+# peldanyabol keresi** -> **a venvben a `pgserver` csak a DEV
+# fuggosege** -> **a runtime image-ben nincs** ->
+# **a migracio a kontenerben elbukna** ("a psql nem talalhato") ->
+# **a Debian csomag a PATH-ba kerul**.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=builder /app /app
 ENV PATH="/app/.venv/bin:$PATH"
 # **A Python ne buffereljen** (a `docker logs` azonnal lassa a sort) ->
