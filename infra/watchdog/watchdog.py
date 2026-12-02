@@ -125,7 +125,12 @@ async def check(conn: asyncpg.Connection) -> list[str]:
             SELECT c.relname
             FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
             WHERE n.nspname = 'public' AND c.relkind IN ('r','p')
-              AND pg_total_relation_size(c.oid) > 5 * 1024 * 1024 * 1024
+              -- **A `5 * 1024 * 1024 * 1024` INT4-BEN TULCSORDUL**
+              -- -> **a PostgreSQL integer literalkent szamolja** ->
+              -- **"integer out of range"** -> **a watchdog MINDEN
+              -- ellenorzese elbukott** (a NAS-proban) ->
+              -- **a `::bigint` a szorzat ele** -> **a hatar 5 GiB**.
+              AND pg_total_relation_size(c.oid) > 5::bigint * 1024 * 1024 * 1024
         ) t
     """)
     if r["n"] > 0:

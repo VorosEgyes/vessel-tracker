@@ -136,3 +136,16 @@ def test_the_interval_parameter_is_cast_on_the_server(monkeypatch):
     source = (ROOT / "infra/watchdog/watchdog.py").read_text()
     assert "now() - $1::text::interval" in source
     assert "now() - $1::interval" not in source
+
+
+def test_the_partition_size_threshold_does_not_overflow():
+    """**A `5 * 1024 * 1024 * 1024` INT4-BEN TULCSORDUL** -> **a
+    PostgreSQL integer literalkent szamolja** -> **"integer out of
+    range"** -> **a watchdog az A6 (a particioméret) ellenorzesen
+    elbukott** -> **a tobbi ellenorzes sem futott le**.
+
+    **A NAS-PROBABAN DERULT KI.**
+    """
+    source = (ROOT / "infra/watchdog/watchdog.py").read_text()
+    assert "5::bigint * 1024 * 1024 * 1024" in source
+    assert "> 5 * 1024 * 1024 * 1024" not in source
