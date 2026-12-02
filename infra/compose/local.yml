@@ -27,10 +27,17 @@ services:
     volumes:
       - duna-postgres:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d duna"]
+      # **A TCP-ES ELLENORZES** (`-h 127.0.0.1`) -> **a postgres image
+      # a TEMPORARY SERVERT a socketen inditja** (`listen_addresses=''`)
+      # -> **a socketes `pg_isready` AZ INICIALIZALAS ALATT IS SIKERES**
+      # -> **a health check a DB kesz-e el** -> **a deploy a migraciot a
+      # DB INDULASA ELOTT futtatja** -> **"the database system is
+      # starting up"** -> **a TCP csak a VEGSO szerveren mukodik**.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d duna"]
       interval: 5s
       timeout: 5s
       retries: 20
+      start_period: 60s
 
   api:
     build:

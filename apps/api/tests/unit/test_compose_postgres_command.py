@@ -103,3 +103,26 @@ def test_the_image_cron_database_matches_the_database():
     """
     dockerfile = (ROOT / "infra/docker/postgres/Dockerfile").read_text()
     assert "cron.database_name=duna" in dockerfile
+
+
+@pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda path: path.name)
+def test_the_health_check_uses_the_tcp_socket(path):
+    """**A postgres image a TEMPORARY SERVERT a socketen inditja**
+    (`listen_addresses=''`) -> **a socketes `pg_isready` AZ
+    INICIALIZALAS ALATT IS SIKERES** -> **a health check a DB kesz-e
+    el** -> **a deploy a migraciot a DB INDULASA ELOTT futtatja** ->
+    **"the database system is starting up"** -> **a TCP (`-h
+    127.0.0.1`) csak a VEGSO szerveren mukodik**.
+    """
+    document = yaml.safe_load(path.read_text())
+    healthcheck = document["services"]["postgres"]["healthcheck"]
+    test = " ".join(healthcheck["test"])
+    assert "pg_isready" in test
+    assert "-h 127.0.0.1" in test, (
+        f"{path.name}: a health check TCP-n kell szoljon, külonben az "
+        f"inicializalas alatt is sikeres (a test: {test})"
+    )
+    assert healthcheck.get("start_period"), (
+        f"{path.name}: a start_period nelkul az inicializalas alatti "
+        f"hibak retry-nak szamitanak"
+    )
