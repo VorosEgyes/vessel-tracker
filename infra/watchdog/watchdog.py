@@ -96,7 +96,7 @@ async def check(conn: asyncpg.Connection) -> list[str]:
         SELECT count(*) AS n FROM ais_receiver_site
         WHERE status = 'active'
           AND (last_seen_at IS NULL
-               OR last_seen_at < now() - $1::interval)
+               OR last_seen_at < now() - $1::text::interval)
     """,
         stale_receiver_interval,
     )

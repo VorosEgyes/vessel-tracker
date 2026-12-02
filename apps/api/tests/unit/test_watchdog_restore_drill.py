@@ -120,3 +120,19 @@ def test_the_watchdog_without_a_database_url_fails_loudly(monkeypatch):
         monkeypatch.delenv(name, raising=False)
     with pytest.raises(SystemExit):
         watchdog._database_dsn()
+
+
+def test_the_interval_parameter_is_cast_on_the_server(monkeypatch):
+    """**AZ `asyncpg` NEM fogad stringet `interval` helyett** (a
+    PostgreSQL `timestamptz - interval` operandusa) -> **a tipust a
+    lekérdezésből találja ki** -> **a stringet Python-oldalon akarna
+    konvertalni** -> **"invalid input for query argument $1: '10
+    days'"** -> **a `$1::text::interval` a szerveren csupasz sztringet
+    castol** -> **a Python-oldali konverzio nem kell**.
+
+    **A NAS-PROBABAN DERULT KI:** a watchdog a DB elerese utan ezzel
+    elbukott (a heartbeat-ellenorzes).
+    """
+    source = (ROOT / "infra/watchdog/watchdog.py").read_text()
+    assert "now() - $1::text::interval" in source
+    assert "now() - $1::interval" not in source
