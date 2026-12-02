@@ -29,7 +29,10 @@ services:
       # `CORS_ORIGINS` UGYANAZ a cim legyen** (a `deployment-first-run.md`).
       VT_SITE_ADDRESS: ${VT_SITE_ADDRESS:?a VT_SITE_ADDRESS kotelezo}
     ports:
-      - "${PROXY_PORT:-8443}:443"
+      # **UGYANAZ A PORT** -> **a Caddy a site address portjan hallgat**
+      # (a `VT_SITE_ADDRESS`-ben) -> **a `443`-ra映射elt kontenerben a
+      # Caddy a `9443`-on hallgatna** -> **a TLS kezdes elbukna**.
+      - "${PROXY_PORT:-8443}:${PROXY_PORT:-8443}"
     # **A `depends_on` NEM lehet** -> **a `web` es az `api` a MASIK
     # compose fajlban van** -> **a compose a sajat fajljan beluli
     # service-eket ellenorzi** -> **"depends on undefined service"**
