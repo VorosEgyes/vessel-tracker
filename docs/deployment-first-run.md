@@ -327,6 +327,19 @@ docker compose -f infra/compose/nas-proxy.yml up -d
 > `archive_command` a `cmp`-pel ellenőrzi a másolatot** → **a stale
 > szegmens eltérő tartalma miatt az archiválás elakadna**.
 
+> **A KORLÁTOK A NAS-ON** (a valós VPS-en nincsenek):
+>
+> 1. **A Caddy TLS-e a Synology Dockerben NEM MŰKÖDIK** (a kézfogás
+>    "tlsv1 alert internal error") → **a Caddy ROUTINGJA működik**
+>    (a site, az API és a login oldal is 200) → **a szerkesztői
+>    belépést a NAS-on API-szinten lehet ellenőrizni** (a `LOGIN_ORIGINS`
+>    `Origin` fejléce) → **a valódi böngészős HTTPS-es belépés a
+>    domains VPS-en igazolható**.
+> 2. **A hoszt PostgreSQL kliensének a verziójának egyeznie kell a DB
+>    image-ével** → **a NAS-on a DSM kliens régi** → **a `pg_basebackup`
+>    "incompatible server version" hibával elbukik** → **a VPS-en a
+>    kliens a DB image verziójával telepítendő** (a `09` §3.1).
+
 ---
 
 ## 4. A tesztkörnyezet (staging) — a VPS létezése után
