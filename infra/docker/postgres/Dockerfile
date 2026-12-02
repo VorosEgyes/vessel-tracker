@@ -53,6 +53,12 @@ RUN set -eux; \
 # **a `pg_cron` extension itt jon letre** (a `cron.database_name` a
 # CMD-ben `duna`).
 COPY infra/docker/postgres/init/20-restrict-public.sql /docker-entrypoint-initdb.d/20-restrict-public.sql
+# **A REPLIKACIO A HOSZTON** (a `pg_basebackup`, a `09` §3.1) ->
+# **a Docker publish miatt a forrascim a bridge gateway** -> **a
+# default hba csak a localhostot engedi** -> **a heti mentes elbukna**
+# -> **a szkript a `pg_hba.conf`-hoz hozzaadja a szabalyt**.
+COPY infra/docker/postgres/init/25-replication.sh /docker-entrypoint-initdb.d/25-replication.sh
+RUN chmod 0755 /docker-entrypoint-initdb.d/25-replication.sh
 
 # **A `shared_preload_libraries` a CMD-ben, nem a CMD-felülirással:**
 # a postgis image `docker-entrypoint.sh` scriptje kezeli a CMD-t →

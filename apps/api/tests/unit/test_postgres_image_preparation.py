@@ -67,3 +67,18 @@ def test_the_cron_extension_is_created_in_the_application_database():
     """
     assert "CREATE EXTENSION IF NOT EXISTS pg_cron" in INIT_SQL.read_text()
     assert "cron.database_name=duna" in DOCKERFILE.read_text()
+
+
+def test_the_replication_is_allowed_for_the_host_backup():
+    """**A `pg_basebackup` a HOSTON fut** (a `09` §3.1) -> **a Docker
+    publish miatt a forrascim a bridge gateway** -> **a default hba csak
+    a localhostot engedi** -> **a heti mentes elbukna** -> **a kep
+    inicializalaskor hozzaadja a szabalyt**.
+    """
+    dockerfile = DOCKERFILE.read_text()
+    assert (
+        "COPY infra/docker/postgres/init/25-replication.sh "
+        "/docker-entrypoint-initdb.d/25-replication.sh" in dockerfile
+    )
+    script = (ROOT / "infra/docker/postgres/init/25-replication.sh").read_text()
+    assert "host replication all 0.0.0.0/0 scram-sha-256" in script
