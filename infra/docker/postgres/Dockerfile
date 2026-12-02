@@ -42,6 +42,18 @@ RUN set -eux; \
       postgresql-16-cron; \
     rm -rf /var/lib/apt/lists/*
 
+# **A KORNYEZET ELOKESZITESE** (a `/docker-entrypoint-initdb.d/`) ->
+# **a kesz csomagok (a `postgis`, a `topology`, a `pg_cron`) PUBLIC
+# SELECT-et adnak a sajat objektumaikra** -> **a kesz
+# session-szerep-migracio ELBUKNA** ("vt_session_reader already has
+# database privileges") -> **a migracio SZANDEKOSAN elutasitja az
+# ilyen kornyezetet** (a CI `prepare_postgis.sql` a CI DB-jet kesziti
+# elo) -> **a production image-nek is el kell keszitenie** ->
+# **ez a szkript a `POSTGRES_DB` adatbazisban fut** (a `duna`) ->
+# **a `pg_cron` extension itt jon letre** (a `cron.database_name` a
+# CMD-ben `duna`).
+COPY init/20-restrict-public.sql /docker-entrypoint-initdb.d/20-restrict-public.sql
+
 # **A `shared_preload_libraries` a CMD-ben, nem a CMD-felülirással:**
 # a postgis image `docker-entrypoint.sh` scriptje kezeli a CMD-t →
 # a `command` mezőt kell felülírni (a compose-ban) vagy a CMD-et
