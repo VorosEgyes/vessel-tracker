@@ -39,8 +39,8 @@ def test_the_image_prepares_the_environment():
     """
     dockerfile = DOCKERFILE.read_text()
     assert (
-        "COPY init/20-restrict-public.sql /docker-entrypoint-initdb.d/20-restrict-public.sql"
-        in dockerfile
+        "COPY infra/docker/postgres/init/20-restrict-public.sql "
+        "/docker-entrypoint-initdb.d/20-restrict-public.sql" in dockerfile
     )
 
 

@@ -52,7 +52,7 @@ RUN set -eux; \
 # **ez a szkript a `POSTGRES_DB` adatbazisban fut** (a `duna`) ->
 # **a `pg_cron` extension itt jon letre** (a `cron.database_name` a
 # CMD-ben `duna`).
-COPY init/20-restrict-public.sql /docker-entrypoint-initdb.d/20-restrict-public.sql
+COPY infra/docker/postgres/init/20-restrict-public.sql /docker-entrypoint-initdb.d/20-restrict-public.sql
 
 # **A `shared_preload_libraries` a CMD-ben, nem a CMD-felülirással:**
 # a postgis image `docker-entrypoint.sh` scriptje kezeli a CMD-t →
