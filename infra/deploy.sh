@@ -93,7 +93,7 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 
 # a heti teljes mentes (a 09 §3.1) — vasarnap 03:00 (a hetfoi lehuzas ELOTT)
-17 3 * * 0 root /opt/duna/infra/backup.sh >> /var/log/duna-backup.log 2>&1
+17 3 * * 0 root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/backup.sh >> /var/log/duna-backup.log 2>&1
 
 # **A visszaallitasi proba** (a `09` §3.2) -> **JELENLEG BLOKKOLVA**
 # (a `infra/restore-drill.sh` a `staging` helyreallit utvonalat varja) ->
@@ -104,9 +104,14 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # a riasztasi watchdog (a 09 §5.1) — orankent
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
 # (a `09` §5.1: az `asyncpg` es az `httpx` ott van).
-23 * * * * root /opt/duna/infra/watchdog/watchdog.sh >> /var/log/duna-watchdog.log 2>&1
+23 * * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/watchdog/watchdog.sh >> /var/log/duna-watchdog.log 2>&1
 CRON
   )
+  # **A HEREDOK IDEZOJELES** -> **a valtozok NEM bonthatoak ki** ->
+  # **a helyettesites utag tortenik** (a `@@...@@` jeloles).
+  CRON_CONTENT=${CRON_CONTENT//@@ENVIRONMENT@@/${ENVIRONMENT}}
+  CRON_CONTENT=${CRON_CONTENT//@@ENV_FILE@@/${DUNA_ENV_FILE}}
+  CRON_CONTENT=${CRON_CONTENT//@@BACKUP_DIR@@/${BACKUP_DIR}}
   if [ -w "$(dirname "$CRON_FILE")" ]; then
     printf '%s\n' "$CRON_CONTENT" > "$CRON_FILE"
   elif command -v sudo > /dev/null 2>&1; then
