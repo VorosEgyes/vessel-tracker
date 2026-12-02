@@ -123,6 +123,5 @@ def test_the_health_check_uses_the_tcp_socket(path):
         f"inicializalas alatt is sikeres (a test: {test})"
     )
     assert healthcheck.get("start_period"), (
-        f"{path.name}: a start_period nelkul az inicializalas alatti "
-        f"hibak retry-nak szamitanak"
+        f"{path.name}: a start_period nelkul az inicializalas alatti hibak retry-nak szamitanak"
     )
