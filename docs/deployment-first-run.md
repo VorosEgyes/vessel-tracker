@@ -254,6 +254,79 @@ uv run python scripts/validate_vessel_csv.py hajo.csv
 | **a domain és a TLS** | nincs | **a staging/production** |
 | **a többnyelvű tartalom** | a német hiányzik | **a tartalomcsapat** |
 
+### 3.7 A NAS (a hálózati próba — a staging előtt)
+
+**A NAS (a Synology DS920+) a hálózaton belül van** → **a Docker + a
+compose v2 megvan rajta** → **a `pg_cron` + a PostGIS (a custom image)
+futtatható** → **a `pg_basebackup` a hoszton fut** → **a mérési adat
+(`/volume1/docker/hermes/data/martin/work/ais-data/`) megvan** →
+**a valós katalógus is betölthető** → **a domain és a valódi
+tanúsítvány NEM** → **a Caddy a saját CA-val (`tls internal`) oldja**
+→ **a böngésző figyelmeztet a nem ismert CA miatt**.
+
+> **A NAS-PRÓBA A STAGING ELŐTTI LÉPÉS** → **a staging a VPS-en a
+> domainnel és a valódi tanúsítvánnyal** (a `07` §10 Q1/Q3) → **a NAS
+> a „helyi próba + a valós infrastruktúra" kombinációja**.
+
+**A portok** (a NAS-on a `5432`, a `8000`, a `8080`, a `80` és a `443`
+**foglalt** — a Pi-Hole, a Hermes, a Zigbee2MQTT és a Caddy) → **a
+compose env-ekkel allithato**:
+
+```bash
+export POSTGRES_PORT=55432   # a DB (a hoszton, a 127.0.0.1-en)
+export API_PORT=8001          # az API (a hoszton, a 127.0.0.1-en)
+export WEB_PORT=8082          # a web (a hálózaton)
+export PROXY_PORT=8443        # a Caddy (a hálózaton)
+export VT_SITE_ADDRESS="https://192.168.0.207:8443"
+```
+
+**A `LOGIN_ORIGINS` és a `CORS_ORIGINS`** → **a `VT_SITE_ADDRESS` ugyanaz**
+→ **a `.env`-ben** (a `02` §9: `0600 root:root`).
+
+**A sorrend** (a `07` §5.3 szerint, a NAS-on igazoltan):
+
+```bash
+# 1. a repo + a runtime konyvtarak
+sudo mkdir -p /opt/duna /srv/app/{data,backups/wal}
+git clone https://github.com/VorosEgyes/vessel-tracker.git /opt/duna
+
+# 2. a keppek (a GHCR private -> **a NAS-on helyben epulnek**)
+cd /opt/duna
+TAG=$(git rev-parse HEAD)
+docker build -f infra/docker/postgres/Dockerfile -t "ghcr.io/vorosegyes/vessel-tracker-postgres:$TAG" .
+docker build -f apps/api/Dockerfile -t "ghcr.io/vorosegyes/vessel-tracker-api:$TAG" .
+
+# 3. a deploy (a **helyi** image-ekkel -> **a huzas-politika opt-in**)
+export DUNA_PULL_POLICY=ignore-failures
+sudo env IMAGE_TAG=$TAG ./infra/deploy.sh staging --api-only
+
+# 4. a meresi adat betoltese (a kontenerben, a loader a repoban van)
+sudo cp /volume1/docker/hermes/data/martin/work/ais-data/ais-*.db /srv/app/data/ais-latest.db
+docker compose -f infra/compose/staging.yml cp scripts/dev/load_measurement.py api:/app/scripts/dev/load_measurement.py
+docker compose -f infra/compose/staging.yml cp docs/megvalosulas/megvalosulas-02-adatbazis-ddl.md api:/app/docs/megvalosulas/megvalosulas-02-adatbazis-ddl.md
+docker compose -f infra/compose/staging.yml exec -e DATABASE_URL="$MIGRATION_DATABASE_URL" \
+  api python scripts/dev/load_measurement.py --db /srv/app/data/ais-latest.db
+
+# 5. a web image (a **build oldali cim** a kozvetlen API, a **public**
+# a Caddy alatt) -> **a katalogus-ellenorzes a build oldali cimen**)
+python3 scripts/ci/build_web_image.py \
+  --tag "ghcr.io/vorosegyes/vessel-tracker-web:staging-$TAG" \
+  --site-url "$VT_SITE_ADDRESS" --public-api-base-url "$VT_SITE_ADDRESS" \
+  --build-api-base-url "http://127.0.0.1:$API_PORT"
+
+# 6. a teljes deploy + a proxy
+sudo env IMAGE_TAG=$TAG ./infra/deploy.sh staging
+docker compose -f infra/compose/nas-proxy.yml up -d
+```
+
+> **A `DUNA_PULL_POLICY=ignore-failures`** → **a registrybol a huzas
+> elbukik** (a GHCR private, nincs PAT) → **a helyi image-ek megmaradnak**
+> → **a produkciós úton az alapértelmezett (`always`) változatlan**.
+
+> **A WAL ARCHIVUMOT A DB ELDOBASA UTAN KELL URIKNI** → **az
+> `archive_command` a `cmp`-pel ellenőrzi a másolatot** → **a stale
+> szegmens eltérő tartalma miatt az archiválás elakadna**.
+
 ---
 
 ## 4. A tesztkörnyezet (staging) — a VPS létezése után
