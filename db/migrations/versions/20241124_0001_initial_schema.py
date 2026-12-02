@@ -264,7 +264,60 @@ def upgrade() -> None:
         print("  a pgcrypto extension nem elérhető -> a hash kiszámítása kimarad")
         sql = _strip_crypto(sql)
 
+    # **A PUBLIC JOGOK VONSAK VISSZA AZ EXTENSION-OBJEKTUMOKROL**
+    #
+    # **A `pg_cron` (a custom image) a `cron.job`-ra, a `cron`
+    # szekvenciakra SELECT-et ad a PUBLIC-nak** -> **a `postgis`
+    # (a `spatial_ref_sys`, a `geometry_columns`, a
+    # `geography_columns`) szinten** -> **a `topology` (a PostGIS
+    # image) a `topology.*` objektumokra** ->
+    # **A KESVOLEGITEG-ELLENORZES (`has_table_privilege`) a HATÉKONY
+    # JOGOKAT NEZI** -> **a PUBLIC-on keresztul a szuk szerep is
+    # "jogosultnak" latszik** -> **a kesvolegesites-migracio (a `0005`
+    # es a további 11) elbukna** ("vt_session_reader already has
+    # database privileges") ->
+    # **A CI NEM LATJA** (a stock PostGIS image-en a `postgis`
+    # metadata-jogokat a `scripts/ci/prepare_postgis.sql` vonja
+    # vissza, a `pg_cron` pedig nincs is) ->
+    # **A VALOSI TELEPITESEN (a custom image) A DEPLOY ELBUKOTT**.
+    #
+    # **A VISSZAVONAS AZ EXTENSION-HOZ TARTOZO OBJEKTUMOKRA** ->
+    # **az alkalmazas sajat tablaihoz NEM** (azokon nincs PUBLIC
+    # grant) -> **a szuk szerepek jogosultsagai valtozatlanok**.
+    _revoke_public_extension_grants()
+
     _run_sql(_strip_cron(sql))
+
+
+def _revoke_public_extension_grants() -> None:
+    """A PUBLIC jogok visszavonása az extension-objektumokról.
+
+    **A `postgis`/`topology`/`pg_cron` extension-ek a telepitesukkor
+    PUBLIC SELECT-et adnak a sajat objektumaikra** ->
+    **a kesvolegesites-ellenorzesesek (`has_table_privilege`) ezt a
+    PUBLIC-on keresztul latjak** -> **a migracio elbukna** ->
+    **a visszavonas a kizarolag extension-objektumokra vonatkozik**
+    (az alkalmazas sajat objektumaihoz nem).
+    """
+    _run_sql("""
+        DO $$
+        DECLARE
+            obj record;
+        BEGIN
+            FOR obj IN
+                SELECT n.nspname, c.relname
+                  FROM pg_class c
+                  JOIN pg_namespace n ON n.oid = c.relnamespace
+                  JOIN pg_depend d ON d.objid = c.oid AND d.deptype = 'e'
+                  JOIN pg_extension e ON e.oid = d.refobjid
+                 WHERE e.extname IN ('postgis', 'topology', 'pg_cron')
+                   AND c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+            LOOP
+                EXECUTE format('REVOKE ALL ON %I.%I FROM PUBLIC', obj.nspname, obj.relname);
+            END LOOP;
+        END
+        $$;
+    """)
 
 
 def downgrade() -> None:
