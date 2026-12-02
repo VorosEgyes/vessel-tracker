@@ -13,6 +13,30 @@ vizsgálni.
 > A rövid belépési útmutató: [fejlesztési index](README.md).
 > A történeti teendők és javasolt sorrendek nem automatikus feladatlisták.
 
+**NAS-PRÓBA, 2026-12-02 (a hálózati tesztkörnyezet):** a Synology
+DS920+-on (a Docker, a compose v2, a PostgreSQL kliens, a mérési adat
+(`/volume1/docker/hermes/data/martin/work/ais-data/`) rendelkezésre áll)
+→ **a staging compose a valós image-ekkel, a valós `pg_cron`+PostGIS
+custom image-mel, a valós mérési adattal (157 hajó, 1 488 884 pozíció)
+telepítve** → **a deploy, a migráció, a LOGIN szerepek, a crontab és a
+smoke teszt zöld** → **a szerkesztői lánc (a bejelentkezés, a CSRF, a
+jelszócsere, a CSV-import) igazolt**.
+
+**A PRÓBA NYOLC VALÓDI HIBAST TALÁLT** (mindegyik a produkciós úton is
+bukott volna, és mindegyikre regressziós teszt van): a `restore_command`
+a compose-ban `-c` nélkül (a postgres el sem indult); a deploy nem várt
+a DB egészségére a migráció előtt (a friss telepítés mindig bukott); az
+API image-ből hiányzott a `psql` (a konténerben a migráció mindig
+bukott); a `cron.database_name` nem volt beállítva (a retenciós jobok
+soha nem lettek ütemezve); a `pg_cron` PUBLIC grantei miatt a kesz
+session-szerep-migráció elbukott; a health check a socketen át az
+inicializálás alatt is sikeres (a deploy túl korán indult); a crontab
+nem adta át a környezetet (a watchdog a production compose-t célozta); a
+`pg_basebackup` replikációja nem volt a `pg_hba`-ban (a heti mentés
+bukott). A watchdoghoz még két javítás kellett (a superuser DB-kapcsolat
+a `cron.job`/`job_run` olvasásához; a `text::interval` cast az asyncpg
+strict típusa miatt).
+
 **Helyi ellenőrzés, 2026-11-30:** a `just check` minden lépése zöld (a lint, a
 típusellenőrzés, a 788 teszt 87,26% lefedettséggel, a DDL-validáció, a
 séma-drift, a modell-ellenőrzés, az OpenAPI és a generált kliens); a
