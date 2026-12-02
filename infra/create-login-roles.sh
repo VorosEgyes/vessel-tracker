@@ -129,6 +129,18 @@ BEGIN
         EXECUTE format('ALTER ROLE %I LOGIN %s PASSWORD %L', l, i, p);
     END IF;
     EXECUTE format('GRANT %I TO %I', r, l);
+    -- **A NAPLÓZASI BIZTONSAG (a `log_error_verbosity`)**
+    -- **A PostgreSQL alapertelmezettje `default`** -> **a hiba
+    -- reszletei (a `DETAIL`/`HINT`) a naplóba kerulnek** ->
+    -- **a bejelentkezes-kapcsolat ellenorzese
+    -- (`editor_login.py`: `log_error_verbosity = 'terse'`) ezt
+    -- ELUTASITJA** -> **a bejelentkezes 503 lenne** ->
+    -- **a szerep SZINTEN kell beallitani** (a `SET LOCAL ROLE` a
+    -- NOLOGIN szerepet allitja be -> **a LOGIN szerep beallitasa
+    -- atmeg** -> **ez a `SET ROLE` utan is ervenyben marad**).
+    -- **A teszt fixture-ok igy csinaljak** (a `test_vessel_editor.py`
+    -- stb.) -> **a produkcios utnak is ezt kell adnia**.
+    EXECUTE format('ALTER ROLE %I SET log_error_verbosity = %L', l, 'terse');
 END
 $$;
 SQL

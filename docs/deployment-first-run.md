@@ -175,6 +175,52 @@ COMPOSE_FILE=infra/compose/local.yml ./infra/create-login-roles.sh
 (→ `127.0.0.1`) → **a `POSTGRES_PASSWORD`** → **a `LOGIN_ENABLED=true`**
 (a bejelentkező felülethez) → **a `CORS_ORIGINS`** (a web originje).
 
+> **A HÁROM FELTETEL, AMI NELKUL A BEJELENTKEZES NEM MŰKÖDIK**
+> (a `editor_login.py` induláskor ellenőrzi -> **a config hiba 503 ->
+> **a szerkesztő nem érhető el**):
+>
+> 1. **A `LOGIN_ORIGINS` csak HTTPS lehet** → **a sima http-es helyi
+>    kiszolgalas NEM elég** -> **a helyi próbához TLS kell** (a
+>    self-signed tanúsítvány a böngészőben figyelmeztetést okoz ->
+>    **a "folytatas" gombbal el kell fogadni**).
+> 2. **A `LOGIN_LIMITER_SECRET` legalább 32 bájtos** (a `local` próbához
+>    is kell, mert a limiter DB-alapú).
+> 3. **A `LOGIN_TRUSTED_PROXY_CIDRS` explicit** (proxy nélkül az üres
+>    karakterlánc).
+>
+> **A `log_error_verbosity=terse` a LOGIN szerepen** -> **a
+> `create-login-roles.sh` beallitja** (a `PostgreSQL` alapertelmezettje
+> `default` -> **a bejelentkezes-kapcsolat ellenorzese elutasitana** ->
+> **a bejelentkezes 503 lenne**).
+
+**A TLS a helyi próbához** (a self-signed tanúsítvány + a statikus
+`dist/` TLS-es kiszolgalasa):
+
+```bash
+# **a tanusitvany** (a `127.0.0.1` a SAN-ja)
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 \
+  -keyout /tmp/vt-key.pem -out /tmp/vt-cert.pem \
+  -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
+# **a statikus szerver** (a `dist/` a 8931-en, TLS-en)
+python - <<'PY'
+import functools, http.server, pathlib, ssl, socketserver
+dist = pathlib.Path("apps/web/dist")
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+class S(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain("/tmp/vt-cert.pem", "/tmp/vt-key.pem")
+srv = S(("127.0.0.1", 8931), functools.partial(H, directory=str(dist)))
+srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
+srv.serve_forever()
+PY
+```
+
+> **A `SITE_URL` a buildkor** → **a `https://127.0.0.1:8931` kell** ->
+> **a `canonical` es a `hreflang` is ezt mutatja**.
+
 **Utána a szerkesztői lánc:**
 
 ```bash

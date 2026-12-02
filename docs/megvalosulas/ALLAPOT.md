@@ -140,6 +140,10 @@ A `POST /api/admin/v1/login` alapértelmezésben kikapcsolt. Bekapcsolásához
 `LOGIN_LIMITER_DATABASE_URL`, legalább 32 bájtos `LOGIN_LIMITER_SECRET`,
 explicit `LOGIN_TRUSTED_PROXY_CIDRS` (proxy nélkül üres karakterlánc),
 HTTPS originkat tartalmazó `LOGIN_ORIGINS` és külön `ADMIN_DATABASE_URL` kell.
+A belépési kapcsolat ellenőrzése a `log_error_verbosity` értékét is kiköti
+(`terse`): a PostgreSQL alapértelmezettje `default`, ezért a szűk LOGIN
+szerepeken a `infra/create-login-roles.sh` szerepszinten beállítja — enélkül
+a bejelentkezés 503 lenne.
 A próbálkozáskorlátozás közös PostgreSQL-alapú, a jelszóellenőrzés
 workerenként egyidejűleg egy Argon2-feladatot enged. A tényleges socket-peer
 miatt az Uvicorn `--no-proxy-headers` beállítással induljon; a proxyk,

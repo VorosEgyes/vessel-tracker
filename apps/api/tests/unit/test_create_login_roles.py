@@ -13,11 +13,13 @@ ROOT = Path(__file__).resolve().parents[4]
 def role_runner(tmp_path):
     env_file = tmp_path / "env"
     log = tmp_path / "psql.json"
+    stdin_log = tmp_path / "psql.sql"
     psql = tmp_path / "psql"
     psql.write_text(
         "#!/usr/bin/env python3\n"
         "import json, os, sys\n"
         'open(os.environ["PSQL_LOG"], "w").write(json.dumps(sys.argv[1:]))\n'
+        'open(os.environ["PSQL_STDIN_LOG"], "w").write(sys.stdin.read())\n'
         'print("credential leak from psql", file=sys.stderr)\n'
         'sys.exit(int(os.environ.get("PSQL_FAIL", "0")))\n'
     )
@@ -32,13 +34,16 @@ def role_runner(tmp_path):
                 "DUNA_ENV_FILE": str(env_file),
                 "PSQL_BIN": str(psql),
                 "PSQL_LOG": str(log),
+                "PSQL_STDIN_LOG": str(stdin_log),
                 "PSQL_FAIL": str(int(fail)),
             },
             capture_output=True,
             text=True,
             check=False,
         )
-        return result, json.loads(log.read_text()) if log.exists() else None
+        args = json.loads(log.read_text()) if log.exists() else None
+        sql = stdin_log.read_text() if stdin_log.exists() else ""
+        return result, args, sql
 
     return run
 
@@ -52,7 +57,7 @@ def role_runner(tmp_path):
     ],
 )
 def test_credentials_match_sqlalchemy(role_runner, url):
-    result, args = role_runner(url)
+    result, args, _ = role_runner(url)
     parsed = make_url(url)
     assert result.returncode == 0, result.stderr
     assert f"duna_login={parsed.username}" in args
@@ -66,7 +71,7 @@ def test_credentials_match_sqlalchemy(role_runner, url):
 
 @pytest.mark.parametrize("quote", ["'", '"'])
 def test_quoted_environment_url(role_runner, quote):
-    result, args = role_runner(f"{quote}postgresql://user:pass%40word@host/db{quote}")
+    result, args, _ = role_runner(f"{quote}postgresql://user:pass%40word@host/db{quote}")
     assert result.returncode == 0
     assert "duna_login=user" in args
     assert "duna_password=pass@word" in args
@@ -87,7 +92,7 @@ def test_quoted_environment_url(role_runner, quote):
     ],
 )
 def test_missing_or_unusable_credentials_fail_without_psql(role_runner, url):
-    result, args = role_runner(url)
+    result, args, _ = role_runner(url)
     assert result.returncode != 0
     assert args is None
     assert url not in result.stdout + result.stderr
@@ -95,10 +100,23 @@ def test_missing_or_unusable_credentials_fail_without_psql(role_runner, url):
 
 
 def test_psql_error_does_not_expose_credentials(role_runner):
-    result, args = role_runner("postgresql://hiddenuser:hiddenpass@host/db", fail=True)
+    result, args, _ = role_runner("postgresql://hiddenuser:hiddenpass@host/db", fail=True)
     assert args is not None
     assert result.returncode != 0
     assert "HIBA" in result.stdout
     assert "hiddenuser" not in result.stdout + result.stderr
     assert "hiddenpass" not in result.stdout + result.stderr
     assert "credential leak" not in result.stdout + result.stderr
+
+
+def test_the_roles_get_the_safe_error_verbosity(role_runner):
+    """**A `log_error_verbosity` a PostgreSQL alapertelmezettje `default`**
+    -> **a bejelentkezes-kapcsolat ellenorzese (`editor_login.py`)
+    ELUTASITJA** -> **a bejelentkezes 503 lenne a stagingen es a
+    productionben** -> **a LOGIN szerep szinten kell beallitani**
+    (a teszt fixture-ok igy csinaljak).
+    """
+    result, _args, sql = role_runner("postgresql://user:pass@host/db")
+    assert result.returncode == 0, result.stderr
+    assert "ALTER ROLE %I SET log_error_verbosity = %L" in sql
+    assert "'terse'" in sql
