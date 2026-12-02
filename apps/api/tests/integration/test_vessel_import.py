@@ -124,6 +124,10 @@ def import_client(database, monkeypatch):
     finally:
         with owner.begin() as conn:
             conn.execute(sa.text("DELETE FROM audit_log WHERE entity_type = 'vessel_import'"))
+            # **A trigger altal irt audit sorok** (a `vessel`, a
+            # `vessel_i18n` entitasokon) -> **a szerkeszto aktora** ->
+            # **az `app_user` torles elott torolni kell** (a FK).
+            conn.execute(sa.text("DELETE FROM audit_log WHERE actor_id = :id"), {"id": editor_id})
             conn.execute(
                 sa.text("""
                     DELETE FROM vessel_data_origin WHERE vessel_id IN
@@ -245,6 +249,45 @@ def test_the_invalid_rows_are_reported_and_skipped(import_client):
     codes = {error["code"] for error in payload["errors"]}
     assert "invalid_eni" in codes
     assert "unknown_type" in codes
+
+
+def test_a_name_that_normalises_to_empty_skips_only_that_row(import_client):
+    """**A pontból álló név** (a `!!!`) -> **a slug nem generálható** ->
+    **a sor kimarad, a fájl többi sora MEGMARAD** (a `07` §3.6).
+    """
+    client, owner, operator_name, type_code, _editor_id, token = import_client
+    csv_text = HEADER + (
+        f"91234573,!!!,duna,{type_code},{operator_name},10,10,10\n"
+        f"91234574,JO HAJO,duna,{type_code},{operator_name},11,11,11\n"
+    )
+    response = upload(client, token, csv_text)
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["written"] == 1, response.text
+    assert payload["skipped"] == 1
+    assert payload["errors"][0]["code"] == "invalid_name"
+    assert payload["errors"][0]["field"] == "name"
+    with owner.connect() as conn:
+        written = conn.execute(
+            sa.text("SELECT count(*) FROM vessel WHERE eni IN ('91234573','91234574')")
+        ).scalar()
+    assert written == 1
+
+
+def test_the_renamed_vessel_gets_the_new_search_key(import_client):
+    """**Az átnevezett hajó a `sort_name`-ét is frissíti** -> **a
+    keresés az új néven megtalálja** (a `07` §3.1).
+    """
+    client, owner, operator_name, type_code, _editor_id, token = import_client
+    first = HEADER + f"91234575,REG I HAJO,duna,{type_code},{operator_name},10,10,10\n"
+    assert upload(client, token, first).json()["written"] == 1
+    second = HEADER + f"91234575,UJ NEV,duna,{type_code},{operator_name},10,10,10\n"
+    assert upload(client, token, second).json()["written"] == 1
+    with owner.connect() as conn:
+        sort_name = conn.execute(
+            sa.text("SELECT sort_name FROM vessel WHERE eni = '91234575'")
+        ).scalar()
+    assert sort_name == "uj nev"
 
 
 def test_the_import_needs_a_session(import_client):

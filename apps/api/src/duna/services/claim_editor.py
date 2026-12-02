@@ -13,7 +13,11 @@ import json
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.db.session import require_private_parameters
+from duna.db.session import (
+    require_private_parameters,
+    require_restricted_system_functions,
+    set_audit_actor,
+)
 from duna.services.vessel_editor import (
     EDITABLE_FIELDS,
     EDITORIAL_CONFIDENCE,
@@ -153,6 +157,12 @@ async def approve_claim(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         claim = (
             (
                 await session.execute(
@@ -250,6 +260,12 @@ async def reject_claim(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         rejected = await session.scalar(
             text("""
                 UPDATE public.feedback

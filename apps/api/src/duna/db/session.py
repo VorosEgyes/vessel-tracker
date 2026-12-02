@@ -194,6 +194,27 @@ def require_private_parameters(factory: async_sessionmaker[AsyncSession]) -> Non
         )
 
 
+async def set_audit_actor(session: AsyncSession, *, actor_id: int) -> None:
+    """A trigger szintu audit aktora (a `app.user_id` beallitasa).
+
+    **A `audit_row_change` trigger** (a `02` §5.6) a
+    `current_setting('app.user_id', true)` erteket olvassa ->
+    **a tranzakcio elejen be kell allitani a valos felhasznalo
+    id-jet** -> **kulonben a `system` aktorhoz esik a nyom** (a
+    trigger a biztonsagi halot erre esik vissza).
+
+    **A `set_config(..., true)` a tranzakciohoz kotes** -> **a
+    tranzakcio vegevel elvanosz** -> **a masik tranzakcio nem orokli
+    es hamis aktort** (a `02` §5.6: "a NULL nem fordulhat elo").
+    """
+    if actor_id <= 0:
+        raise ValueError("An actor is required")
+    await session.execute(
+        text("SELECT pg_catalog.set_config('app.user_id', :actor_id, true)"),
+        {"actor_id": str(actor_id)},
+    )
+
+
 async def require_restricted_system_functions(session: AsyncSession) -> None:
     """Reject access to system functions whose initial ACL excluded PUBLIC."""
     unsafe = await session.scalar(
@@ -274,7 +295,14 @@ async def get_feedback_reader_session(request: Request) -> AsyncGenerator[AsyncS
     )
     if factory is None:
         raise HTTPException(status_code=503, detail="Editor feedback reading is not configured")
-    require_private_parameters(factory)
+    try:
+        require_private_parameters(factory)
+    except ValueError:
+        # **A KONFIGURACIOS HIBA NEM 500** -> **a `get_admin_session`
+        # mintaja** -> **503 "not configured"** (a keszoleget egy
+        # konfiguracio hiba nem szolgaltatas hiba).
+        logging.getLogger(__name__).error("Unsafe editor feedback logging configuration")
+        raise HTTPException(status_code=503, detail="Editor feedback reading unavailable") from None
     async with factory() as session:
         yield session
 

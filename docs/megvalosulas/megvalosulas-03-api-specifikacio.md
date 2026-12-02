@@ -280,6 +280,13 @@ csendes levágás — a `Query(le=200)` ezt adja (a prof reviewer H-3
 findingje után: a korábbi `400` a terven belül három helyen ellentmondott
 magának).
 
+**A `page` túl nagy értéke is 422** — a `page`/`per_page` a DB `OFFSET`-re
+fordul, a PostgreSQL `OFFSET` bigint → **a `(page-1)*per_page` túlcsordulhat**
+→ **a `asyncpg` hibaval dobna** → **a nyers `DBAPIError` 500 lenne** ->
+**a hibás bemenet a keresőhöz tartozik, nem a szerverhez** -> **a
+`validation-error` a helyes válasz** (a közös `api/v1/pagination.py` guard
+minden lapozott végponton).
+
 **A rendezés:** `?sort=name&order=asc` — a rendezési mezők **whitelistelt**
 (több rendezési mező kombinációja R1-ben nem kell).
 

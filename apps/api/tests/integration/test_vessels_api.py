@@ -482,6 +482,26 @@ def test_a_lapazas_bolto(client: TestClient, seeded_vessel: int):
     assert b1["meta"]["total"] >= 2
 
 
+def test_a_nagyon_nagy_lapszam_elfogadhato_keres(client: TestClient, seeded_vessel: int):
+    """**A `(page-1)*per_page` túlcsordulna a bigintet** -> **a hiba a
+    keresőhöz tartozik** -> **422**, nem 500 (a `03` §5.5).
+    """
+    for path in (
+        "/api/v1/vessels",
+        "/api/v1/ports",
+        "/api/v1/locks",
+        "/api/v1/waterways",
+        "/api/v1/river-sections",
+        "/api/v1/basins",
+        "/api/v1/vessel-types",
+        "/api/v1/operators",
+        "/api/v1/routes",
+        "/api/v1/cargo-types",
+    ):
+        response = client.get(path, params={"page": 9223372036854775807, "per_page": 50})
+        assert response.status_code == 422, f"{path}: {response.status_code}"
+
+
 def test_a_verifikacio_szuro_a_tarolt_ertekre_epul(client: TestClient, seeded_vessel: int):
     """**A `verification` szűrő a TÁROLT értékre épül** (a 03 §3.1:
     a szűrő indexelt → a tárolt `vessel.verification_level`) → **a

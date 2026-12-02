@@ -337,10 +337,13 @@ def test_feedback_reader_refuses_sql_debug_logging(
             "/api/admin/v1/feedback",
             headers={"cookie": f"vt_session={editor_sessions['editor']}"},
         )
-        assert response.status_code == 500
-        assert response.headers["cache-control"] == "no-store"
-        assert "Private operations require hidden parameters" in caplog.text
-        assert "SELECT id, vessel_id, subject" not in caplog.text
+    # **A KONFIGURACIOS HIBA 503** (a `get_admin_session` mintaja) ->
+    # **nem 500** -> **a keszoleget egy konfiguracio hiba, nem a
+    # felhasznalo hibaja**.
+    assert response.status_code == 503
+    assert response.headers["cache-control"] == "no-store"
+    assert "Unsafe editor feedback logging configuration" in caplog.text
+    assert "SELECT id, vessel_id, subject" not in caplog.text
 
 
 def test_feedback_pagination_goes_beyond_ten_thousand_pages(

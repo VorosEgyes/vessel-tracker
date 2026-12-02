@@ -10,7 +10,11 @@ from __future__ import annotations
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.db.session import require_private_parameters
+from duna.db.session import (
+    require_private_parameters,
+    require_restricted_system_functions,
+    set_audit_actor,
+)
 
 MAX_TEXT_LENGTH = 4000
 EDITABLE_STATUSES = ("draft", "review")
@@ -81,6 +85,12 @@ async def update_translation(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         known = await session.scalar(
             text("SELECT key FROM public.content_key WHERE key = :key"), {"key": key}
         )
@@ -137,6 +147,12 @@ async def publish_translation(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         changed = await session.scalar(
             text("""
                 UPDATE public.content_text

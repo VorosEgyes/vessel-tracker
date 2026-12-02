@@ -50,6 +50,34 @@ async def account() -> AsyncIterator[tuple[async_sessionmaker[AsyncSession], sa.
         owner.dispose()
 
 
+@pytest.fixture
+async def password_change_factory(account):
+    """**A jelszocsere a SAJAT korlatozott LOGIN szereppel** (a
+    production beallitas: a `PASSWORD_CHANGE_DATABASE_URL` egy
+    `vt_password_change` tagja) -> **a `require_restricted_system_functions`
+    guard a HATEKONY szerepet ellenorzi** -> **a superuser kapcsolat
+    (a `account` fixture) nem felel meg a productionnek**.
+    """
+    _, owner, _ = account
+    login = f"vt_pwchange_test_{uuid4().hex}"
+    password = secrets.token_hex(32)
+    with owner.begin() as conn:
+        conn.exec_driver_sql(f"CREATE ROLE \"{login}\" LOGIN NOINHERIT PASSWORD '{password}'")
+        conn.exec_driver_sql(f'GRANT vt_password_change TO "{login}"')
+    url = (
+        sa.engine.make_url(os.environ["DATABASE_URL"])
+        .set(drivername="postgresql+asyncpg", username=login, password=password)
+        .render_as_string(hide_password=False)
+    )
+    engine = create_password_change_engine(url)
+    try:
+        yield async_sessionmaker(engine, expire_on_commit=False)
+    finally:
+        await engine.dispose()
+        with owner.begin() as conn:
+            conn.exec_driver_sql(f'DROP ROLE IF EXISTS "{login}"')
+
+
 async def test_issue_commits_session_and_secret_free_audit(account):
     factory, owner, user_id = account
     with owner.begin() as conn:
@@ -520,7 +548,7 @@ async def test_audit_failure_rolls_back_session(account):
             conn.exec_driver_sql(f'DROP ROLE "{role}"')
 
 
-async def test_password_change_revokes_session_and_records_audit(account):
+async def test_password_change_revokes_session_and_records_audit(account, password_change_factory):
     factory, owner, user_id = account
     session_hash = "a" * 64
     with owner.begin() as conn:
@@ -534,7 +562,7 @@ async def test_password_change_revokes_session_and_records_audit(account):
             {"id": user_id, "hash": session_hash},
         )
     assert await change_verified_password(
-        factory,
+        password_change_factory,
         user_id=user_id,
         verified_password_hash="verified-hash",
         verified_auth_revision=1,
@@ -625,7 +653,7 @@ async def test_password_change_uses_its_own_restricted_role(account):
             conn.exec_driver_sql(f'DROP ROLE "{login}"')
 
 
-async def test_login_replacement_prevents_change_with_old_session(account):
+async def test_login_replacement_prevents_change_with_old_session(account, password_change_factory):
     factory, owner, user_id = account
     session_hash = "a" * 64
     with owner.begin() as conn:
@@ -644,7 +672,7 @@ async def test_login_replacement_prevents_change_with_old_session(account):
         lifetime=timedelta(hours=1),
     )
     assert not await change_verified_password(
-        factory,
+        password_change_factory,
         user_id=user_id,
         verified_password_hash="verified-hash",
         verified_auth_revision=0,
@@ -654,8 +682,10 @@ async def test_login_replacement_prevents_change_with_old_session(account):
 
 
 @pytest.mark.parametrize("invalid", ["expired", "replaced", "revision", "password"])
-async def test_password_change_rejects_stale_session_or_credential(account, invalid):
-    factory, owner, user_id = account
+async def test_password_change_rejects_stale_session_or_credential(
+    account, invalid, password_change_factory
+):
+    _factory, owner, user_id = account
     session_hash = "a" * 64
     with owner.begin() as conn:
         conn.execute(
@@ -671,7 +701,7 @@ async def test_password_change_rejects_stale_session_or_credential(account, inva
             },
         )
     assert not await change_verified_password(
-        factory,
+        password_change_factory,
         user_id=user_id,
         verified_password_hash="stale" if invalid == "password" else "verified-hash",
         verified_auth_revision=1 if invalid == "revision" else 0,
@@ -693,7 +723,9 @@ async def test_password_change_rejects_stale_session_or_credential(account, inva
         )
 
 
-async def test_password_change_checks_expiry_after_waiting_for_row_lock(account):
+async def test_password_change_checks_expiry_after_waiting_for_row_lock(
+    account, password_change_factory
+):
     factory, owner, user_id = account
     session_hash = "a" * 64
     with owner.begin() as conn:
@@ -711,7 +743,7 @@ async def test_password_change_checks_expiry_after_waiting_for_row_lock(account)
         )
         changing = asyncio.create_task(
             change_verified_password(
-                factory,
+                password_change_factory,
                 user_id=user_id,
                 verified_password_hash="verified-hash",
                 verified_auth_revision=0,
@@ -743,7 +775,13 @@ async def test_password_change_audit_failure_rolls_back_every_field(account):
             """),
             {"id": user_id, "hash": session_hash},
         )
-        conn.exec_driver_sql(f'CREATE ROLE "{role}" NOLOGIN')
+        # **A LOGIN SZEREP** (nem NOLOGIN) -> **a production mintaja**
+        # (a `PASSWORD_CHANGE_DATABASE_URL` egy korlatozott LOGIN
+        # szerep) -> **a `require_restricted_system_functions` guard a
+        # hatékony szerepet ellenorzi** -> **a superuser kapcsolat
+        # (a `account` fixture) nem felel meg a productionnek**.
+        role_password = secrets.token_hex(32)
+        conn.exec_driver_sql(f"CREATE ROLE \"{role}\" LOGIN NOINHERIT PASSWORD '{role_password}'")
         conn.exec_driver_sql(f'GRANT USAGE ON SCHEMA public TO "{role}"')
         conn.exec_driver_sql(
             "GRANT SELECT (id, auth_provider, status, role, password_hash, auth_revision, "
@@ -751,12 +789,12 @@ async def test_password_change_audit_failure_rolls_back_every_field(account):
             "UPDATE (password_hash, password_change_required, session_token_hash, session_expires_at) "
             f'ON public.app_user TO "{role}"'
         )
-    url = sa.engine.make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+asyncpg")
+    url = (
+        sa.engine.make_url(os.environ["DATABASE_URL"])
+        .set(drivername="postgresql+asyncpg", username=role, password=role_password)
+        .render_as_string(hide_password=False)
+    )
     engine = create_async_engine(url, hide_parameters=True)
-
-    @event.listens_for(engine.sync_engine, "begin")
-    def assume_role(conn: sa.Connection) -> None:
-        conn.exec_driver_sql(f'SET LOCAL ROLE "{role}"')
 
     try:
         with pytest.raises(sa.exc.DBAPIError) as denied:

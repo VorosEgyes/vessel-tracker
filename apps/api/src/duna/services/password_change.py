@@ -5,7 +5,11 @@ import re
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.db.session import require_private_parameters
+from duna.db.session import (
+    require_private_parameters,
+    require_restricted_system_functions,
+    set_audit_actor,
+)
 from duna.services.credentials import LocalCredential
 
 _SESSION_HASH = re.compile(r"[0-9a-f]{64}\Z")
@@ -72,6 +76,15 @@ async def change_verified_password(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        # **A trigger szintu audit aktora** (a `app_user` tabla
+        # triggeres auditja) -> **a jelszocsere sajat magat invalidalja**
+        # -> **a felhasznalo az aktor**.
+        await set_audit_actor(session, actor_id=user_id)
         locked = await session.scalar(
             text("SELECT id FROM public.app_user WHERE id = :user_id FOR UPDATE"),
             {"user_id": user_id},

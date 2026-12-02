@@ -14,7 +14,11 @@ from decimal import Decimal, InvalidOperation
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.db.session import require_private_parameters
+from duna.db.session import (
+    require_private_parameters,
+    require_restricted_system_functions,
+    set_audit_actor,
+)
 from duna.domain.text import normalize_search_text
 from duna.schemas.vessel import FieldOrigin, VesselCertDetail, VesselEditingView
 
@@ -53,8 +57,42 @@ EDITABLE_FIELDS = (
     + RELATION_FIELDS
 )
 
+# **A MEZOK TARTOMANYAI** (a `02` §5.1 oszloptipusai szerint) ->
+# **a CSV-validator (`domain/csv_vessels.py`) ugyanezeket ellenorzi**
+# -> **a ket iras ut egyezik** -> **a hiba 422, nem 503**.
+NUMERIC_MAXIMA = {
+    "length_m": Decimal("9999.99"),
+    "beam_m": Decimal("999.99"),
+    "draught_max_m": Decimal("99.99"),
+    "gross_tonnage": Decimal("99999999.99"),
+    "deadweight_t": Decimal("99999999.99"),
+}
+INTEGER_MAXIMA = {
+    "build_year": 9999,
+    "teu": 100000,
+    "power_kw": 100000,
+    "passenger_capacity": 100000,
+}
+
 # **A `draught_reference` értékei** (a `02` §5.1 szerint).
 DRAUGHT_REFERENCES = ("RNW", "lake_operator", "unknown")
+
+# **A MEZOK OSZLOPTIPUSAI** (a `02` §5.1 szerint) -> **a konfliktusoldas
+# a `value_snapshot`-et (egy TEXT oszlopbol) ezzel a tipussal castolja** ->
+# **a stringet a PostgreSQL konvertalja** (a `boolean`/`timestamptz` eseten
+# az asyncpg nem tud -> a cast a DB oldalara kerul).
+# **A `build_year` `smallint`** (nem `integer`) -> **a 40000-es ertek
+# overflowelne** -> **a `_normalize` tartomany-ellenorzese elkapja elotte**.
+FIELD_CASTS: dict[str, str] = {
+    **dict.fromkeys(NUMERIC_FIELDS, "numeric"),
+    **{name: "integer" for name in INTEGER_FIELDS if name != "build_year"},
+    "build_year": "smallint",
+    **dict.fromkeys(BOOLEAN_FIELDS, "boolean"),
+    **dict.fromkeys(TEXT_FIELDS, "text"),
+    "draught_reference": "text",
+    "destination_eta": "timestamptz",
+    **dict.fromkeys(RELATION_FIELDS, "bigint"),
+}
 
 # **A szerkesztoi eredet bizalma** -> **a `vessel_data_origin_current`
 # nézet a legmagasabb bizalmú sort tekinti aktuálisnak** -> **a
@@ -83,14 +121,24 @@ def _normalize(name: str, value: object) -> object:
         if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
             raise InvalidFieldValueError(f"{name} must be a number")
         try:
-            return Decimal(str(value))
+            number = Decimal(str(value))
         except InvalidOperation:
             raise InvalidFieldValueError(f"{name} must be a number") from None
+        # **A TARTOMANY** (a `02` §5.1 oszloptipusai) -> **a CSV-validator
+        # ugyanezeket ellenorzi** (`domain/csv_vessels.py`) -> **a ket
+        # iras ut egyezik** -> **a hiba 422, nem 503**.
+        maximum = NUMERIC_MAXIMA.get(name)
+        if maximum is not None and number > maximum:
+            raise InvalidFieldValueError(f"{name} is out of range")
+        return number
     if name in INTEGER_FIELDS or name in RELATION_FIELDS:
         if isinstance(value, bool) or not isinstance(value, int):
             raise InvalidFieldValueError(f"{name} must be an integer")
         if value < 0:
             raise InvalidFieldValueError(f"{name} must not be negative")
+        integer_maximum = INTEGER_MAXIMA.get(name)
+        if integer_maximum is not None and value > integer_maximum:
+            raise InvalidFieldValueError(f"{name} is out of range")
         return value
     if name in BOOLEAN_FIELDS:
         if not isinstance(value, bool):
@@ -129,6 +177,12 @@ async def patch_vessel_fields(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         assignments = ", ".join(f"{name} = :{name}" for name in normalized)
         parameters: dict[str, object] = {"vessel_id": vessel_id, **normalized}
         updated = await session.scalar(
@@ -218,6 +272,12 @@ async def patch_vessel_translations(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         vessel = await session.scalar(
             text("SELECT id FROM public.vessel WHERE id = :vessel_id"),
             {"vessel_id": vessel_id},
@@ -425,6 +485,12 @@ async def add_vessel_certificate(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         vessel = await session.scalar(
             text("SELECT id FROM public.vessel WHERE id = :vessel_id"),
             {"vessel_id": vessel_id},
@@ -475,6 +541,12 @@ async def remove_vessel_certificate(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         deleted = await session.scalar(
             text("""
                 DELETE FROM public.vessel_cert
@@ -566,6 +638,12 @@ async def decide_conflict(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         rows = (
             (
                 await session.execute(
@@ -603,8 +681,18 @@ async def decide_conflict(
                 None,
             )
             if value is not None:
+                # **A KETTOS CAST** -> **a parameter eleve TEXT**
+                # (a `value_snapshot` egy string) -> **a `CAST(:value AS
+                # boolean)` OSSZEKeveredNE a tipust** -> **az asyncpg
+                # egy stringet nem tud boolkent kuldeni** ->
+                # **a `CAST(CAST(:value AS text) AS <tipus>)` a
+                # PostgreSQL oldali konverzio**.
                 await session.execute(
-                    text(f"UPDATE public.vessel SET {field_name} = :value WHERE id = :vessel_id"),
+                    text(
+                        f"UPDATE public.vessel SET {field_name} = "
+                        f"CAST(CAST(:value AS text) AS {FIELD_CASTS[field_name]}) "
+                        "WHERE id = :vessel_id"
+                    ),
                     {"value": value, "vessel_id": vessel_id},
                 )
         await session.execute(
@@ -716,6 +804,12 @@ async def record_vessel_origin(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         source_id = None
         if source_code is not None:
             # **A forras a kodjarol jon** (nem az azonositojarol) ->

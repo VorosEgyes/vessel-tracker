@@ -133,8 +133,9 @@ def vessel(database, monkeypatch):
             conn.execute(
                 sa.text(
                     "DELETE FROM audit_log "
-                    "WHERE entity_type IN ('vessel', 'vessel_cert', 'app_user') "
-                    "AND (entity_id = ANY(:ids) OR actor_id = ANY(:ids))"
+                    "WHERE (entity_type IN ('vessel', 'vessel_cert', 'app_user') "
+                    "       AND entity_id = ANY(:ids)) "
+                    "   OR actor_id = ANY(:ids)"
                 ),
                 {"ids": [vessel_id, editor_id]},
             )
@@ -554,6 +555,73 @@ def test_the_conflicts_are_listed_with_both_values(vessel):
     assert conflict["field_name"] == "length_m"
     values = {item["origin"]: item["value_snapshot"] for item in conflict["origins"]}
     assert values == {"ais": "85.50", "editorial": "88.25"}
+
+
+def test_the_row_level_audit_carries_the_editor(vessel):
+    """**A trigger szintu audit aktora a valos szerkeszto** (a `02` §5.6:
+    a `app.user_id` a sessionben allitva van) -> **nem a `system`**
+    (a `audit_row_change` trigger a `current_setting('app.user_id')`-t
+    olvassa -> **a tranzakcio elejen be kell allitani**).
+    """
+    client, owner, vessel_id, editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    with owner.connect() as conn:
+        actors = (
+            conn.execute(
+                sa.text("""
+                    SELECT DISTINCT actor_id FROM audit_log
+                    WHERE entity_type = 'vessel' AND entity_id = :id
+                      AND action = 'UPDATE' AND after IS NOT NULL
+                """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert actors == [editor_id]
+
+
+def test_a_boolean_conflict_can_be_decided(vessel):
+    """**A boolean mező konfliktusa is oldható** -> **a snapshot (egy
+    string) a DB oldalon castolódik** -> **a `has_toilet` a kivont
+    erteket veszi fel** (a `07` §3.1).
+    """
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"has_toilet": True}, csrf).status_code == 204
+    with owner.begin() as conn:
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, confidence, is_current)
+                VALUES (:vessel_id, 'has_toilet', 'operator_claimed', 'false', 0.9, true)
+            """),
+            {"vessel_id": vessel_id},
+        )
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/has_toilet",
+        json={"decision": "operator_claimed"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        value = conn.execute(
+            sa.text("SELECT has_toilet FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).one()[0]
+    assert value is False
+
+
+def test_a_value_out_of_range_is_rejected(vessel):
+    """**A `numeric(6,2)` oszlop hatarai** -> **a hiba 422**, nem 503
+    (a `07` §3.1: a hibas bemenet a kereshez tartozik).
+    """
+    client, _owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = patch_vessel(client, token, vessel_id, {"length_m": "10000"}, csrf)
+    assert response.status_code == 422, response.text
+    response = patch_vessel(client, token, vessel_id, {"build_year": 40000}, csrf)
+    assert response.status_code == 422, response.text
 
 
 def test_the_ais_value_wins_and_the_editorial_origin_is_archived(vessel):

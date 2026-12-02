@@ -22,7 +22,11 @@ from decimal import Decimal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.db.session import require_private_parameters
+from duna.db.session import (
+    require_private_parameters,
+    require_restricted_system_functions,
+    set_audit_actor,
+)
 from duna.domain.csv_vessels import Issue, issue, parse_rows
 from duna.domain.slug import generate_slug
 from duna.domain.text import normalize_search_text
@@ -57,21 +61,29 @@ async def import_vessel_csv(
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
+        # **A PRIVAT UTON EVERYEN** (a `02` §9: a szuk szerep
+        # szinten nem erhet el a rendszerfuggvenyeket) -> **a
+        # ellenorzes a tranzakcio elejen** -> **a szuk UTAN IS
+        # hiba eseten megall**.
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
         for index, row in rows:
             outcome = await _write_row(session, index=index, row=row)
             if outcome == "written":
                 result.written += 1
                 continue
             result.skipped += 1
-            result.errors.append(
-                issue(index, outcome if outcome != "unknown" else None, "unknown_reference")
-                if outcome == "unknown"
-                else issue(
-                    index,
-                    "hajotipus_code" if outcome == "unknown_type" else "operator_legal_name",
-                    outcome,
-                )
-            )
+            # **A HIBA MEZŐJE** -> **a hiba oka is a kimenetel**
+            # (a `07` §3.6: a sor es a hibaja is a valaszban).
+            field = {
+                "unknown": None,
+                "unknown_type": "hajotipus_code",
+                "unknown_operator": "operator_legal_name",
+                "invalid_name": "name",
+                "slug_conflict": "name",
+            }.get(outcome)
+            code = "unknown_reference" if outcome == "unknown" else outcome
+            result.errors.append(issue(index, field, code))
         await session.execute(
             text("""
                 INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
@@ -113,10 +125,16 @@ async def _write_row(session: AsyncSession, *, index: int, row: dict[str, str]) 
     eni = row["eni"].strip()
     name = row["name"].strip()
     area = row["area"].strip()
+    sort_name = normalize_search_text(name)
+    if not sort_name:
+        # **A NEV NORMALIZALAS UTAN IS URES** (pl. a "!!!" vagy a "___")
+        # -> **a slug nem generalhato** -> **a sor hibas, NEM a fajl**
+        # -> **a hiba sor-szintu eredmeny** (a `07` §3.6: "a hibas sorok
+        # kimaradnak") -> **a fajl tobbi sora megmarad**.
+        return "invalid_name"
     vessel_id = await session.scalar(
         text("SELECT id FROM public.vessel WHERE eni = :eni"), {"eni": eni}
     )
-    sort_name = normalize_search_text(name)
     if vessel_id is None:
         slug = generate_slug(name)
         for candidate in (slug, f"{slug}-{eni}"):
@@ -146,7 +164,10 @@ async def _write_row(session: AsyncSession, *, index: int, row: dict[str, str]) 
                 text("SELECT id FROM public.vessel WHERE eni = :eni"), {"eni": eni}
             )
             if vessel_id is None:
-                return "unknown"
+                # **A SLUG-UGYODES** (a ket jeloltevaronyj egymasba
+                # csuszik) -> **a hiba oka NEM az ismeretlen referencia**
+                # -> **a kulon kimenetel megmondja, hol a hiba**.
+                return "slug_conflict"
 
     await session.execute(
         text("""
@@ -155,6 +176,15 @@ async def _write_row(session: AsyncSession, *, index: int, row: dict[str, str]) 
             ON CONFLICT (vessel_id, lang) DO UPDATE SET name = EXCLUDED.name
         """),
         {"vessel_id": vessel_id, "name": name},
+    )
+    # **A MEGLEVO HAJO ATNEVEZESE** -> **a `sort_name` a KERESES KULCS**
+    # (a `vessel_repo.py` a `sort_name`-et illeszti az ekezet-foldt
+    # kereshez) -> **a trigger CSAK az URES `sort_name`-t tolti** ->
+    # **a regi kulcs masat nem keresheti az uj neven** -> **a normalizalt
+    # alapot itt frissiteni kell**.
+    await session.execute(
+        text("UPDATE public.vessel SET sort_name = :sort_name WHERE id = :vessel_id"),
+        {"sort_name": sort_name, "vessel_id": vessel_id},
     )
     await session.execute(
         text("""

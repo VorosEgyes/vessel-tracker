@@ -15,6 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
 from duna.db.session import get_session
 from duna.repositories.vessel_repo import VesselFilters
 from duna.schemas.common import Data, Page, PageMeta
@@ -56,8 +57,8 @@ async def list_vessels_endpoint(
     moving: Annotated[bool | None, Query()] = None,
     sort: Annotated[Literal["name", "type", "operator", "length", "updated_at"], Query()] = "name",
     order: Annotated[Literal["asc", "desc"], Query()] = "asc",
-    page: Annotated[int, Query(ge=1)] = 1,
-    per_page: Annotated[int, Query(ge=1, le=200)] = 50,
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
 ) -> Page[VesselListItem]:
     """A katalóguslista (a F-CAT-02).
 
@@ -65,6 +66,7 @@ async def list_vessels_endpoint(
     **a `q` keresésnél `None`** (a trigram-alapú keresés nem
     indexelhető).
     """
+    validate_page_offset(page, per_page)
     supported = {
         "area",
         "lang",

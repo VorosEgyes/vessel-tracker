@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
 from duna.db.session import get_session
 from duna.repositories.reference_repo import list_port_operators, list_port_vessels
 from duna.schemas.common import Data, Page, PageMeta
@@ -41,8 +42,6 @@ def reject_unknown_query_parameters(request: Request) -> None:
 router = APIRouter(tags=["reference"], dependencies=[Depends(reject_unknown_query_parameters)])
 Session = Annotated[AsyncSession, Depends(get_session)]
 Language = Annotated[str, Query(min_length=2, max_length=2)]
-PageNumber = Annotated[int, Query(ge=1)]
-PageSize = Annotated[int, Query(ge=1, le=200)]
 
 
 @router.get("/ports", response_model=Page[Port])
@@ -56,6 +55,7 @@ async def ports(
     country_code: Annotated[str | None, Query(min_length=2, max_length=2)] = None,
     q: Annotated[str | None, Query(min_length=1)] = None,
 ) -> Page[Port]:
+    validate_page_offset(page, per_page)
     if q is not None and not q.strip():
         raise HTTPException(status_code=422, detail="a keresoszoveg nem lehet ures")
     filters = {
@@ -91,8 +91,7 @@ async def port_operators(
     page: PageNumber = 1,
     per_page: PageSize = 50,
 ) -> PortOperatorPage:
-    if (page - 1) * per_page > 9223372036854775807:
-        raise HTTPException(status_code=422, detail="a lapeltolas tul nagy")
+    validate_page_offset(page, per_page)
     result = await list_port_operators(session, port_id, lang, page, per_page)
     if result is None:
         raise HTTPException(status_code=404, detail="a kikoto nem talalhato")
@@ -113,8 +112,7 @@ async def port_vessels(
     page: PageNumber = 1,
     per_page: PageSize = 50,
 ) -> PortVesselPage:
-    if (page - 1) * per_page > 9223372036854775807:
-        raise HTTPException(status_code=422, detail="a lapeltolas tul nagy")
+    validate_page_offset(page, per_page)
     result = await list_port_vessels(session, port_id, lang, page, per_page)
     if result is None:
         raise HTTPException(status_code=404, detail="a kikoto nem talalhato")
@@ -131,6 +129,7 @@ async def port_vessels(
 async def locks(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[Lock]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(session, "locks", Lock, lang, page, per_page)
 
 
@@ -148,6 +147,7 @@ async def lock_detail(
 async def waterways(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[Waterway]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(session, "waterways", Waterway, lang, page, per_page)
 
 
@@ -155,6 +155,7 @@ async def waterways(
 async def river_sections(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[RiverSection]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(
         session, "river-sections", RiverSection, lang, page, per_page
     )
@@ -164,6 +165,7 @@ async def river_sections(
 async def basins(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[Basin]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(session, "basins", Basin, lang, page, per_page)
 
 
@@ -171,6 +173,7 @@ async def basins(
 async def vessel_types(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[VesselType]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(
         session, "vessel-types", VesselType, lang, page, per_page
     )
@@ -180,6 +183,7 @@ async def vessel_types(
 async def operators(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[Operator]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(session, "operators", Operator, lang, page, per_page)
 
 
@@ -187,6 +191,7 @@ async def operators(
 async def routes(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[Route]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(session, "routes", Route, lang, page, per_page)
 
 
@@ -194,6 +199,7 @@ async def routes(
 async def cargo_types(
     session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[CargoType]:
+    validate_page_offset(page, per_page)
     return await reference_service.list_items(
         session, "cargo-types", CargoType, lang, page, per_page
     )
