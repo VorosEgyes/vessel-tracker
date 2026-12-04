@@ -186,6 +186,23 @@ DELETE FROM vessel
 > hogy a kijelölt hajó szerepel-e egy konvojban** (`SELECT * FROM convoy_member
 > WHERE vessel_id IN (...)`).
 
+### 5.2 A staging deploy eredménye (2026-12-04)
+
+A `d0a9477` commit **a NAS stagingen fut** (`ghcr.io/vorosegyes/vessel-tracker-*@d0a947759e26…`):
+
+| Lépés | Eredmény |
+|---|---|
+| A `0033`/`0034`/`0035` migráció | **lefutott** (a `0035` az **1 488 831 pozíciót** konvertált csomóból m/s-be) -> az `alembic_version` = `20261130_0035`, a `vessel.last_ais_received_at` és a `vessel_photo` tábla létrejött |
+| A lámpa-törlés száraz futása | **0 jelölt** -> a staging adatbázisban **nincs lámpaállomás** (a 157 hajó mind valódi, mind `operating_area = 'duna'`) -> **nem kellett törölni semmit**; a `last_ais_received_at` oszlop ekkor még üres volt, a szabály így is üres jelöltlistát adott |
+| A web image | **a NAS-on épült** (a GitHub-hosted runner nem éri el a LAN-címet) -> **409 statikus oldal**, **egyetlen balatoni útvonal nélkül** |
+| A `default_sni` + a `VT_SITE_HOST` | **él** -> a böngésző **IP-címre is kinyitja** a staginget (`/de/duna/hajok/` -> 200) |
+| A terület-szűrés ellenőrzése | `area=balaton` -> **422**, a `river_section`/`basin` szűrők -> **422**, `/de/balaton/hajok/` -> **404**, a `meta`-ban **nincs `area_hint`** |
+
+> **A böngésző figyelmeztet a nem ismert CA miatt** (a Caddy saját CA-ja) ->
+> **a keszoleget el kell fogadni**, vagy a CA-t a bizalmi láncba kell
+> telepíteni (`security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db <a CA .crt>`) ->
+> **a productionben a domainhez tartozó valódi tanúsítvány ezt nem kérdézi**.
+
 ## 6. Az „R1 kész" egy mondatban
 
 Az R1 akkor kész, ha a zöld kapu mellett a 3. pont minden feltétele teljesül,
