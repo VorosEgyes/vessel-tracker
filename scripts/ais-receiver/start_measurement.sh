@@ -132,8 +132,8 @@ log "4/5 — a systemd unit"
 sudo tee /etc/systemd/system/ais-receiver.service > /dev/null <<EOF
 [Unit]
 Description=AIS-vevo (${SITE_CODE}) — vessel-tracker R1-0 MERES
-After=network-online.target ais-pull.service
-Wants=network-online.target ais-pull.service
+After=network-online.target
+Wants=network-online.target
 # a systemd a [Unit] szakaszban fogadja ezeket (a [Service]-ben
 # figyelmeztetve eldobja) — a prof finding alapjan javitva
 StartLimitIntervalSec=300
@@ -179,60 +179,35 @@ ExecStart=/usr/local/bin/AIS-catcher -d:0 -s 1536K -a 192K -p ${PPM} \
   -D sqlite:${DB_FILE} STATION_ID 1 RETENTION 35 \
   NMEA ON POSITION ON STATIC ON STATE ON STATS ON
 
-Restart=always
-RestartSec=10
-SupplementaryGroups=plugdev
-Nice=-5
-
-# A BOOT UTANI LEHUZAS (a 2026-11-23-i valtozas)
-# A Pi este kikapcsol es reggel 8-kor indul -> a fix 04:17-es cron
-# SOHA nem futna -> a lehuzas a service indulasa UTAN megy.
-# Az ExecStartPost nem blokkolja a service-t (a "-" prefix: a hiba
-# nem allitja le a unitot).
+# --- A 2026-12-04-i JAVITAS: a crash-loop megszuntetese ---
 #
-# --- A 2026-12-04-i JAVITAS: a lehuzas NEM mehet minden ujraindulaskor ---
+# A regi unitban ez volt:
 #
-# A "Restart=always" + "ExecStartPost" kombinacio CRASH-LOOP-ot
-# hozott létre: a vevo elhalt -> a systemd ujrainditotta -> minden
-# ujrainditas egy ujabb ~700 MB-os lehuzast inditott a NAS-on.
-# A NAS-on 2026-12-04 reggel 16 db serult fajl halmozodott a /tmp-ben
-# (9,6 GB, a tmpfs 99%-on) — a NAS tmpfs-e megtelt, es onnantol a
-# LEHUZASOK MAGUK IS SERULTEK (a NAS-on is "malformed" volt a DB).
+#   ExecStartPost=-/usr/bin/sudo -n -u miklos /usr/local/bin/ais-pull-after-boot.sh
+#   Restart=always
+#   RestartSec=10
 #
-# A MEGOLDAS: a lehuzas a kulon "ais-pull.service" unitben van,
-# "Type=oneshot" + "RemainAfterExit=yes" -> a boot utan egyszer fut,
-# es a service ujraindulasa NEM inditja ujra. A "ais-receiver.service"
-# pedig a "Wants=ais-pull.service"-rel tarsul.
+# A ketto egyutt a CRASH-LOOP-ot hozta:
 #
-# A unit lent (a "ais-pull.service"):
+#   1. A lehuzas a "ExecStartPost"-ban futott -> MINDEN ujraindulaskor
+#      egy ujabb ~762 MB-os lehuzas indult a NAS felé.
+#   2. A lehuzas nem fert bele a systemd 90 masodperces
+#      "TimeoutStartSec"-ebe -> a systemd "start-post operation timed
+#      out"-tal LEALLITOTTA a service-t -> a "Restart=always" ujra
+#      inditotta -> a ciklus 3,4 percenkent ismetlodozott (a NAS
+#      auth.log-ban 30 ilyen lehuzas volt).
 #
-#   [Unit]
-#   Description=AIS-adat lehuzasa a NAS-ra (boot utani egy futas)
-#   After=network-online.target ais-receiver.service
-#   Wants=network-online.target
-#   ConditionPathExists=/usr/local/bin/ais-pull-after-boot.sh
-#
-#   [Service]
-#   Type=oneshot
-#   RemainAfterExit=yes
-#   ExecStart=/usr/local/bin/ais-pull-after-boot.sh
-#
-#   [Install]
-#   WantedBy=multi-user.target
-#
-# A "ais-receiver.service"-ben:
-#
-#   Wants=ais-pull.service
-#   After=ais-pull.service
-#
-# Igy a service ujraindulasa (crash-loop) NEM okoz uj lehuzast.
-# A "Wants=" csak az INDULASKOR aktiválja az "ais-pull.service"-t,
-# a kesonbbi ujraindulas nem.
+# A LEHUZAS MOST KULON UNITBEN VAN (ais-pull.service) -> a vevo
+# ujraindulasa NEM indit lehuzast.
 #
 # A crash-loop védelem: a "Restart=on-failure" (nem "always") a helyes:
 # a vevo normalis kilepese (SIGTERM a leallitas miatt) nem inditja ujra,
 # de a CRASH (nem-zero exit) igen. A "Restart=always" minden normalis
 # leallast is ujrainditana.
+#
+# A "Restart=always" a FENTI (182. sor) reszben MARADT volna ->
+# a systemd a MASODIK direktivat hasznalja -> a "Restart=on-failure"
+# hatasa elveszett volna. Az alábbi "Restart=on-failure" az ERVENYES.
 Restart=on-failure
 RestartSec=30
 SupplementaryGroups=plugdev
@@ -264,8 +239,22 @@ ConditionPathExists=/usr/local/bin/ais-pull-after-boot.sh
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-# a script a "miklos" userrel fut (a kulcsa a sajt home-jaban van)
-User=${USER_NAME}
+#
+# A script a "miklos" userrel fut -> a kulcsa a sajt home-jaban van
+# (~/.ssh/ais_pull_key) es a "sudo -n sqlite3 .backup" hivasai is
+# mukodnek (a "miklos"-nak NOPASSWD: ALL sudo van).
+#
+# A 2026-12-04-i javitas: az elso verzio "User=ais" volt -> a
+# script az "ais" userrel futott -> a benne levo "sudo -n sqlite3"
+# DENIED lenne (az "ais"-nak csak egyetlen sudo-szabaly van) -> a
+# lehuzas csendben elbukna. A helyes felhasznalo a "miklos".
+User=miklos
+#
+# A 762 MB-os lehuzas a LAN-on tobb percet is eltelik.
+# (A "Type=oneshot"-nal a start-timeout alapbont ki van kapcsolva,
+# de a hatar explicit, hogy a lehuzas soha ne legyen "start-post
+# operation timed out"-os -> ez volt a crash-loop kivalto oka.)
+TimeoutStartSec=30min
 ExecStart=/usr/local/bin/ais-pull-after-boot.sh
 
 [Install]
@@ -317,22 +306,33 @@ else
     warn "    HIBA: a heti lehuzas nem kerult a crontabba!"
 fi
 
-# --- a boot UTANI lehuzas (a systemd ExecStartPost) ---
+# --- a boot UTANI lehuzas (a KULON "ais-pull.service" unit) ---
 # A Pi ejszaka ki van kapcsolva -> a fix oras cron nem mukodik.
 # A lehuzas a SERVICE indulasa UTAN fut (a vevo elindulasa nem
 # var a lehuzasra, es a lehuzas nem var a vevore -> a sorrend jo).
+#
+# A 2026-12-04-i javitas: a beagyazott sCRIPT a fenti, kanonikus
+# "ais-pull-after-boot.sh" fajl tartalma (a ketto korabban eltert ->
+# a telepiteskor a beagyazott (elavult) verzio ment volna fel).
 sudo tee /usr/local/bin/ais-pull-after-boot.sh > /dev/null <<'BOOTEOF'
 #!/bin/bash
 # A heti lehuzas a service indulasa utan (a Pi ejszaka ki van kapcsolva).
+#
+# A Pi este kikapcsol es reggel 8-kor indul -> a fix 04:17-es cron
+# SOHA nem futna -> a lehuzas a BOOT UTAN megy (a kulon
+# "ais-pull.service" unitben, a 07 §9.1 szerint).
 set -u
-# A log a "miklos" SAJAT home-jaba megy — a "sudo -u miklos" NEM tartja
-# meg a HOME env-et (a /root-ra allitja) -> a "$HOME" itt a ROSSZ hely
-# lenne -> a log nem jott letre (a 2026-11-24-i teszt).
+# A log a "miklos" SAJAT home-jaba megy — a sudo -u miklos NEM tartja meg
+# a HOME env-et (a /root-ra allitja) -> a "$HOME" itt a ROSSZ hely lenne.
+# A 2026-11-24-i teszt: a "$HOME/.ais-pull.log" nem jott letre, a
+# script csendben elbukott.
 MIKLOS_HOME="/home/miklos"
 LOG="${LOG:-$MIKLOS_HOME/.ais-pull.log}"
 DB_FILE="${DB_FILE:-/var/lib/ais/ais.db}"
 export DB_FILE
 
+# a service keszen all-e? (a vevonek meg kell indulnia elotte)
+#
 # A DB fajl a /var/lib/ais alatt van (0750 ais:ais) -> a "miklos" user
 # NEM latja -> a "test -f" a sudo-val mukodik (a 2026-11-24-i teszt:
 # a sima "[ -f ]" mindig hamis volt -> a ciklus 12x10 masodpercet vart).
@@ -345,15 +345,22 @@ done
     echo "--- $(date '+%F %T') a boot utani lehuzas indul ---"
     /usr/local/bin/ais-fetch-weekly.sh
     echo "--- $(date '+%F %T') a boot utani lehuzas vege (a stausz: $?) ---"
-} >> "$LOG" 2>&1
+} >> "$LOG" 2>&1 || true
+
+# a kesz jelzes a kulcs fajlban (hogy a NAS-on is latszik)
+touch "$MIKLOS_HOME/.ais-pull.last" 2>/dev/null || true
 BOOTEOF
 sudo chmod 755 /usr/local/bin/ais-pull-after-boot.sh
 
-# --- a sudoers-szabaly (kell a boot utani lehuzashoz!) ---
-# A systemd unit "User=ais"-szal indul -> az ExecStartPost az "ais"
-# userrel fut -> a "sudo -n -u miklos" kell -> a sudoers szabaly
-# NELKUL a boot utani lehuzas csendben elbukik (a 2026-11-24-i teszt:
-# az ExecStartPost status=1/FAILURE lett).
+# --- a sudoers-szabaly (a boot utani lehuzashoz!) ---
+#
+# A 2026-12-04-i javitas: az "ais-pull.service" unit "User=miklos"-zal
+# indul -> a script MINDEN jogot anélkül megkap, hogy sudo-t hivjon ->
+# a sudoers-szabaly (a "sudo -n -u miklos" alak) MARADT, de nem kell
+# a "User=ais"-s ExecStartPost-hoz.
+#
+# A szabaly a "miklos" userrel kulcs -> a NAS-lehuzas a sajat
+# "~/.ssh/ais_pull_key" kulcsaval megy (a kulcs a sajt home-jaban van).
 sudo tee /etc/sudoers.d/ais-pull > /dev/null <<'SUDOEOF'
 # A heti AIS-lehuzas a service indulasa utan (a 09 — uzemeteles terv).
 # A script a "miklos" kulcsaval megy a NAS-ra (a sajat home-jaban van).

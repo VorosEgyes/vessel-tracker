@@ -2,12 +2,8 @@
 # A heti lehuzas a service indulasa utan (a Pi ejszaka ki van kapcsolva).
 #
 # A Pi este kikapcsol es reggel 8-kor indul -> a fix 04:17-es cron
-# SOHA nem futna -> a lehuzas a BOOT UTAN megy (a systemd
-# ExecStartPost-jaban, a 07 §9.1 szerint).
-#
-# A "miklos" user futtatja (a lehuzas kulcsa a sajat home-jaban van):
-# a systemd unit "User=ais"-szal indul -> ezert a unit a
-# sudo -n -u miklos formaban hívja (a sudoers: /etc/sudoers.d/ais-pull).
+# SOHA nem futna -> a lehuzas a BOOT UTAN megy (a kulon
+# "ais-pull.service" unitben, a 07 §9.1 szerint).
 set -u
 # A log a "miklos" SAJAT home-jaba megy — a sudo -u miklos NEM tartja meg
 # a HOME env-et (a /root-ra allitja) -> a "$HOME" itt a ROSSZ hely lenne.

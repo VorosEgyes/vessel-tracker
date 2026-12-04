@@ -88,7 +88,7 @@ a load average 8,2.
 
 | # | Réteg | Mi történt |
 |---|---|---|
-| 1 | **A Pi crash-loop** | a `ais-receiver.service` `Restart=always` volt, és a `ExecStartPost` a **minden újrainduláskor** futtatta a lehúzást → a vevo elhalt → újraindult → újabb ~700 MB-os átvitel. A NAS `auth.log` szerint 3,4 percenként jöttek a sessionök. |
+| 1 | **A Pi crash-loop** — a **valódi ok** | a `journalctl -u ais-receiver` a Pi-n: `start-post operation timed out. Terminating.` → `Failed with result 'timeout'` → `Scheduled restart job, restart counter is at 3`. A ~762 MB-os lehúzás **nem fért bele** a systemd 90 mp-es `TimeoutStartSec`-ébe → a systemd leállította a service-t → a `Restart=always` újraindította → a ciklus 3,4 percenként ismétlődött. A `ExecStartPost` a **minden** újrainduláskor futtatta a lehúzást. **Nem a dongle, nem az OOM és nem a config volt az elsődleges ok.** |
 | 2 | **A `/tmp` tmpfs** | a fogadó a NAS-on `/tmp/ais-*.db`-be írt. A `/tmp` **tmpfs = RAM**, és a 9,7 GB-os keret megtelt → a `cat >` `ENOSPC`-nel megszakadt → a fájl **félig írva, sérült** maradt. |
 | 3 | **A takarítás csak a sikeres ágban futott** | a `rm -f "$TMP"` a `cp` után volt, és a hibaágban is volt — de a **sérült fájlok bent maradtak** → a tmpfs soha nem szabadult fel → a következő lehúzások is sérültek (hosszuló hiba). |
 
@@ -98,12 +98,39 @@ a load average 8,2.
 |---|---|
 | `nas_receive_ais.sh` | a temp a **`/volume1`-en** van (nem `/tmp`/tmpfs) → nem fogy RAM-ot és van hely; **`trap cleanup EXIT`** → a temp minden kilépési úton törlődik; **`PRAGMA integrity_check`** → a sérült DB **nem kerül a lemezre**; `mv` a `cp` helyett → atomi átmozgatás; a `.part` nyomok automatikus takarítása |
 | `ais-fetch-weekly.sh` | **`PRAGMA integrity_check`** a Pi oldali másolaton is → a sérült másolat **nem indul el a 700 MB-os átvitelre** |
-| `start_measurement.sh` | a lehúzás **külön `ais-pull.service` unitben** (`Type=oneshot` + `RemainAfterExit=yes`) → a boot után **egyszer** fut, a service újraindulása **nem** indít új lehúzást; `Restart=always` → **`Restart=on-failure`** |
+| `start_measurement.sh` | a lehúzás **külön `ais-pull.service` unitben** (`Type=oneshot` + `RemainAfterExit=yes` + `TimeoutStartSec=30min`) → a boot után **egyszer** fut, a service újraindulása **nem** indít új lehúzást; `Restart=always` → **`Restart=on-failure`**; `User=ais` → **`User=miklos`** (különben a `sudo -n sqlite3 .backup` DENIED lenne); a **körkörös** `Wants=`/`After=` függés megszüntetve; a **duplikált** `Restart=always` blokk törölve (a systemd a második direktívát vette volna) |
 
 > **A tanulság (a szabály):** **a NAS-on `/tmp`-be írni = RAM-ot fogyasztani.**
 > A `/tmp` a Synology DSM-en **tmpfs**, nem lemez. Bármilyen átvitt adatfájlt
 > (DB-t, logot, archívumot) **a `/volume1`-re** kell írni, nem `/tmp`-be.
 > A `trap`-es takarítás pedig minden kilépési úton fusson.
+>
+> **A második tanulság:** **a systemd `TimeoutStartSec` a `Type=simple`
+> unitoknál is érvényes, és az `ExecStartPost` ide tartozik.** Ha egy
+> hosszú háttérmunkát (egy 762 MB-os átvitel) `ExecStartPost`-ba teszünk,
+> a 90 mp-es alapérték **megöli a service-t**, és ha `Restart=always`
+> mellett, **visszafelé betáplál**. Hosszú művelethez: külön
+> `Type=oneshot` unit + explicit `TimeoutStartSec`.
+
+#### 2.2.2 A megoldás ellenőrzése (2026-12-04, a Pi-n)
+
+Martin a Pi oldalon telepítette a javítást és lefuttatta a teljes
+ellenőrzési láncot:
+
+| Ellenőrzés | Eredmény |
+|---|---|
+| `ais-pull.service` futás | `ExecMainStatus=0`, `Result=success` |
+| A NAS-on mentett fájl | `ais-20261204-2002.db` (762 368 000 B) → `PRAGMA integrity_check: ok`, 2 909 858 üzenet |
+| A NAS `/tmp` a lehúzás alatt | **végig 34 MB / 1%** (3 mp-enkénti figyelés, 120 minta) |
+| `ais-receiver.service` | `NRestarts=0` → **nincs crash-loop** |
+| A Pi `~/.ais-pull` | 2,4 GB (4 régi másolat) — a heti takarítás ezt még nem érinti |
+
+> **A nyitott pont:** a vevő fut, de **08:05:53 óta nem fogad adatot**
+> (`ais_message` count: 2 909 858, statikus). A `rtl_test -t` szerint
+> `[R82XX] PLL not locked!` → **a dongle hardverhibás**. Az
+> `usbreset` (USB port reset) nem oldotta meg, a `dmesg` 3 USB-leválást
+> mutat. Ez **fizikai beavatkozást** igényel (dongle csere / USB kábel /
+> aljzat) — a szoftveres javítás ezt nem tudja megoldani.
 
 ---
 
