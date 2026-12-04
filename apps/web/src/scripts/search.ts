@@ -1,5 +1,6 @@
 import {
   messages,
+  liveVesselPath,
   renderVesselType,
   renderVesselOperator,
   renderVesselName,
@@ -106,7 +107,8 @@ async function load() {
     );
     let paths: Set<string> | null = null;
     const needsPaths = data.data.some(
-      (vessel) => vessel.available_languages.length > 0,
+      (vessel) =>
+        vessel.available_languages.length > 0 || vessel.name_language === null,
     );
     if (needsPaths) {
       try {
@@ -117,7 +119,10 @@ async function load() {
     }
     const rows = document.createDocumentFragment();
     for (const vessel of data.data) {
-      if (vessel.operating_area !== area)
+      if (
+        vessel.operating_area !== area &&
+        !(area === "duna" && vessel.operating_area === "balaton")
+      )
         throw new Error("Search returned a different waterway");
       const row = document.createElement("tr");
       const values = [
@@ -137,13 +142,10 @@ async function load() {
             cell,
             vessel,
             lang,
-            path ? vesselPathWithSearch(path, area, q) : null,
+            path
+              ? vesselPathWithSearch(path, area, q)
+              : liveVesselPath(lang, vessel.id),
           );
-          if (!vessel.available_languages.length) {
-            cell.append(` · ${t.unavailable}`);
-          } else if (paths && !path) {
-            cell.append(` · ${messages[lang].vesselNotBuilt}`);
-          }
         } else if (index === 1) renderVesselType(cell, vessel, lang);
         else if (index === 3) renderVesselOperator(cell, vessel, lang);
         else cell.textContent = value;
@@ -154,9 +156,7 @@ async function load() {
     results!.replaceChildren(rows);
     feedback!.textContent = data.data.length
       ? `${t.found(data.data.length)}${data.meta.has_more ? ` ${t.more}` : ""}`
-      : data.meta.area_hint?.has_matches
-        ? `${t.empty(q)} ${t.hint}`
-        : t.empty(q);
+      : t.empty(q);
     if (needsPaths && !paths) {
       feedback!.textContent += ` ${messages[lang].vesselLinksError}`;
       retry!.hidden = false;

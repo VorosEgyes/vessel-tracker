@@ -58,6 +58,44 @@ def client():
         yield test_client
 
 
+async def test_detail_exposes_latest_position_values_and_source(client: TestClient):
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    slug = f"position-test-{uuid4().hex}"
+    async with engine.begin() as conn:
+        vessel_id = await conn.scalar(
+            text("""
+                INSERT INTO vessel (slug, sort_name, vessel_type_code)
+                VALUES (:slug, :slug, (SELECT code FROM vessel_type LIMIT 1))
+                RETURNING id
+            """),
+            {"slug": slug},
+        )
+        await conn.execute(
+            text("""
+                INSERT INTO position (vessel_id, ts, lat_e7, lon_e7, sog_mps, cog_deg,
+                                      heading_deg, source_kind)
+                VALUES (:id, now() - interval '1 hour', 100000000, 200000000, 5, 100, 110, 'manual'),
+                       (:id, now(), 475000000, 190000000, 0, NULL, 90, 'ais')
+            """),
+            {"id": vessel_id},
+        )
+    try:
+        response = client.get(f"/api/v1/vessels/{vessel_id}")
+        assert response.status_code == 200
+        data = response.json()["data"]
+        assert data["last_position_ts"] is not None
+        assert data["last_position_lat_e7"] == 475000000
+        assert data["last_position_lon_e7"] == 190000000
+        assert data["last_position_sog_mps"] == "0.00"
+        assert data["last_position_cog_deg"] is None
+        assert data["last_position_heading_deg"] == "90.00"
+        assert data["last_position_source_kind"] == "ais"
+    finally:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM vessel WHERE id = :id"), {"id": vessel_id})
+        await engine.dispose()
+
+
 @pytest.fixture(scope="module")
 def seeded_vessel() -> int:
     """Egy teszt-hajó a DB-be (a `vessel` + a `vessel_i18n`).
@@ -1254,6 +1292,106 @@ async def test_catalog_and_search_return_selected_vessel_name_language(seeded_ve
                             )
                             if language == "fr" or language is None:
                                 assert item.available_languages == []
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_unnamed_vessel_uses_mmsi_in_catalog_search_and_detail(seeded_vessel: int):
+    from duna.repositories.search_repo import SearchParams, search
+    from duna.repositories.vessel_detail_repo import get_vessel_detail
+    from duna.repositories.vessel_repo import VesselFilters, list_vessels
+
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+                    await session.execute(
+                        text(
+                            "INSERT INTO vessel_identifier "
+                            "(vessel_id, identifier_type, value, is_primary, origin) "
+                            "VALUES (:id, 'mmsi', '243070510', true, 'ais')"
+                        ),
+                        {"id": seeded_vessel},
+                    )
+                    await session.execute(
+                        text("DELETE FROM vessel_i18n WHERE vessel_id = :id"), {"id": seeded_vessel}
+                    )
+                    await session.execute(
+                        text(
+                            "UPDATE vessel SET sort_name = '', "
+                            "last_ais_received_at = '2026-11-30 13:00:00+00' WHERE id = :id"
+                        ),
+                        {"id": seeded_vessel},
+                    )
+                    items, _, _ = await list_vessels(
+                        session, VesselFilters(area="duna", lang="hu", q="87654321")
+                    )
+                    matches, _, _, _ = await search(
+                        session, SearchParams(area="duna", lang="hu", q="87654321")
+                    )
+                    for results in (items, matches):
+                        item = next(item for item in results if item.id == seeded_vessel)
+                        assert (item.name, item.name_language, item.available_languages) == (
+                            "MMSI 243070510",
+                            None,
+                            [],
+                        )
+                    detail = await get_vessel_detail(session, seeded_vessel, "hu")
+                    assert detail is not None
+                    assert detail.data.name == "MMSI 243070510"
+                    assert detail.data.last_ais_received_at is not None
+                    assert (
+                        detail.data.last_ais_received_at.isoformat() == "2026-11-30T13:00:00+00:00"
+                    )
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_receiver_observation_does_not_override_the_stored_area(seeded_vessel: int):
+    """**A terület-szivárgás lezárva:** az AIS-vétel nem vonja át a hajót a másik területre.
+
+    **A funkcióleírás szerint a balatoni adatok az R1-ben nem publikálódnak**
+    -> a másik területre jelölt hajó a másik terület katalógusában marad, akkor
+    is, ha a vevő észlelte.
+    """
+    from duna.repositories.search_repo import SearchParams, search
+    from duna.repositories.vessel_repo import VesselFilters, list_vessels
+
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with AsyncSession(bind=connection) as session:
+                    await session.execute(
+                        text("""
+                            UPDATE vessel SET operating_area = 'balaton',
+                                last_ais_received_at = '2026-11-30 13:00:00+00'
+                            WHERE id = :id
+                        """),
+                        {"id": seeded_vessel},
+                    )
+                    filters = VesselFilters(area="duna", lang="hu", q="87654321")
+                    params = SearchParams(area="duna", lang="hu", q="87654321")
+                    items, _, _ = await list_vessels(session, filters)
+                    matches, _, _, _ = await search(session, params)
+                    assert all(item.id != seeded_vessel for item in items)
+                    assert all(item.id != seeded_vessel for item in matches)
+
+                    lake_filters = VesselFilters(area="balaton", lang="hu", q="87654321")
+                    lake_params = SearchParams(area="balaton", lang="hu", q="87654321")
+                    lake, _, _ = await list_vessels(session, lake_filters)
+                    lake_matches, _, _, _ = await search(session, lake_params)
+                    assert any(item.id == seeded_vessel for item in lake)
+                    assert any(item.id == seeded_vessel for item in lake_matches)
             finally:
                 await transaction.rollback()
     finally:

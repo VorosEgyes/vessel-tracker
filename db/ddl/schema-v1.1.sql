@@ -1,11 +1,10 @@
 -- A vessel-tracker sémája — GENERÁLT FÁJL, NE MODDÍTSD KÉZZEL!
 --
--- A forrás: docs/megvalosulas/megvalosulas-02-adatbazis-ddl.md
---            (a 02-es DDL-terv SQL-blokkjaival)
+-- A forrás: db/ddl/schema-source.md
 -- A generátor: db/tools/gen_ddl.py
--- A CI-ellenőrzés: a `just ddl-diff` (a 07 §8.1 10b. lépése)
+-- A CI-ellenőrzés: a `just ddl-diff`
 --
--- **A terv módosításakor a `just ddl-generate` futtatása kötelező**,
+-- **A forrás módosításakor a `just ddl-generate` futtatása kötelező**,
 -- különben a `git diff --exit-code` elbukik a CI-ban.
 
 -- a táblák: 73 | az indexek: 66

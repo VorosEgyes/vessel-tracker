@@ -29,7 +29,7 @@ const siteJsonLd = JSON.stringify({
     <title>Vessel Tracker</title>
     <meta
       name="description"
-      content="A Duna és a Balaton hajóinak katalógusa három nyelven."
+      content="A vevő által észlelt hajók katalógusa három nyelven."
     />
     <!-- **A KEZDOLAP CANONICAL** -> **a hat katalogus belepesi pont
     koperencia nem indexelodik** (a `05` §4.1) -> **a nyelvsemleges
@@ -49,26 +49,17 @@ const siteJsonLd = JSON.stringify({
     </header>
     <main>
       <h1>Vessel Tracker</h1>
-      <p>
-        Válassz nyelvet és vízterületet · Choose a language and waterway ·
-        Sprache und Gewässer wählen
-      </p>
+      <p>Válassz nyelvet · Choose a language · Sprache wählen</p>
       <p id="language-preference" hidden></p>
       <ul data-language-choices>
         <li data-language="hu">
-          <a href="/hu/duna/hajok/">Magyar · Duna</a> / <a
-            href="/hu/balaton/hajok/">Balaton</a
-          >
+          <a href="/hu/duna/hajok/">Magyar</a>
         </li>
         <li data-language="en">
-          <a href="/en/duna/hajok/">English · Danube</a> / <a
-            href="/en/balaton/hajok/">Lake Balaton</a
-          >
+          <a href="/en/duna/hajok/">English</a>
         </li>
         <li data-language="de">
-          <a href="/de/duna/hajok/">Deutsch · Donau</a> / <a
-            href="/de/balaton/hajok/">Balaton</a
-          >
+          <a href="/de/duna/hajok/">Deutsch</a>
         </li>
       </ul>
     </main>

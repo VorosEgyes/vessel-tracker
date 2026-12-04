@@ -6,8 +6,7 @@
 # indulaskorlata) -> **a NAS-on nincs domain** -> **a Caddy a SAJAT CA-val
 # (a `tls internal`) oldja meg** -> **a bongeszo figyelmeztet a nem ismert
 # CA miatt** (a keszoleget el kell fogadni) -> **a productionben a
-# domainhez tartozo valodi tanusitvanyt az operator adja** (a `07` §10
-# Q1/Q3) -> **ez a komponens a NAS-probAHoz valo**.
+# domainhez tartozo valodi tanusitvanyt az operator adja**  -> **ez a komponens a NAS-probAHoz valo**.
 #
 # **A WEB A STATIKUS IMAGE** (a `web` service) -> **az API A `/api`
 # UTVONALON** (a `handle`, nem a `handle_path` -> **a prefixet NEM

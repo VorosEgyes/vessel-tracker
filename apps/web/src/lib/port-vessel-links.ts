@@ -63,15 +63,20 @@ export function builtCatalogVesselLink(
     slug: string;
     operating_area: string;
     available_languages: readonly Language[];
+    name_language: string | null;
   },
   area: Area,
   lang: Language,
   paths: Set<string>,
 ): string | null {
-  const language = vesselLanguageForLanguages(lang, vessel.available_languages);
+  const language = vesselLanguageForLanguages(
+    lang,
+    vessel.available_languages,
+    vessel.name_language,
+  );
   if (
     !language ||
-    vessel.operating_area !== area ||
+    (vessel.operating_area !== area && area !== "duna") ||
     !paths.has(key(vessel.id, vessel.slug, vessel.operating_area, language))
   )
     return null;

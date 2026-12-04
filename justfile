@@ -1,8 +1,8 @@
 # A vessel-tracker kanonikus parancsai
 #
-# A `justfile` az `01` – stack-terv §4.2 szerint a belépési pont: a CI
+# A `justfile` a belépési pont: a CI
 #
-# A parancsok a `07` – CI/CD-terv §3.1 szerint, a `08` – teszt-stratégia
+# A parancsok a CI-hoz és a teszt-stratégiához igazítva
 #
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
@@ -10,21 +10,21 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # a Python interpreter (a venv-ből) — a `uv run` biztosítja, hogy a
 UV := "uv run"
 
-# a compose fájlok (a 07 §4.2)
+# a compose fájlok 
 COMPOSE_LOCAL := "infra/compose/local.yml"
 COMPOSE_STAGING := "infra/compose/staging.yml"
 COMPOSE_PRODUCTION := "infra/compose/production.yml"
 
-# a DDL referencia fájl (a 02 §11)
+# a DDL referencia fájl 
 DDL_REF := "db/ddl/schema-v1.1.sql"
 
-# a coverage küszöb (a 08 §8.1)
+# a coverage küszöb 
 COVERAGE_MIN := "85"
 # **Az alkalmazasreteg (a db/ api/ repositories/ schemas/) kuszobe**
-# (a 08 §8.1: a retegenkenti kapu)
+# (a rétegenkénti kapu)
 COVERAGE_APP_MIN := "70"
 
-# a teszt-útvonalak (a 08 §2.1)
+# a teszt-útvonalak 
 TESTS := "apps/api/tests"
 
 # A KÖRNYEZET
@@ -54,19 +54,19 @@ down:
 
 # az Alembic migrációk futtatása
 db-migrate:
-    # **A lepes KIHAGYASA, nem hiba** (a 07 §3.1) ha nincs
+    # **A lepes KIHAGYASA, nem hiba**  ha nincs
     # `alembic.ini` (az alkalmazaskod meg nincs a repoban) vagy nincs
-    # `DATABASE_URL` (a CI-ben a PostgreSQL service adja, a 07 §4.2).
+    # `DATABASE_URL` (a CI-ben a PostgreSQL service adja).
     if [ ! -f alembic.ini ]; then echo "az alembic.ini nincs a repoban -> a db-migrate kihagyva"; elif [ -z "${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a db-migrate kihagyva"; else {{UV}} alembic upgrade head; fi
 
-# a migracio VISSZAFORDITASA (a 07 §8.1 8. lepese: a
+# a migracio VISSZAFORDITASA (a
 # visszafordithatosag) -> a `just test-reversible` tesztje
 db-migrate-down:
     if [ ! -f alembic.ini ]; then echo "az alembic.ini nincs a repoban -> a db-migrate-down kihagyva"; elif [ -z "${DATABASE_URL:-}" ]; then echo "a DATABASE_URL nincs beallitva -> a db-migrate-down kihagyva"; else {{UV}} alembic downgrade base; fi
 
-# a referenciaadat-seed (a 02 §12)
+# a referenciaadat-seed 
 db-seed:
-    # **A referenciaadat-seed a MIGRACIOBAN van** (a 02 §12: a
+    # **A referenciaadat-seed a MIGRACIOBAN van** (a
     # `schema-v1.1.sql` tartalmazza az `INSERT`-eket -> **a `just
     # db-migrate` betolti**) -> **a `duna.db.seed` modul NEM letezik**
     # -> **a receptacle a migracio utan felesleges**.
@@ -74,12 +74,12 @@ db-seed:
     # **A HAJOK** (a `vessel` + a `vessel_i18n`) **nincsenek a
     # seedben** -> **azok az AIS-ingestbol jonnek** (a 04) -> **a
     # seed nem is tolt be hajot**.
-    @echo "a referenciaadat-seed a migraciora beepult (a 02 §12) -> a db-seed nem futtatando"
+    @echo "a referenciaadat-seed a migraciora beepult  -> a db-seed nem futtatando"
 
 # a DB újra (a down -v + up + migrate + seed)
 # a DB ujra (a down -v + up + migrate + seed)
 db-reset: down up
-    # **A referenciaadat-seed a MIGRACIOBAN van** (a 02 §12) -> **a
+    # **A referenciaadat-seed a MIGRACIOBAN van**  -> **a
     # `up` (a `db-migrate`) betolti** -> **a seed kulon lepes nem
     # kell** (a `duna.db.seed` modul nem letezik).
     @echo "az adatbazis ujraindult (a migracio a `up` reszeben betolti a referenciaadatot)"
@@ -90,9 +90,9 @@ ddl-validate:
     {{UV}} python db/tools/validate_ddl.py --no-gis
     # a fustteszt MINDIG fut (a `--keep` csak a schema megtartasa)
 
-# a séma-drift ellenőrzése (a 02 §11): a generált DDLnek meg kell
+# a séma-drift ellenőrzése : a generált DDLnek meg kell
 ddl-diff:
-    # **A `db/ddl/` a TERVBOL generálodik** (a 02 §11) -> a `--check`
+    # **A `db/ddl/` a TERVBOL generálodik**  -> a `--check`
     # a driftet ellenorzi, a `git diff --exit-code` a CI-ban a kapu.
     # A `pg_dump` a *rendeli* DB-vel mukodo masolat lenne (a CI-ban
     # nincs migrate-elt DB) -> a terv a kanonikus forras.
@@ -106,7 +106,7 @@ ddl-diff:
     # a `git diff` minden `just check`-et elbukna, pedig nincs drift.
     @echo "a sema-drift ellenorzes kesz (a --check); a CI-ban a git diff --exit-code is fut"
 
-# a `db/ddl/` ujrageneralasa (a 02 §11) — **a terv modositasakor KOTELEZO**
+# a `db/ddl/` ujrageneralasa  — **a terv modositasakor KOTELEZO**
 ddl-generate:
     {{UV}} python db/tools/gen_ddl.py
 
@@ -125,7 +125,7 @@ lint:
 lint-frontend:
     # A frontend meg nem ltezik a repoban (a pnpm-workspace.yaml a
     # frontend-alkalmazas resze) -> a lepes KIHAGYASA, nem hiba
-    # (a 07 §3.1: a frontend resze a 07 §3.2 szerinti image)
+    # (a frontend a saját image-ből épül)
     if [ -f pnpm-workspace.yaml ]; then pnpm lint && pnpm format:check; else echo "a frontend meg nincs a repoban -> a lint-frontend kihagyva"; fi
 
 # a típusellenőrzés (a mypy + a tsc)
@@ -133,7 +133,7 @@ typecheck:
     if [ -d apps/api/src/duna ]; then {{UV}} mypy apps/api/src/duna; else echo "az alkalmazaskod meg nincs a repoban -> a mypy kihagyva"; fi
     if [ -f pnpm-workspace.yaml ]; then pnpm typecheck; else echo "a frontend meg nincs a repoban -> a pnpm typecheck kihagyva"; fi
 
-# A TESZTEK (a 08 §2.1 hét szintje)
+# A TESZTEK 
 
 # a unit tesztek (a tiszta függvények)
 test-unit:
@@ -149,7 +149,7 @@ test-component:
 
 # az integrációs tesztek (a testcontainers + a PostGIS)
 test-integration:
-    # **Az alkalmazasreteg coverage-kapuja** (a 08 §8.1) ->
+    # **Az alkalmazasreteg coverage-kapuja**  ->
     # **a `db/`, az `api/`, a `repositories/`, a `schemas/`** ->
     # **a `DATABASE_URL` nelkul a `run_integration.py` egy IDEIGLENES
     # `pgserver`-t indit** (a dev-fugosegek kozott van) ->
@@ -174,7 +174,7 @@ test-perf-api:
 test-perf-moving:
     {{UV}} python scripts/ci/run_perf_api.py --moving
 
-# az adat-regresszió (a 08 §7) -> **a `DATABASE_URL` nelkul a
+# az adat-regresszió  -> **a `DATABASE_URL` nelkul a
 # runner sajat, migralt PostgreSQL-t indit** -> **a kapu mindig ervenyes**
 test-regression:
     {{UV}} python scripts/ci/run_integration.py {{TESTS}}/regression
@@ -190,12 +190,12 @@ test-frontend:
 test-api-client:
     pnpm --filter @vessel-tracker/api-client test
 
-# a teljes tesztkészlet a coverage flaggel (a 08 §8.1 küszöb: 85%)
+# a teljes tesztkészlet a coverage flaggel (a küszöb: 85%)
 test:
     # A pytest hibakodjai: a 5 (nem gyujtott teszt) a wrapperben
     # elnyelodik -> a 3 (belső hiba) ES az 1 (teszthiba) atmegy
     #
-    # **A MERHETO RESZ** (a 08 §2.1a: "a `just test` -> 98% (a
+    # **A MERHETO RESZ** ("a `just test` -> 98% (a
     # 85%-os kuszoben)") -> **a `domain/` es az `ingest/`** ->
     # **az alkalmazasreteg (`db/`, `api/`, `repositories/`,
     # `schemas/`) NEM a unit tesztekbol van merve** ->
@@ -204,7 +204,7 @@ test:
     # a `just check-release`).
     {{UV}} python scripts/ci/pytest_or_skip.py {{TESTS}}/unit {{TESTS}}/property {{TESTS}}/component --cov=duna.domain --cov=duna.ingest --cov-report=term-missing --cov-fail-under={{COVERAGE_MIN}}
 
-# **A TELJES `duna` 85%-os kuszobe** (a 08 §8.1: a release-kapu) ->
+# **A TELJES `duna` 85%-os kuszobe** (a release-kapu) ->
 # **a `just check-release` futtatja** -> **a `just check` (a
 # fejlesztoi kapu) NEM** -> **a mostani allapotban az alkalmazas
 # meg nincs kész -> a release-kapu meg nem teljesitheto** ->
@@ -213,23 +213,23 @@ test:
 test-app:
     paths=({{TESTS}}/unit {{TESTS}}/property {{TESTS}}/integration); if [ -d {{TESTS}}/component ]; then paths+=({{TESTS}}/component); fi; {{UV}} python scripts/ci/run_integration.py "${paths[@]}" --cov=duna --cov-report=term-missing --cov-fail-under={{COVERAGE_MIN}}
 
-# a domain réteg 90%-os küszöbe (a 08 §8.1) — a kiemelt modulok
+# a domain réteg 90%-os küszöbe  — a kiemelt modulok
 # (a domain/ es az ingest/) szigorubb hatart kapnak, mint a teljes
 # projekt (85%)
 test-domain:
     {{UV}} python scripts/ci/pytest_or_skip.py {{TESTS}}/unit --cov=duna.domain --cov-report=term-missing --cov-fail-under=90
 
-# az ingest réteg 90%-os küszöbe (a 08 §8.1) — az AIS parser
+# az ingest réteg 90%-os küszöbe  — az AIS parser
 # (a 04) a legbitebb kód -> a legmagasabb küszöb
 test-ingest:
     # **A `run_integration.py`** (a `pgserver` + a migracio, ha nincs
     # `DATABASE_URL`) -> **az ingest modulok DB-resze is merheto**
     # (a `partitions.py` a `position` particiokat hozza) ->
-    # **a gate MINDIG ervenyes** (a 08 §8.1).
+    # **a gate MINDIG ervenyes** .
     {{UV}} python scripts/ci/run_integration.py {{TESTS}}/unit {{TESTS}}/property {{TESTS}}/integration/test_partitions.py {{TESTS}}/integration/test_ingest_raw_store.py --cov=duna.ingest --cov-report=term-missing --cov-fail-under=90
 
-# a migráció-visszafordíthatóság (a 07 §8.1 8. lépése)
-# **A MODELLEK ELLENORZESE** (a 03 §5.1a) -> **a `db/models.py` a
+# a migráció-visszafordíthatóság 
+# **A MODELLEK ELLENORZESE**  -> **a `db/models.py` a
 # `02` DDL ORM-reprezentacioja** -> **a kezi modellek elcsuszasat a
 # CI elkapja** -> **a DB-bol olvasunk** (nem a fajlbol) -> **a
 # migracio utáni valos allapotot ellenorizzuk**
@@ -252,19 +252,19 @@ reference-baseline:
     {{UV}} python scripts/ci/report_reference_baseline.py --write
 
 test-reversible:
-    # **a migracio VISSZAFORDITATOSAGA** (a 07 §8.1 8. lepese) ->
+    # **a migracio VISSZAFORDITATOSAGA**  ->
     # a `db-migrate` -> a `db-migrate-down` -> a `db-migrate` ciklus,
     # **a tabla szamanak ellenorzesevel**
     {{UV}} python scripts/ci/check_reversible.py
 
 # A KAPUK
 
-# a teljes minőségi kapu egy parancsban (a 01 §11.3 és a 08 §6.1)
+# a teljes minőségi kapu egy parancsban 
 check: lint lint-frontend typecheck test-unit test-property test-component \
        test-domain test-ingest test-integration ddl-validate ddl-diff \
        models-check openapi-check test-api-client
 
-# a release teljes kapuja (a 08 §6.1 — hetente)
+# a release teljes kapuja 
 check-release: check test-app test-e2e test-perf test-regression
 
 # A BUILD
@@ -273,32 +273,32 @@ check-release: check test-app test-e2e test-perf test-regression
 build:
     if [ -f apps/api/Dockerfile ]; then docker build -f apps/api/Dockerfile -t duna-api:local .; else echo "az API Dockerfile meg nincs a repoban -> kihagyva"; fi
     # **A web image-nek a KATALOGUS kell** (a `getStaticPaths` a build
-    # idejeben hívja az API-t, a `05` §1) -> **a sima `docker build`
+    # idejeben hívja az API-t, ) -> **a sima `docker build`
     # elbukna** -> **a `build_web_image.py` elindít egy ideiglenes
     # PostgreSQL-t és egy API-t** -> **a `--network=host` miatt a
     # builder eléri** (Linux-only).
     if [ -f apps/web/Dockerfile ]; then {{UV}} python scripts/ci/build_web_image.py --tag duna-web:local; else echo "a web Dockerfile meg nincs a repoban -> kihagyva"; fi
 
-# a frontend statikus build (a 05 §1)
+# a frontend statikus build 
 build-frontend:
-    # **A statikus build a VALÓDI API-t hívja** (a 05 §5.2: a
+    # **A statikus build a VALÓDI API-t hívja** (a
     # `getStaticPaths` betölti a katalógust) -> **a buildhez futnia
     # kell egy API-nak** -> **a `build_frontend.py` a `pgserver`-t
     # indítja + a migrációt futtatja + az `uvicorn`-t elindítja** ->
-    # **a `API_BASE_URL` a build kornyezeti valtozoja** (a 05 §5.1).
+    # **a `API_BASE_URL` a build kornyezeti valtozoja** .
     #
     # **A `DATABASE_URL` megadva** (a CI-ben a PostgreSQL service) ->
     # **azt hasznalja** -> **a service-en fut az is.**
     if [ -f apps/web/package.json ]; then {{UV}} python scripts/ci/build_frontend.py; else echo "a frontend meg nincs a repoban -> a build-frontend kihagyva"; fi
 
-# az OpenAPI export (a 03 §5.1a)
+# az OpenAPI export 
 openapi:
     pnpm api:generate
 
 openapi-check:
     pnpm api:check
 
-# A SZINTENKÉNTI MINŐSÉGI KAPUK (a 08 §8.1)
+# A SZINTENKÉNTI MINŐSÉGI KAPUK 
 
 # a hajótípus-név lista ellenőrzése: a report_vessels.sh CASE listája
 check-type-case:

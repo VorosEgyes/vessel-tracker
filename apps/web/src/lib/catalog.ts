@@ -6,6 +6,7 @@ import {
 
 export const languages = ["hu", "en", "de"] as const;
 export const areas = ["duna", "balaton"] as const;
+export const publicAreas: readonly Area[] = ["duna"];
 export const vesselStatuses = [
   "active",
   "inactive",
@@ -26,7 +27,6 @@ export const catalogFormFields = [
   "status",
   "verification",
   "moving",
-  "section",
   "basin",
   "type",
   "operator",
@@ -52,12 +52,23 @@ export function vesselPath(lang: Language, slug: string): string {
   return `/${lang}/hajos/${encodeURIComponent(slug)}/`;
 }
 
+export function liveVesselPath(lang: Language, id: number): string {
+  if (!Number.isSafeInteger(id) || id < 1)
+    throw new Error(`Invalid vessel ID: ${id}`);
+  return `/${lang}/hajoadatlap/?id=${id}`;
+}
+
 export function vesselPathForLanguages(
   lang: Language,
   slug: string,
   availableLanguages: readonly Language[],
+  nameLanguage: string | null = null,
 ): string {
-  const pathLanguage = vesselLanguageForLanguages(lang, availableLanguages);
+  const pathLanguage = vesselLanguageForLanguages(
+    lang,
+    availableLanguages,
+    nameLanguage,
+  );
   if (!pathLanguage)
     throw new Error(`Vessel ${slug} has no available name language`);
   return vesselPath(pathLanguage, slug);
@@ -66,7 +77,10 @@ export function vesselPathForLanguages(
 export function vesselLanguageForLanguages(
   lang: Language,
   availableLanguages: readonly Language[],
+  nameLanguage: string | null = null,
 ): Language | undefined {
+  if (!availableLanguages.length)
+    return nameLanguage === null ? lang : undefined;
   const preference: Language[] = [lang, "en", "hu", "de"];
   return preference.find((language) => availableLanguages.includes(language));
 }
@@ -116,6 +130,7 @@ export const messages = {
       "Keresés hajónévre, pontos azonosítóra vagy célkikötő UN/LOCODE-jára",
     searchButton: "Keresés",
     clearFilters: "Szűrők törlése",
+    advancedFilters: "További szűrők",
     sort: "Rendezés",
     name: "Hajónév",
     type: "Típus",
@@ -137,6 +152,8 @@ export const messages = {
     status: "Állapot",
     movement: "Mozgás (AIS alapján)",
     section: "Hazai Duna-szakasz",
+    sectionFilterRemoved:
+      "A szakasz szerinti szűrés megszűnt; a többi szűrő megmaradt.",
     basin: "Hazai balatoni medence",
     moving: "Mozgásban",
     notMoving: "Mozgás nem igazolt",
@@ -157,7 +174,7 @@ export const messages = {
     retry: "Újrapróbálás",
     next: "Következő",
     page: "Oldal",
-    empty: "Nincs találat. Próbálj más keresést vagy válts vízterületet.",
+    empty: "Nincs találat. Próbálj más keresést.",
     error:
       "A katalógus most nem érhető el. Ellenőrizd a kapcsolatot és próbáld újra.",
     vesselLinksError: "A hajóadatlap-linkek nem ellenőrizhetők. Próbáld újra.",
@@ -186,6 +203,7 @@ export const messages = {
       "Search vessel names, exact identifiers or destination port UN/LOCODE",
     searchButton: "Search",
     clearFilters: "Clear filters",
+    advancedFilters: "More filters",
     sort: "Sort by",
     name: "Vessel name",
     type: "Type",
@@ -207,6 +225,8 @@ export const messages = {
     status: "Status",
     movement: "Movement (from AIS)",
     section: "Home Danube section",
+    sectionFilterRemoved:
+      "The section filter is no longer available; other filters remain active.",
     basin: "Home Balaton basin",
     moving: "Moving",
     notMoving: "Movement not confirmed",
@@ -227,7 +247,7 @@ export const messages = {
     retry: "Try again",
     next: "Next",
     page: "Page",
-    empty: "No results. Try another search or switch waterways.",
+    empty: "No results. Try another search.",
     error: "The catalogue is unavailable. Check your connection and try again.",
     vesselLinksError: "Vessel detail links cannot be verified. Try again.",
     vesselNotBuilt: "The detail page is unavailable in the current build.",
@@ -255,6 +275,7 @@ export const messages = {
       "Schiffsnamen, genaue Kennungen oder UN/LOCODE des Zielhafens suchen",
     searchButton: "Suchen",
     clearFilters: "Filter zurücksetzen",
+    advancedFilters: "Weitere Filter",
     sort: "Sortieren nach",
     name: "Schiffsname",
     type: "Typ",
@@ -276,6 +297,8 @@ export const messages = {
     status: "Status",
     movement: "Bewegung (nach AIS)",
     section: "Heimatabschnitt der Donau",
+    sectionFilterRemoved:
+      "Der Abschnittsfilter ist nicht mehr verfügbar; andere Filter bleiben aktiv.",
     basin: "Heimatbecken des Balaton",
     moving: "In Bewegung",
     notMoving: "Bewegung nicht bestätigt",
@@ -296,7 +319,7 @@ export const messages = {
     retry: "Erneut versuchen",
     next: "Weiter",
     page: "Seite",
-    empty: "Keine Treffer. Ändern Sie die Suche oder das Gewässer.",
+    empty: "Keine Treffer. Ändern Sie die Suche.",
     error:
       "Der Katalog ist nicht erreichbar. Bitte prüfen Sie die Verbindung und versuchen Sie es erneut.",
     vesselLinksError:
@@ -438,7 +461,7 @@ export function parseQuery(
   const type = params.get("type");
   const rawOperator = params.get("operator") ?? "";
   const operator = /^[1-9]\d*$/.test(rawOperator) ? Number(rawOperator) : 0;
-  const rawLocation = params.get(area === "duna" ? "section" : "basin") ?? "";
+  const rawLocation = area === "balaton" ? (params.get("basin") ?? "") : "";
   const location = /^[1-9]\d*$/.test(rawLocation) ? Number(rawLocation) : 0;
   const moving = params.get("moving");
   function passengerBound(name: "min_passengers" | "max_passengers") {
@@ -493,9 +516,7 @@ export function parseQuery(
       : {}),
     ...(Number.isSafeInteger(operator) && operator > 0 ? { operator } : {}),
     ...(Number.isSafeInteger(location) && location > 0
-      ? area === "duna"
-        ? { section: location }
-        : { basin: location }
+      ? { basin: location }
       : {}),
     sort:
       sort === "type" || sort === "length" || sort === "updated_at"

@@ -21,7 +21,14 @@ tartja).
   `verification_level`);
 - a `vessel_i18n` (a `name` — a hivatalos latin név);
 - a `vessel_identifier` (az `mmsi` + a hívójell, az `origin='ais'`);
+- a belvízi 8/200/10 üzenetek ENI-je,
+  forrás- és vételi időjelöléssel;
+- a 24/A és 24/B üzenet neve és hívójele, forrás- és vételi idővel;
 - a `vessel_alias` (a régi nevek, ha van).
+
+A név nélküli, hajóüzenetként azonosított észlelésekből is létrejön
+bejegyzés. Az eltérő vagy más hajóhoz tartozó ENI-t adatminőségi
+eseményként rögzíti, nem írja felül.
 
 **A `vessel_type_code`:** **a `shiptype` → az `ais_type_code` → a
 `vessel_type.code`** (a `make_type_case.py` `parse_seed` mappingje a
@@ -63,7 +70,7 @@ if TYPE_CHECKING:
 
 
 def parse_seed(plan: pathlib.Path) -> dict[int, str]:
-    """**A `shiptype` → a magyar hajótípus-név mapping** (a `02` tervből).
+    """**A `shiptype` → a magyar hajótípus-név mapping** (a séma forrásfájlból).
 
     **Ugyanaz a logika**, mint a `scripts/ais-receiver/make_type_case.py`
     `parse_seed` függvényében → **a DB és a riport mindig egyezik.**
@@ -159,18 +166,40 @@ def _write_static_vessel(
     callsign: str | None,
     type_code: str,
     source_id: int | None = None,
+    insert_name: bool = True,
 ) -> None:
     import sqlalchemy as sa
 
-    vessel_id = _find_or_create_vessel(conn, mmsi=mmsi, name=name, type_code=type_code)
+    vessel_id = _find_or_create_vessel(
+        conn, mmsi=mmsi, name=name if insert_name else "", type_code=type_code
+    )
     _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
-    conn.execute(
-        sa.text("""
+    if insert_name:
+        conn.execute(
+            sa.text("""
             INSERT INTO vessel_i18n (vessel_id, lang, name, description)
             VALUES (:vessel_id, 'hu', :name, NULL) ON CONFLICT DO NOTHING
         """),
-        {"name": name, "vessel_id": vessel_id},
-    )
+            {"name": name, "vessel_id": vessel_id},
+        )
+    _ensure_mmsi_identifier(conn, vessel_id=vessel_id, mmsi=mmsi, source_id=source_id)
+    if callsign:
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_identifier
+                    (vessel_id, identifier_type, value, is_primary, origin, source_id)
+                VALUES (:vessel_id, 'callsign', :callsign, false, 'ais', :source_id)
+                ON CONFLICT DO NOTHING
+            """),
+            {"callsign": callsign, "vessel_id": vessel_id, "source_id": source_id},
+        )
+
+
+def _ensure_mmsi_identifier(
+    conn: Connection, *, vessel_id: int, mmsi: int, source_id: int | None
+) -> None:
+    import sqlalchemy as sa
+
     conn.execute(
         sa.text("""
             INSERT INTO vessel_identifier
@@ -190,16 +219,83 @@ def _write_static_vessel(
     )
     if identifier_owner != vessel_id:
         raise RuntimeError(f"Active MMSI identifier {mmsi} does not belong to vessel {vessel_id}")
-    if callsign:
-        conn.execute(
-            sa.text("""
-                INSERT INTO vessel_identifier
-                    (vessel_id, identifier_type, value, is_primary, origin, source_id)
-                VALUES (:vessel_id, 'callsign', :callsign, false, 'ais', :source_id)
-                ON CONFLICT DO NOTHING
-            """),
-            {"callsign": callsign, "vessel_id": vessel_id, "source_id": source_id},
-        )
+
+
+# **A NEM HAJÓ AIS-állomások MMSI-prefixei** (ITU-R M.1371):
+# - `99` a segédeszköz (a lámpa, a bója) -> **a mérésben 106 lámpaállomás
+#   volt (`992438xxx`)**;
+# - `111` a SAR-repülő;
+# - `970`/`972`/`974` az AIS SART / MOB / EPIRB vészjelző;
+# - `00` a bázisállomás (a parti állomás) -> **ez a kilencjegyű formában
+#   `00`-lal kezdődik, így a számértéke kisebb 100 000 000-nál -> **a
+#   tartományellenőrzés már kizárja**; a prefix itt a szándékot dokumentálja.
+#
+# **A `98` NEM szerepel itt:** az a **segédeszköz a szülő hajóhoz** (a
+# kikötői vontató, a pilóta hajója) -> **az is hajó** (a `decoder.py` is
+# `auxiliary`-ként kezeli).
+#
+# **Ezek nem hajók** -> **nem kerülnek a `vessel` táblába.**
+NON_VESSEL_MMSI_PREFIXES = ("00", "99", "111", "970", "972", "974")
+
+# **A mérési adatbázis vételi-idő oszlopa** (a vevő verziójától függ:
+# a `bud01` AIS-catcher v0.71 a `rxtime`-ot írja, a korábbi a
+# `received_at`-ot) -> **a betöltő nem hardcode-olhatja egyiket sem.**
+RECEPTION_COLUMNS = ("rxtime", "received_at", "rx_time", "timestamp", "ts")
+
+
+def _is_vessel_mmsi(mmsi: int) -> bool:
+    """**Csak a hajók MMSI-jét fogadjuk el** (a lámpa- és bázisállomásokat nem)."""
+    return 100_000_000 <= mmsi <= 999_999_999 and not str(mmsi).startswith(NON_VESSEL_MMSI_PREFIXES)
+
+
+def _reception_column(source: sqlite3.Connection) -> str:
+    """**A mérési adatbázis `ais_message` táblájának vételi-idő oszlopa.**
+
+    **A hiányzó oszlop NEM figyelmeztetés, hanem hiba:** csendes átugrással
+    a betöltés üres adathalmazt termelne (exit 0), és a hibát csak sokáig
+    nem vennénk észre.
+    """
+    # **a `PRAGMA table_info` a 2. oszlopban adja a nevét** (a sor_factory
+    # függetlenül) -> `row[1]`
+    columns = {row[1] for row in source.execute("PRAGMA table_info(ais_message)")}
+    for candidate in RECEPTION_COLUMNS:
+        if candidate in columns:
+            return candidate
+    raise SystemExit(
+        "HIBA: a mérési adatbázis `ais_message` táblájában nincs vételi-idő oszlop "
+        f"(a várt nevek: {', '.join(RECEPTION_COLUMNS)}; "
+        f"a meglévő oszlopok: {', '.join(sorted(columns)) or 'nincs'})"
+    )
+
+
+def _load_detected_vessels(
+    conn: Connection,
+    source: sqlite3.Connection,
+    source_id: int | None,
+    seen: set[int],
+    limit: int | None,
+) -> int:
+    """Create unnamed vessels from vessel-specific AIS reports, not shore stations."""
+    loaded = 0
+    for row in source.execute("""
+        SELECT DISTINCT mmsi FROM ais_message
+        WHERE type IN (1, 2, 3, 5, 6, 12, 14, 18, 19, 24, 25, 26, 27)
+          AND mmsi IS NOT NULL
+        ORDER BY mmsi
+    """):
+        mmsi = int(row["mmsi"])
+        if mmsi in seen:
+            continue
+        if not _is_vessel_mmsi(mmsi):
+            continue
+        if limit and len(seen) >= limit:
+            break
+        vessel_id = _find_or_create_vessel(conn, mmsi=mmsi, name="", type_code=UNKNOWN_TYPE)
+        _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
+        _ensure_mmsi_identifier(conn, vessel_id=vessel_id, mmsi=mmsi, source_id=source_id)
+        seen.add(mmsi)
+        loaded += 1
+    return loaded
 
 
 def _guard_existing_identifiers(conn: Connection, *, vessel_id: int, mmsi: int) -> None:
@@ -234,6 +330,664 @@ def _guard_existing_identifiers(conn: Connection, *, vessel_id: int, mmsi: int) 
         raise RuntimeError(f"Vessel {vessel_id} has conflicting core identifiers; review required")
 
 
+def _record_ais_observations(
+    conn: Connection,
+    *,
+    vessel_id: int,
+    source_id: int | None,
+    observed_at: dt.datetime,
+    values: Mapping[str, object],
+) -> None:
+    import sqlalchemy as sa
+
+    records = [
+        {
+            "id": vessel_id,
+            "field": field,
+            "value": str(value),
+            "source_id": source_id,
+            "observed_at": observed_at,
+        }
+        for field, value in values.items()
+        if value is not None and value != ""
+    ]
+    if records:
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, source_id, observed_at)
+                VALUES (:id, :field, 'ais', :value, :source_id, :observed_at)
+                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                    source_id = EXCLUDED.source_id, observed_at = EXCLUDED.observed_at
+                WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
+            """),
+            records,
+        )
+
+
+def _load_ais_observations(
+    conn: Connection,
+    source: sqlite3.Connection,
+    source_id: int | None,
+    allowed_mmsis: set[int] | None = None,
+) -> None:
+    """Keep received AIS values distinct from curated vessel characteristics."""
+    import sqlalchemy as sa
+
+    from duna.ingest.decoder import (
+        bits_to_int,
+        decode_class_b_extended,
+        decode_class_b_static,
+        decode_inland_static,
+        decode_static,
+        decode_text_field,
+        payload_to_bits,
+    )
+    from duna.ingest.frames import assemble_frames
+
+    reception_column = _reception_column(source)
+    events: list[Mapping[str, int | str]] = []
+    for row in source.execute("SELECT * FROM ais_message WHERE type IN (5, 8, 19, 24) ORDER BY id"):
+        if len(events) >= 500:
+            _record_quality_events(conn, events)
+            events.clear()
+        if row["mmsi"] is None:
+            continue
+        mmsi = int(row["mmsi"])
+        if not _is_vessel_mmsi(mmsi) or (allowed_mmsis is not None and mmsi not in allowed_mmsis):
+            continue
+        vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+        if vessel_id is None:
+            continue
+        frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
+        if invalid or frame is None:
+            continue
+        try:
+            observed_at = _parse_timestamp(row[reception_column])
+        except ValueError:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "invalid AIS reception timestamp"}
+            )
+            continue
+        try:
+            if row["type"] == 5:
+                report = decode_static(frame.payload, frame.fill_bits, physical=True)
+                if report.message_type != 5:
+                    raise ValueError("AIS message type mismatch")
+                values = {
+                    "ais.5.ais_version": report.ais_version,
+                    "ais.5.imo": report.imo,
+                    "ais.5.name": report.shipname,
+                    "ais.5.callsign": report.callsign,
+                    "ais.5.ship_type": report.ship_type or None,
+                    "ais.5.length_m": report.length_m,
+                    "ais.5.beam_m": report.beam_m,
+                    "ais.5.draught_m": report.draught_m,
+                    "ais.5.destination": report.destination,
+                    "ais.5.eta_month": report.eta_month,
+                    "ais.5.eta_day": report.eta_day,
+                    "ais.5.eta_hour": report.eta_hour,
+                    "ais.5.eta_minute": report.eta_minute,
+                    "ais.5.position_device": report.epfd or None,
+                    "ais.5.to_bow_m": report.to_bow,
+                    "ais.5.to_stern_m": report.to_stern,
+                    "ais.5.to_port_m": report.to_port,
+                    "ais.5.to_starboard_m": report.to_starboard,
+                    "ais.5.dte": int(report.dte),
+                }
+            elif row["type"] == 8:
+                bits = payload_to_bits(frame.payload, frame.fill_bits, physical=True)
+                if len(bits) < 56:
+                    raise ValueError("short AIS binary header")
+                if bits_to_int(bits, 0, 6) != 8:
+                    raise ValueError("AIS message type mismatch")
+                if bits_to_int(bits, 40, 10) != 200 or bits_to_int(bits, 50, 6) != 10:
+                    continue
+                inland = decode_inland_static(frame.payload, frame.fill_bits, physical=True)
+                values = {
+                    "ais.inland.eni": inland.eni,
+                    "ais.inland.convoy_length_m": inland.length_m,
+                    "ais.inland.convoy_beam_m": inland.beam_m,
+                    "ais.inland.vessel_type": inland.vessel_type,
+                    "ais.inland.hazardous_cargo": inland.hazardous_cargo,
+                    "ais.inland.draught_m": inland.draught_m,
+                    "ais.inland.loaded": inland.loaded,
+                    "ais.inland.speed_quality": inland.speed_quality,
+                    "ais.inland.course_quality": inland.course_quality,
+                    "ais.inland.heading_quality": inland.heading_quality,
+                }
+            elif row["type"] == 19:
+                extended = decode_class_b_extended(frame.payload, frame.fill_bits, physical=True)
+                bits = payload_to_bits(frame.payload, frame.fill_bits, physical=True)
+                values = {
+                    "ais.19.name": extended.name,
+                    "ais.19.ship_type": extended.vessel_type,
+                    "ais.19.length_m": extended.length_m,
+                    "ais.19.beam_m": extended.beam_m,
+                    "ais.19.position_device": extended.position_device,
+                    "ais.19.position_accuracy": bits_to_int(bits, 56, 1),
+                    "ais.19.utc_second": bits_to_int(bits, 133, 6),
+                    "ais.19.to_bow_m": bits_to_int(bits, 271, 9),
+                    "ais.19.to_stern_m": bits_to_int(bits, 280, 9),
+                    "ais.19.to_port_m": bits_to_int(bits, 289, 6),
+                    "ais.19.to_starboard_m": bits_to_int(bits, 295, 6),
+                    "ais.19.raim": extended.raim,
+                    "ais.19.dte": extended.dte,
+                    "ais.19.assigned": extended.assigned,
+                }
+            else:
+                class_b = decode_class_b_static(frame.payload, frame.fill_bits, physical=True)
+                values = {
+                    "ais.24.name": class_b.name,
+                    "ais.24.callsign": class_b.callsign,
+                    "ais.24.ship_type": class_b.vessel_type,
+                    "ais.24.length_m": class_b.length_m,
+                    "ais.24.beam_m": class_b.beam_m,
+                    "ais.24.mothership_mmsi": class_b.mothership_mmsi,
+                }
+                if class_b.part == 1:
+                    bits = payload_to_bits(frame.payload, frame.fill_bits, physical=True)
+                    values.update(
+                        {
+                            "ais.24.vendor_id": decode_text_field(frame.payload, 48, 18),
+                            "ais.24.model_code": bits_to_int(bits, 66, 4),
+                            "ais.24.serial_code": bits_to_int(bits, 70, 20),
+                        }
+                    )
+                if class_b.part == 1 and not str(class_b.mmsi).startswith("98"):
+                    values.update(
+                        {
+                            "ais.24.to_bow_m": bits_to_int(bits, 132, 9),
+                            "ais.24.to_stern_m": bits_to_int(bits, 141, 9),
+                            "ais.24.to_port_m": bits_to_int(bits, 150, 6),
+                            "ais.24.to_starboard_m": bits_to_int(bits, 156, 6),
+                        }
+                    )
+        except ValueError:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "decoder_error: invalid AIS payload"}
+            )
+            continue
+        _record_ais_observations(
+            conn,
+            vessel_id=int(vessel_id),
+            source_id=source_id,
+            observed_at=observed_at,
+            values=values,
+        )
+    if events:
+        _record_quality_events(conn, events)
+
+
+def _load_position_observations(
+    conn: Connection,
+    source: sqlite3.Connection,
+    source_id: int | None,
+    allowed_mmsis: set[int] | None = None,
+) -> None:
+    """Keep additional raw fields from the latest valid reports of each position family."""
+    import sqlalchemy as sa
+
+    from duna.ingest.decoder import bits_to_int, payload_to_bits
+    from duna.ingest.frames import assemble_frames
+
+    reception_column = _reception_column(source)
+
+    def sortable_timestamp(value: object) -> str | None:
+        try:
+            return _parse_timestamp(value).isoformat(timespec="microseconds")
+        except ValueError:
+            return None
+
+    source.create_function("ais_reception_order", 1, sortable_timestamp, deterministic=True)
+    seen: set[tuple[int, int]] = set()
+    invalid_count = 0
+    for row in source.execute(
+        f"SELECT id, mmsi, type, nmea, {reception_column} FROM ais_message "
+        "WHERE type IN (1, 2, 3, 18, 27) AND mmsi IS NOT NULL "
+        f"ORDER BY ais_reception_order({reception_column}) DESC, id DESC"
+    ):
+        mmsi = int(row["mmsi"])
+        message_type = int(row["type"])
+        family = 1 if message_type in (1, 2, 3) else message_type
+        if (mmsi, family) in seen or not _is_vessel_mmsi(mmsi):
+            continue
+        if allowed_mmsis is not None and mmsi not in allowed_mmsis:
+            continue
+        try:
+            observed_at = _parse_timestamp(row[reception_column])
+            frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
+            if invalid or frame is None:
+                raise ValueError("invalid or incomplete AIS frame")
+            bits = payload_to_bits(frame.payload, frame.fill_bits, physical=True)
+            minimum_length = 96 if message_type == 27 else 168
+            if len(bits) < minimum_length or bits_to_int(bits, 0, 6) != message_type:
+                raise ValueError("invalid AIS position payload")
+        except ValueError:
+            invalid_count += 1
+            continue
+        vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+        if vessel_id is None:
+            raise RuntimeError(f"Vessel for AIS position MMSI {mmsi} was not created")
+        if family == 1:
+            turn = bits_to_int(bits, 42, 8)
+            values = {
+                "ais.class_a.nav_status": bits_to_int(bits, 38, 4),
+                "ais.class_a.turn_code": turn - 256 if turn >= 128 else turn,
+                "ais.class_a.position_accuracy": bits_to_int(bits, 60, 1),
+                "ais.class_a.utc_second": bits_to_int(bits, 137, 6),
+                "ais.class_a.maneuver": bits_to_int(bits, 143, 2),
+                "ais.class_a.raim": bits_to_int(bits, 148, 1),
+                "ais.class_a.radio": bits_to_int(bits, 149, 19),
+            }
+        elif family == 18:
+            values = {
+                "ais.18.position_accuracy": bits_to_int(bits, 56, 1),
+                "ais.18.utc_second": bits_to_int(bits, 133, 6),
+                "ais.18.cs": bits_to_int(bits, 141, 1),
+                "ais.18.display": bits_to_int(bits, 142, 1),
+                "ais.18.dsc": bits_to_int(bits, 143, 1),
+                "ais.18.band": bits_to_int(bits, 144, 1),
+                "ais.18.msg22": bits_to_int(bits, 145, 1),
+                "ais.18.assigned": bits_to_int(bits, 146, 1),
+                "ais.18.raim": bits_to_int(bits, 147, 1),
+                "ais.18.radio": bits_to_int(bits, 148, 20),
+            }
+        else:
+            values = {
+                "ais.27.position_accuracy": bits_to_int(bits, 38, 1),
+                "ais.27.raim": bits_to_int(bits, 39, 1),
+                "ais.27.nav_status": bits_to_int(bits, 40, 4),
+                "ais.27.gnss": bits_to_int(bits, 94, 1),
+            }
+        _record_ais_observations(
+            conn,
+            vessel_id=int(vessel_id),
+            source_id=source_id,
+            observed_at=observed_at,
+            values=values,
+        )
+        seen.add((mmsi, family))
+    if invalid_count:
+        print(
+            f"FIGYELMEZTETÉS: {invalid_count} hibás AIS pozícióüzenet nem használható",
+            file=sys.stderr,
+        )
+
+
+def _load_inland_identifiers(
+    conn: Connection,
+    source: sqlite3.Connection,
+    source_id: int | None,
+    allowed_mmsis: set[int] | None = None,
+) -> int:
+    """Add unambiguous ENIs from inland AIS messages."""
+    import sqlalchemy as sa
+
+    from duna.ingest.decoder import bits_to_int, decode_inland_static, payload_to_bits
+    from duna.ingest.frames import assemble_frames
+
+    events: list[Mapping[str, int | str]] = []
+    event_count = 0
+    created = 0
+    reception_column = _reception_column(source)
+    for row in source.execute("SELECT * FROM ais_message WHERE type = 8 ORDER BY id"):
+        if len(events) >= 500:
+            _record_quality_events(conn, events)
+            event_count += len(events)
+            events.clear()
+        frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
+        if invalid or frame is None:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "parser_error: invalid inland AIS frame"}
+            )
+            continue
+        try:
+            bits = payload_to_bits(frame.payload, frame.fill_bits, physical=True)
+            if len(bits) < 56:
+                raise ValueError("short AIS binary header")
+            if bits_to_int(bits, 0, 6) != 8:
+                raise ValueError("AIS message type mismatch")
+            if bits_to_int(bits, 40, 10) != 200 or bits_to_int(bits, 50, 6) != 10:
+                continue
+            report = decode_inland_static(frame.payload, frame.fill_bits, physical=True)
+        except ValueError:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "decoder_error: invalid inland AIS payload"}
+            )
+            continue
+        if row["mmsi"] is None:
+            continue
+        mmsi = int(row["mmsi"])
+        if not _is_vessel_mmsi(mmsi) or (allowed_mmsis is not None and mmsi not in allowed_mmsis):
+            continue
+        try:
+            observed_at = _parse_timestamp(row[reception_column])
+        except ValueError:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "invalid AIS reception timestamp"}
+            )
+            continue
+        vessel = conn.execute(
+            sa.text("SELECT id, eni FROM vessel WHERE mmsi = :mmsi FOR UPDATE"),
+            {"mmsi": mmsi},
+        ).one_or_none()
+        if vessel is None:
+            vessel_id = _find_or_create_vessel(conn, mmsi=mmsi, name="", type_code=UNKNOWN_TYPE)
+            _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
+            _ensure_mmsi_identifier(conn, vessel_id=vessel_id, mmsi=mmsi, source_id=source_id)
+            created += 1
+            vessel = conn.execute(
+                sa.text("SELECT id, eni FROM vessel WHERE id = :id FOR UPDATE"),
+                {"id": vessel_id},
+            ).one()
+        if report.eni is None:
+            continue
+        vessel_id = int(vessel.id)
+        _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
+        if vessel.eni is not None and vessel.eni != report.eni:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "identifier_conflict: inland AIS ENI"}
+            )
+            continue
+        other_vessel = conn.scalar(
+            sa.text("SELECT id FROM vessel WHERE eni = :eni AND id <> :vessel_id"),
+            {"eni": report.eni, "vessel_id": vessel_id},
+        )
+        if other_vessel is not None:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "identifier_conflict: inland AIS ENI"}
+            )
+            continue
+        owner = conn.execute(
+            sa.text("""
+                SELECT vessel_id, is_primary FROM vessel_identifier
+                WHERE identifier_type = 'eni' AND value = :eni AND valid_to IS NULL
+            """),
+            {"eni": report.eni},
+        ).one_or_none()
+        if owner is not None and (owner.vessel_id != vessel_id or not owner.is_primary):
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "identifier_conflict: inland AIS ENI"}
+            )
+            continue
+        if owner is None:
+            inserted = conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, is_primary, origin, source_id)
+                    VALUES (:vessel_id, 'eni', :eni, true, 'ais', :source_id)
+                    ON CONFLICT DO NOTHING RETURNING vessel_id
+                """),
+                {"vessel_id": vessel_id, "eni": report.eni, "source_id": source_id},
+            )
+            if inserted != vessel_id:
+                events.append(
+                    {"entity_id": int(row["id"]), "detail": "identifier_conflict: inland AIS ENI"}
+                )
+                continue
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, source_id, observed_at)
+                VALUES (:vessel_id, 'eni', 'ais', :eni, :source_id, :observed_at)
+                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                              source_id = EXCLUDED.source_id,
+                              observed_at = EXCLUDED.observed_at
+                WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
+            """),
+            {
+                "vessel_id": vessel_id,
+                "eni": report.eni,
+                "source_id": source_id,
+                "observed_at": observed_at,
+            },
+        )
+    if events:
+        _record_quality_events(conn, events)
+    event_count += len(events)
+    if event_count:
+        print(
+            f"FIGYELMEZTETÉS: {event_count} belvízi AIS hibát vagy azonosítóütközést rögzítettünk",
+            file=sys.stderr,
+        )
+    return created
+
+
+def _load_ais_names_and_callsigns(
+    conn: Connection,
+    source: sqlite3.Connection,
+    source_id: int | None,
+    allowed_mmsis: set[int] | None = None,
+) -> None:
+    """Import the latest AIS name and Class B callsign without replacing existing data."""
+    import sqlalchemy as sa
+
+    from duna.domain.text import normalize_search_text
+    from duna.ingest.decoder import decode_class_b_extended, decode_class_b_static, decode_static
+    from duna.ingest.frames import assemble_frames
+
+    if (
+        source.execute("SELECT 1 FROM ais_message WHERE type IN (5, 19, 24) LIMIT 1").fetchone()
+        is None
+    ):
+        return
+    reception_column = _reception_column(source)
+
+    def sortable_timestamp(value: object) -> str | None:
+        try:
+            return _parse_timestamp(value).isoformat(timespec="microseconds")
+        except ValueError:
+            return None
+
+    source.create_function("ais_reception_order", 1, sortable_timestamp, deterministic=True)
+    seen: set[tuple[int, int]] = set()
+    events: list[Mapping[str, int | str]] = []
+    event_count = 0
+    for row in source.execute(
+        "SELECT * FROM ais_message WHERE type IN (5, 19, 24) "
+        f"ORDER BY ais_reception_order({reception_column}) DESC, id DESC"
+    ):
+        if len(events) >= 500:
+            _record_quality_events(conn, events)
+            event_count += len(events)
+            events.clear()
+        if row["mmsi"] is None:
+            continue
+        mmsi = int(row["mmsi"])
+        if not _is_vessel_mmsi(mmsi) or (allowed_mmsis is not None and mmsi not in allowed_mmsis):
+            continue
+        try:
+            observed_at = _parse_timestamp(row[reception_column])
+        except ValueError:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "invalid AIS reception timestamp"}
+            )
+            continue
+        frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
+        if invalid or frame is None:
+            events.append(
+                {
+                    "entity_id": int(row["id"]),
+                    "detail": (
+                        "parser_error: invalid or incomplete AIS frame"
+                        if row["type"] == 5
+                        else f"parser_error: invalid AIS {row['type']} frame"
+                    ),
+                }
+            )
+            continue
+        try:
+            if row["type"] == 5:
+                static = decode_static(frame.payload, frame.fill_bits, physical=True)
+                if static.message_type != 5:
+                    raise ValueError("AIS message type mismatch")
+                part, value = 0, static.shipname
+            else:
+                decoder = decode_class_b_extended if row["type"] == 19 else decode_class_b_static
+                report = decoder(frame.payload, frame.fill_bits, physical=True)
+                part = report.part
+                value = report.name if part == 0 else report.callsign
+        except ValueError:
+            events.append(
+                {
+                    "entity_id": int(row["id"]),
+                    "detail": (
+                        "decoder_error: invalid static AIS payload"
+                        if row["type"] == 5
+                        else f"decoder_error: invalid AIS {row['type']} payload"
+                    ),
+                }
+            )
+            continue
+        if not value or (mmsi, part) in seen:
+            continue
+        seen.add((mmsi, part))
+        vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+        if vessel_id is None:
+            raise RuntimeError(f"Vessel for AIS {row['type']} MMSI {mmsi} was not created")
+        if part == 0:
+            existing_names = conn.execute(
+                sa.text("SELECT lang, name FROM vessel_i18n WHERE vessel_id = :id"),
+                {"id": vessel_id},
+            ).all()
+            if not existing_names:
+                conn.execute(
+                    sa.text(
+                        "INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (:id, 'hu', :name)"
+                    ),
+                    {"id": vessel_id, "name": value},
+                )
+                conn.execute(
+                    sa.text("UPDATE vessel SET sort_name = :name WHERE id = :id"),
+                    {"id": vessel_id, "name": normalize_search_text(value)},
+                )
+                field_name = "name.hu"
+            elif not any(name == value for _, name in existing_names):
+                events.append(
+                    {
+                        "entity_id": int(row["id"]),
+                        "detail": f"field_conflict: AIS {row['type']} name",
+                    }
+                )
+                field_name = "name.hu"
+            else:
+                field_name = f"name.{next(lang for lang, name in existing_names if name == value)}"
+        else:
+            existing_callsigns = (
+                conn.execute(
+                    sa.text("""
+                    SELECT value FROM vessel_identifier
+                    WHERE vessel_id = :id AND identifier_type = 'callsign' AND valid_to IS NULL
+                """),
+                    {"id": vessel_id},
+                )
+                .scalars()
+                .all()
+            )
+            if existing_callsigns and value not in existing_callsigns:
+                events.append(
+                    {"entity_id": int(row["id"]), "detail": "identifier_conflict: AIS 24 callsign"}
+                )
+            if not existing_callsigns:
+                inserted = conn.scalar(
+                    sa.text("""
+                        INSERT INTO vessel_identifier
+                            (vessel_id, identifier_type, value, is_primary, origin, source_id)
+                        VALUES (:id, 'callsign', :value, false, 'ais', :source_id)
+                        ON CONFLICT DO NOTHING RETURNING vessel_id
+                    """),
+                    {"id": vessel_id, "value": value, "source_id": source_id},
+                )
+                if inserted != vessel_id:
+                    events.append(
+                        {
+                            "entity_id": int(row["id"]),
+                            "detail": "identifier_conflict: AIS 24 callsign",
+                        }
+                    )
+            field_name = "callsign"
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, source_id, observed_at)
+                VALUES (:id, :field, 'ais', :value, :source_id, :observed_at)
+                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                              source_id = EXCLUDED.source_id,
+                              observed_at = EXCLUDED.observed_at
+                WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
+            """),
+            {
+                "id": vessel_id,
+                "field": field_name,
+                "value": value,
+                "source_id": source_id,
+                "observed_at": observed_at,
+            },
+        )
+    if events:
+        _record_quality_events(conn, events)
+    event_count += len(events)
+    if event_count:
+        print(
+            f"FIGYELMEZTETÉS: {event_count} AIS 5/19/24 hibát vagy ütközést rögzítettünk",
+            file=sys.stderr,
+        )
+
+
+def _load_last_receptions(
+    conn: Connection, source: sqlite3.Connection, allowed_mmsis: set[int] | None = None
+) -> None:
+    """Keep the latest valid receiver timestamp separately from position timestamps."""
+    import sqlalchemy as sa
+
+    reception_column = _reception_column(source)
+    latest: dict[int, dt.datetime] = {}
+    events: list[Mapping[str, int | str]] = []
+    event_count = 0
+    for row in source.execute(
+        f"SELECT id, mmsi, {reception_column} FROM ais_message WHERE mmsi IS NOT NULL"
+    ):
+        mmsi = int(row["mmsi"])
+        if not _is_vessel_mmsi(mmsi) or (allowed_mmsis is not None and mmsi not in allowed_mmsis):
+            continue
+        try:
+            timestamp = _parse_timestamp(row[reception_column])
+        except ValueError:
+            events.append(
+                {"entity_id": int(row["id"]), "detail": "invalid AIS reception timestamp"}
+            )
+            if len(events) >= 500:
+                _record_quality_events(conn, events)
+                event_count += len(events)
+                events.clear()
+            continue
+        if mmsi not in latest or timestamp > latest[mmsi]:
+            latest[mmsi] = timestamp
+    for mmsi, timestamp in latest.items():
+        vessel = conn.execute(
+            sa.text("SELECT id, last_ais_received_at FROM vessel WHERE mmsi = :mmsi FOR UPDATE"),
+            {"mmsi": mmsi},
+        ).one_or_none()
+        if vessel is None or (
+            vessel.last_ais_received_at is not None and vessel.last_ais_received_at >= timestamp
+        ):
+            continue
+        _guard_existing_identifiers(conn, vessel_id=int(vessel.id), mmsi=mmsi)
+        conn.execute(
+            sa.text("UPDATE vessel SET last_ais_received_at = :ts WHERE id = :id"),
+            {"id": vessel.id, "ts": timestamp},
+        )
+    if events:
+        _record_quality_events(conn, events)
+    event_count += len(events)
+    if event_count:
+        print(f"FIGYELMEZTETÉS: {event_count} érvénytelen AIS vételi idő", file=sys.stderr)
+
+
 def load_measurement(
     db_path: pathlib.Path,
     database_url: str,
@@ -249,37 +1003,19 @@ def load_measurement(
     import sqlalchemy as sa
 
     # **a `shiptype` -> a `vessel_type.code`** (a 02 seedből)
-    plan = REPO_ROOT / "docs" / "megvalosulas" / "megvalosulas-02-adatbazis-ddl.md"
+    plan = REPO_ROOT / "db" / "ddl" / "schema-source.md"
     type_by_ais_code = parse_seed(plan)
 
-    # **a hajók a legfrissebb `ais_state`-ből** (a vevő összesített
-    # állapota MMSI-nként) + **a `ais_static`-ból a név/hívójell/típus**
-    # **A NEVET A `nmea`-BOL DEKODOLJUK** (a `04` §4.2: a vevo a
-    # FIZIKAI 6 bites formát tárolja -> **a `ais_state.shipname` a
-    # fizikai érték**, pl. `1592.4_R_FL` -> **a `decode_static` a
-    # valódi nevet adja**, pl. `KISFALUDY`).
-    #
-    # **A `type 5` (a statikus) uzenet hordozza a nevet, a hivojelet
-    # es a tipust** -> **a `nmea` oszlopbol kell** -> **a
-    # `ais_state` csak az MMSI-t ad (a normalizalt lat/lon/mmsi
-    # miatt, a 04 §11 Q8).**
+    # The receiver's message-row MMSI is authoritative for linking;
+    # an aggregated ais_state row is not required for a detection.
     sql = """
         SELECT m.id AS message_id,
-               s.mmsi,
-               m.nmea,
-               s.shiptype,
-               s.imo,
-               s.destination,
-               s.draught,
-               s.lat,
-               s.lon
-          FROM ais_state s
-          JOIN ais_message m ON m.mmsi = s.mmsi AND m.type = 5
-         WHERE s.mmsi IS NOT NULL
+               m.mmsi,
+               m.nmea
+          FROM ais_message m
+         WHERE m.type = 5 AND m.mmsi IS NOT NULL
           ORDER BY m.id DESC
     """
-    if limit:
-        sql += f" LIMIT {int(limit)}"
 
     from duna.ingest.decoder import decode_static
     from duna.ingest.frames import assemble_frames
@@ -290,11 +1026,11 @@ def load_measurement(
     decode_errors = 0
     with closing(sqlite3.connect(f"file:{db_path}?immutable=1", uri=True)) as con:
         con.row_factory = sqlite3.Row
+        # **A hiányzó vételi-idő oszlop hiba, nem figyelmeztetés:**
+        # csendes átugrással üres adathalmaz keletkezne, exit 0-val.
+        _reception_column(con)
         raw_rows = iter(con.execute(sql))
         first = next(raw_rows, None)
-        if first is None and source_code is None:
-            print("a mérési adatban nincs statikus üzenet")
-            return 0
         engine = sa.create_engine(database_url.replace("+asyncpg", "+psycopg"))
         loaded = 0
         try:
@@ -307,15 +1043,15 @@ def load_measurement(
                     )
                     if source_id is None:
                         raise ValueError(f"Unknown or inactive data source: {source_code}")
-                if first is None:
-                    print("a mérési adatban nincs statikus üzenet")
-                    return 0
                 quality_events: list[Mapping[str, int | str]] = []
-                for row in itertools.chain((first,), raw_rows):
+                initial_rows = () if first is None else (first,)
+                for row in itertools.chain(initial_rows, raw_rows):
                     if len(quality_events) >= 500:
                         _record_quality_events(conn, quality_events)
                         quality_events.clear()
                     mmsi = int(row["mmsi"])
+                    if not _is_vessel_mmsi(mmsi):
+                        continue
                     frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
                     if invalid:
                         invalid_frames += 1
@@ -344,6 +1080,17 @@ def load_measurement(
                         continue
                     name = report.shipname.strip()
                     if not name:
+                        vessel_id = _find_or_create_vessel(
+                            conn, mmsi=mmsi, name="", type_code=UNKNOWN_TYPE
+                        )
+                        _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
+                        _ensure_mmsi_identifier(
+                            conn, vessel_id=vessel_id, mmsi=mmsi, source_id=source_id
+                        )
+                        seen.add(mmsi)
+                        loaded += 1
+                        if limit and loaded >= limit:
+                            break
                         continue
                     seen.add(mmsi)
                     ais_code = int(report.ship_type) if report.ship_type is not None else None
@@ -356,11 +1103,22 @@ def load_measurement(
                         if ais_code is not None
                         else UNKNOWN_TYPE,
                         source_id=source_id,
+                        # **A nevet a megfigyelési út írja be** (a vételi
+                        # idővel, a legfrissebb üzenetből) -> **a statikus
+                        # körben nem**, különben a régebbi 5-ös üzenet
+                        # győzne a 19-es/24-esnél.
+                        insert_name=False,
                     )
                     loaded += 1
                     if limit and loaded >= limit:
                         break
                 _record_quality_events(conn, quality_events)
+                loaded += _load_detected_vessels(conn, con, source_id, seen, limit)
+                loaded += _load_inland_identifiers(conn, con, source_id, seen if limit else None)
+                _load_ais_names_and_callsigns(conn, con, source_id, seen if limit else None)
+                _load_last_receptions(conn, con, seen if limit else None)
+                _load_ais_observations(conn, con, source_id, seen if limit else None)
+                _load_position_observations(conn, con, source_id, seen if limit else None)
 
             if invalid_frames or missing_frames or decode_errors:
                 print(
@@ -389,6 +1147,12 @@ def _parse_timestamp(value) -> dt.datetime:
     if isinstance(value, dt.datetime):
         return value.replace(tzinfo=dt.UTC) if value.tzinfo is None else value.astimezone(dt.UTC)
     text_value = str(value).strip()
+    try:
+        parsed = dt.datetime.fromisoformat(text_value)
+    except ValueError:
+        parsed = None
+    if parsed is not None:
+        return parsed.replace(tzinfo=dt.UTC) if parsed.tzinfo is None else parsed.astimezone(dt.UTC)
     for fmt in ("%Y/%m/%d %H:%M:%S", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
         try:
             return dt.datetime.strptime(text_value, fmt).replace(tzinfo=dt.UTC)
@@ -402,10 +1166,11 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
 
     **A FORRÁS:** a mérési SQLite `ais_position` táblája (a vevő
     már dekódolva adja a lat/lon/speed/course-t) **a
-    `ais_message`-hez csatlakoztatva** (a `received_at` az időbélyeg).
+    `ais_message`-hez csatlakoztatva** (a vételi-idő oszlop az
+    időbélyeg; a neve a vevő verziójától függ: `rxtime`/`received_at`).
 
-    A `ts` jelenleg a mérési `received_at` (vételi idő); a pozíciók
-    e szerint partícionáltak, ezért a havi partíciókat előre létrehozzuk
+    A `ts` jelenleg a mérési vételi idő; a pozíciók e szerint
+    partícionáltak, ezért a havi partíciókat előre létrehozzuk
     (a `duna.ingest.partitions.ensure_partitions`) -> **a `default`
     particioba nem irunk** (a TTL azt uritenne).
 
@@ -443,28 +1208,28 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
     if not vessel_ids:
         return 0
 
-    sql = """
-        SELECT m.mmsi,
-               m.received_at,
-               m.type,
-               p.lat,
-               p.lon,
-               p.speed,
-               p.course,
-               p.heading
-          FROM ais_message m
-          JOIN ais_position p ON p.msg_id = m.id
-         WHERE m.type IN (1, 2, 3)
-    """
-    if limit:
-        sql += f" LIMIT {int(limit)}"
-
     written = 0
     with (
         closing(sqlite3.connect(f"file:{db_path}?immutable=1", uri=True)) as con,
         engine.begin() as conn,
     ):
         con.row_factory = sqlite3.Row
+        reception_column = _reception_column(con)
+        sql = f"""
+            SELECT m.mmsi,
+                   m.{reception_column},
+                   m.type,
+                   p.lat,
+                   p.lon,
+                   p.speed,
+                   p.course,
+                   p.heading
+              FROM ais_message m
+              JOIN ais_position p ON p.msg_id = m.id
+             WHERE m.type IN (1, 2, 3, 18, 19, 27)
+        """
+        if limit:
+            sql += f" LIMIT {int(limit)}"
         rows = con.execute(sql)
         first_stamp = last_stamp = None
         conn.execute(
@@ -492,7 +1257,7 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
         )
         with raw.cursor().copy(copy_sql) as copy:
             for row in rows:
-                stamp = _parse_timestamp(row["received_at"])
+                stamp = _parse_timestamp(row[reception_column])
                 first_stamp = stamp if first_stamp is None else min(first_stamp, stamp)
                 last_stamp = stamp if last_stamp is None else max(last_stamp, stamp)
                 vessel_id = vessel_ids.get(int(row["mmsi"]))
@@ -504,12 +1269,22 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                     continue
                 if not (-90.0 <= float(lat) <= 90.0) or not (-180.0 <= float(lon) <= 180.0):
                     continue
+                speed_knots = row["speed"]
+                # The highest AIS speed code means "at least", not an exact speed.
+                speed_limit = 62 if row["type"] == 27 else 102.15
+                valid_speed = _sanitize(speed_knots, 0.0, speed_limit, inclusive_max=False)
+                speed = _sanitize(
+                    None if valid_speed is None else valid_speed * (1852 / 3600),
+                    0.0,
+                    60.0,
+                    inclusive_max=False,
+                )
                 copy.write_row(
                     (
                         vessel_id,
                         stamp,
                         int(row["type"]),
-                        _sanitize(row["speed"], 0.0, 60.0, inclusive_max=False),
+                        speed,
                         _sanitize(row["course"], 0.0, 360.0),
                         _sanitize(row["heading"], 0.0, 360.0),
                         round(float(lat) * 10_000_000),

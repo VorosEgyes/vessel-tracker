@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""A 02-es DDL terv validálása valódi PostgreSQL-en.
+"""A séma forrásfájljának validálása valós PostgreSQL-en.
 
-Kicsomagolja a ```sql blokkokat a terv markdown-ból, és futtatja egy
-élő PostgreSQL 17 példányon (pgserver). A geometria/GiST/trgm részek
-a konténerben nem elérhető PostGIS/pg_trgm nélkül, ezért egy
+Kicsomagolja a SQL blokkokat a `db/ddl/schema-source.md` forrásfájlból, és
+futtatja egy élő PostgreSQL 17 példányon (pgserver). A geometria/GiST/trgm
+részek a konténerben nem elérhető PostGIS/pg_trgm nélkül, ezért egy
 '--no-gis' preprocesszor kapcsolóval text-re cserélhetők — a
 constraint-logika ettől még változatlanul fut.
 
@@ -30,11 +30,11 @@ HERE = pathlib.Path(__file__).parent
 # hiba volt**: a script a live fajlt olvasta, nem azt, amit a
 # reviewer auditalt. Most a parameter a default, es a --plan
 # kapcsoloval felulirhato.
-# A repo-relative default: a terv a docs/megvalosulas/ alatt van.
+# A repo-relative default: a forrás a db/ddl/ alatt van.
 # (A kesztyeben a script a db/tools/ alatt fut, a repo-gyokertol
 # szamitva — igy a script a helyerol független.)
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-DEFAULT_PLAN = _REPO_ROOT / "docs" / "megvalosulas" / "megvalosulas-02-adatbazis-ddl.md"
+DEFAULT_PLAN = _REPO_ROOT / "db" / "ddl" / "schema-source.md"
 PLAN = DEFAULT_PLAN
 
 PGDATA: pathlib.Path | None = None

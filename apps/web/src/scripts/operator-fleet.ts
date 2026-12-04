@@ -1,15 +1,19 @@
 import {
-  areas,
+  publicAreas,
+  liveVesselPath,
   messages,
   renderVesselName,
   renderVesselType,
   translatedValue,
-  vesselPathForLanguages,
   type Area,
   type Catalog,
   type Language,
 } from "../lib/catalog";
 import { vesselPathWithCatalog } from "../lib/catalog-navigation";
+import {
+  builtCatalogVesselLink,
+  fetchBuiltVesselPaths,
+} from "../lib/port-vessel-links";
 import {
   fetchOperatorFleet,
   operatorCatalogParams,
@@ -31,7 +35,7 @@ function updateLanguageLinks() {
     "[data-fleet-language]",
   )) {
     const url = new URL(link.href);
-    for (const area of areas) {
+    for (const area of publicAreas) {
       const key = `${area}_page`;
       url.searchParams.delete(key);
       for (const value of params.getAll(key))
@@ -44,7 +48,7 @@ function updateLanguageLinks() {
 updateLanguageLinks();
 
 for (const section of root.querySelectorAll<HTMLElement>("[data-fleet-area]")) {
-  const area = areas.find((item) => item === section.dataset.fleetArea);
+  const area = publicAreas.find((item) => item === section.dataset.fleetArea);
   const results =
     section.querySelector<HTMLTableSectionElement>("[data-results]");
   const feedback = section.querySelector<HTMLElement>("[data-feedback]");
@@ -81,25 +85,27 @@ for (const section of root.querySelectorAll<HTMLElement>("[data-fleet-area]")) {
     updateLanguageLinks();
   }
 
-  function render(fleet: Catalog, currentArea: Area) {
+  function render(
+    fleet: Catalog,
+    currentArea: Area,
+    paths: Set<string> | null,
+  ) {
     results!.replaceChildren();
     for (const vessel of fleet.data) {
       const row = document.createElement("tr");
       const name = document.createElement("td");
       name.className = "vessel-name";
-      const href = vessel.available_languages.length
+      const path = paths
+        ? builtCatalogVesselLink(vessel, currentArea, lang, paths)
+        : null;
+      const href = path
         ? vesselPathWithCatalog(
-            vesselPathForLanguages(
-              lang,
-              vessel.slug,
-              vessel.available_languages,
-            ),
+            path,
             currentArea,
             operatorCatalogParams(id, fleet.meta.page).toString(),
           )
-        : null;
+        : liveVesselPath(lang, vessel.id);
       renderVesselName(name, vessel, lang, href);
-      if (!href) name.append(` · ${labels.unavailable}`);
       const type = document.createElement("td");
       renderVesselType(type, vessel, lang);
       row.append(name, type);
@@ -137,10 +143,21 @@ for (const section of root.querySelectorAll<HTMLElement>("[data-fleet-area]")) {
     previous!.disabled = true;
     next!.disabled = true;
     try {
-      const fleet = await fetchOperatorFleet(apiBase, area!, lang, id, page);
+      const [fleet, paths] = await Promise.all([
+        fetchOperatorFleet(apiBase, area!, lang, id, page),
+        fetchBuiltVesselPaths().catch((error: unknown) => {
+          console.error("Vessel path manifest unavailable", error);
+          return null;
+        }),
+      ]);
       if (current !== requestId) return;
-      render(fleet, area!);
-      feedback!.hidden = true;
+      render(fleet, area!, paths);
+      if (paths === null) {
+        feedback!.textContent = t.vesselLinksError;
+        retry!.hidden = false;
+      } else {
+        feedback!.hidden = true;
+      }
     } catch (error) {
       if (current !== requestId) return;
       console.error("Operator fleet request failed", error);

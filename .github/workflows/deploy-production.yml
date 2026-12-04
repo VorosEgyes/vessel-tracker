@@ -1,4 +1,4 @@
-# A production deploy (a 07 – CI/CD-terv §4.1, §6.1)
+# A production deploy 
 #
 # **MANUALIS, JOVAHAGYASSAL** (a `workflow_dispatch` + a GitHub
 # environment) -> a `release-terv` 9. szerint a release branch a
@@ -80,7 +80,7 @@ jobs:
           version: "0.5"
           # **A Python 3.12 KELL** -> a `pgserver` 0.1.4 csak `cp312`
           # wheel-t ad (a GitHub runner defaultja 3.14-es -> a
-          # `uv sync` elbukik) — a 07 §4.2 ugyanigy a `ci.yml`-ben
+          # `uv sync` elbukik) — ugyanigy a `ci.yml`-ben
           python-version: "3.12"
       - uses: extractions/setup-just@v1
 
@@ -105,9 +105,9 @@ jobs:
           install -m 600 /dev/null ~/.ssh/deploy_key
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-          # A deploy script: a migracio (a 07 §5.3), a crontabat
-          # (a 07 §6.1a), a smoke teszt (a 07 §9), a rollback
-          # (a 07 §6.2)
+          # A deploy script: a migracio , a crontabat
+          # , a smoke teszt , a rollback
+          # 
           # **A KOD FRISSITESE A VPS-EN** -> **a `IMAGE_TAG` a
           # `github.sha`** -> **a checkout a DEPLOY-CSOMAGBAN** ->
           # **kulonben a regi kod futna az uj image-ekkel**.

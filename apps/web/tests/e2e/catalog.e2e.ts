@@ -1,16 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-
-/** A vissza-linket a `vessel-navigation.ts` dusitja (a szurok visszaallitasahoz
- * kell a `?catalog_query=...`) -> **a link a statikus HTML-ben query nelkul
- * mutat a katalogusba** -> **ha a kattintas a dusitas ELOTT tortenik, a
- * szurok elvesznek** -> **a teszt megvarja a dusitott href-et** (a `?` a
- * jelzoje). */
-async function clickBackToCatalog(page: Page) {
-  const link = page.getByRole("link", { name: /Vissza a katalógushoz/ });
-  await expect(link).toHaveAttribute("href", /\?/);
-  await link.click();
-}
+import { expect, test } from "@playwright/test";
 
 test("lock lists and return links work in all languages without JavaScript", async ({
   browser,
@@ -525,250 +514,14 @@ test("catalogue search combines exact identifiers with area and operator filters
   await expect(page.locator("#results")).toContainText("DUNA TEST");
 });
 
-test("Balaton passenger capacity range is inclusive and survives the return link", async ({
-  page,
-}) => {
-  await page.goto("/hu/balaton/hajok/");
-  await page.locator('#filters input[name="min_passengers"]').fill("100");
-  await page.locator('#filters input[name="max_passengers"]').fill("100");
-  await page.locator("#filters").getByRole("button").click();
-  await expect(page.locator("#results a")).toHaveCount(1);
-  await expect(page.locator("#results")).toContainText("REGISTRY TEST");
-  await page.locator("#results a").click();
-  await clickBackToCatalog(page);
-  await expect(
-    page.locator('#filters input[name="min_passengers"]'),
-  ).toHaveValue("100");
-  await expect(
-    page.locator('#filters input[name="max_passengers"]'),
-  ).toHaveValue("100");
-  await expect(page.locator("#results a")).toHaveCount(1);
-  await page.goto(
-    "/hu/balaton/hajok/?q=REGISTRY&min_passengers=120&max_passengers=80",
-  );
-  await expect(page.locator("#feedback")).toContainText(
-    "Érvénytelen utaskapacitás-tartomány",
-  );
-  await expect(page.locator('#filters input[name="q"]')).toHaveValue(
-    "REGISTRY",
-  );
-  await expect(
-    page.locator('#filters input[name="min_passengers"]'),
-  ).toHaveValue("120");
-  await expect(
-    page.locator('#filters input[name="max_passengers"]'),
-  ).toHaveValue("80");
-  await expect(page.locator("#results a")).toHaveCount(0);
-  await page.locator('#filters input[name="min_passengers"]').fill("80");
-  await page.locator('#filters input[name="max_passengers"]').fill("120");
-  await page.locator("#filters").getByRole("button").click();
-  await expect(page.locator("#results a")).toHaveCount(1);
-  await page.goto("/hu/balaton/hajok/?min_passengers=abc&q=REGISTRY");
-  await expect(page.locator("#feedback")).toContainText(
-    "Érvénytelen utaskapacitás-tartomány",
-  );
-  await expect(
-    page.locator('#filters input[name="min_passengers"]'),
-  ).toHaveValue("abc");
-  await expect(page.locator('#filters input[name="q"]')).toHaveValue(
-    "REGISTRY",
-  );
-  await page.locator('#filters input[name="min_passengers"]').fill("80");
-  await page.locator("#filters").getByRole("button").click();
-  await expect(page.locator("#results a")).toHaveCount(1);
-});
-
-test("Balaton amenity filters preserve false and show known values on the detail", async ({
-  page,
-}) => {
-  await page.goto("/hu/balaton/hajok/");
-  await page.locator('#filters input[name="min_passengers"]').fill("80");
-  await page.locator('#filters input[name="max_passengers"]').fill("120");
-  await page
-    .locator('#filters select[name="has_enclosed_deck"]')
-    .selectOption("true");
-  await page
-    .locator('#filters select[name="has_toilet"]')
-    .selectOption("false");
-  await page
-    .locator('#filters select[name="has_restaurant"]')
-    .selectOption("true");
-  const filtered = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === "/api/v1/vessels" &&
-      url.searchParams.get("has_enclosed_deck") === "true" &&
-      url.searchParams.get("has_toilet") === "false" &&
-      url.searchParams.get("has_restaurant") === "true"
-    );
-  });
-  await page.locator("#filters").getByRole("button").click();
-  expect((await filtered).ok()).toBe(true);
-  await expect(page.locator("#results a")).toHaveCount(1);
-  await page
-    .locator("#results")
-    .getByRole("link", { name: "REGISTRY TEST" })
-    .click();
-  await expect(
-    page.locator("dt", { hasText: "Zárt fedélzet" }).locator("+ dd"),
-  ).toContainText("Igen");
-  await expect(
-    page.locator("dt", { hasText: "WC" }).locator("+ dd"),
-  ).toContainText("Nem");
-  await expect(
-    page.locator("dt", { hasText: "WC" }).locator("+ dd"),
-  ).toContainText("Üzemeltetői adat");
-  await expect(
-    page.locator("dt", { hasText: "Fedélzeti étterem" }).locator("+ dd"),
-  ).toContainText("Igen");
-  await expect(
-    page.locator("dt", { hasText: "Fedélzeti étterem" }).locator("+ dd"),
-  ).toContainText("Üzemeltetői adat");
-  await clickBackToCatalog(page);
-  await expect(
-    page.locator('#filters select[name="has_enclosed_deck"]'),
-  ).toHaveValue("true");
-  await expect(page.locator('#filters select[name="has_toilet"]')).toHaveValue(
-    "false",
-  );
-  await expect(
-    page.locator('#filters select[name="has_restaurant"]'),
-  ).toHaveValue("true");
-  await expect(page.locator("#results")).toContainText("REGISTRY TEST");
-  await page.locator('#filters input[name="min_passengers"]').fill("");
-  await page.locator('#filters input[name="max_passengers"]').fill("");
-  await page
-    .locator('#filters select[name="has_enclosed_deck"]')
-    .selectOption("");
-  await page.locator('#filters select[name="has_toilet"]').selectOption("");
-  await page
-    .locator('#filters select[name="has_restaurant"]')
-    .selectOption("false");
-  const withoutRestaurant = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === "/api/v1/vessels" &&
-      url.searchParams.get("has_restaurant") === "false"
-    );
-  });
-  await page.locator("#filters").getByRole("button").click();
-  expect((await withoutRestaurant).ok()).toBe(true);
-  await expect(page.locator("#results")).not.toContainText("REGISTRY TEST");
-  await expect(page.locator("#results")).toContainText("OTHER BALATON");
-  await expect(page.locator("#results")).not.toContainText("AMENITY UNKNOWN");
-  await page
-    .locator("#results")
-    .getByRole("link", { name: "OTHER BALATON" })
-    .click();
-  await expect(
-    page.locator("dt", { hasText: "Fedélzeti étterem" }).locator("+ dd"),
-  ).toContainText("Nem");
-  await clickBackToCatalog(page);
-  await expect(
-    page.locator('#filters select[name="has_restaurant"]'),
-  ).toHaveValue("false");
-  await expect(page.locator("#results")).toContainText("OTHER BALATON");
-  await page.goto("/hu/hajos/balaton-unknown-amenities/");
-  await expect(
-    page.locator("dt", { hasText: "Zárt fedélzet" }).locator("+ dd"),
-  ).toContainText("Nincs adat");
-  await expect(
-    page.locator("dt", { hasText: "WC" }).locator("+ dd"),
-  ).toContainText("Nincs adat");
-  await expect(
-    page.locator("dt", { hasText: "Fedélzeti étterem" }).locator("+ dd"),
-  ).toContainText("Nincs adat");
-});
-
-test("reported accessibility filters and detail retain their stated limits", async ({
-  page,
-}) => {
-  const withAccessibility = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === "/api/v1/vessels" &&
-      url.searchParams.get("has_reported_accessibility") === "true"
-    );
-  });
-  await page.goto("/hu/balaton/hajok/?has_reported_accessibility=true");
-  expect((await withAccessibility).ok()).toBe(true);
-  await expect(page.locator("#feedback")).toBeHidden();
-  await expect(page.locator("#results")).toContainText("REGISTRY TEST");
-  await expect(page.locator("#results")).not.toContainText("AMENITY UNKNOWN");
-  await expect(page.locator("#accessibility-note")).toContainText(
-    "nem igazolja konkrét fogyatékossági típusnak",
-  );
-  await page
-    .locator("#results")
-    .getByRole("link", { name: "REGISTRY TEST" })
-    .click();
-  await expect(
-    page.locator("dt", { hasText: "Jelzett akadálymentesség" }).locator("+ dd"),
-  ).toContainText("Igen");
-  await expect(
-    page.locator("dt", { hasText: "Jelzett akadálymentesség" }).locator("+ dd"),
-  ).toContainText("Üzemeltetői adat");
-  await expect(page.locator("main")).toContainText("aktuális elérhetőséget");
-  await clickBackToCatalog(page);
-  await expect(
-    page.locator('#filters select[name="has_reported_accessibility"]'),
-  ).toHaveValue("true");
-  await page
-    .locator('#filters select[name="has_reported_accessibility"]')
-    .selectOption("false");
-  const withoutAccessibility = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === "/api/v1/vessels" &&
-      url.searchParams.get("has_reported_accessibility") === "false"
-    );
-  });
-  await page.locator("#filters").getByRole("button").click();
-  expect((await withoutAccessibility).ok()).toBe(true);
-  await expect(page.locator("#feedback")).toBeHidden();
-  await expect(page.locator("#results")).toContainText("OTHER BALATON");
-  await expect(page.locator("#results")).not.toContainText("REGISTRY TEST");
-  await expect(page.locator("#results")).not.toContainText("AMENITY UNKNOWN");
-  await page
-    .locator("#results")
-    .getByRole("link", { name: "OTHER BALATON" })
-    .click();
-  await expect(
-    page.locator("dt", { hasText: "Jelzett akadálymentesség" }).locator("+ dd"),
-  ).toContainText("Nem");
-  await clickBackToCatalog(page);
-  await expect(
-    page.locator('#filters select[name="has_reported_accessibility"]'),
-  ).toHaveValue("false");
-  await page.goto("/hu/hajos/balaton-unknown-amenities/");
-  await expect(
-    page.locator("dt", { hasText: "Jelzett akadálymentesség" }).locator("+ dd"),
-  ).toContainText("Nincs adat");
-  for (const [lang, label, note] of [
-    ["en", "Reported accessibility", "specific disability"],
-    ["de", "Gemeldete Barrierefreiheit", "bestimmte Behinderung"],
-  ] as const) {
-    await page.goto(`/${lang}/balaton/hajok/`);
-    await expect(page.getByLabel(label)).toBeVisible();
-    await expect(page.locator("#accessibility-note")).toContainText(note);
-    await page.goto(`/${lang}/hajos/balaton-registry-vessel/`);
-    await expect(
-      page.locator("dt", { hasText: label }).locator("+ dd"),
-    ).toBeVisible();
-    await expect(page.locator("main")).toContainText(note);
+test("Balaton pages are not published", async ({ request }) => {
+  for (const path of [
+    "/hu/balaton/hajok/",
+    "/hu/balaton/kereses/",
+    "/hu/hajos/balaton-registry-vessel/",
+  ]) {
+    expect((await request.get(path)).status()).toBe(404);
   }
-  await page.goto(
-    "/hu/balaton/hajok/?has_reported_accessibility=unknown&q=REGISTRY",
-  );
-  await expect(page.locator("#feedback")).toContainText(
-    "Érvénytelen szolgáltatásszűrő",
-  );
-  await expect(page.locator("#results a")).toHaveCount(0);
-  await page.goto("/hu/duna/hajok/?has_reported_accessibility=false");
-  await expect(page.locator("#feedback")).toContainText(
-    "Érvénytelen szolgáltatásszűrő",
-  );
-  await expect(page.locator("#results a")).toHaveCount(0);
 });
 
 test("vessel type pages lead to an exact catalogue filter", async ({
@@ -823,9 +576,7 @@ test("vessel detail links to the matching translated vessel type", async ({
   await expect(page.locator("h1")).toHaveText(name!);
 });
 
-test("operator directory filters each catalogue without assuming fleet area", async ({
-  page,
-}) => {
+test("operator directory links to the Danube catalogue", async ({ page }) => {
   await page.goto("/hu/duna/hajok/");
   await page.getByRole("link", { name: "Üzemeltetők", exact: true }).click();
   const operator = page
@@ -844,16 +595,12 @@ test("operator directory filters each catalogue without assuming fleet area", as
   );
   await expect(page.locator("#results")).toContainText("DUNA TEST");
   await page.goto("/hu/uzemeltetok/");
-  await page
-    .locator("main > section > ul > li")
-    .filter({ hasText: "Browser test operator" })
-    .getByRole("link", { name: "Hajók a katalógusban: Balaton" })
-    .click();
-  await expect(page.locator('#filters select[name="operator"]')).toHaveValue(
-    id!,
-  );
-  await expect(page.locator("#results a")).toHaveCount(0);
-  await expect(page.locator("#empty")).toBeVisible();
+  await expect(
+    page
+      .locator("main > section > ul > li")
+      .filter({ hasText: "Browser test operator" })
+      .getByRole("link", { name: "Hajók a katalógusban: Balaton" }),
+  ).toHaveCount(0);
 });
 
 test("operator directory wraps long names and is accessible on mobile", async ({
@@ -893,7 +640,7 @@ test("vessel operator links to the filtered catalogue", async ({ page }) => {
   await expect(page.locator("#results")).toContainText("DUNA TEST");
 });
 
-test("river section pages lead to the home-section filtered catalogue", async ({
+test("river section pages lead to the unfiltered catalogue", async ({
   page,
 }) => {
   await page.goto("/hu/duna/hajok/");
@@ -903,16 +650,10 @@ test("river section pages lead to the home-section filtered catalogue", async ({
   await expect(page.locator("main")).toContainText(
     "nem aktuális hajózási tájékoztatás",
   );
-  const sectionId = new URL(page.url()).pathname.match(/\/s-(\d+)\//)?.[1];
-  expect(sectionId).toBeTruthy();
-  await page
-    .getByRole("link", { name: "Hazai szakaszhoz rendelt hajók" })
-    .click();
-  await expect(page.locator('#filters select[name="section"]')).toHaveValue(
-    sectionId!,
-  );
+  await page.getByRole("link", { name: "Hajókatalógus" }).click();
+  await expect(page).toHaveURL(/\/hu\/duna\/hajok\/$/);
   await expect(page.locator("#results")).toContainText("DUNA TEST");
-  await expect(page.locator("#results")).not.toContainText("ENGLISH ONLY");
+  await expect(page.locator("#results")).toContainText("ENGLISH ONLY");
 });
 
 test("river section pages are accessible on mobile", async ({ page }) => {
@@ -961,6 +702,8 @@ test("movement filtering preserves unknown positions and the catalogue URL", asy
 }) => {
   await page.goto("/hu/duna/hajok/");
   const movement = page.locator('#filters select[name="moving"]');
+  await expect(page.locator("#advanced-filters")).not.toHaveAttribute("open");
+  await page.locator("#advanced-filters summary").click();
   await movement.selectOption("true");
   await page.locator("#filters").getByRole("button").click();
   await expect(page.locator("#results")).not.toContainText("DUNA TEST");
@@ -979,58 +722,41 @@ test("movement filtering preserves unknown positions and the catalogue URL", asy
     ).get("moving"),
   ).toBe("false");
   await page.goBack();
+  await expect(page.locator("#advanced-filters")).toHaveAttribute("open", "");
   await expect(movement).toHaveValue("false");
   await expect(page.locator("#results")).toContainText("DUNA TEST");
 });
 
-test("the catalogue offers only locations for the chosen waterway", async ({
+test("saved advanced filters open the filter group", async ({ page }) => {
+  for (const query of [
+    "status=active",
+    "verification=ais_partial",
+    "moving=false",
+  ]) {
+    await page.goto(`/hu/duna/hajok/?${query}`);
+    await expect(page.locator("#advanced-filters")).toHaveAttribute("open", "");
+  }
+});
+
+test("legacy section links show a notice and keep other filters", async ({
   page,
 }) => {
-  await page.goto("/hu/duna/hajok/");
-  const section = page.locator('#filters select[name="section"]');
-  await expect(section).toBeVisible();
-  await expect(page.locator('#filters select[name="basin"]')).toHaveCount(0);
-  await expect(section).toContainText("Budapest - Csepel");
-  await expect(section).not.toContainText("Keszthely");
-  const id = await section
-    .getByRole("option", { name: "Budapest - Csepel", exact: true })
-    .getAttribute("value");
-  expect(id).toBeTruthy();
-  await section.selectOption(id!);
-  const sectionResponse = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === "/api/v1/vessels" &&
-      url.searchParams.get("section") === id
-    );
+  const apiRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return url.pathname === "/api/v1/vessels";
   });
-  await page.locator("#filters").getByRole("button").click();
-  await expect(page).toHaveURL(new RegExp(`section=${id}`));
-  expect((await sectionResponse).ok()).toBe(true);
-  await expect(page.locator("#results")).toContainText("DUNA TEST");
-  await expect(page.locator("#results")).not.toContainText("ENGLISH ONLY");
-  await page.goto("/hu/balaton/hajok/");
+  await page.goto("/hu/duna/hajok/?section=1&page=2&q=DUNA");
+  const request = await apiRequest;
+  expect(new URL(request.url()).searchParams.has("section")).toBe(false);
+  expect(new URL(request.url()).searchParams.get("page")).toBe("1");
+  expect(new URL(request.url()).searchParams.get("q")).toBe("DUNA");
+  await expect(page).toHaveURL(/\/hu\/duna\/hajok\/\?q=DUNA$/);
+  await expect(page.locator("#legacy-section-notice")).toContainText(
+    "A szakasz szerinti szűrés megszűnt",
+  );
   await expect(page.locator('#filters select[name="section"]')).toHaveCount(0);
-  const basin = page.locator('#filters select[name="basin"]');
-  await expect(basin).toContainText("Balatoni medence");
-  await expect(basin).not.toContainText("Dunakulcs");
-  const basinId = await basin
-    .getByRole("option", { name: "Balatoni medence", exact: true })
-    .getAttribute("value");
-  expect(basinId).toBeTruthy();
-  await expect(page.locator("#results")).toContainText("OTHER BALATON");
-  await basin.selectOption(basinId!);
-  const filteredResponse = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === "/api/v1/vessels" &&
-      url.searchParams.get("basin") === basinId
-    );
-  });
-  await page.locator("#filters").getByRole("button").click();
-  expect((await filteredResponse).ok()).toBe(true);
-  await expect(page.locator("#results")).toContainText("REGISTRY TEST");
-  await expect(page.locator("#results")).not.toContainText("OTHER BALATON");
+  await expect(page.locator('#filters select[name="basin"]')).toHaveCount(0);
+  await expect(page.locator("#results")).toContainText("DUNA TEST");
 });
 
 test("the German detail has canonical metadata and is indexable", async ({
@@ -1057,6 +783,28 @@ test("the German detail has canonical metadata and is indexable", async ({
   expect(await sitemap.text()).toContain("/de/hajos/browser-test-vessel/");
 });
 
+test("additional vessel records are collapsed but remain accessible", async ({
+  page,
+}) => {
+  await page.goto("/hu/hajos/browser-test-vessel/");
+  const details = page.locator(".additional-details");
+  await expect(details).not.toHaveAttribute("open");
+  await expect(
+    details.getByRole("heading", { name: "Engedélyek", includeHidden: true }),
+  ).toBeHidden();
+  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+  await expect(details).toHaveAttribute("open", "");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(details).not.toHaveAttribute("open");
+  await details.locator("summary").click();
+  await expect(
+    details.getByRole("heading", { name: "Engedélyek" }),
+  ).toBeVisible();
+  await expect(
+    details.getByRole("heading", { name: "Hajótörténet" }),
+  ).toBeVisible();
+});
+
 test("the detail shows the actual draught reference and AIS dimension warning", async ({
   page,
 }) => {
@@ -1075,6 +823,7 @@ test("the detail shows the actual draught reference and AIS dimension warning", 
   await expect(eta).toContainText("10:30");
   await expect(eta).toContainText("UTC");
   await page.goto("/de/hajos/browser-test-vessel/");
+  await page.locator(".additional-details summary").click();
   await expect(
     page.getByRole("link", { name: "Böngészős zsilip" }),
   ).toHaveAttribute("href", /^\/hu\/zsilipek\/z-\d+\/$/);
@@ -1105,21 +854,6 @@ test("x-default targets the first available vessel language", async ({
   const xml = await sitemap.text();
   expect(xml).toContain(`hreflang="x-default" href="${expected}"`);
   expect(xml.split(`<loc>${expected}</loc>`)).toHaveLength(2);
-});
-
-test("the Balaton detail highlights registration history without assuming current status", async ({
-  page,
-}) => {
-  await page.goto("/hu/hajos/balaton-registry-vessel/");
-  const identifiers = page.locator("section").filter({
-    has: page.getByRole("heading", { name: "Azonosítók", exact: true }),
-  });
-  await expect(identifiers).toContainText("Nemzeti lajstromszám");
-  await expect(identifiers).toContainText("OLD-1");
-  await expect(identifiers).toContainText("1980. jan. 1.");
-  await expect(identifiers).toContainText("2000. jan. 1.");
-  await expect(identifiers).toContainText("NEW-2");
-  await expect(identifiers).toContainText("Nincs lezárva");
 });
 
 test("correction feedback is saved and rate limiting is reported", async ({
@@ -1594,16 +1328,9 @@ test("global search finds an exact ENI and respects the waterway", async ({
   await page.getByRole("search").getByRole("searchbox").fill("87654321");
   await page.getByRole("search").getByRole("button").click();
   await expect(page.locator("#search-results a")).toHaveText("DUNA TEST");
-  await page.getByRole("link", { name: "Balaton", exact: true }).click();
-  await expect(page.locator("#search-results a")).toHaveCount(0);
-  await expect(page.locator("#search-feedback")).toContainText(
-    "A másik vízterületen található egyezés.",
-  );
-  await expect(page.locator("#search-empty-actions a").first()).toHaveAttribute(
-    "href",
-    "/hu/balaton/hajok/",
-  );
-  await page.getByRole("link", { name: "Duna", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Balaton", exact: true }),
+  ).toHaveCount(0);
   await expect(page.locator("#search-results a")).toHaveText("DUNA TEST");
   await page.locator("#search-results a").click();
   await expect(page).toHaveURL(
@@ -1646,7 +1373,7 @@ test("empty search offers the localised catalogue and treats the query as text",
 }) => {
   const query = '<img src=x onerror="alert(1)">';
   for (const lang of ["hu", "en", "de"]) {
-    for (const area of ["duna", "balaton"]) {
+    for (const area of ["duna"]) {
       await page.goto(
         `/${lang}/${area}/kereses/?${new URLSearchParams({ q: query })}`,
       );
@@ -1661,12 +1388,7 @@ test("empty search offers the localised catalogue and treats the query as text",
       ).toHaveAttribute("href", `/${lang}/kikotok/?area=${area}`);
     }
   }
-  await page.getByRole("link", { name: "Donau", exact: true }).click();
-  await expect(page.locator("#search-feedback")).toContainText(query);
-  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
-  await page.getByRole("link", { name: "Donau", exact: true }).focus();
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Tab");
+  await page.locator("#search-empty-actions a").first().focus();
   await expect(page.locator("#search-empty-actions a").first()).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/de\/duna\/hajok\/$/);
@@ -1759,11 +1481,13 @@ test("a vessel without a name translation does not hide other results", async ({
     await route.fulfill({ response, json: body });
   });
   await page.goto("/hu/duna/kereses/?q=DUNA");
-  await expect(page.locator("#search-results a")).toHaveText("DUNA TEST");
-  await expect(page.locator("#search-results")).toContainText(
-    "WITHOUT NAME · Más nyelven: FR · Adatlap nem érhető el: nincs név támogatott nyelven.",
+  await expect(page.locator("#search-results a").first()).toHaveText(
+    "DUNA TEST",
   );
-  await expect(page.locator("#search-results span[lang=fr]")).toHaveText(
+  await expect(page.locator("#search-results")).toContainText(
+    "WITHOUT NAME · Más nyelven: FR",
+  );
+  await expect(page.locator("#search-results a[lang=fr]")).toHaveText(
     "WITHOUT NAME",
   );
   await expect(page.locator("#search-feedback")).toHaveText("Találatok: 2.");
@@ -1804,16 +1528,19 @@ test("a catalogue vessel without a name translation preserves other results and 
     .locator("#results tr")
     .filter({ hasText: "WITHOUT NAME" });
   await expect(unnamed.locator("td").first()).toHaveText(
-    "WITHOUT NAME · Nincs fordítás · Adatlap nem érhető el: nincs név támogatott nyelven.",
+    "WITHOUT NAME · Nincs fordítás",
   );
-  await expect(unnamed.locator("a")).toHaveCount(0);
-  await expect(page.locator("#results a")).toHaveText("DUNA TEST");
+  await expect(unnamed.locator("a")).toHaveAttribute(
+    "href",
+    "/hu/hajoadatlap/?id=999",
+  );
+  await expect(page.locator("#results a").first()).toHaveText("DUNA TEST");
   await expect(page.locator("#page-label")).toHaveText("Oldal 1");
   await expect(page.locator("#feedback")).toBeHidden();
   await page.locator("#next").click();
   await expect(page.locator("#page-label")).toHaveText("Oldal 2");
   await expect(page.locator("#results tr")).toHaveCount(1);
-  await expect(page.locator("#results a")).toHaveCount(0);
+  await expect(page.locator("#results a")).toHaveCount(1);
   await expect(page.locator("#previous")).toBeEnabled();
   await expect(page.locator("#next")).toBeDisabled();
 });
@@ -1907,29 +1634,12 @@ test("the port list preserves waterway, shows fallbacks and paginates", async ({
   await expect(page.locator("#ports-page")).toHaveText("Seite 2");
   await page.locator("#ports-previous").click();
   await expect(page.locator("#ports-results li")).toHaveCount(50);
-  await page.locator('[data-ports-area="balaton"]').click();
-  await expect(page.locator("#ports-results li")).toHaveCount(1);
-  await expect(page.locator("#ports-results")).toContainText(
-    "Balaton <marina>",
-  );
-  await expect(page.locator("#ports-results")).toContainText("Marina");
-  await expect(page.locator("#ports-results img")).toHaveCount(0);
-  await expect(page.locator("#ports-pagination")).toBeHidden();
-  await page.locator('[data-ports-language][lang="en"]').click();
-  await expect(page).toHaveURL(/\/en\/kikotok\/\?area=balaton$/);
-  await expect(page.locator("#ports-results")).toContainText(
-    "Other language: HU",
-  );
-  await page.locator("#ports-results a").first().click();
-  await expect(page.locator("#port-operators-status")).toContainText(
-    "nincs nyilvántartott",
-  );
+  await expect(page.locator('[data-ports-area="balaton"]')).toHaveCount(0);
 });
 
 test("port detail search uses the port's waterway", async ({ page }) => {
   for (const [area, query, result] of [
     ["duna", "87654321", "DUNA TEST"],
-    ["balaton", "BALATON", "OTHER BALATON"],
   ] as const) {
     await page.goto(`/hu/kikotok/?area=${area}`);
     const port = page.locator("#ports-results a").first();
@@ -2152,7 +1862,7 @@ test("port operator pagination and API errors remain distinct", async ({
 test("port list errors and empty pages are distinguishable", async ({
   page,
 }) => {
-  await page.goto("/hu/kikotok/?area=balaton&page=2");
+  await page.goto("/hu/kikotok/?area=duna&page=3");
   await expect(page.locator("#ports-feedback")).toContainText(
     "nincs nyilvántartott hely",
   );
@@ -2238,7 +1948,7 @@ test("the mobile pages have no detectable accessibility violations", async ({
     "/de/hajos/browser-test-vessel/",
     "/hu/duna/kereses/?q=87654321",
     "/hu/duna/kereses/?q=no-such-vessel",
-    "/hu/kikotok/?area=balaton",
+    "/hu/kikotok/?area=duna",
   ]) {
     await page.goto(path);
     if (path.includes("87654321"))
@@ -2248,7 +1958,7 @@ test("the mobile pages have no detectable accessibility violations", async ({
         page.locator("#search-empty-actions a").first(),
       ).toBeVisible();
     if (path.includes("kikotok"))
-      await expect(page.locator("#ports-results li")).toHaveCount(1);
+      await expect(page.locator("#ports-results li")).toHaveCount(50);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,

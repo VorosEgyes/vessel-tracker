@@ -16,7 +16,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Literal, cast
 
-from sqlalchemy import func, select, text
+from sqlalchemy import column, func, select, table, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -24,14 +24,32 @@ from duna.db.models import (
     Country,
     Operator,
     Vessel,
+    VesselPhoto,
     VesselType,
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
 from duna.domain.text import NAME_WHITESPACE
-from duna.repositories.expressions import operator_name, port_name, vessel_name, vessel_type_name
+from duna.repositories.expressions import (
+    operator_name,
+    port_name,
+    vessel_display_name,
+    vessel_type_name,
+)
 from duna.repositories.vessel_sub_repo import list_data_origins, list_ownership
 from duna.schemas.common import Data, ObjectMeta, TranslationFallback
-from duna.schemas.vessel import LocationPart, VesselDetail
+from duna.schemas.vessel import LocationPart, VesselDetail, VesselPhotoInfo
+
+POSITION = table(
+    "position",
+    column("vessel_id"),
+    column("ts"),
+    column("lat_e7"),
+    column("lon_e7"),
+    column("sog_mps"),
+    column("cog_deg"),
+    column("heading_deg"),
+    column("source_kind"),
+)
 
 
 def _decimal_to_str(value: Decimal | None) -> str | None:
@@ -55,7 +73,7 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
         select(
             Vessel.id,
             Vessel.slug,
-            func.coalesce(vessel_name(lang), Vessel.sort_name).label("name"),
+            vessel_display_name(lang).label("name"),
             Vessel.mmsi,
             Vessel.eni,
             Vessel.imo,
@@ -104,9 +122,16 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             VESSEL_VERIFICATION.c.computed_verification_level.label("computed_verification_level"),
             VESSEL_VERIFICATION.c.is_stale.label("is_stale"),
             VESSEL_LAST_POSITION.c.ts.label("last_position_ts"),
+            Vessel.last_ais_received_at,
             VESSEL_LAST_POSITION.c.river_km.label("last_river_km"),
             VESSEL_LAST_POSITION.c.river_section_id.label("river_section_id"),
             VESSEL_LAST_POSITION.c.basin_id.label("basin_id"),
+            POSITION.c.lat_e7,
+            POSITION.c.lon_e7,
+            POSITION.c.sog_mps,
+            POSITION.c.cog_deg,
+            POSITION.c.heading_deg,
+            POSITION.c.source_kind.label("position_source_kind"),
         )
         .outerjoin(Country, Country.code == Vessel.flag_country_code)
         .outerjoin(Operator, Operator.id == Vessel.operator_id)
@@ -118,6 +143,11 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
         .outerjoin(
             VESSEL_LAST_POSITION,
             VESSEL_LAST_POSITION.c.vessel_id == Vessel.id,
+        )
+        .outerjoin(
+            POSITION,
+            (POSITION.c.vessel_id == VESSEL_LAST_POSITION.c.vessel_id)
+            & (POSITION.c.ts == VESSEL_LAST_POSITION.c.ts),
         )
         .where(Vessel.id == vessel_id),
     )
@@ -138,6 +168,13 @@ async def get_vessel_detail(
 
     origins = await list_data_origins(session, vessel_id)
     ownership = await list_ownership(session, vessel_id, lang)
+    photo = (
+        await session.execute(
+            select(VesselPhoto.source, VesselPhoto.rights, VesselPhoto.updated_at).where(
+                VesselPhoto.vessel_id == vessel_id
+            )
+        )
+    ).one_or_none()
     location_text = None
     location_parts: list[LocationPart] = []
     if row.last_position_ts is not None:
@@ -219,6 +256,9 @@ async def get_vessel_detail(
 
     detail = VesselDetail(
         id=row.id,
+        photo=VesselPhotoInfo(source=photo.source, rights=photo.rights, updated_at=photo.updated_at)
+        if photo
+        else None,
         name=row.name,
         slug=row.slug,
         mmsi=row.mmsi,
@@ -263,6 +303,13 @@ async def get_vessel_detail(
         location_text=location_text,
         location_parts=location_parts,
         last_position_ts=row.last_position_ts,
+        last_position_lat_e7=row.lat_e7,
+        last_position_lon_e7=row.lon_e7,
+        last_position_sog_mps=_decimal_to_str(row.sog_mps),
+        last_position_cog_deg=_decimal_to_str(row.cog_deg),
+        last_position_heading_deg=_decimal_to_str(row.heading_deg),
+        last_position_source_kind=row.position_source_kind,
+        last_ais_received_at=row.last_ais_received_at,
         last_river_km=_decimal_to_str(row.last_river_km),
         origins=origins,
         ownership=ownership,

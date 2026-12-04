@@ -1,16 +1,14 @@
-# **A production compose** (a `07` §6.1 — a manuális, jóváhagyott
-# release; a `release-terv` 9.).
+# **A production compose**
 #
 # **A staging-tol a kulonbség:**
 # - **a `web` a 80-as porton publikal** (a reverse proxy elott) ->
 #   **a TLS-t a gazdaja reverse proxyje zaroja le** (a domain es a
-#   tanusitvany az operator dolga — a `07` §10 Q1/Q3);
-# - **a `mqtt` nincs** (a `07` §2.1: a production MQTT csak R2-tol);
-# - **a `restore-drill` a stagingen fut** (a `09` §3.2) -> **a
+#   tanusitvany az operator dolga);
+# - **a `mqtt` nincs**;
+# - **a `restore-drill` a stagingen fut**  -> **a
 #   production DB-re a drill eredmenye kerul** (a `job_run` tabla).
 #
-# **A titkok a FALJLRENDSZEREN vannak** (a `07` §7.2: a `/srv/app/.env`
-# 0600, root) -> **a repo-ban nincs semmilyen jelszo**.
+# **A titkok a FALJLRENDSZEREN vannak**  -> **a repo-ban nincs semmilyen jelszo**.
 
 name: duna-production
 
@@ -21,7 +19,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?a POSTGRES_PASSWORD a .env-ben}
       POSTGRES_DB: duna
-    # **A WAL archivum a PITR-hez** (a `09` §3: `archive_mode = on`) ->
+    # **A WAL archivum a PITR-hez**  ->
     # **a `archive_command` a `/srv/app/backups/wal` konyvtarba ir**.
     command:
       - postgres
@@ -36,12 +34,12 @@ services:
       # **A `cron.database_name` a `duna`** (a `POSTGRES_DB`) ->
       # **a pg_cron csak ebben az adatbazisban fut** (a default
       # `postgres`) -> **kulonben a `CREATE EXTENSION pg_cron`
-      # elbukik** -> **a retenciós jobok (a `02` §12) sosem lennek
-      # utemezve** -> **a DB korlatlanul hizik** (a `09` §10 Q6).
+      # elbukik** -> **a retenciós jobok  sosem lennek
+      # utemezve** -> **a DB korlatlanul hizik** .
       - -c
       - cron.database_name=duna
       # **A PITR: a visszaallitas az archivumbol olvas** -> **a
-      # `restore_command` nelkul az archivum sose fogy el** (a `09` §3).
+      # `restore_command` nelkul az archivum sose fogy el** .
       # **A `-c` KELL** -> **a PostgreSQL csak a `-c <nev>=<ertek>` alakban
       # fogad GUC-ot** -> **`restore_command=...` egy pozicios argumentum
       # lenne** -> **a szerver el sem indulna** ("invalid argument").
@@ -50,8 +48,7 @@ services:
     volumes:
       - duna-postgres:/var/lib/postgresql/data
       - ${BACKUP_DIR:-/srv/app/backups}/wal:/srv/app/backups/wal
-    # **A DB a HOSTROL is elerheto** (a `09` §3.1: a `pg_basebackup` és a
-    # `pg_dump` a host cronjan fut) -> **csak a localhoston** (a DB nem
+    # **A DB a HOSTROL is elerheto**  -> **csak a localhoston** (a DB nem
     # publikus) -> **a `127.0.0.1` a kulcs**.
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"

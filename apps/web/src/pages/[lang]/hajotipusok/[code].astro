@@ -1,6 +1,6 @@
 ---
 import {
-  areas,
+  publicAreas,
   languages,
   messages,
   type Language,
@@ -91,7 +91,7 @@ const filter = new URLSearchParams({ type: type.code }).toString();
         {
           type.code ? (
             <nav aria-label={labels.catalog}>
-              {areas.map((area) => (
+              {publicAreas.map((area) => (
                 <p>
                   <a href={`/${lang}/${area}/hajok/?${filter}`}>
                     {labels.catalog}: {t[area]}

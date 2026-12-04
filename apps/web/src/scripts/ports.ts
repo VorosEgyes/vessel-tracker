@@ -1,5 +1,5 @@
 import {
-  areas,
+  publicAreas,
   languages,
   referenceOptionLabel,
   type Language,
@@ -63,7 +63,7 @@ const lang = root.dataset.lang as Language;
 const t = portMessages[lang];
 const params = new URLSearchParams(location.search);
 const areaParam = params.get("area") ?? "duna";
-const area = areas.find((item) => item === areaParam);
+const area = publicAreas.find((item) => item === areaParam);
 const rawPage = params.get("page") ?? "1";
 const page = /^[1-9]\d*$/.test(rawPage) ? Number(rawPage) : NaN;
 const filterNames = ["q", "port_type", "country_code"] as const;

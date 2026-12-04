@@ -1,4 +1,4 @@
-# A staging deploy (a 07 – CI/CD-terv §4.1, §6.1)
+# A staging deploy 
 #
 # A `ci.yml` sikeres UTAN a main-en (a `workflow_run` trigger) ->
 # a staging deploy. A production deploy a `deploy-production.yml`
@@ -45,14 +45,14 @@ jobs:
           version: "0.5"
           # **A Python 3.12 KELL** -> a `pgserver` 0.1.4 csak `cp312`
           # wheel-t ad (a GitHub runner defaultja 3.14-es -> a
-          # `uv sync` elbukik) — a 07 §4.2 ugyanigy a `ci.yml`-ben
+          # `uv sync` elbukik) — ugyanigy a `ci.yml`-ben
           python-version: "3.12"
       - uses: extractions/setup-just@v1
 
       - run: if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else echo "a frontend meg nincs a repoban -> a pnpm install kihagyva"; fi
       - run: uv sync --frozen --extra dev
 
-      # A deploy a VPS-re SSH-vel (a 07 §7.1: a DEPLOY_SSH_KEY secret)
+      # A deploy a VPS-re SSH-vel (a DEPLOY_SSH_KEY secret)
       - name: a deploy a staging VPS-re
         env:
           DEPLOY_HOST: ${{ vars.STAGING_HOST }}
@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           # **A STAGING KORNYEZET NINCS BEALLITVA** (a `STAGING_HOST`
           # var es a `DEPLOY_SSH_KEY` secret hianyzik) -> **a deploy
-          # KIHAGYANDO, nem hiba** (a 07 §9: a staging a release
+          # KIHAGYANDO, nem hiba** (a staging a release
           # utan all be) -> a job zold marad, nem bukik el minden
           # main-pushnal.
           if [ -z "${DEPLOY_HOST:-}" ] || [ -z "${DEPLOY_SSH_KEY:-}" ]; then
@@ -93,7 +93,7 @@ jobs:
           install -m 600 /dev/null ~/.ssh/deploy_key
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           # a host kulcs ellenorzes: a known_hosts-bol, ne a StrictHostKeyChecking=no
-          # (a 07 §7.1: a host azonositasa kovetelmeny)
+          # (a host azonositasa kovetelmeny)
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
           # **A KOD FRISSITESE A VPS-EN** -> **a `IMAGE_TAG` a
           # `github.sha`** -> **a checkout a DEPLOY-CSOMAGBAN** ->
@@ -103,7 +103,7 @@ jobs:
           # checkout detashozott HEAD`en hagyja a checkoutot** -> **a
           # kovetkezo deploy egy masik shara ugrik**.
           # a deploy script maga telepiti a migraciot, a crontabatot
-          # (a 07 §6.1a) es a smoke tesztet (a 07 §9)
+          #  es a smoke tesztet 
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
             "cd /opt/duna && git fetch --quiet origin main && git checkout --quiet ${IMAGE_TAG} && sudo -n env IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh staging"

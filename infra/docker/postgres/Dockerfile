@@ -1,13 +1,13 @@
-# A PostgreSQL custom image (a 07 – CI/CD-terv §3.2)
+# A PostgreSQL custom image
 #
 # **Miért kell custom image:** a stock `postgis/postgis` image-ben
-# **nincs `pg_cron`** → a `02` §12 szerinti `cron.schedule(...)` hívások
+# **nincs `pg_cron`** → a `cron.schedule(...)` hívások
 # `schema "cron" does not exist` hibával elhalnának. A
-# `pg_stat_statements` is kell (a `09` §4.1 latencia-metrika).
+# `pg_stat_statements` is kell.
 #
 # **A `strip_cron` preprocesszor** (a `db/tools/validate_ddl.py`) a
 # validáció során kihagyja a `cron.schedule(...)` hívásokat → **a CI-ban
-# a custom image a mérőszám** (a 07 §3.2).
+# a custom image a mérőszám** .
 #
 # **A BASE IMAGE: `postgis/postgis:16-3.7`** (a 2026-11-24-i javítás)
 #
@@ -25,13 +25,13 @@
 # beállítása NEM kell külön lépésként.**
 FROM postgis/postgis:16-3.7
 
-# A `postgresql-16-cron` (a 02 §12) — **a PGDG repoban van**
+# A `postgresql-16-cron`  — **a PGDG repoban van**
 # (a 1.6.8-1.pgdg13+3) -> a base image PGDG-forrasa miatt nincs
 # szukseg kulon repo-beallitasra.
 #
 # **A `postgresql-contrib` NEM KELL és NEM LÉTEZIK a PGDG-ben**:
 # a PostgreSQL 10+ ota a contrib modulok (a `pg_stat_statements`,
-# a `pg_stat_statements` a 09 §4.1 latencia-metrikahoz) a **fő
+# a `pg_stat_statements` a latencia-metrikahoz) a **fő
 # `postgresql-16` csomagban** vannak -> a base image (a
 # `postgres:16-trixie`) MAR tartalmazza oket.
 # (A `postgresql-contrib` a Debian bullseye-ben volt egy
@@ -53,7 +53,7 @@ RUN set -eux; \
 # **a `pg_cron` extension itt jon letre** (a `cron.database_name` a
 # CMD-ben `duna`).
 COPY infra/docker/postgres/init/20-restrict-public.sql /docker-entrypoint-initdb.d/20-restrict-public.sql
-# **A REPLIKACIO A HOSZTON** (a `pg_basebackup`, a `09` §3.1) ->
+# **A REPLIKACIO A HOSZTON** (a `pg_basebackup`) ->
 # **a Docker publish miatt a forrascim a bridge gateway** -> **a
 # default hba csak a localhostot engedi** -> **a heti mentes elbukna**
 # -> **a szkript a `pg_hba.conf`-hoz hozzaadja a szabalyt**.

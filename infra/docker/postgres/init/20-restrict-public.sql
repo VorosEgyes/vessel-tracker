@@ -19,8 +19,7 @@
 --
 -- **A PUBLIC JOGOK VONSAK VISSZA** -> **a kesz szerepek nem latjak
 -- a PostGIS-metaadatot, a cron-tabelakat es a topologiat** ->
--- **ez a kesz szintu ellenorzes lenyomat** (a `07` §9: a szuk
--- szerepek minimalis joguak).
+-- **ez a kesz szintu ellenorzes lenyomat** .
 
 -- **A `pg_cron`** (a custom image csomagja) ->
 CREATE EXTENSION IF NOT EXISTS pg_cron;

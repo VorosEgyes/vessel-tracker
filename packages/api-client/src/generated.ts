@@ -431,6 +431,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/vessels/{vessel_id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload Vessel Photo */
+        put: operations["upload_vessel_photo_api_admin_v1_vessels__vessel_id__photo_put"];
+        post?: never;
+        /** Delete Vessel Photo */
+        delete: operations["delete_vessel_photo_api_admin_v1_vessels__vessel_id__photo_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/article": {
         parameters: {
             query?: never;
@@ -927,6 +945,23 @@ export interface paths {
          *     → **a legújabb elöl.**
          */
         get: operations["get_vessel_ownership_api_v1_vessels__id__ownership_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vessels/{id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Vessel Photo */
+        get: operations["get_vessel_photo_api_v1_vessels__id__photo_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2226,6 +2261,41 @@ export interface components {
              */
             is_self_propelled: boolean;
             /**
+             * Last Ais Received At
+             * @description az utolsó AIS-üzenet vételének időpontja
+             */
+            last_ais_received_at?: string | null;
+            /**
+             * Last Position Cog Deg
+             * @description talajhoz viszonyított irány, fok
+             */
+            last_position_cog_deg?: string | null;
+            /**
+             * Last Position Heading Deg
+             * @description orrirány, fok
+             */
+            last_position_heading_deg?: string | null;
+            /**
+             * Last Position Lat E7
+             * @description szélesség, fok × 10⁷
+             */
+            last_position_lat_e7?: number | null;
+            /**
+             * Last Position Lon E7
+             * @description hosszúság, fok × 10⁷
+             */
+            last_position_lon_e7?: number | null;
+            /**
+             * Last Position Sog Mps
+             * @description talajhoz viszonyított sebesség, m/s
+             */
+            last_position_sog_mps?: string | null;
+            /**
+             * Last Position Source Kind
+             * @description a pozíció forrástípusa
+             */
+            last_position_source_kind?: ("ais" | "derived" | "manual") | null;
+            /**
              * Last Position Ts
              * @description az utolsó pozíció időbélyege
              */
@@ -2283,6 +2353,7 @@ export interface components {
             ownership?: components["schemas"]["OwnershipPeriod"][];
             /** Passenger Capacity */
             passenger_capacity?: number | null;
+            photo?: components["schemas"]["VesselPhotoInfo"] | null;
             /**
              * Power Kw
              * @description teljesítmény kW-ban
@@ -2595,6 +2666,21 @@ export interface components {
             sources?: components["schemas"]["DataSourceOption"][];
             /** Vessel Id */
             vessel_id: number;
+        };
+        /**
+         * VesselPhotoInfo
+         * @description A közzétett kép forrása és felhasználási joga.
+         */
+        VesselPhotoInfo: {
+            /** Rights */
+            rights: string;
+            /** Source */
+            source: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * VesselTranslationUpdate
@@ -4091,6 +4177,144 @@ export interface operations {
             };
         };
     };
+    upload_vessel_photo_api_admin_v1_vessels__vessel_id__photo_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Content */
+                    content: string;
+                    /** Rights */
+                    rights: string;
+                    /** Source */
+                    source: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Photo request is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid photo or metadata */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_vessel_photo_api_admin_v1_vessels__vessel_id__photo_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                vessel_id: number;
+            };
+            cookie?: {
+                vt_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Photo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     article_by_slug_query_api_v1_article_get: {
         parameters: {
             query: {
@@ -5012,6 +5236,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["VesselNotFound"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_vessel_photo_api_v1_vessels__id__photo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Vessel photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Photo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

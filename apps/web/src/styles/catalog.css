@@ -153,6 +153,18 @@ h1 {
 .filters label:first-child {
   flex: 2 1 220px;
 }
+.advanced-filters {
+  flex-basis: 100%;
+}
+.advanced-filters summary {
+  cursor: pointer;
+}
+.advanced-filter-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 1rem;
+}
 .filters input,
 .filters select {
   min-width: 0;
@@ -228,6 +240,13 @@ td {
   padding: 1.5rem;
   box-shadow: 0 10px 40px #13384b12;
   overflow-wrap: anywhere;
+}
+.additional-details {
+  grid-column: 1 / -1;
+}
+.additional-details summary {
+  cursor: pointer;
+  font-weight: 700;
 }
 .detail-panel h2 {
   margin-top: 0;

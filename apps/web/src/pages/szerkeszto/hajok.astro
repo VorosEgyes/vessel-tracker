@@ -56,6 +56,42 @@ import "../../styles/catalog.css";
       </section>
       <article id="vessel-editor" hidden>
         <h2 id="vessel-editor-title"></h2>
+        <section aria-label="Hajó fényképe">
+          <h3>Hajó fényképe</h3>
+          <p>
+            JPEG, PNG vagy WebP; legfeljebb 5 MB. A feltöltés a korábbi képet
+            lecseréli.
+          </p>
+          <form id="vessel-photo-form" class="editor-form">
+            <label for="vessel-photo-file">Kép</label>
+            <input
+              id="vessel-photo-file"
+              name="photo"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              required
+            />
+            <label for="vessel-photo-source">Forrás</label>
+            <input
+              id="vessel-photo-source"
+              name="source"
+              maxlength="500"
+              required
+            />
+            <label for="vessel-photo-rights">Felhasználási jog</label>
+            <input
+              id="vessel-photo-rights"
+              name="rights"
+              maxlength="500"
+              required
+            />
+            <button type="submit">Kép feltöltése</button>
+            <button id="vessel-photo-remove" type="button"
+              >Kép eltávolítása</button
+            >
+            <p id="vessel-photo-message" role="status" aria-live="polite"></p>
+          </form>
+        </section>
         <form id="vessel-fields-form" class="editor-form">
           <label for="vessel-length">Hossz (m)</label>
           <input

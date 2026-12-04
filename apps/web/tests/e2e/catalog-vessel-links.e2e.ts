@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("live catalogue links require the exact built identity and selected language", async ({
+test("live catalogue uses an API-backed detail when the built identity is unavailable", async ({
   page,
 }) => {
   await page.route(/\/api\/v1\/vessels\?/, async (route) => {
@@ -46,13 +46,11 @@ test("live catalogue links require the exact built identity and selected languag
     "New language",
   ]) {
     await expect(results).toContainText(name);
-    await expect(results.getByRole("link", { name })).toHaveCount(0);
+    await expect(results.getByRole("link", { name })).toHaveAttribute(
+      "href",
+      /^\/de\/hajoadatlap\/\?id=9000[12]$/,
+    );
   }
-  await expect(
-    results.getByText(
-      "Die Detailseite ist im aktuellen Build nicht verfügbar.",
-    ),
-  ).toHaveCount(4);
   await expect(results).toContainText("Andere Sprache: EN");
 });
 
@@ -69,7 +67,10 @@ test("manifest failure keeps the live list and pagination, then retry restores l
   );
   await page.goto("/hu/duna/hajok/?q=87654321");
   await expect(page.locator("#results")).toContainText("DUNA TEST");
-  await expect(page.locator("#results .vessel-name a")).toHaveCount(0);
+  await expect(page.locator("#results .vessel-name a")).toHaveAttribute(
+    "href",
+    /^\/hu\/hajoadatlap\/\?id=/,
+  );
   await expect(page.locator("#feedback")).toContainText(
     "A hajóadatlap-linkek nem ellenőrizhetők",
   );
@@ -85,7 +86,10 @@ test("manifest failure keeps the live list and pagination, then retry restores l
   await invalidResponse;
   await expect(page.locator("#catalog-retry")).toBeVisible();
   await expect(page.locator("#results")).toContainText("DUNA TEST");
-  await expect(page.locator("#results .vessel-name a")).toHaveCount(0);
+  await expect(page.locator("#results .vessel-name a")).toHaveAttribute(
+    "href",
+    /^\/hu\/hajoadatlap\/\?id=/,
+  );
   manifest = "valid";
   await page.locator("#catalog-retry").click();
   await expect(page.locator("#results .vessel-name a")).toContainText(
@@ -94,4 +98,103 @@ test("manifest failure keeps the live list and pagination, then retry restores l
   await expect(page.locator("#feedback")).toBeHidden();
   await expect(page.locator("#catalog-retry")).toBeHidden();
   await expect(page).toHaveURL(/q=87654321/);
+});
+
+test("an unbuilt vessel opens its current API detail", async ({ page }) => {
+  await page.route("**/vessel-paths.json", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.goto("/hu/duna/hajok/?q=87654321");
+  await page.locator("#results .vessel-name a").first().click();
+  await expect(page).toHaveURL(/\/hu\/hajoadatlap\/\?id=\d+$/);
+  await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
+  await expect(page.locator("[data-detail]")).toContainText(
+    "AIS által jelentett adatok",
+  );
+});
+
+test("an unbuilt vessel accepts corrections without requesting supplementary endpoints", async ({
+  page,
+}) => {
+  const supplementaryRequests: string[] = [];
+  await page.route(
+    /\/api\/v1\/vessels\/\d+\/(aliases|identifiers|certificates)(?:\?|$)/,
+    (route) => {
+      supplementaryRequests.push(route.request().url());
+      return route.fulfill({ status: 503 });
+    },
+  );
+  await page.route("**/vessel-paths.json", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.goto("/hu/duna/hajok/?q=87654321");
+  await page.locator("#results .vessel-name a").first().click();
+  await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
+  const id = Number(new URL(page.url()).searchParams.get("id"));
+  const correction = page.locator("[data-vessel-correction]");
+  await expect(correction).toBeVisible();
+  await correction.locator("#correction-body").fill("Javítás szükséges");
+  await correction.locator("#claim-length").fill("123.45");
+  let payload: unknown;
+  await page.route("**/api/v1/feedback", async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({ status: 503 });
+  });
+  await correction.locator("#send-correction").click();
+  await expect(correction.locator("#correction-status")).toContainText(
+    "nem sikerült",
+  );
+  await expect(correction.locator("#correction-body")).toHaveValue(
+    "Javítás szükséges",
+  );
+  expect(payload).toMatchObject({
+    vessel_id: id,
+    subject: "data_correction",
+    body: "Javítás szükséges",
+    claimed_values: { length_m: "123.45" },
+  });
+  await page.unroute("**/api/v1/feedback");
+  await page.route("**/api/v1/feedback", (route) =>
+    route.fulfill({ status: 201, json: { id: 1, status: "new" } }),
+  );
+  await correction.locator("#send-correction").click();
+  await expect(correction.locator("#correction-status")).toContainText(
+    "rögzítettük",
+  );
+  await expect(correction.locator("#correction-body")).toHaveValue("");
+  expect(supplementaryRequests).toEqual([]);
+});
+
+test("static and API-backed details show the last position consistently", async ({
+  page,
+}) => {
+  await page.route(/\/api\/v1\/vessels\/\d+\?/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    Object.assign(body.data, {
+      last_position_ts: "2026-11-30T12:00:00Z",
+      last_position_lat_e7: 475000000,
+      last_position_lon_e7: 190000000,
+      last_position_sog_mps: "0.00",
+      last_position_cog_deg: null,
+      last_position_heading_deg: "90.00",
+      last_position_source_kind: "ais",
+    });
+    await route.fulfill({ response, json: body });
+  });
+  await page.route("**/vessel-paths.json", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.goto("/hu/duna/hajok/?q=87654321");
+  await page.locator("#results .vessel-name a").first().click();
+  for (const path of [null, "/hu/hajos/browser-test-vessel/"]) {
+    if (path) await page.goto(path);
+    const position = page.locator("[data-ais-position-data]");
+    await expect(position).toContainText("47.5000000");
+    await expect(position).toContainText("19.0000000");
+    await expect(position).toContainText("0.00");
+    await expect(position).toContainText("Nincs adat");
+    await expect(position).toContainText("90.00");
+    await expect(position).toContainText("AIS");
+  }
 });

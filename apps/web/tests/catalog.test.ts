@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   fetchCatalog,
   fetchCatalogOptions,
+  liveVesselPath,
   messages,
   parseQuery,
   referenceOptionLabel,
@@ -32,6 +33,10 @@ import {
 } from "../src/lib/ports";
 
 describe("catalogue", () => {
+  it("provides an API-backed detail path for a vessel not present in the build", () => {
+    expect(liveVesselPath("hu", 123)).toBe("/hu/hajoadatlap/?id=123");
+    expect(() => liveVesselPath("hu", 0)).toThrow();
+  });
   it("uses the same language preference for detail links as vessel names", () => {
     expect(vesselPathForLanguages("de", "ship", ["hu", "en"])).toBe(
       "/en/hajos/ship/",
@@ -48,9 +53,7 @@ describe("catalogue", () => {
     expect(vesselPathForLanguages("de", "ship", ["hu", "en", "de"])).toBe(
       "/de/hajos/ship/",
     );
-    expect(() => vesselPathForLanguages("hu", "ship", [])).toThrow(
-      "no available name language",
-    );
+    expect(vesselPathForLanguages("hu", "ship", [])).toBe("/hu/hajos/ship/");
   });
 
   it("labels fallback and untranslated reference options without changing their values", () => {
@@ -260,7 +263,6 @@ describe("port list", () => {
     const entries = await listPortsForBuild("https://example.test", fetcher);
     expect(entries.map(({ port }) => portPath("hu", port.id))).toEqual([
       "/hu/kikotok/p-1/",
-      "/hu/kikotok/p-2/",
     ]);
   });
 
@@ -482,14 +484,12 @@ describe("vessel pages", () => {
           request instanceof Request ? request.url : String(request),
         );
         return Response.json({
-          data: [
-            {
-              id: url.searchParams.get("area") === "duna" ? 1 : 2,
-              operating_area: url.searchParams.get("area"),
-              slug,
-              available_languages: ["hu"],
-            },
-          ],
+          data: [1, 2].map((id) => ({
+            id,
+            operating_area: url.searchParams.get("area"),
+            slug,
+            available_languages: ["hu"],
+          })),
           meta: { page: 1, has_more: false },
         });
       };
@@ -523,6 +523,34 @@ describe("vessel pages", () => {
     const paths = await vesselStaticPaths("https://example.test", fetcher);
     expect(paths.map(({ params }) => params.lang)).toEqual(["hu", "en"]);
   });
+  it("generates detail routes for vessels without a known name", async () => {
+    const fetcher: typeof fetch = async () =>
+      Response.json({
+        data: [
+          {
+            id: 1,
+            operating_area: "duna",
+            slug: "243123456",
+            name_language: null,
+            available_languages: [],
+          },
+          {
+            id: 2,
+            operating_area: "duna",
+            slug: "foreign-name",
+            name_language: "fr",
+            available_languages: [],
+          },
+        ],
+        meta: { page: 1, has_more: false },
+      });
+    const paths = await vesselStaticPaths("https://example.test", fetcher);
+    expect(paths.map(({ params }) => params)).toEqual([
+      { lang: "hu", slug: "243123456" },
+      { lang: "en", slug: "243123456" },
+      { lang: "de", slug: "243123456" },
+    ]);
+  });
 });
 
 describe("catalogue query and translations", () => {
@@ -537,7 +565,7 @@ describe("catalogue query and translations", () => {
       expect(url.searchParams.get("type")).toBe("cargo");
       expect(url.searchParams.get("operator")).toBe("7");
       expect(url.searchParams.get("moving")).toBe("false");
-      expect(url.searchParams.get("section")).toBe("5");
+      expect(url.searchParams.has("section")).toBe(false);
       return Response.json({
         data: [],
         meta: { page: 3, total: 0, per_page: 50, has_more: false },
@@ -578,7 +606,7 @@ describe("catalogue query and translations", () => {
     expect(
       parseQuery(new URLSearchParams("section=5&basin=7"), "duna", "hu")
         .section,
-    ).toBe(5);
+    ).toBeUndefined();
     expect(
       parseQuery(new URLSearchParams("section=5&basin=7"), "balaton", "hu")
         .basin,

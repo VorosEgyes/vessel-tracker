@@ -1,8 +1,10 @@
 """Real HTTP vessel corrections against an exclusively test-owned migrated PostgreSQL."""
 
+import base64
 import hashlib
 import os
 import secrets
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,6 +14,7 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from PIL import Image
 from pydantic import SecretStr
 
 from duna.api import auth
@@ -131,6 +134,9 @@ def vessel(database, monkeypatch):
     finally:
         with owner.begin() as conn:
             conn.execute(
+                sa.text("DELETE FROM vessel_photo WHERE vessel_id = :id"), {"id": vessel_id}
+            )
+            conn.execute(
                 sa.text(
                     "DELETE FROM audit_log "
                     "WHERE (entity_type IN ('vessel', 'vessel_cert', 'app_user') "
@@ -147,6 +153,67 @@ def csrf_token(client, token):
     response = client.get("/api/admin/v1/csrf", headers={"cookie": f"vt_session={token}"})
     assert response.status_code == 200, response.text
     return response.json()["csrf_token"]
+
+
+def test_vessel_photo_upload_publication_replacement_and_removal(vessel):
+    client, owner, vessel_id, editor_id, token = vessel
+    headers = {"cookie": f"vt_session={token}", "X-CSRF-Token": csrf_token(client, token)}
+    image = BytesIO()
+    Image.new("RGB", (2, 2), "blue").save(image, format="PNG")
+    content = image.getvalue()
+    body = {
+        "content": base64.b64encode(content).decode("ascii"),
+        "source": " Fotós ",
+        "rights": " Engedéllyel ",
+    }
+    url = f"/api/admin/v1/vessels/{vessel_id}/photo"
+    assert client.put(url, json=body).status_code == 401
+    assert client.put(url, json=body, headers={"cookie": f"vt_session={token}"}).status_code == 403
+    result = client.put(url, json=body, headers=headers)
+    assert result.status_code == 204, result.text
+    detail = client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]
+    assert detail["photo"]["source"] == "Fotós"
+    assert detail["photo"]["rights"] == "Engedéllyel"
+    photo = client.get(f"/api/v1/vessels/{vessel_id}/photo")
+    assert photo.content == content
+    assert photo.headers["content-type"] == "image/png"
+    assert photo.headers["x-content-type-options"] == "nosniff"
+    assert photo.headers["cache-control"] == "no-store"
+    with owner.begin() as conn:
+        conn.exec_driver_sql("SET LOCAL ROLE public_api")
+        assert (
+            conn.scalar(
+                sa.text("SELECT source FROM vessel_photo WHERE vessel_id = :id"), {"id": vessel_id}
+            )
+            == "Fotós"
+        )
+    bad = {**body, "content": base64.b64encode(b"not an image").decode("ascii")}
+    assert client.put(url, json=bad, headers=headers).status_code == 422
+    assert client.put(url, json={**body, "rights": "  "}, headers=headers).status_code == 422
+    assert client.put(url, content=b"x" * 6_680_001, headers=headers).status_code == 413
+    assert client.get(f"/api/v1/vessels/{vessel_id}/photo").content == content
+    assert client.put(url, json={**body, "source": "Másik"}, headers=headers).status_code == 204
+    assert client.delete(url, headers={"cookie": f"vt_session={token}"}).status_code == 403
+    assert client.delete(url, headers=headers).status_code == 204
+    assert client.delete(url, headers=headers).status_code == 404
+    assert client.get(f"/api/v1/vessels/{vessel_id}/photo").status_code == 404
+    assert client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]["photo"] is None
+    with owner.connect() as conn:
+        audits = conn.execute(
+            sa.text("""
+                SELECT actor_id, after FROM audit_log
+                WHERE entity_type = 'vessel' AND entity_id = :id
+                    AND after->>'operation' IN ('photo_upload', 'photo_remove')
+                ORDER BY id
+            """),
+            {"id": vessel_id},
+        ).all()
+    assert [row.after["operation"] for row in audits] == [
+        "photo_upload",
+        "photo_upload",
+        "photo_remove",
+    ]
+    assert all(row.actor_id == editor_id and "content" not in row.after for row in audits)
 
 
 def patch_vessel(client, token, vessel_id, body, csrf=None):

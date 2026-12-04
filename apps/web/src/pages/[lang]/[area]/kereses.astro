@@ -1,7 +1,7 @@
 ---
 import SearchBar from "../../../components/SearchBar.astro";
 import {
-  areas,
+  publicAreas,
   languages,
   messages,
   type Area,
@@ -13,7 +13,7 @@ import LanguagePreference from "../../../components/LanguagePreference.astro";
 
 export function getStaticPaths() {
   return languages.flatMap((lang) =>
-    areas.map((area) => ({ params: { lang, area } })),
+    publicAreas.map((area) => ({ params: { lang, area } })),
   );
 }
 
@@ -21,7 +21,6 @@ const lang = Astro.params.lang as Language;
 const area = Astro.params.area as Area;
 const t = messages[lang];
 const search = searchMessages[lang];
-const otherArea = area === "duna" ? "balaton" : "duna";
 ---
 
 <!doctype html>
@@ -61,19 +60,6 @@ const otherArea = area === "duna" ? "balaton" : "duna";
     >
       <section class="intro">
         <h1>{search.title}</h1>
-        <nav class="area-tabs" aria-label={t.title}>
-          {
-            areas.map((item) => (
-              <a
-                data-search-link
-                href={`/${lang}/${item}/kereses/`}
-                aria-current={area === item ? "page" : undefined}
-              >
-                {t[item]}
-              </a>
-            ))
-          }
-        </nav>
       </section>
       <section class="catalog-panel">
         <p id="search-feedback" role="status">{search.prompt}</p>
@@ -83,11 +69,6 @@ const otherArea = area === "duna" ? "balaton" : "duna";
           <ul>
             <li>{search.searchTip}</li>
             <li><a href={`/${lang}/${area}/hajok/`}>{search.browse}</a></li>
-            <li>
-              <a data-search-link href={`/${lang}/${otherArea}/kereses/`}>
-                {search.otherArea(t[otherArea])}
-              </a>
-            </li>
             <li>
               <a href={`/${lang}/kikotok/?area=${area}`}>{search.ports}</a>
             </li>

@@ -106,6 +106,14 @@ class LocationPart(BaseModel):
     translation: TranslationFallback | None
 
 
+class VesselPhotoInfo(BaseModel):
+    """A közzétett kép forrása és felhasználási joga."""
+
+    source: str
+    rights: str
+    updated_at: datetime
+
+
 class VesselDetail(BaseModel):
     """A hajó adatlapja (a F-DET-01…16).
 
@@ -119,6 +127,7 @@ class VesselDetail(BaseModel):
     id: int
     name: str
     slug: str
+    photo: VesselPhotoInfo | None = None
     mmsi: int | None = None
     eni: str | None = None
     imo: str | None = None
@@ -198,6 +207,21 @@ class VesselDetail(BaseModel):
     )
     last_position_ts: datetime | None = Field(
         default=None, description="az utolsó pozíció időbélyege"
+    )
+    last_position_lat_e7: int | None = Field(default=None, description="szélesség, fok × 10⁷")
+    last_position_lon_e7: int | None = Field(default=None, description="hosszúság, fok × 10⁷")
+    last_position_sog_mps: str | None = Field(
+        default=None, description="talajhoz viszonyított sebesség, m/s"
+    )
+    last_position_cog_deg: str | None = Field(
+        default=None, description="talajhoz viszonyított irány, fok"
+    )
+    last_position_heading_deg: str | None = Field(default=None, description="orrirány, fok")
+    last_position_source_kind: Literal["ais", "derived", "manual"] | None = Field(
+        default=None, description="a pozíció forrástípusa"
+    )
+    last_ais_received_at: datetime | None = Field(
+        default=None, description="az utolsó AIS-üzenet vételének időpontja"
     )
     last_river_km: str | None = Field(default=None, description="az utolsó folyó-kilométer")
 

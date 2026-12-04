@@ -1,6 +1,6 @@
 ---
 import {
-  areas,
+  publicAreas,
   fetchCatalog,
   fetchCatalogOptions,
   languages,
@@ -28,7 +28,7 @@ import { lockMessages } from "../../../lib/locks";
 
 export async function getStaticPaths() {
   return languages.flatMap((lang) =>
-    areas.map((area) => ({ params: { lang, area } })),
+    publicAreas.map((area) => ({ params: { lang, area } })),
   );
 }
 
@@ -101,18 +101,6 @@ const alternatePaths = Object.fromEntries(
         <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
         <h1>{t.title}</h1>
         <p>{t.subtitle}</p>
-        <nav class="area-tabs" aria-label={t.title}>
-          {
-            areas.map((item) => (
-              <a
-                href={`/${lang}/${item}/hajok`}
-                aria-current={area === item ? "page" : undefined}
-              >
-                {t[item]}
-              </a>
-            ))
-          }
-        </nav>
         <p><a href={`/${lang}/cikkek/`}>{articleMessages[lang].title}</a></p>
         <p>
           <a href={`/${lang}/hajotipusok/`}>{vesselTypeMessages[lang].title}</a>
@@ -166,49 +154,62 @@ const alternatePaths = Object.fromEntries(
               }
             </select>
           </label>
-          <label
-            >{t.status}
-            <select name="status">
-              <option value="">{t.all}</option>
-              {
-                vesselStatuses.map((status) => (
-                  <option value={status}>{t[status]}</option>
-                ))
-              }
-            </select>
-          </label>
-          <label
-            >{t.verificationFilter}
-            <select name="verification" aria-describedby="verification-help">
-              <option value="">{t.all}</option>
-              {
-                verificationLevels.map((level) => (
-                  <option value={level}>{t[level]}</option>
-                ))
-              }
-            </select>
-          </label>
-          <label
-            >{t.movement}
-            <select name="moving">
-              <option value="">{t.all}</option>
-              <option value="true">{t.moving}</option>
-              <option value="false">{t.notMoving}</option>
-            </select>
-          </label>
-          <label
-            >{area === "duna" ? t.section : t.basin}
-            <select name={area === "duna" ? "section" : "basin"}>
-              <option value="">{t.all}</option>
-              {
-                options.locations.map((item) => (
-                  <option value={String(item.id)}>
-                    {referenceOptionLabel(item, lang)}
-                  </option>
-                ))
-              }
-            </select>
-          </label>
+          <details id="advanced-filters" class="advanced-filters">
+            <summary>{t.advancedFilters}</summary>
+            <div class="advanced-filter-fields">
+              <label>
+                {t.status}
+                <select name="status">
+                  <option value="">{t.all}</option>
+                  {
+                    vesselStatuses.map((status) => (
+                      <option value={status}>{t[status]}</option>
+                    ))
+                  }
+                </select>
+              </label>
+              <label>
+                {t.verificationFilter}
+                <select
+                  name="verification"
+                  aria-describedby="verification-help"
+                >
+                  <option value="">{t.all}</option>
+                  {
+                    verificationLevels.map((level) => (
+                      <option value={level}>{t[level]}</option>
+                    ))
+                  }
+                </select>
+              </label>
+              <label>
+                {t.movement}
+                <select name="moving">
+                  <option value="">{t.all}</option>
+                  <option value="true">{t.moving}</option>
+                  <option value="false">{t.notMoving}</option>
+                </select>
+              </label>
+            </div>
+            <p id="verification-help" class="filter-help">
+              {t.verificationHelp}
+            </p>
+          </details>
+          {
+            area === "balaton" && (
+              <label>
+                {t.basin}
+                <select name="basin">
+                  <option value="">{t.all}</option>
+                  {options.locations.map((item) => (
+                    <option value={String(item.id)}>
+                      {referenceOptionLabel(item, lang)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )
+          }
           {
             area === "balaton" && (
               <>
@@ -288,8 +289,10 @@ const alternatePaths = Object.fromEntries(
           <button type="submit">{t.searchButton}</button>
           <a href={`/${lang}/${area}/hajok/`}>{t.clearFilters}</a>
         </form>
-        <p id="verification-help" class="filter-help">{t.verificationHelp}</p>
         <noscript><p class="notice">{t.nojs}</p></noscript>
+        <p id="legacy-section-notice" class="notice" role="status" hidden>
+          {t.sectionFilterRemoved}
+        </p>
         <p id="feedback" role="status" aria-live="polite" hidden></p>
         <button id="catalog-retry" type="button" hidden>{t.retry}</button>
         <div class="table-wrap">
@@ -307,13 +310,15 @@ const alternatePaths = Object.fromEntries(
                 catalog.data.map((vessel) => (
                   <tr>
                     <td class="vessel-name">
-                      {vessel.available_languages.length ? (
+                      {vessel.available_languages.length ||
+                      vessel.name_language === null ? (
                         <a
                           lang={vessel.name_language ?? undefined}
                           href={vesselPathForLanguages(
                             lang,
                             vessel.slug,
                             vessel.available_languages,
+                            vessel.name_language,
                           )}
                         >
                           {vessel.name}
@@ -325,6 +330,7 @@ const alternatePaths = Object.fromEntries(
                       )}
                       {vesselNameLabel(vessel, lang).slice(vessel.name.length)}
                       {!vessel.available_languages.length &&
+                        vessel.name_language !== null &&
                         ` · ${searchMessages[lang].unavailable}`}
                     </td>
                     <td>

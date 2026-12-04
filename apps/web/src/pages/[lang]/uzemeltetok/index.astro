@@ -1,6 +1,6 @@
 ---
 import {
-  areas,
+  publicAreas,
   languages,
   messages,
   referenceOptionLabel,
@@ -79,7 +79,7 @@ const labels = operatorMessages[lang];
                           {labels.fleet}
                         </a>
                       </li>
-                      {areas.map((area) => (
+                      {publicAreas.map((area) => (
                         <li>
                           <a
                             href={`/${lang}/${area}/hajok/?operator=${operator.id}`}

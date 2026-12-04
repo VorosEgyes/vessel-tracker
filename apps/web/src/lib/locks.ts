@@ -1,5 +1,6 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
 import { collectReferencePages, languages, type Language } from "./catalog";
+import { listPortsForBuild } from "./ports";
 
 type Lock = components["schemas"]["Lock"];
 type LockDetail = components["schemas"]["LockDetail"];
@@ -83,20 +84,24 @@ async function collectLocks(
     baseUrl,
     ...(fetcher ? { fetch: fetcher } : {}),
   });
-  const locks = await collectReferencePages(
-    "locks",
-    (lock: Lock) => lock.id,
-    (page) =>
-      client.GET("/api/v1/locks", {
-        params: { query: { lang: "hu", page, per_page: 200 } },
-      }),
-  );
+  const [locks, ports] = await Promise.all([
+    collectReferencePages(
+      "locks",
+      (lock: Lock) => lock.id,
+      (page) =>
+        client.GET("/api/v1/locks", {
+          params: { query: { lang: "hu", page, per_page: 200 } },
+        }),
+    ),
+    listPortsForBuild(baseUrl, fetcher),
+  ]);
   for (const lock of locks) {
     lockPath("hu", lock.id);
     if (!Number.isSafeInteger(lock.port_id) || lock.port_id < 1)
       throw new Error(`Invalid lock port: ${lock.port_id}`);
   }
-  return locks;
+  const publicPortIds = new Set(ports.map(({ port }) => port.id));
+  return locks.filter((lock) => publicPortIds.has(lock.port_id));
 }
 
 export async function lockStaticPaths(baseUrl: string) {

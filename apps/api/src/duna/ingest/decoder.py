@@ -351,6 +351,10 @@ class StaticReport:
     to_port: int
     to_starboard: int
     epfd: int
+    eta_month: int | None
+    eta_day: int | None
+    eta_hour: int | None
+    eta_minute: int | None
     draught_m: float | None
     destination: str
     dte: bool
@@ -459,9 +463,145 @@ def decode_static(payload: str, fill_bits: int = 0, *, physical: bool = False) -
         to_port=bits_to_int(bits, 258, 6),
         to_starboard=bits_to_int(bits, 264, 6),
         epfd=bits_to_int(bits, 270, 4),
+        eta_month=(month if 1 <= (month := bits_to_int(bits, 274, 4)) <= 12 else None),
+        eta_day=(day if 1 <= (day := bits_to_int(bits, 278, 5)) <= 31 else None),
+        eta_hour=(hour if (hour := bits_to_int(bits, 283, 5)) < 24 else None),
+        eta_minute=(minute if (minute := bits_to_int(bits, 288, 6)) < 60 else None),
         draught_m=None if draught_raw == 0 else draught_raw / 10.0,
         destination=decode_text_field(text_payload, 302, 120),
         dte=bool(bits_to_int(bits, 422, 1)),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class InlandStaticReport:
+    """Inland AIS static and voyage data, message 8 DAC 200 FI 10."""
+
+    mmsi: int
+    eni: str | None
+    length_m: float | None
+    beam_m: float | None
+    vessel_type: int | None
+    hazardous_cargo: int | None
+    draught_m: float | None
+    loaded: int | None
+    speed_quality: bool
+    course_quality: bool
+    heading_quality: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ClassBStaticReport:
+    mmsi: int
+    part: int
+    name: str | None = None
+    callsign: str | None = None
+    vessel_type: int | None = None
+    length_m: float | None = None
+    beam_m: float | None = None
+    mothership_mmsi: int | None = None
+    position_device: int | None = None
+    raim: int | None = None
+    dte: int | None = None
+    assigned: int | None = None
+
+
+def decode_class_b_extended(
+    payload: str, fill_bits: int = 0, *, physical: bool = False
+) -> ClassBStaticReport:
+    """Decode the static fields of an extended Class B position report (type 19)."""
+    bits = payload_to_bits(payload, fill_bits, physical=physical)
+    if len(bits) < 312 or bits_to_int(bits, 0, 6) != 19:
+        raise ValueError("érvénytelen vagy túl rövid 19-es AIS üzenet")
+    length = bits_to_int(bits, 271, 9) + bits_to_int(bits, 280, 9)
+    beam = bits_to_int(bits, 289, 6) + bits_to_int(bits, 295, 6)
+    return ClassBStaticReport(
+        mmsi=bits_to_int(bits, 8, 30),
+        part=0,
+        name=decode_text_field(payload, 143, 120) or None,
+        vessel_type=bits_to_int(bits, 263, 8) or None,
+        length_m=float(length) if length else None,
+        beam_m=float(beam) if beam else None,
+        position_device=bits_to_int(bits, 301, 4) or None,
+        raim=bits_to_int(bits, 305, 1),
+        dte=bits_to_int(bits, 306, 1),
+        assigned=bits_to_int(bits, 307, 1),
+    )
+
+
+def decode_class_b_static(
+    payload: str, fill_bits: int = 0, *, physical: bool = False
+) -> ClassBStaticReport:
+    """Decode either independently transmitted part of AIS message 24."""
+    bits = payload_to_bits(payload, fill_bits, physical=physical)
+    if len(bits) < 40:
+        raise ValueError("a 24-es AIS üzenet túl rövid")
+    if bits_to_int(bits, 0, 6) != 24:
+        raise ValueError("nem 24-es AIS üzenet")
+    mmsi = bits_to_int(bits, 8, 30)
+    part = bits_to_int(bits, 38, 2)
+    if part == 0:
+        if len(bits) < 160:
+            raise ValueError("a 24/A AIS üzenet túl rövid")
+        return ClassBStaticReport(
+            mmsi=mmsi, part=part, name=decode_text_field(payload, 40, 120) or None
+        )
+    if part != 1 or len(bits) < 168:
+        raise ValueError("érvénytelen vagy túl rövid 24/B AIS üzenet")
+    auxiliary = str(mmsi).startswith("98")
+    bow = bits_to_int(bits, 132, 9)
+    stern = bits_to_int(bits, 141, 9)
+    port = bits_to_int(bits, 150, 6)
+    starboard = bits_to_int(bits, 156, 6)
+    return ClassBStaticReport(
+        mmsi=mmsi,
+        part=part,
+        callsign=decode_text_field(payload, 90, 42) or None,
+        vessel_type=bits_to_int(bits, 40, 8) or None,
+        length_m=None if auxiliary or bow + stern == 0 else float(bow + stern),
+        beam_m=None if auxiliary or port + starboard == 0 else float(port + starboard),
+        mothership_mmsi=bits_to_int(bits, 132, 30) or None if auxiliary else None,
+    )
+
+
+def decode_inland_static(
+    payload: str, fill_bits: int = 0, *, physical: bool = False
+) -> InlandStaticReport:
+    """Decode message 8 DAC 200 FI 10 without treating its defaults as values."""
+    bits = payload_to_bits(payload, fill_bits, physical=physical)
+    if len(bits) < 168:
+        raise ValueError(f"a payload túl rövid a belvízi üzenethez: {len(bits)} bit (168 kell)")
+    if (
+        bits_to_int(bits, 0, 6) != 8
+        or bits_to_int(bits, 40, 10) != 200
+        or bits_to_int(bits, 50, 6) != 10
+    ):
+        raise ValueError("nem belvízi AIS 8/200/10 üzenet")
+
+    length = bits_to_int(bits, 104, 13)
+    beam = bits_to_int(bits, 117, 10)
+    vessel_type = bits_to_int(bits, 127, 14)
+    hazard = bits_to_int(bits, 141, 3)
+    draught = bits_to_int(bits, 144, 11)
+    loaded = bits_to_int(bits, 155, 2)
+    if length > 8000 or beam > 1000 or hazard > 5 or draught > 2000 or loaded == 3:
+        raise ValueError("érvénytelen érték a belvízi AIS üzenetben")
+    eni = decode_text_field(payload, 56, 48)
+    if eni and eni != "00000000" and (len(eni) != 8 or not eni.isascii() or not eni.isdigit()):
+        raise ValueError("érvénytelen ENI a belvízi AIS üzenetben")
+
+    return InlandStaticReport(
+        mmsi=bits_to_int(bits, 8, 30),
+        eni=eni if eni and eni != "00000000" else None,
+        length_m=length / 10 if length else None,
+        beam_m=beam / 10 if beam else None,
+        vessel_type=vessel_type or None,
+        hazardous_cargo=None if hazard == 5 else hazard,
+        draught_m=draught / 100 if draught else None,
+        loaded=loaded or None,
+        speed_quality=bool(bits_to_int(bits, 157, 1)),
+        course_quality=bool(bits_to_int(bits, 158, 1)),
+        heading_quality=bool(bits_to_int(bits, 159, 1)),
     )
 
 

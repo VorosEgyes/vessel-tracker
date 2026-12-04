@@ -46,6 +46,7 @@ it("links catalogue records only when the selected name language was built", asy
         JSON.stringify([
           { id: 7, slug: "ship", area: "duna", lang: "en" },
           { id: 7, slug: "ship", area: "duna", lang: "hu" },
+          { id: 8, slug: "observed", area: "balaton", lang: "hu" },
         ]),
       ),
   );
@@ -54,6 +55,7 @@ it("links catalogue records only when the selected name language was built", asy
     id: 7,
     slug: "ship",
     operating_area: "duna",
+    name_language: "en",
     available_languages: ["en", "hu"] as const,
   };
   expect(builtCatalogVesselLink(vessel, "duna", "de", paths)).toBe(
@@ -74,6 +76,14 @@ it("links catalogue records only when the selected name language was built", asy
     ).toBeNull();
   }
   expect(builtCatalogVesselLink(vessel, "balaton", "en", paths)).toBeNull();
+  expect(
+    builtCatalogVesselLink(
+      { ...vessel, id: 8, slug: "observed", operating_area: "balaton" },
+      "duna",
+      "hu",
+      paths,
+    ),
+  ).toBe("/hu/hajos/observed/");
   expect(
     builtCatalogVesselLink(
       { ...vessel, available_languages: ["de", "en"] },

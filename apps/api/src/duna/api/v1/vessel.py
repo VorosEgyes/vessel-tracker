@@ -11,11 +11,13 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
+from duna.db.models import VesselPhoto
 from duna.db.session import get_session
 from duna.repositories.vessel_repo import VesselFilters
 from duna.schemas.common import Data, Page, PageMeta
@@ -169,6 +171,40 @@ async def get_vessel_endpoint(
     if detail is None:
         raise HTTPException(status_code=404, detail="a hajo nem talalhato")
     return detail
+
+
+@router.get(
+    "/{id}/photo",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Vessel photo",
+            "content": {
+                media_type: {"schema": {"type": "string", "format": "binary"}}
+                for media_type in ("image/jpeg", "image/png", "image/webp")
+            },
+        },
+        404: {"description": "Photo not found"},
+    },
+)
+async def get_vessel_photo(
+    session: Annotated[AsyncSession, Depends(get_session)],
+    vessel_id: int = Path(alias="id", ge=1, le=9_223_372_036_854_775_807),
+) -> Response:
+    photo = (
+        await session.execute(
+            select(VesselPhoto.content, VesselPhoto.media_type).where(
+                VesselPhoto.vessel_id == vessel_id
+            )
+        )
+    ).one_or_none()
+    if photo is None:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return Response(
+        content=photo.content,
+        media_type=photo.media_type,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+    )
 
 
 class VesselNotFound(BaseModel):

@@ -13,7 +13,7 @@ export const searchMessages = {
     prompt: "Adj meg legalább két karaktert.",
     loading: "Keresés folyamatban…",
     empty: (q: string) =>
-      `Nincs találat a „${q}” keresésre. Próbálj más keresést vagy válts vízterületet.`,
+      `Nincs találat a „${q}” keresésre. Próbálj más keresést.`,
     suggestions: "Mit tehetsz?",
     searchTip:
       "Ellenőrizd a helyesírást, vagy keress a név egy részére vagy azonosítóra.",
@@ -42,8 +42,7 @@ export const searchMessages = {
     invalidArea: "Select a valid waterway to search.",
     prompt: "Enter at least two characters.",
     loading: "Searching…",
-    empty: (q: string) =>
-      `No results for “${q}”. Try another search or switch waterways.`,
+    empty: (q: string) => `No results for “${q}”. Try another search.`,
     suggestions: "What can you do?",
     searchTip:
       "Check the spelling, or search for part of the name or an identifier.",
@@ -72,8 +71,7 @@ export const searchMessages = {
     invalidArea: "Wählen Sie ein gültiges Gewässer für die Suche.",
     prompt: "Geben Sie mindestens zwei Zeichen ein.",
     loading: "Suche läuft…",
-    empty: (q: string) =>
-      `Keine Treffer für „${q}“. Ändern Sie die Suche oder das Gewässer.`,
+    empty: (q: string) => `Keine Treffer für „${q}“. Ändern Sie die Suche.`,
     suggestions: "Was können Sie tun?",
     searchTip:
       "Prüfen Sie die Schreibweise oder suchen Sie nach einem Namensteil oder einer Kennung.",

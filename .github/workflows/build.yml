@@ -1,7 +1,7 @@
-# A build — a Docker image-ek (a 07 – CI/CD-terv §4.1, §3.2)
+# A build — a Docker image-ek 
 #
-# A push a main-re + a release/* agra (a 07 §4.1) -> a Docker
-# image-ek buildje es pushja a registry-be (a GHCR-be, a 07 §7.1
+# A push a main-re + a release/* agra  -> a Docker
+# image-ek buildje es pushja a registry-be (a GHCR-be
 # titkaival).
 name: Build
 
@@ -21,19 +21,19 @@ env:
   # `github.repository_owner` ("VorosEgyes") ervénytelen ->
   # "invalid tag: repository name must be lowercase".
   # A GHCR a GitHub repó nevét automatikusan kisbetusitja -> ez a
-  # `vorosegyes` (a 07 §7.1: a registry a GitHub Container Registry).
+  # `vorosegyes` (a registry a GitHub Container Registry).
   IMAGE_PREFIX: vorosegyes
 
 jobs:
   # ==================================================================
-  # A PostgreSQL custom image (a 07 §3.2)
+  # A PostgreSQL custom image 
   #
   # A `pg_cron` a stock PostGIS image-ben NINCS -> a custom image
   # (a `postgresql-16-cron` apt csomag) -> **a production/staging
-  # smoke tesztje ezt ellenorzi** (a 07 §9).
+  # smoke tesztje ezt ellenorzi** .
   # **A `pg_stat_statements` a fo `postgresql-16` csomagban van** (a
   # PostgreSQL 10+ ota a contrib modulok ott vannak) -> a base image
-  # MAR tartalmazza (a 09 §4.1 latencia-metrika).
+  # MAR tartalmazza (a latencia-metrika).
   # ==================================================================
   postgres:
     runs-on: ubuntu-latest
@@ -64,7 +64,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   # ==================================================================
-  # Az API image (a 07 §3.2)
+  # Az API image 
   # ==================================================================
   api:
     runs-on: ubuntu-latest
@@ -81,8 +81,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       # **A Dockerfile meg nincs a repoban** (az `apps/api/`) -> a
-      # build felteteles (a `just build` szabálya, a 07 §3.1)
-      # **A push a REGISTRY-be** (a `07` §10 Q2: a compose onnan huzza
+      # build felteteles (a `just build` szabálya)
+      # **A push a REGISTRY-be** (a compose onnan huzza
       # a `IMAGE_TAG`-gel) -> **a tag a `github.sha`** (a deploy
       # workflow ezt adja at) -> **a kod verzioja es az image verzioja
       # egyezik**.
@@ -100,7 +100,7 @@ jobs:
           fi
 
   # ==================================================================
-  # A web image (a 07 §3.2)
+  # A web image 
   # ==================================================================
   web:
     runs-on: ubuntu-latest

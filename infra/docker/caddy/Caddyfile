@@ -3,7 +3,7 @@
 # **A SAJAT CA** (`tls internal`) -> **a Caddy a sajt CA-jat kezeli** ->
 # **a bongeszo a nem ismert CA miatt figyelmeztet** (a keszoleget el
 # kell fogadni) -> **ez a NAS-probAHoz valo** -> **a productionben a
-# domainhez tartozo valodi tanusitvanyt az operator adja** (a `07` §10).
+# domainhez tartozo valodi tanusitvanyt az operator adja** .
 
 {
 	admin off

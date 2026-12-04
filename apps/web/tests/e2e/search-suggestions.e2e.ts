@@ -19,8 +19,8 @@ test("empty results offer localized, area-aware paths and preserve the query", a
       json: { data: [], meta: { has_more: false, area_hint: null } },
     }),
   );
-  for (const [lang, [heading, other]] of Object.entries(labels)) {
-    for (const area of ["duna", "balaton"]) {
+  for (const [lang, [heading]] of Object.entries(labels)) {
+    for (const area of ["duna"]) {
       await page.goto(
         `/${lang}/${area}/kereses/?${new URLSearchParams({ q: query })}`,
       );
@@ -40,35 +40,17 @@ test("empty results offer localized, area-aware paths and preserve the query", a
         "href",
         `/${lang}/kikotok/?area=${area}`,
       );
-      const otherArea = area === "duna" ? "balaton" : "duna";
       const link = actions.locator("a[data-search-link]");
-      if (area === "duna") await expect(link).toHaveText(other);
-      const destination = new URL(
-        (await link.getAttribute("href"))!,
-        page.url(),
-      );
-      expect(destination.pathname).toBe(`/${lang}/${otherArea}/kereses/`);
-      expect(destination.searchParams.get("q")).toBe(query);
+      await expect(link).toHaveCount(0);
     }
   }
-  await page.locator("#search-empty-actions a[data-search-link]").click();
-  await expect(page).toHaveURL(new RegExp(`/de/duna/kereses/\\?`));
-  await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
-  await page.goBack();
-  await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
-  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
-  await page.goForward();
-  await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
-  expect(new URL(page.url()).searchParams.get("q")).toBe(query);
   await page.locator(".languages").getByRole("link", { name: "EN" }).click();
   await expect(page.locator("#search-empty-actions")).toBeVisible(visible);
   expect(new URL(page.url()).pathname).toBe("/en/duna/kereses/");
   expect(new URL(page.url()).searchParams.get("q")).toBe(query);
 });
 
-test("a cross-waterway match hint remains visible with the suggestions", async ({
-  page,
-}) => {
+test("a hidden Balaton match is not suggested", async ({ page }) => {
   await page.route("**/api/v1/search?**", (route) =>
     route.fulfill({
       json: {
@@ -81,10 +63,10 @@ test("a cross-waterway match hint remains visible with the suggestions", async (
     }),
   );
   await page.goto("/en/duna/kereses/?q=missing");
-  await expect(page.locator("#search-feedback")).toContainText(
+  await expect(page.locator("#search-feedback")).not.toContainText(
     "There are matches in the other waterway.",
   );
-  await expect(page.getByRole("link", { name: labels.en[1] })).toBeVisible();
+  await expect(page.getByRole("link", { name: labels.en[1] })).toHaveCount(0);
 });
 
 test("suggestions are absent while loading, on failure, and for new nonempty or short searches", async ({
@@ -106,6 +88,7 @@ test("suggestions are absent while loading, on failure, and for new nonempty or 
           q === "found"
             ? [
                 {
+                  id: 123,
                   name: "Found",
                   slug: "found",
                   operating_area: "duna",

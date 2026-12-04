@@ -42,6 +42,7 @@ from duna.repositories.expressions import (
     active_identifier_match,
     display_identifier_id,
     operator_name,
+    vessel_display_name,
     vessel_name,
     vessel_type_name,
 )
@@ -106,7 +107,7 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         select(
             Vessel.id,
             Vessel.slug,
-            func.coalesce(name, Vessel.sort_name).label("name"),
+            vessel_display_name(filters.lang).label("name"),
             vessel_name(filters.lang, return_language=True).label("name_language"),
             *(
                 exists(
@@ -143,6 +144,14 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             VESSEL_VERIFICATION,
             VESSEL_VERIFICATION.c.vessel_id == Vessel.id,
         )
+        # **A TERÜLET SZERINTI SZŰRÉS** (a `operating_area` a séma szerint
+        # `NOT NULL DEFAULT 'duna'`, és csak `'duna'`/`'balaton'` lehet) ->
+        # **a duna katalógusban csak a duna hajói vannak.**
+        #
+        # **A korábbi `or_(..., last_ais_received_at IS NOT NULL)` a
+        # terület-szivárgás volt:** a másik terület hajója (a balatoni) a
+        # duna katalógusban jelent meg, területjelölés nélkül -> **a
+        # funkcióleírás szerint a balatoni adatok NEM publikálódnak.**
         .where(Vessel.operating_area == filters.area),
     )
 

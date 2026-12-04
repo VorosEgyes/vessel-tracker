@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""A `db/ddl/schema-v1.1.sql` generálása a 02-es DDL-tervből.
+"""A `db/ddl/schema-v1.1.sql` generálása a séma forrásfájlból.
 
-**Miért ez a forrás:** a `02` – adatbázis-terv a kanonikus
-sémaleírás (a `docs/megvalosulas/megvalosulas-02-adatbazis-ddl.md`),
-**nem** egy `pg_dump` kimenete. A generált fájl a terv SQL-blokkjaival
-egyezik → a `just ddl-diff` (a `07` §8.1 10b. lépése) a **valódi
-séma-driftet** ellenőrzi: ha a terv változik, a generált fájl is
-változik → a `git diff --exit-code` elbukik.
+**Miért ez a forrás:** a `db/ddl/schema-source.md` a kanonikus
+sémaleírás, **nem** egy `pg_dump` kimenete. A generált fájl a forrás
+SQL-blokkjaival egyezik → a `just ddl-diff` a **valódi séma-driftet**
+ellenőrzi: ha a forrás változik, a generált fájl is változik → a
+`git diff --exit-code` elbukik.
 
 **A kapcsolat a validátorral:** a `db/tools/validate_ddl.py` ugyanezt
 a blokk-kivonást használja (`extract_ddl`) → **a validált sémia és a
@@ -30,7 +29,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
-DEFAULT_PLAN = _REPO_ROOT / "docs" / "megvalosulas" / "megvalosulas-02-adatbazis-ddl.md"
+DEFAULT_PLAN = _REPO_ROOT / "db" / "ddl" / "schema-source.md"
 DEFAULT_OUT = _REPO_ROOT / "db" / "ddl" / "schema-v1.1.sql"
 
 # **A MIGRÁCIÓS SQL-pillanatkép NEM generálható!**
@@ -42,14 +41,15 @@ DEFAULT_OUT = _REPO_ROOT / "db" / "ddl" / "schema-v1.1.sql"
 # **a fagyasztott `0001` NEM változhat** (a már futott migrációk nem
 # módosulhatnak).
 #
-# **A `db/ddl/schema-v1.1.sql` viszont a `02` tervből generált** ->
-# **az a LEGFRISSEBB séma** -> **a `just ddl-diff` ezt ellenőrizi** ->
+# **A `db/ddl/schema-v1.1.sql` viszont a `db/ddl/schema-source.md`
+# forrásból generált** -> **az a LEGFRISSEBB séma** ->
+# **a `just ddl-diff` ezt ellenőrizi** ->
 # **a `0001` + a `0002` + a `0003` együtt adja a DB tényleges
 # állapotát.**
 #
-# **A `02` terv a `drop_expired_partitions` függvényt tartalmazza**
-# -> **a terv a legfrissebb állapotot mutatja** -> **a `db/ddl` és a
-# `02` egyezik** -> **a `0001` a pillanatkép** -> **a `0002` a delta**.
+# **A forrás a `drop_expired_partitions` függvényt is tartalmazza**
+# -> **a forrás a legfrissebb állapotot mutatja** -> **a `db/ddl` és a
+# forrás egyezik** -> **a `0001` a pillanatkép** -> **a `0002` a delta**.
 
 # **a generált fájlok listája** -> **a `--check` mindet ellenőrzi**
 OUTPUTS = (DEFAULT_OUT,)
@@ -57,12 +57,11 @@ OUTPUTS = (DEFAULT_OUT,)
 HEADER = """\
 -- A vessel-tracker sémája — GENERÁLT FÁJL, NE MODDÍTSD KÉZZEL!
 --
--- A forrás: docs/megvalosulas/megvalosulas-02-adatbazis-ddl.md
---            (a 02-es DDL-terv SQL-blokkjaival)
+-- A forrás: db/ddl/schema-source.md
 -- A generátor: db/tools/gen_ddl.py
--- A CI-ellenőrzés: a `just ddl-diff` (a 07 §8.1 10b. lépése)
+-- A CI-ellenőrzés: a `just ddl-diff`
 --
--- **A terv módosításakor a `just ddl-generate` futtatása kötelező**,
+-- **A forrás módosításakor a `just ddl-generate` futtatása kötelező**,
 -- különben a `git diff --exit-code` elbukik a CI-ban.
 
 """

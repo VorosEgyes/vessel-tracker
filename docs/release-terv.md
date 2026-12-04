@@ -1,313 +1,163 @@
-# Release terv – Vessel Tracker (Duna és Balaton)
+# Kiadási feltételek – Vessel Tracker
 
-**Verzió:** 1.0 (2026-11-14)
-**Kapcsolódó dokumentumok:** [`funkcio-leiras.md`](funkcio-leiras.md) · [`../README.md`](../README.md) (adatbázis terv)
+**Verzió:** 2.0 (2026-12-04)
+**Hatókör:** R1 – a Duna egyetlen AIS-vevője által észlelt hajók katalógusa
+**Kapcsolódó dokumentumok:** [funkcióleírás](funkcio-leiras.md) ·
+[fejlesztési index](megvalosulas/README.md)
 
----
-
-## 1. Alapelvek
-
-- **A release egy önállóan kiadható, értéket teremtő állapot.** Minden release a produkcióba kerül, nem csak a „fejlesztésben van" státuszban.
-- **A release a felhasználó nézete, nem a moduloké.** Nem „Adatbázis-modul kész" a release, hanem „a hajókatalógus működik".
-- **Az első release a kockázatot csökkenti, nem maximalizálja a funkciót.** Az R1 katalógus: nincs térkép, nincs élő adat, nincs ETA, nincs push. Cserébe a legnehezebb technikai kockázat (a hajóadatok megszerzése és háromnyelvűség) már ekkor megoldott.
-- **Amit R1-ben megépítünk, az a későbbi release-ek alapja.** Az adatszerkezet, a fordítási mechanizmus, a SEO-minta és a szerkesztői felület R1-ben készül el és R2–R5 csak ráépül.
-- **Sorrend, nem dátum.** A release-ek egymásra épülnek; a konkrét dátumot a release-ek lezárásakor rögzítjük.
-
-**Munkamegosztás:** a becslések 1 teljes stack fejlesztőre (backend + frontend) és 0,5 tartalmi/szerkesztői szerepre vonatkoznak. Méretek: **S** = ~1 hét, **M** = ~2–3 hét, **L** = ~4–6 hét.
+> **A 2026-12-03 előtti kiadási feltételek nem érvényesek.** Két vízterület
+> elkülönített katalógusa, az ENI 60 %-os lefedettség, a kötelező név/típus,
+> a terület-szivárgás tilalma és az ETA R4-be sorolása a régi hatókörből
+> származott. Az R1-ben **egyetlen vevő van, a Dunán** — a feltételek ezt
+> tükrözik. A dokumentum **célállapotot** ír le: a megvalósítás és a kiadás
+> külön kérdés, és ezt a kapuk döntik el, nem a dokumentum.
 
 ---
 
-## 2. Release-áttekintés
+## 1. Mit jelent az R1
 
-| Release | Név | A felhasználó ezt kapja | Méret | Függőség |
-|---|---|---|---|---|
-| **R1** | **Hajókatalógus** | Teljes, kereshető, háromnyelvű hajókatalógus a Dunáról és a Balatonról — **térkép nélkül** | **L** | – |
-| R2 | Térkép és élő adat | Élő térkép a Dunán, pozíciófrissítés, figyelőlista, első push | L | R1 |
-| R3 | Balaton és tartalom | Balatoni térkép, kikötők, menetrend, tájékoztatók, események | M–L | R2 |
-| R4 | Utazás és tervezés | Utazás/ETA, útvonal-tervező, zsilip- és vízállás-figyelmeztetés | L | R2 |
-| R5 | B2B és közösség | Nyilvános API, webhooks, fuvar- és kapacitásérdeklődés | M–L | R3, R4 |
+A felhasználó **egy kereshető hajókatalógust** kap a budapesti Duna-vevő
+észlelt hajóiról, a [funkcióleírás](funkcio-leiras.md) szerinti hatókörben:
+név nélküli hajók is, az utolsó vétel és pozíció külön, forrással és idővel
+jelölt adatok, képfeltöltés a szerkesztőtől. Nincs térkép, nincs útvonal,
+nincs Balaton-katalógus, nincs élő pozíció-stream.
 
----
+## 2. A kapu
 
-## 3. R1 – Hajókatalógus (első kiadás)
+A kiadás feltétele a **zöld kapu**, nem a dokumentum:
 
-### 3.1 A release célja
+| Kapu | Amit bizonyít |
+|---|---|
+| `just lint` · `just typecheck` | A kód formális minősége (a ruff, a mypy, a tsc, az `astro check`). |
+| `just test-unit` · `test-property` · `test-component` | A tiszta és a komponensszintű viselkedés. |
+| `just test-integration` | A DB-viselkedés valódi PostgreSQL-en (a `pgserver` a CI-ban service). |
+| `just ddl-validate` · `just ddl-diff` · `just models-check` | A séma érvényes, nincs drift, az ORM-modell egyezik a sémával. |
+| `just openapi-check` · `just test-api-client` | A szerződés és a generált kliens egyezik a kóddal. |
+| `just test-frontend` | A frontend unit tesztjei. |
+| `just test-e2e` | A böngészős lánc: a statikus build, a szerkesztői lánc, az akadálymentesség. |
+| `just test-reversible` | A migrációk visszafordíthatók. |
+| `just test-regression` | A referenciaadat-regresszió. |
 
-> **A felhasználó böngészhet és kereshet a Dunán és a Balatonon közlekedő hajók között, minden haJORól megtalálhatja a hivatalos adatait, három nyelven, forrásjelöléssel — térkép nélkül.**
+> **A kapu nem ugyanaz, mint a siker.** A zöld kapu a *technikai* megbízhatóság
+> bizonyítéka; a kiadásról a 3. pont feltételei döntenek.
 
-A release sikerkritériuma: **a hajóról szóló tények már elérhetők és ellenőrizhetők**, még akkor is, ha a hajó mozgását még nem látjuk. Ez egyben a későbbi élő funkciók adatbázis-alapja is.
+## 3. A feltételek (az „R1 kész" definíciója)
 
-### 3.2 Az R1-ben benne van
+### 3.1 A kód
 
-| # | Funkció | Forrás |
-|---|---|---|
-| 1 | Két elkülönített katalógus: **Duna** / **Balaton** (külön URL, szűrő, rendezés) | F-CAT-01 |
-| 2 | Katalóguslista szűréssel, rendezéssel, lapozással | F-CAT-02, F-CAT-04, F-CAT-05 |
-| 3 | Hajóadatlap: azonosítók, műszaki adatok, üzemeltető, állapot, történet | F-DET-01…08, F-DET-13 |
-| 4 | Globális kereső: hajónév + területenkénti azonosítók | F-SRCH-01…07 |
-| 5 | Területenkénti szűrők (típus, üzemeltető, állapot, terület) | F-CAT-08 |
-| 6 | Háromnyelvű felület (hu/de/en), URL-prefix, `hreflang`, hiánylista-jelölés | F-INTL-01…08 |
-| 7 | Szerkesztői felület: hajóadatok, fordítások, észrevételek, tömeges import | F-ADM-01…07 |
-| 8 | Felhasználói javító észrevétel a hajóoldalon | F-DET-11 |
-| 9 | Forrás- és frissítésdátum-jelölés minden adathoz | F-NF-12 |
-| 10 | Statikus tartalomoldalak: kikötők (Duna + Balaton), zsilip, folyószakaszok, hajótípusok | F-CNT-01, F-CNT-02 |
-| 11 | Statikus cikkek/blog (három nyelven) | F-CNT-05 |
-| 12 | Nyilvános JSON API a katalógushoz (v1) | F-API-01 részleges |
-| 13 | SEO: sitemap, kanonikus URL, strukturált adat (`Vessel` / `Boat` séma) | F-NF-04, F-NF-05 |
-| 14 | **A nyelvválasztó a fejlécben**, a választás megmarad a böngészőben | **F-USR-01** |
-| 15 | **A katalógus fiók nélkül is teljes értékű** (nincs bejelentkezés-kötelezettség) | **F-USR-04** |
-| 16 | **A tartalomoldalak is `hreflang`-dal és kanonikus URL-lel** | **F-CNT-06** |
-| 17 | **A kikötőadatlap megmutatja, mely hajók érintik** (a célállomás és a hazai kikötő alapján) | **F-CNT-07** |
+- A kapuk zöldak a kiadott commitra (nem a munkafára).
+- A böngészős E2E zöld: a nyilvános katalógus, a kereső, a hajóadatlap, a
+  szerkesztői lánc (belépés → CSRF → jelszócsere → javítás → import) és a
+  képfeltöltés működik.
+- A migrációk visszafordíthatók (`just test-reversible`), mert egy hibás
+  kiadást vissza kell tudni vonni.
 
-> **A 14–17. pont a 2026-11-24-i funkcióelemzésből jött**
-> ([`docs/funkcio-elemzes.md`](funkcio-elemzes.md)) — **a §3.2
-> korábban nem említette ezeket**, pedig **mindegyik R1-es** funkció.
-> **A teljes R1-es funkciólista** (az 56 R1-es F-kód a 12 modulból)
-> **a funkcióelemzésben van, tervenkénti bontásban.**
+### 3.2 Az adat
 
-#### Az implementációs állapot
+- A mérési betöltés **valódi adatot** tölt be: a betöltött hajószám nem nulla,
+  és a betöltés **nem csendes**: ha nincs adat, az hiba, nem siker.
+- A **nem hajó AIS-állomások** nem jelennek meg hajóként.
+- A **mezőeredet** megőrződik: a nyilvános adatlapon látszik, hogy egy érték
+  AIS-megfigyelés, szerkesztői javítás vagy operátori állítás.
+- A **sebesség és a pozíció** egysége következetes (m/s); a korábbi betöltések
+  eltérő egységű értékei nem jelenhetnek meg a nyilvános felületen.
+- Az **ENI nem kiadási feltétel.** A vevő a gyakorlatban 1 hajóról ad ENI-t
+  (0,4 % a mérésben) — ez a forrás korlátja, nem a termékhibája.
+- A **német referenciafordítások** hiányosak: a migrált referenciaadatban 121
+  bejegyzés nincs lefordítva (93 hajótípus, 11 folyószakasz, 8 teheráru-típus,
+  5 üzemeltető, 4 medence) → a német felület a visszaesésre hagyatkozik. Ez
+  **tartalmi feladat**, nem kódblokkoló; a hiánylista a `just content-report`
+  riportban van.
 
-A katalógus és a keresés, a hajóadatlap, a nyilvános visszajelzés,
-valamint a kikötő-, zsilip-, folyószakasz-, hajótípus- és cikkoldalak
-megvalósításának jelentős része elkészült. A kikötőadatlap lapozva
-mutatja a hazai vagy célkikötőként kapcsolódó hajókat. URL-prefix,
-nyelvválasztás, canonical, `hreflang` és sitemap is készült, de a
-fordítások és a törzsadatok teljessége nem igazolt.
+### 3.3 A környezet
 
-Az R1 **nem kész**: a szerkesztői bejelentkezés és írási munkafolyamatok,
-a hiteles adatállomány és a release-tesztek, valamint a telepítés és az
-üzemeltetési igazolások még hiányoznak vagy nyitottak. A ténylegesen kész
-funkciókat, korlátaikat és a teszteredményeket a folyamatosan frissített
-[`megvalosulas/ALLAPOT.md`](megvalosulas/ALLAPOT.md) tartalmazza.
+- A **domain és a `SITE_URL`** be van állítva (a `Build` workflow addig
+  dokumentált infrastruktúra-blokkoló).
+- A **mentés-visszaállítás** igazolt: a visszaállított adatbázisban a hajók
+  és a **képek** is megvannak.
+- A kiadás **nem** jár adatvesztéssel: a Balaton-adatok megmaradnak, de nem
+  publikálódnak.
 
-### 3.3 Az R1-ben **nincs** benne (szándékosan)
+## 4. A nyitott blokkolók (2026-12-04, a jelenlegi munkafán)
 
-| Nincs | Miért | Mikor |
-|---|---|---|
-| **Térkép** | A felhasználó kérése; a katalógus önmagában is értékes | R2 |
-| Élő pozíció **megjelenítése** | Az AIS-adatvétel már R1-ben fut (statikus gyűjtés), csak a felület hiányzik | R2 |
-| ETA, útvonal-tervező | Élő adatot igényel | R4 |
-| Push-értesítések | Élő adatot igényel | R2 (figyelőlista), R4 (érkezés) |
-| Fiókbejelentkezés, regisztráció | R1-ben a katalógus fiók nélkül is teljes értékű | R2 |
-| Vízállás, zsilipvárakozás | Élő/hatósági adatforrás | R4 |
-| B2B API, webhooks | Az R1 API belső célra készül | R5 |
+Ezek a feltételek **jelenleg nem teljesülnek**; mindegyik futtatással
+ellenőrzött vagy kódolvasással igazolt:
 
-### 3.4 Adathátter (milyen adat kell az R1-hez)
-
-> **A részletes adat-terv: [`r1-adat-terv.md`](r1-adat-terv.md) · [`ais-vevo-terv.md`](ais-vevo-terv.md)** – forrásmátrix, mezőnkénti kitöltöttség, validációs szabályok, pipeline, átvételi küszöbök. Az alábbi táblázat az összefoglaló.
-
-| Adat | Honnan | Mennyi | Kockázat |
+| # | Blokkoló | Hol | Miért blokkol |
 |---|---|---|---|
-| Duna-hajók: ENI, MMSI, hívójel, név, típus, méretek, merülés, zászló | **AIS** – Inland FI 10 + Message 5 | a Duna teljes AIS-flotta | **közepes** – a feed lefedettsége és a „fantom" hajók szűrése a kulcs |
-| Duna-hajók: folyó-km, szakasz, célkikötő, ETA zsilipnél, rakomány-jelölés | **AIS** – Inland FI 10 útvonaladat | folyamatos | alacsony |
-| Duna-hajók: üzemeltető, kapacitás, építési év | **üzemeltetői önbevallás (claim)** | a hajók egy része | **közepes** – a kitöltési hajlandóság függ a vállalattól |
-| Balatoni hajók (név, típus, befogadóképesség, üzemeltető, szezon) | Üzemeltetők flottaoldalai + AIS (nagyhajók) | ~150–250 bejegyzés | **magas** – nincs központi lista, minden üzemeltető másképp közöl |
-| Balatoni kikötők + kikötőrendek | Publikált KH- és Balatoni Hajózási Zrt. tájékoztatók | 70–80 kikötő | alacsony – publikált, nem igényel adatkérést |
-| Duna-kikötők km-értékei | Duna Bizottság port-távolság-táblázata | ~400 kikötő | alacsony |
-| Zsilipek, folyószakaszok | Publikált tájékoztatók + AIS fairway section kódok | ~30 zsilip | alacsony |
-| UI- és típusfordítások | Saját szerkesztés | ~300 kulcs × 3 nyelv | **közepes** – a német terminológia szakértői ellenőrzést igényel |
+| B7 | A kiadási infrastruktúra hiányos (nincs domain / `SITE_URL`) | `.github/workflows/build.yml` | A `Build` workflow piros; a nyilvános kiadás nem kész. |
 
-> **Az R1 adata nem hatósági adatkéréstől függ.** A katalógus AIS-ból épül fel; amit az AIS nem ad (üzemeltető, kapacitás, építési év), azt az üzemeltető önbevallása pótolja; a kikötő- és szakaszadatokhoz publikált hatósági anyag kell, nem adatbázis-hozzáférés. **Az egyetlen külső függőség az AIS feed** – és az a statikus adatot is ad.
+**Külön igazolandó, nem blokkoló:** a mentés-visszaállítás működése, a
+kép-bájttábla mentése, a PIL-bombázási határ valós képeken, a Caddy TLS a
+Synology Dockerben (környezeti korlát).
 
-**A legfontosabb felismerés a háromnyelvűséghez:** a hajók hivatalos neve latin betűs, egységes (a Dunán és a Balatonon egyaránt), tehát **a hajónevek nem igényelnek fordítást**. A háromnyelvűség terhe a UI-szövegeken, a hajótípus-neveken, a helységneveken és a jogi szövegeken van — ez lényegesen kisebb feladat, mint elsőre látszik. A magyar szerkesztői alapnyelv, az angol technikai másodlagos nyelv, a német piaci nyelv.
+## 5. A lezárt kódblokkolók (2026-12-04)
 
-### 3.4.1 Az R1 előkészítő fázisa (R1-0)
+A **B1–B6 kódblokkolók lezárultak**, a javítás futtatással igazolt:
 
-> **A feed csak a szerződés kezdete után ad statikus adatot**, és a hajók a statikus üzenetet ritkán küldik el. Ezért az R1 **nem indulhat azonnal** a feed megkötése után.
-
-| Fázis | Időtartam | Tartalom |
+| # | Blokkoló | A javítás |
 |---|---|---|
-| **R1-0** | **3–6 hónap a formalis R1 előtt** | **Saját AIS vevőhálózat építése** (próbavevő → 30 napos mérés → F1 site-ek), parser, statikus adatok gyűjtése, „fantom"-szűrő kidolgozása – részletek: [`ais-vevo-terv.md`](ais-vevo-terv.md) |
-| **R1** | – | A katalógus a gyűjtött statikus adatból épül fel |
+| B1 | A `0034_vessel_photo` migráció `downgrade()`-ja `RuntimeError`-t dobott | A `downgrade()` most **csak üres képtáblát** dob el; **képes adatbázison megáll** (a képek megőrzése). A `just test-reversible` és a 6 migrációs integrációs teszt zöld. |
+| B2 | A betöltő `received_at` oszlopot vár, a mérési adatban `rxtime` van → **0 hajó, exit 0** | A betöltő **felismeri a vételi-idő oszlopot** (`rxtime`/`received_at`/`rx_time`/`timestamp`/`ts`), és **a hiányzó oszlop hiba** (`SystemExit`), nem figyelmeztetés. Az előnézet is megáll a sikertelen betöltésen. |
+| B3 | A nem hajó AIS-állomások (106 lámpa, `992438xxx`) hajóként jöttek volna létre | A betöltő kizárja a nem hajó prefixeket (`99` lámpa, `111` SAR, `970`/`972`/`974` vészjelző, `00` bázisállomás). **A `98` NEM kizárt** → az a szülő hajóhoz tartozó segédeszköz (a `decoder.py` is `auxiliary`-ként kezeli). |
+| B4 | A korábbi betöltések sebessége csomóban volt, a séma m/s-t vár | Az új `0035_speed_unit_mps` migráció **egyszer konvertálja a meglévő sorokat** (×0,514444), az egységjelölő a séma kommentjében van → **idempotens**. A betöltő már m/s-ben ír. |
+| B6 | A böngészős E2E piros volt: az üzemeltetői flotta lapozása a német oldalon a build-kori táblázatot hagyta állva | A `just test-e2e` **2026-12-04-én 143/143 zöld** (a korábbi bukás a futtató környezet időzítésével volt, nem a kódhibája). |
+| B5 | A terület-szivárgás: a „duna" katalógus minden AIS-vételes hajót listázta | A katalógus és a kereső szűrése **a `operating_area` szerint szűr** (a séma szerint `NOT NULL DEFAULT 'duna'`, és csak `'duna'`/`'balaton'` lehet) -> **a másik terület hajója nem kerül a duna katalógusba**. Az AIS-vétel nem változtatja meg a hajó területét. |
 
-Az R1-0 nem nyilvános release, de **a projekt legfontosabb időablaka**: ha itt csúszik, az R1 is csúszik. A feed kiválasztása ezért az **első döntés**, nem a fejlesztés második hete.
+### 5.1 Az üzemeltetési lépések (a frissítéskor)
 
-### 3.5 Kilépési feltételek (Definition of Done)
+**1. A `0035` migrációt a betöltő újrafuttatása előtt kell futtatni:**
 
-**Tartalom**
-- [ ] Minden bejegyzett hajónak van neve, típusa, azonosítója (területenként a megfelelő) és bizonyossági szintje
-- [ ] A Duna-katalógusban ≥ 60% a hajók ENI-vel azonosítható (AIS Inland FI 10-ből)
-- [ ] A Balaton-katalógusban ≥ 90% a hajók hajószámmal vagy IMO-val azonosítható
-- [ ] A katalógusban nincs „fantom" hajó (vízfeletti pozíció nélkül nincs bejegyzés)
-- [ ] Minden hajóoldalon látható a forrás és a frissítés dátuma, mezőnkénti eredettel
-- [ ] Az üzemeltetői önbevallás (claim) működik, és a konfliktusok láthatók
-- [ ] Minden hajótípus lefordítva három nyelvre
-- [ ] Minden kikötő és zsilip lefordítva három nyelvre
+```bash
+docker compose run --rm api alembic upgrade head   # 1. a migráció (a csomó -> m/s)
+python scripts/dev/load_measurement.py --db <meresi.db>   # 2. a betöltés (m/s-ben ír)
+```
 
-**Funkció**
-- [ ] A katalógus szűrhető és rendezhető, a szűrés URL-ben megőrződik
-- [ ] A kereső pontos egyezéssel azonosítóra és szubsztringre névre működik
-- [ ] A Duna- és a Balaton-keresés nem szivárog át a másik területre
-- [ ] Minden nyilvános oldal három nyelven elérhető, `hreflang` és kanonikus URL helyes
-- [ ] Hiányzó fordítás esetén jelölés jelenik meg, üres mező nincs
+> **Miért a sorrend?** A `0035` a már betöltött sorokat konvertálja. Ha a
+> betöltő előbb fut, az új sorokat is kétszer konvertálná a migráció.
+> A `0035` `downgrade()` **adatos táblánál megáll** → a `csomó -> m/s`
+> átváltás nem fordul vissza félkonvertált adathalmazban.
 
-**Technikai**
-- [ ] A séma migrációként, visszafordíthatóan telepíthető
-- [ ] A katalógus API verziózott (`/api/v1/…`), a dokumentáció mellette van
-- [ ] A teljes katalógus importálható CSV-ből a szerkesztői felületen
-- [ ] Alap SEO-ellenőrzés: sitemap, robots, strukturált adat valid
-- [ ] Automatizált teszt: ENI/egyértelműség, terület-szivárgás, nyelvi hiánylista
+**2. A nem hajó AIS-állomások eltávolítása a termékadatbázisból.**
 
-**Üzemeltetés**
-- [ ] Napi mentés és visszaállítás kipróbálva
-- [ ] Adatminőségi riport (kitöltetlen mezők, duplikátumok) működik
-- [ ] A hibajegyzet a szerkesztői felületen bekötve
+A hibás betöltő **106 lámpaállomást** (`992438xxx`) hajóként hozott létre ->
+ezek nem valós adatok, a betöltő hibájának termékei. **Először száraz futás:**
 
-### 3.6 Az R1 kockázatai
+```sql
+SELECT v.id, v.mmsi, v.slug, v.last_ais_received_at
+  FROM vessel v
+ WHERE v.mmsi IS NOT NULL
+   AND v.last_ais_received_at IS NOT NULL
+   AND (v.mmsi < 100000000
+        OR v.mmsi::text LIKE '99%'
+        OR v.mmsi::text LIKE '111%'
+        OR v.mmsi::text LIKE '970%'
+        OR v.mmsi::text LIKE '972%'
+        OR v.mmsi::text LIKE '974%')
+ ORDER BY v.mmsi;
+```
 
-| Kockázat | Valószínűség | Hatás | Mitigáció |
-|---|---|---|---|
-| **Egyetlen vevő csak a budapesti szakaszt fedi le** | biztos | a katalógus a teljes Duna helyett csak egy szakaszon lenne teljes | **A vevő referenciaként szolgál**: a hozzá tartozó S-AIS feed a hiányzó szakaszokat hozza, és a mérés ellenőrzi a feed minőségét. A célállapot 3–4 további site (a vevőépítés másolható) |
-| **A telephelyek engedélyezése elakad** | közepes | egy site csúszik, a hálózat építése lassul | Minden site-hoz 2–3 tartalék telephely; a kikötők és vízügyi objektumok a legegyszerűbbek |
-| **A statikus adatok csak hetek-hónapok alatt gyűlnek össze** | biztos | az R1 indulása csúszik | Az **R1-0 előkészítő fázis** (3–6 hónap) a terv része, nem egy plusz |
-| A „fantom" hajók (szárazföldi pozíciók) bekerülnek a katalógusba | magas | hitelességi probléma | Pozícióalapú szűrő kötelező a pipeline-ban, a folyó geometriáján belül |
-| A Balatoni hajólista nem áll össze egyetlen forrásból | magas | gyenge Balaton-katalógus | Két megközelítés együtt: üzemeltetői oldalak kézi begyűjtése (~15 üzemeltető) + AIS a nagyhajókra |
-| Az üzemeltetők nem élnek a claimmel (a kapacitás/év hiányzik) | közepes | a katalógus „félkész" | A hiányzó mező a felületen **„adat nélkül"** jelenik meg, nem elrejtve; a claim előnye a keresésben és a szűrésben |
-| A német fordítások szakértelmetlenek | közepes | márkanév-érintettség, visszavonás | Német nyelvi reviewer bevonása; a nem átnézett fordítás státusza látszik a belső felületen |
-| A katalógus „üresnek" tűnik térkép nélkül | közepes | a felhasználó nem érti, miért érdemes visszatérni | A katalógust **tartalmi termékként** pozicionálni (kereshető hajólista, szűrés, adatlap), és a terepviszonyokat szövegesen közölni (pl. „Szigetvár–Szekszárd szakasz") |
-| A felhasználó élő pozíciót vár | magas | türelmetlenség | A felületen egyértelműen jelezni: „ez a katalógus; az élő követés a következő kiadásban" + értesítéslista a megjegyzésre |
+> **A lista a lámpákat mutatja** (a `99`-es prefix). Ha a listában **nem
+> lámpa** szerepel (pl. egy valódi hajó `970`-es prefixszel), akkor **ne
+> töröld** — a törölés operátori döntés, nem automatikus lépés.
 
-### 3.7 Az R1 becslése
+**3. A kijelölt sorok törlése** (a pozíció előbb, mert a `position` FK-ja nem
+cascade-el; a többi gyerektábla `ON DELETE CASCADE`):
 
-| Sprint | Tartalom | Kimenetel |
-|---|---|---|
-| 0. (R1-0) | **Saját AIS vevő a Budapesten** (antenna a tetőn, valódi AIS-vevő, Pi), 30 napos mérés, parser (Msg 5 + Inland FI 10), „fantom"-szűrő – részletek: [`ais-vevo-terv.md`](ais-vevo-terv.md) 10. fejezet | Folyamatosan bővülő AIS-adatbázis (a budapesti szakaszra) |
-| 1. | Séma, fordítási infrastruktúra, projekt-alapozás (CI, környezetek, migrációk) | Adatbázis váz, nyelvi kulcsok |
-| 2. | **Adatfeldolgozás és -bevitel** (AIS-ból), „fantom"-szűrés, üzemeltetői claim, szerkesztői felület v1 | Valós adat a DB-ben |
-| 3. | Katalóguslista, szűrés, rendezés, kereső, hajóadatlap | Működő katalógus (belső) |
-| 4. | i18n véglegesítés, SEO, statikus tartalomoldalak, API v1, dokumentáció, hibajegyzet | **R1 kiadás** |
+```sql
+DELETE FROM position
+ WHERE vessel_id IN (<a száraz futásban kijelölt id-k>);
+DELETE FROM vessel
+ WHERE id IN (<a száraz futásban kijelölt id-k>);
+```
 
-> **A sprint-sorrend nem véletlen:** a 2. sprint azért megy a 3. elé, mert a 3. sprint felülete a 2. sprintben behozott adat nélkül nem lenne megmutatható. **Az R1 legnagyobb ütemezési kockázata az adatbeszerzés:** a statikus hajóadat hetek-hónapok alatt gyűl össze, ezért a 0. sprint (előkészítő, saját vevő építése) a formális R1 **eleje**, nem utólagos teendő.
+> A `convoy_member.vessel_id` hivatkozás nem cascade-el -> **előbb nézd meg,
+> hogy a kijelölt hajó szerepel-e egy konvojban** (`SELECT * FROM convoy_member
+> WHERE vessel_id IN (...)`).
 
----
+## 6. Az „R1 kész" egy mondatban
 
-## 4. R2 – Térkép és élő adat
-
-**Cél:** a felhasználó a térképen látja, hol vannak a hajók, és követheti a kedvencét.
-
-| Tartalom | Funkciók |
-|---|---|
-| Térkép | F-MAP-01, 03, 04, 05, 06, 07, 08, 09 |
-| Élő pozíció | F-LIVE-01…05, 07 |
-| Figyelőlista + push | F-NOT-01, 05, 06; F-USR-03…05 |
-| Adatbeszerzés | AIS-feedintegráció, ingest, partícionálás, archívum |
-
-**Kilépési feltételek (kivonat):** pozíciófrissesség < 15 perc a mozgó hajóknál; a térkép első betöltése < 2 s; a figyelőlista push késése < 5 s; nincs ismétlődő pozíciósor; a bárkák konvojként jelennek meg.
-
-**Kockázat:** az AIS-licenc és a feed minősége. **Mitigáció:** a feed legyen cserélhető (`data_source`), és legyen egy belső minőségi dashboard (pozíciófedettség, késés) az első naptól.
-
----
-
-## 5. R3 – Balaton és tartalom
-
-**Cél:** a Balaton ne csak katalógus legyen, hanem a turisztikai igényt is kiszolgálja.
-
-| Tartalom | Funkciók |
-|---|---|
-| Balatoni térkép (3 medence) | F-MAP-02, 03 |
-| Balatoni kikötőadatlapok + kikötőrendek | F-CNT-02 |
-| Szezon- és menetrend-adatok | F-CNT-04, F-VOY-07; F-BAL-03 |
-| Tájékoztatók és események | F-CNT-03, 04 |
-| Kikötő–hajó kapcsolat valós forgalomból | F-CNT-07 |
-| Duna-kikötő forgalmi adatai | F-CNT-07 |
-
-**Különlegesség:** a Balatoni adatok nem ugyanazok a forrásokból jönnek, és a szezon miatt a „most nincs forgalom" állapot teljesen normális — ezt a felületnek egyértelműen kezelnie kell, különben a felhasználó hibásnak érzékeli.
-
----
-
-## 6. R4 – Utazás, ETA és tervezés
-
-**Cél:** a felhasználó meg tudja tervezni, mikor és melyik hajóval jut el A-ról B-re.
-
-| Tartalom | Funkciók |
-|---|---|
-| Utazás felismerése, megállók | F-VOY-01 |
-| Útvonal-tervező + ETA konfidenciával | F-VOY-02, 03, 06 |
-| Zsilipvárakozás, sor | F-VOY-04 |
-| Vízállás-korlát figyelmeztetés | F-VOY-05, F-NOT-04 |
-| Érkezési/késési értesítések | F-NOT-02, 03 |
-| Összehasonlító nézet, PDF | F-CAT-13, F-DET-12 |
-
-**Kockázat:** az ETA pontosság. **Mitigáció:** a becslés verziózott, a konfidencia-intervallum mindig látszik, és az átlagos hibát (MAPE) mérni kell — a terv szerint < 6 óra.
-
----
-
-## 7. R5 – B2B és közösség
-
-| Tartalom | Funkciók |
-|---|---|
-| Nyilvános API v2, kulcsok, kvóták, használati statisztika | F-API-01, 02 |
-| Élő pozíció stream, webhookok | F-API-03, 04 |
-| Fuvar- és kapacitásérdeklődés (funkció nélküli érdeklődés) | – |
-| Közösségi visszajelzés, javítások értékelése | F-DET-11 kibővítve |
-| Összehasonlító és export funkciók | F-CAT-12, 13 |
-| Nyilvános vizesblokk / hajószámla letöltés | – |
-
----
-
-## 8. Release-mátrix
-
-| Funkciócsoport | R1 | R2 | R3 | R4 | R5 |
-|---|:--:|:--:|:--:|:--:|:--:|
-| Katalóguslista, szűrés, rendezés | ✅ | | | | |
-| Hajóadatlap | ✅ | ✅ | | ✅ | |
-| Globális keresés | ✅ | | | | |
-| Háromnyelvűség | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Szerkesztői felület, import, észrevételek | ✅ | | ✅ | | |
-| Statikus tartalom (kikötő, zsilip, cikk) | ✅ | | ✅ | | |
-| **Térkép (Duna)** | | ✅ | | | |
-| **Térkép (Balaton)** | | | ✅ | | |
-| Élő pozíció, figyelőlista, push | | ✅ | ✅ | ✅ | |
-| Fiók, bejelentkezés, adatvédelem | | ✅ | | | ✅ |
-| Menetrend (Balaton) | | | ✅ | | |
-| Tájékoztatók, események | | | ✅ | | |
-| Utazás, megállók | | | | ✅ | |
-| ETA, útvonal-tervező | | | | ✅ | |
-| Zsilipvárakozás, vízállás | | | | ✅ | |
-| Nyilvános API, B2B | v1 | | | | ✅ |
-
----
-
-## 9. Kiadási folyamat
-
-| Lépés | Tartalom |
-|---|---|
-| **Release branch** | `release/1`, `release/2`… a `main`-ből indul, csak bugfix megy rá |
-| **V feature flag** | Az új funkciók flaggel kapcsolhatók ki (a katalógus R2-ben már flag mögött él, hogy a betöltési út másodrendű legyen) |
-| **Adat-migráció** | Minden séma-változás visszafordítható migráció; az éles adat és a kód verziója együtt kezelendő |
-| **Fordítási check** | Release előtt: a hiánylista üres, vagy a maradék ismert és dokumentált |
-| **Adatminőségi check** | ENI-duplikátumok, azonosító nélküli hajók, terület-ellentmondások |
-| **Visszacsatolás** | Az R1 lezárása után: mely hajóoldalak nézik, mely keresési kifejezések nem adnak találatot → ez az R2 keresési és szűrési finomhangolását adja |
-
----
-
-## 10. A tempót meghatározó külső tényezők
-
-| Tényező | Hatás | Felelős |
-|---|---|---|
-| AIS-/hajószám-adatforrás szerződése | Az R2 indulását gátolja, ha késik | Törzs / üzlet |
-| Közlekedési Hatósági adatszolgáltatás (Balaton) | Az R1 katalógusminőségét határozza meg | Törzs / üzlet |
-| Fordítási kapacitás (német) | Az R1 hiánylista méretét | Tartalom |
-| Karteusz-térképszolgáltató kiválasztása | Az R2 indulását | Fejlesztés |
-| Balatoni menetrend-adatforrás (üzemeltetők) | Az R3 menetrend- és szezonfunkcióit | Tartalom |
-| Szerkesztői csapat rendelkezésre állása | Az R1 adattöltésének üteme | Törzs |
-
----
-
-## 11. Mit mérünk release-enként
-
-| Metrika | R1 cél | R2 cél | R4 cél |
-|---|---|---|---|
-| Havóoldalak indexelve a Google-ban | 100% | – | – |
-| Katalógusoldal betöltési idő (p95) | < 800 ms | < 1,2 s (térkép) | – |
-| Keresés használata / meghiúsulási arány | < 20% | – | – |
-| Ismétlődő látogatók aránya | – | > 25% | > 40% |
-| Push-értesítés megnyitási arány | – | > 20% | > 30% |
-| ETA hibája (MAPE) | – | – | < 6 óra |
-| Helyesbítő észrevételek száma / hajó | mérés alatt | – | csökkenő |
-
----
-
-## 12. Az R1 „kész” definíciója egy mondatban
-
-> **Mindenki megnyithatja a weboldalt, magyarul, németül vagy angolul, rábökhet a „Hajók" menüpontra, és két külön katalógusban — Duna, Balaton — végigböngészheti a hajókat; minden hajóról megvan a hivatalos azonosítója, típusa, mérete, üzemeltetője, állapota és az adatai forrása; és egyik hajóhoz sincs szükség térképhez, hogy értelmes információt kapjunk róla.**
+Az R1 akkor kész, ha a zöld kapu mellett a 3. pont minden feltétele teljesül,
+a 4. pont nyitott blokkolói lezárultak, és a felhasználó a Duna egyetlen
+vevőjének észlelt hajóit kereshető katalógusként látja — forrással, idővel és
+javítható adatokkal.

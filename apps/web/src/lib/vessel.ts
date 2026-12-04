@@ -1,9 +1,10 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
 import {
-  areas,
+  publicAreas,
   fetchCatalog,
   languages,
   locales,
+  messages,
   type Area,
   type Language,
 } from "./catalog";
@@ -21,9 +22,11 @@ export const vesselMessages = {
     identifiers: "Azonosítók",
     identifierRecords: "Nyilvántartott azonosítók",
     certificates: "Engedélyek",
+    moreDetails: "További hajóadatok",
     primary: "Elsődleges",
     origin: "Eredet",
     source: "Forrás",
+    photoRights: "Felhasználási jog",
     validFrom: "Érvényesség kezdete",
     validTo: "Érvényesség vége",
     notClosed: "Nincs lezárva",
@@ -36,6 +39,25 @@ export const vesselMessages = {
     callsign: "Hívójel",
     location: "Utolsó ismert hely",
     positionTime: "Utolsó pozíció ideje",
+    positionLatitude: "Szélesség",
+    positionLongitude: "Hosszúság",
+    positionSpeed: "Sebesség a talajhoz képest (m/s)",
+    positionSpeedNote:
+      "A korábbi mérési betöltések sebességértékeinek mértékegysége ellenőrzendő.",
+    positionCourse: "Haladási irány (°)",
+    positionHeading: "Orrirány (°)",
+    positionSource: "Pozíció forrástípusa",
+    positionSources: { ais: "AIS", derived: "Származtatott", manual: "Kézi" },
+    receptionTime: "Utolsó AIS-vétel ideje",
+    receptionTitle: "AIS-vétel",
+    observations: "AIS által jelentett adatok",
+    observationNote:
+      "A belvízi méretek a kötelékre, a merülés az aktuális állapotra vonatkozhat. Az ETA egyes részei külön vételből származhatnak, az év nem ismert.",
+    receptionSnapshot:
+      "A buildkor ismert állapot; a frissítéshez JavaScript szükséges.",
+    receptionError:
+      "Az aktuális AIS-adatok nem érhetők el; az utolsó elérhető adatok láthatók.",
+    receptionRetry: "Frissítés újrapróbálása",
     technical: "Műszaki adatok",
     power: "Teljesítmény",
     recordUpdated: "Hajó törzsadatának módosítása",
@@ -118,9 +140,11 @@ export const vesselMessages = {
     identifiers: "Identifiers",
     identifierRecords: "Recorded identifiers",
     certificates: "Certificates",
+    moreDetails: "More vessel details",
     primary: "Primary",
     origin: "Origin",
     source: "Source",
+    photoRights: "Usage rights",
     validFrom: "Valid from",
     validTo: "Valid to",
     notClosed: "Not closed",
@@ -133,6 +157,24 @@ export const vesselMessages = {
     callsign: "Call sign",
     location: "Last known location",
     positionTime: "Last position time",
+    positionLatitude: "Latitude",
+    positionLongitude: "Longitude",
+    positionSpeed: "Speed over ground (m/s)",
+    positionSpeedNote:
+      "Speed units from earlier measurement imports must be verified.",
+    positionCourse: "Course over ground (°)",
+    positionHeading: "Heading (°)",
+    positionSource: "Position source type",
+    positionSources: { ais: "AIS", derived: "Derived", manual: "Manual" },
+    receptionTime: "Last AIS reception time",
+    receptionTitle: "AIS reception",
+    observations: "AIS-reported data",
+    observationNote:
+      "Inland dimensions can describe a convoy; draught is current, not maximum. ETA components may come from different receptions; the year is unknown.",
+    receptionSnapshot: "Build-time data; JavaScript is needed to refresh it.",
+    receptionError:
+      "Current AIS data is unavailable; the last available data is shown.",
+    receptionRetry: "Retry refresh",
     technical: "Technical details",
     power: "Power",
     recordUpdated: "Vessel record updated",
@@ -216,9 +258,11 @@ export const vesselMessages = {
     identifiers: "Kennungen",
     identifierRecords: "Erfasste Kennungen",
     certificates: "Bescheinigungen",
+    moreDetails: "Weitere Schiffsdaten",
     primary: "Primär",
     origin: "Herkunft",
     source: "Quelle",
+    photoRights: "Nutzungsrechte",
     validFrom: "Gültig ab",
     validTo: "Gültig bis",
     notClosed: "Nicht abgeschlossen",
@@ -231,6 +275,25 @@ export const vesselMessages = {
     callsign: "Rufzeichen",
     location: "Letzter bekannter Standort",
     positionTime: "Zeit der letzten Position",
+    positionLatitude: "Breitengrad",
+    positionLongitude: "Längengrad",
+    positionSpeed: "Geschwindigkeit über Grund (m/s)",
+    positionSpeedNote:
+      "Die Geschwindigkeitseinheit früherer Messdatenimporte muss überprüft werden.",
+    positionCourse: "Kurs über Grund (°)",
+    positionHeading: "Vorausrichtung (°)",
+    positionSource: "Positionsquellentyp",
+    positionSources: { ais: "AIS", derived: "Abgeleitet", manual: "Manuell" },
+    receptionTime: "Zeit des letzten AIS-Empfangs",
+    receptionTitle: "AIS-Empfang",
+    observations: "AIS-Meldungen",
+    observationNote:
+      "Binnenmaße können einen Verband beschreiben; der Tiefgang ist aktuell, nicht maximal. ETA-Teile können aus verschiedenen Meldungen stammen; das Jahr ist unbekannt.",
+    receptionSnapshot:
+      "Daten vom Build; JavaScript ist zur Aktualisierung erforderlich.",
+    receptionError:
+      "Aktuelle AIS-Daten sind nicht verfügbar; die zuletzt verfügbaren Daten werden angezeigt.",
+    receptionRetry: "Aktualisierung wiederholen",
     technical: "Technische Daten",
     power: "Leistung",
     recordUpdated: "Schiffsstammdaten aktualisiert",
@@ -313,6 +376,44 @@ export const vesselMessages = {
   },
 } as const;
 
+export function positionRows(
+  vessel: Vessel,
+  lang: Language,
+): [string, string][] {
+  const labels = vesselMessages[lang];
+  const missing = messages[lang].missing;
+  const coordinate = (value: number | null | undefined) =>
+    value == null ? missing : (value / 10_000_000).toFixed(7);
+  return [
+    [labels.positionLatitude, coordinate(vessel.last_position_lat_e7)],
+    [labels.positionLongitude, coordinate(vessel.last_position_lon_e7)],
+    [labels.positionSpeed, vessel.last_position_sog_mps ?? missing],
+    [labels.positionCourse, vessel.last_position_cog_deg ?? missing],
+    [labels.positionHeading, vessel.last_position_heading_deg ?? missing],
+    [
+      labels.positionSource,
+      vessel.last_position_source_kind
+        ? labels.positionSources[vessel.last_position_source_kind]
+        : missing,
+    ],
+  ];
+}
+
+export function renderPositionRows(
+  list: HTMLElement,
+  vessel: Vessel,
+  lang: Language,
+): void {
+  list.replaceChildren();
+  for (const [label, value] of positionRows(vessel, lang)) {
+    const term = document.createElement("dt");
+    const definition = document.createElement("dd");
+    term.textContent = label;
+    definition.textContent = value;
+    list.append(term, definition);
+  }
+}
+
 export async function listAllVessels(
   baseUrl: string,
   area: Area,
@@ -365,13 +466,16 @@ async function collectVesselStaticPaths(
   fetcher?: typeof fetch,
 ) {
   const lists = await Promise.all(
-    areas.map((area) => listAllVessels(baseUrl, area, fetcher)),
+    publicAreas.map((area) => listAllVessels(baseUrl, area, fetcher)),
   );
   const seen = new Set<string>();
   const seenIds = new Set<number>();
   const vessels = lists.flatMap((list, index) =>
     list.map((vessel) => {
-      if (vessel.operating_area !== areas[index])
+      if (
+        vessel.operating_area !== publicAreas[index] &&
+        !(publicAreas[index] === "duna" && vessel.operating_area === "balaton")
+      )
         throw new Error(`Inconsistent vessel area for ${vessel.id}`);
       return vessel;
     }),
@@ -388,18 +492,21 @@ async function collectVesselStaticPaths(
       throw new Error(`Duplicate vessel slug: ${vessel.slug}`);
     seen.add(vessel.slug);
   }
-  return vessels.flatMap((vessel) =>
-    languages
-      .filter((lang) => vessel.available_languages.includes(lang))
-      .map((lang) => ({
-        params: { lang, slug: vessel.slug },
-        props: {
-          vesselId: vessel.id,
-          area: vessel.operating_area,
-          availableLanguages: vessel.available_languages,
-        },
-      })),
-  );
+  return vessels.flatMap((vessel) => {
+    const availableLanguages = vessel.available_languages.length
+      ? languages.filter((lang) => vessel.available_languages.includes(lang))
+      : vessel.name_language === null
+        ? [...languages]
+        : [];
+    return availableLanguages.map((lang) => ({
+      params: { lang, slug: vessel.slug },
+      props: {
+        vesselId: vessel.id,
+        area: vessel.operating_area,
+        availableLanguages,
+      },
+    }));
+  });
 }
 
 export async function fetchVessel(

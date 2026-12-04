@@ -1,104 +1,118 @@
-# Fejlesztési dokumentáció
+# Fejlesztési index – Vessel Tracker
 
-Az R1 célja a háromnyelvű Duna- és Balaton-hajókatalógus.
-A térkép, az élő pozíciók megjelenítése és az útvonaltervezés későbbi
-release-ek feladata. A részletes követelmények és a kiadási feltételek:
-[funkcióleírás](../funkcio-leiras.md), [release-terv](../release-terv.md).
+**Hatókör:** R1 – a Duna egyetlen AIS-vevője által észlelt hajók katalógusa.
+A hatókör szabályai: [funkcióleírás](../funkcio-leiras.md). A kiadás
+feltételei és a nyitott blokkolók: [release-terv](../release-terv.md).
 
-## Mi az aktuális?
+> Ez a dokumentum a fejlesztés belépési pontja. **Nem munkanapló:** a
+> történeti állapotok, a korábbi mérési jelentések és a régi terv-sorozat nem
+> részei a repónak. Ami aktuális, az itt van; ami történeti, az nem kell.
 
-- **Működés és korlátok:** [ALLAPOT.md](ALLAPOT.md). Az R1 nem kész:
-  a hiteles adatok, a release-tesztek és az igazolt telepítés még
-  hiányoznak; a szerkesztői alap (a bejelentkezés, a jelszócsere, a
-  mezőjavítás, a kérelmek, a konfliktusok, az import) elkészült.
-- **Tényleges API-szerződés:** a [generált OpenAPI](../api/v1/openapi.json)
+## 1. Mi az aktuális?
+
+- **A kód működik, a R1 nem kész.** A katalógus, a kereső, a hajóadatlap, a
+  szerkesztői lánc (belépés, jelszócsere, mezőjavítás, kérelmek, konfliktusok,
+  import, képfeltöltés) elkészült; a **kiadási kapu piros**, és a blokkolók
+  listája a [release-terv 4. pontjában](../release-terv.md) van.
+- **A tényleges API-szerződés:** a [generált OpenAPI](../api/v1/openapi.json)
   és az [API-kód](../../apps/api/src/duna/api/).
-- **Adatbázis:** a [migrációk](../../db/migrations/versions/); az alap-DDL
-  a 02-es tervből generált [schema-v1.1.sql](../../db/ddl/schema-v1.1.sql),
-  a későbbi migrációk ezt módosítják.
-- **Parancsok és ellenőrzések:** a [justfile](../../justfile) és a
-  [CI workflow-k](../../.github/workflows/). A korábbi tesztszámok és
-  teljesítménymérések nem bizonyítják a jelenlegi munkafa vagy éles
-  környezet állapotát.
+- **Az adatbázis:** a [migrációk](../../db/migrations/versions/) és a
+  [séma forrásfájlja](../../db/ddl/schema-source.md), amiből a
+  [schema-v1.1.sql](../../db/ddl/schema-v1.1.sql) generálódik.
+- **A mérés betöltése:** a
+  [load_measurement.py](../../scripts/dev/load_measurement.py) az AIS-catcher
+  SQLite-ból olvas, és a hajókat név nélkül is felveszi.
 
-A részletes tervek követelményeket és történeti megoldási javaslatokat
-is tartalmaznak: egy tervben szereplő endpoint, diagram, példa vagy
-„kész” jelölés önmagában **nem bizonyítja**, hogy a funkció működik.
-Eltérés esetén a kódot, a szerződést és az állapotot együtt kell ellenőrizni.
-A tervekből ne töröljünk géppel feldolgozott DDL- vagy seedblokkokat:
-ezeket a generátor és a mérési betöltő használja.
+## 2. A repó térképe
 
-## Munka egy feladaton
+| Útvonal | Mi van benne |
+|---|---|
+| `apps/api/src/duna/` | A FastAPI alkalmazás: `api/` (a végpontok), `db/` (az ORM), `ingest/` (a dekóler), `repositories/`, `schemas/`, `services/` (a képkezelés), `config.py`, `main.py`. |
+| `apps/web/` | Az Astro statikus frontend: `src/pages/` (a route-ok), `src/lib/` (a közös logika), `src/scripts/` (a böngészőoldali működés), `src/components/`. |
+| `packages/api-client/` | A generált TypeScript kliens (`src/generated.ts`) és a generátor (`scripts/generate.mjs`). |
+| `db/migrations/versions/` | Az Alembic migrációk (a `0001` fagyasztott pillanatkép, a `0002`–`0035` a delták). |
+| `db/ddl/` | A séma forrásfájlja (`schema-source.md`) és a belőle generált `schema-v1.1.sql`. |
+| `db/tools/` | A DDL-generátor (`gen_ddl.py`) és a DDL-validátor (`validate_ddl.py`). |
+| `scripts/ci/` | A kapu futtatók: `pytest_or_skip.py`, `run_integration.py`, `run_e2e.py`, `check_models.py`, `check_reversible.py`, a riportok. |
+| `scripts/dev/` | A mérés betöltője és a fejlesztői segédek. |
+| `scripts/ais-receiver/` | A vevő oldali eszközök (a mérés elemzése, a típus-CASE riport). |
+| `infra/compose/` | A local, staging és production compose. |
+| `docs/` | A hatókör, a kiadási feltételek, a vevő, az adatút, a telepítés. |
+| `justfile` | A kanonikus parancsok. |
 
-Az AI-végrehajtás rövid szabályai: [AGENTS.md](../../AGENTS.md).
-A konkrét felhasználói kérés jelöli ki a határt; általános folytatáskérésnél
-egy kicsi R1-szelet elegendő. Csak az érintett állapotot, követelményt és
-kódot kell elolvasni; a régi tervek nem automatikus munkalisták.
+## 3. A kapuk
 
-Változtatáskor a meglévő megoldást és a célzott ellenőrzéseket részesítsd
-előnyben. A kapcsolódó dokumentációt akkor frissítsd, ha a leírt szerződés
-vagy korlát változik; nem kell minden ütemből munkanaplót készíteni.
-API-séma változásakor az OpenAPI és a generált kliens együtt frissítendő;
-migrációnál a tényleges migrációs láncot kell vizsgálni.
-Második agent csak akkor szükséges, ha a feladat vagy a felhasználó kéri;
-közös munkafán a [két-agent szabályok](ket-agent-munkafolyamat.md) védenek.
+A `justfile` a belépési pont. A `just`, az `uv` és a `pnpm` nincs minden
+gépen telepítve; ekkor a receptek egyenértékűek közvetlenül is futtathatók:
 
-### Ellenőrzések és óvintézkedések
+| Kapu | Közvetlenül |
+|---|---|
+| `just lint` | `.venv/bin/python -m ruff check . && .venv/bin/python -m ruff format --check .` |
+| `just typecheck` | `.venv/bin/python -m mypy apps/api/src/duna` + `npm run typecheck` a `apps/web`-ben |
+| `just test-unit` | `.venv/bin/python scripts/ci/pytest_or_skip.py apps/api/tests/unit` |
+| `just test-integration` | `.venv/bin/python scripts/ci/run_integration.py apps/api/tests/integration` |
+| `just ddl-validate` · `just ddl-diff` | `.venv/bin/python db/tools/validate_ddl.py --no-gis` · `... gen_ddl.py --check` |
+| `just models-check` | `.venv/bin/python scripts/ci/check_models.py` |
+| `just openapi-check` | `npm run generate:check` a `packages/api-client`-ben (`API_PYTHON` envval a venv pythonját kell megadni) |
+| `just test-frontend` | `npm run test` az `apps/web`-ben |
+| `just test-e2e` | `.venv/bin/python scripts/ci/run_e2e.py` (a `pnpm`-et igényli) |
+| `just test-reversible` | `.venv/bin/python scripts/ci/check_reversible.py` (eldobható DB + `VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST=1`) |
+| `just check` | A fejlesztői kapu: lint, típus, tesztek, DDL, modellek, OpenAPI, kliens. |
+| `just check-release` | A `check` + a teljes lefedettség, az E2E, a teljesítmény és a regresszió. |
 
-- A helyi teljes fejlesztői kapu: `just check`; egy célzott változtatás
-  ellenőrzésére nem kell automatikusan minden lépését futtatni.
-  `DATABASE_URL` nélkül az
-  integrációs segédek saját ideiglenes PostgreSQL-t indítanak; ellenőrizd
-  a környezetet, mielőtt meglévő adatbázist adnál meg.
-- A frontend tesztjei: `pnpm test`; az izolált statikus build és böngészős
-  E2E: `just build-frontend`, majd `just test-e2e`, **egymás után**.
-  A build és az E2E közös Astro-köztes fájlokat használhat.
-- A `just check-release` a fejlesztői kapun túl alkalmazás-, E2E-,
-  teljesítmény- és mérési regressziós ellenőrzést is kér. Fejlesztői
-  tesztsiker nem jelent release-jóváhagyást.
-- `just down`, `just db-reset`, `just db-migrate-down` és `just
-  test-reversible` adatvesztést okozhatnak. A visszafordítási teszt csak
-  kifejezetten engedélyezett, eldobható adatbázison futtatható. Éles vagy
-  megosztott adatot ne használj hozzájuk.
-- A helyi függőségek beállítását a [justfile](../../justfile) és a
-  [frontend README](../../apps/web/README.md) írja le. Ne másolj
-  hitelesítő adatot a dokumentációba vagy a repóba.
+A `just test-integration` és a `just test-regression` `DATABASE_URL` nélkül
+saját, migrált, ideiglenes PostgreSQL-t indít (`pgserver`) → a kapu ilyenkor
+is mérhető. A `just test-reversible` **eldobható** adatbázist és explicit
+opt-int kapcsolót igényel.
 
-## Tervek
+## 4. A séma
 
-| Téma | Dokumentum | Elsősorban |
-|---|---|---|
-| Stack és szerkezet | [01](megvalosulas-01-stack-es-struktura.md) | architektúra, R1-határok |
-| Adatbázis | [02](megvalosulas-02-adatbazis-ddl.md) | alap-DDL, indexek, szerepek, seed |
-| API | [03](megvalosulas-03-api-specifikacio.md) | tervezett szerződések |
-| AIS | [04](megvalosulas-04-ais-parser.md) | parser és mérési adatút |
-| Frontend | [05](megvalosulas-05-frontend-arkitektura.md) | Astro, nyelvek, SEO |
-| Szerkesztő | [06](megvalosulas-06-szerkesztoi-felulet.md) | jogosultságok, feedback, import |
-| CI/CD | [07](megvalosulas-07-ci-cd-es-kornyezetek.md) | ellenőrzés és tervezett telepítés |
-| Tesztelés | [08](megvalosulas-08-teszt-strategia.md) | tesztek és release-kapuk |
-| Üzemeltetés | [09](megvalosulas-09-uzemeltetés-es-observability.md) | mentés, monitorozás, üzemeltetés |
+- A kanonikus forrás: [`db/ddl/schema-source.md`](../../db/ddl/schema-source.md).
+  Ebből generálódik a `db/ddl/schema-v1.1.sql` (`just ddl-generate`), és ezt
+  olvassa a DDL-validátor, a hajótípus-CASE generátor és a mérésbetöltő is.
+- A séma módosításakor: a forrásfájlt szerkeszd → `just ddl-generate` →
+  `just ddl-diff` → a migráció.
+- A **migrációk futása** utána módosítása tilos; a `0001` fagyasztott
+  pillanatkép (a `test_migration_config.py` digest őrzi).
 
-**Az első telepítés és ellenőrzés:** a
-[telepítési útmutató](../deployment-first-run.md) — **a helyi ellenőrzés
-először** (a teljes lánc a saját gépeden), majd a staging, a
-DB-szerepek, a `.env`, a gyakori csapdák és a rollback.
+## 5. A mérés betöltése
 
-Az egyes követelmények tervbeli megfeleltetése:
-[funkcióelemzés](../funkcio-elemzes.md). Közös munkafa használatakor:
-[két-agent munkafolyamat](ket-agent-munkafolyamat.md).
+```bash
+# 1. a migráció (a `0035` a csomóban tárolt sebességeket m/s-re váltja)
+docker compose run --rm api alembic upgrade head
+# 2. a mérési SQLite betöltése a termékadatbázisba
+DATABASE_URL=... .venv/bin/python scripts/dev/load_measurement.py --db <meresi.db>
+```
 
-## Szűk fejlesztési fókusz
+> **A sorrend kötelező:** a `0035` migráció **a betöltő előtt** fut, különben a
+> betöltő m/s-ben írt sorokat is kétszer konvertálná a migráció.
 
-Az R1-en belül a meglévő katalógus és szerkesztői alap biztonságos
-befejezése, a valós adatok és a kiadási kapuk igazolása az elsődleges.
-Ne bővítsük ezt térképpel, ETA-val, push-értesítéssel vagy B2B API-val.
-Az offline CSV-elővalidátor **nem** import vagy dry-run; a szezonális
-szűrés szabályai és a tényleges publikálási infrastruktúra még nyitottak.
+> **A betöltés nem lehet csendes:** a betöltő felismeri a mérési adatbázis
+> `ais_message` táblájának vételi-idő oszlopát (`rxtime` — az AIS-catcher
+> v0.71 neve, vagy `received_at`) -> **ha nincs ilyen oszlop, a betöltő hibával
+> megáll** (nem figyelmeztetés, nem üres import). A betöltés után **mindig
+> ellenőrizd a betöltött hajószámot**, és hogy a nem hajó AIS-állomások
+> (a `992438xxx` lámpa) kimaradtak-e. A [release-terv](../release-terv.md)
+> B2–B4 blokkolói erről szólnak.
 
-A szerkesztői login, a hiteles forrásadatok és a statikus publikálás nyitott
-területek, nem automatikusan elindítandó feladatok. Az adatok, hozzáférések
-és deployment hiányát nem lehet tesztekkel pótolni.
-Az élő MQTT-worker R2; előtte a tényleges üzenetszerződés, forrásazonosítás
-és írási/idempotencia-viselkedés tisztázandó. Rebuild-hookhoz előbb a
-deploy-platformot, eseményforrást és jogosultságot kell meghatározni;
-ezeket nem szabad kitalálni.
+## 6. A nyitott munkák
+
+A blokkolók (a kiadást megakadályozó, futtatással igazolt hibák) listája a
+[release-terv 4. pontjában](../release-terv.md) van. A nyitott kérdések
+külön:
+
+- Az **élő ingest** (MQTT → központi betöltés) nincs kész; az R1 offline
+  betöltővel dolgozik. A terv: [ingest-terv](../ingest-terv.md).
+- A **mentés-visszaállítás** működését igazolni kell (a képekkel együtt).
+- A **Balaton-adatok** megmaradnak az adatbázisban, de nem publikálódnak; a
+  hozzájuk tartozó felületek elrejtve vannak.
+
+## 7. A dokumentáció szabálya
+
+- A repóban a **jelenlegi** állapot van: a hatókör, a kiadási feltételek, a
+  vevő, az adatút, a telepítés.
+- **Történeti anyag nem marad bent:** a korábbi mérési jelentések, a
+  munkanaplók és a lecserélt terv-sorozat törlendő. Ha egy korábbi döntés
+  kell, a git-történet a helye.
+- A `docs/megvalosulas/` alatt a **fejlesztési index** van (ez a fájl) és a
+  [két-agent munkafolyamat](ket-agent-munkafolyamat.md).

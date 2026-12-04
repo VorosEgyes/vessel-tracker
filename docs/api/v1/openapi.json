@@ -3651,6 +3651,96 @@
             "title": "Is Self Propelled",
             "type": "boolean"
           },
+          "last_ais_received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "az utolsó AIS-üzenet vételének időpontja",
+            "title": "Last Ais Received At"
+          },
+          "last_position_cog_deg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "talajhoz viszonyított irány, fok",
+            "title": "Last Position Cog Deg"
+          },
+          "last_position_heading_deg": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "orrirány, fok",
+            "title": "Last Position Heading Deg"
+          },
+          "last_position_lat_e7": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "szélesség, fok × 10⁷",
+            "title": "Last Position Lat E7"
+          },
+          "last_position_lon_e7": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "hosszúság, fok × 10⁷",
+            "title": "Last Position Lon E7"
+          },
+          "last_position_sog_mps": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "talajhoz viszonyított sebesség, m/s",
+            "title": "Last Position Sog Mps"
+          },
+          "last_position_source_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ais",
+                  "derived",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a pozíció forrástípusa",
+            "title": "Last Position Source Kind"
+          },
           "last_position_ts": {
             "anyOf": [
               {
@@ -3789,6 +3879,16 @@
               }
             ],
             "title": "Passenger Capacity"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VesselPhotoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "power_kw": {
             "anyOf": [
@@ -4587,6 +4687,31 @@
           "conflicts"
         ],
         "title": "VesselOrigins",
+        "type": "object"
+      },
+      "VesselPhotoInfo": {
+        "description": "A közzétett kép forrása és felhasználási joga.",
+        "properties": {
+          "rights": {
+            "title": "Rights",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "rights",
+          "updated_at"
+        ],
+        "title": "VesselPhotoInfo",
         "type": "object"
       },
       "VesselTranslationUpdate": {
@@ -6809,6 +6934,198 @@
         ]
       }
     },
+    "/api/admin/v1/vessels/{vessel_id}/photo": {
+      "delete": {
+        "operationId": "delete_vessel_photo_api_admin_v1_vessels__vessel_id__photo_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Photo not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Delete Vessel Photo",
+        "tags": [
+          "editor vessels"
+        ]
+      },
+      "put": {
+        "operationId": "upload_vessel_photo_api_admin_v1_vessels__vessel_id__photo_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "vt_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vt Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "description": "Photo contents as base64, with the source and publication rights.",
+                "properties": {
+                  "content": {
+                    "title": "Content",
+                    "type": "string"
+                  },
+                  "rights": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "title": "Rights",
+                    "type": "string"
+                  },
+                  "source": {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "title": "Source",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "content",
+                  "source",
+                  "rights"
+                ],
+                "title": "VesselPhotoUpload",
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Vessel not found"
+          },
+          "413": {
+            "description": "Photo request is too large"
+          },
+          "422": {
+            "description": "Invalid photo or metadata"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "summary": "Upload Vessel Photo",
+        "tags": [
+          "editor vessels"
+        ]
+      }
+    },
     "/api/v1/article": {
       "get": {
         "operationId": "article_by_slug_query_api_v1_article_get",
@@ -8854,6 +9171,66 @@
           }
         },
         "summary": "Get Vessel Ownership",
+        "tags": [
+          "vessels"
+        ]
+      }
+    },
+    "/api/v1/vessels/{id}/photo": {
+      "get": {
+        "operationId": "get_vessel_photo_api_v1_vessels__id__photo_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Vessel photo"
+          },
+          "404": {
+            "description": "Photo not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Vessel Photo",
         "tags": [
           "vessels"
         ]

@@ -1,0 +1,154 @@
+import { createApiClient } from "@vessel-tracker/api-client";
+import { languages, messages } from "../lib/catalog";
+import { renderAisObservations } from "../lib/ais-observations";
+import {
+  formatTimestamp,
+  originLabel,
+  renderPositionRows,
+  vesselMessages,
+} from "../lib/vessel";
+import { setupVesselCorrection } from "./vessel-correction";
+
+const root = document.querySelector<HTMLElement>("#dynamic-vessel");
+const status = root?.querySelector<HTMLElement>("[data-status]");
+const retry = root?.querySelector<HTMLButtonElement>("[data-retry]");
+const detail = root?.querySelector<HTMLElement>("[data-detail]");
+const correction = root?.querySelector<HTMLElement>("[data-vessel-correction]");
+const lang = languages.find((item) => item === root?.dataset.lang);
+const rawId = new URLSearchParams(location.search).get("id");
+const id = rawId && /^[1-9]\d*$/.test(rawId) ? Number(rawId) : NaN;
+if (!root || !status || !retry || !detail || !correction || !lang)
+  throw new Error("Vessel page is incomplete");
+
+async function load() {
+  status!.textContent = messages[lang!].loading;
+  status!.hidden = false;
+  retry!.hidden = true;
+  detail!.hidden = true;
+  try {
+    if (!Number.isSafeInteger(id) || id < 1)
+      throw new Error("Invalid vessel ID");
+    const client = createApiClient({
+      baseUrl: root!.dataset.apiBase || location.origin,
+    });
+    const result = await client.GET("/api/v1/vessels/{id}", {
+      params: { path: { id }, query: { lang: lang! } },
+    });
+    if (!result.response.ok || !result.data)
+      throw new Error(
+        `Vessel ${id} request failed: HTTP ${result.response.status}`,
+      );
+    const vessel = result.data.data;
+    if (vessel.id !== id) throw new Error("Invalid vessel response");
+    const t = messages[lang!];
+    const labels = vesselMessages[lang!];
+    const heading = document.createElement("h1");
+    heading.textContent = vessel.name;
+    const list = document.createElement("dl");
+    const rows: [string, string | number | null | undefined][] = [
+      [t.type, vessel.vessel_type_name],
+      ["MMSI", vessel.mmsi],
+      ["ENI", vessel.eni],
+      ["IMO", vessel.imo],
+      [labels.callsign, vessel.callsign],
+      [
+        labels.receptionTime,
+        formatTimestamp(vessel.last_ais_received_at ?? null, lang!),
+      ],
+      [
+        labels.positionTime,
+        formatTimestamp(vessel.last_position_ts ?? null, lang!),
+      ],
+      [labels.location, vessel.location_text],
+      [t.length, vessel.length_m],
+      [labels.beam, vessel.beam_m],
+      [labels.draught, vessel.draught_max_m],
+      [labels.passengers, vessel.passenger_capacity],
+      [labels.grossTonnage, vessel.gross_tonnage],
+      [labels.deadweight, vessel.deadweight_t],
+      [labels.power, vessel.power_kw],
+      [labels.destination, vessel.destination],
+      [
+        labels.eta,
+        vessel.destination_eta
+          ? formatTimestamp(vessel.destination_eta, lang!)
+          : null,
+      ],
+      [t.operator, vessel.operator_name],
+      [labels.flag, vessel.flag_country_name],
+    ];
+    for (const [label, value] of rows) {
+      const term = document.createElement("dt");
+      const definition = document.createElement("dd");
+      term.textContent = label;
+      definition.textContent =
+        value == null || value === "" ? t.missing : String(value);
+      list.append(term, definition);
+    }
+    detail!.replaceChildren(heading);
+    if (vessel.photo) {
+      const figure = document.createElement("figure");
+      const image = document.createElement("img");
+      image.src = `${root!.dataset.apiBase || ""}/api/v1/vessels/${id}/photo?v=${encodeURIComponent(vessel.photo.updated_at)}`;
+      image.alt = vessel.name;
+      image.style.maxWidth = "100%";
+      const caption = document.createElement("figcaption");
+      caption.textContent = `${labels.source}: ${vessel.photo.source} · ${labels.photoRights}: ${vessel.photo.rights}`;
+      figure.append(image, caption);
+      detail!.append(figure);
+    }
+    detail!.append(list);
+    const positionData = document.createElement("dl");
+    positionData.dataset.aisPositionData = "";
+    renderPositionRows(positionData, vessel, lang!);
+    const positionNote = document.createElement("p");
+    positionNote.textContent = labels.positionSpeedNote;
+    detail!.append(positionData, positionNote);
+    const observationsTitle = document.createElement("h2");
+    observationsTitle.textContent = labels.observations;
+    const note = document.createElement("p");
+    note.textContent = labels.observationNote;
+    const observations = document.createElement("dl");
+    renderAisObservations(observations, vessel.origins ?? [], lang!);
+    detail!.append(observationsTitle, note, observations);
+    if (vessel.origins?.length) {
+      const title = document.createElement("h2");
+      title.textContent = labels.sources;
+      const origins = document.createElement("ul");
+      for (const origin of vessel.origins.filter(
+        (item) => !item.field_name.startsWith("ais."),
+      )) {
+        const row = document.createElement("li");
+        row.textContent = `${origin.field_name}: ${origin.value_snapshot ?? t.missing} · ${originLabel(origin.origin, lang!)} · ${formatTimestamp(origin.observed_at, lang!)}`;
+        origins.append(row);
+      }
+      detail!.append(title, origins);
+    }
+    const values = {
+      length_m: vessel.length_m,
+      beam_m: vessel.beam_m,
+      draught_max_m: vessel.draught_max_m,
+      passenger_capacity: vessel.passenger_capacity,
+    };
+    for (const input of correction!.querySelectorAll<HTMLInputElement>(
+      "[data-original]",
+    )) {
+      if (!(input.name in values))
+        throw new Error(`Unknown correction field: ${input.name}`);
+      const value = values[input.name as keyof typeof values];
+      input.value = value == null ? "" : String(value);
+      input.dataset.original = input.value;
+    }
+    setupVesselCorrection(correction!, lang!, root!.dataset.apiBase ?? "", id);
+    status!.hidden = true;
+    detail!.hidden = false;
+    correction!.hidden = false;
+  } catch (error) {
+    console.error("Vessel detail request failed", error);
+    status!.textContent = messages[lang!].error;
+    retry!.hidden = false;
+  }
+}
+
+retry.addEventListener("click", () => void load());
+void load();

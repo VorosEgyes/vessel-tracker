@@ -1,187 +1,19 @@
-# Implementációs terv – 02: adatbázis-séma (DDL v1.1) és migrációk
+# A séma's gépi forrása
 
-> Ez a dokumentum a generált **alap-DDL** forrása. Az aktuális sémát az
-> alapmigráció és a későbbi [migrációk](../../db/migrations/versions/)
-> együtt határozzák meg; a terv önmagában nem aktuális sémakivonat.
-> A géppel feldolgozott DDL- és seedblokkokat meg kell őrizni.
+**Ez a fájl a séma kanonikus, gépi forrása.** A `db/ddl/schema-v1.1.sql`
+ebből generálódik (`db/tools/gen_ddl.py`); a DDL-validátor, a hajótípus-CASE
+generátor és a mérési betöltő a referenciaadat-seedet is innen olvassa.
 
-**Verzió:** 1.12 (2026-11-26 — **a `sync_vessel_sort_name` trigger
-már nem írja felül a `sort_name`-t**: a `02` §8.1a szerint a
-`sort_name`-t az **alkalmazás** tölti be (a normalizált alakban) →
-**a trigger CSAK az üres `sort_name`-t állítja be** → **a DB-ben
-mindig a `lower(unaccent(name))` alak van** → **a trigram-index
-(használható) a F-SRCH-03 szerint)
+**A séma a teljes adatbázis-sémát tartalmazza** — a Balaton- és a
+folyószakasz-táblákkal együtt. Ezek kivétele a termékhatókörből
+adatbázis-migráció nélkül nem lehetséges; a hatókör szabályai:
+[funkcio-leiras.md](../docs/funkcio-leiras.md).
 
-**A v1.11 (2026-11-26 — **a kereső trigram-indexe** a
-`vessel.sort_name`-ra: a F-SRCH-03 szerint a hajónév-keresés
-ékezet- és kis-nagybetű-független → **a `sort_name` a triggerben
-`lower(unaccent(name))`** → **a trigram index erre épül** (az
-`unaccent` nem lehet index-kifejezés, mert nem IMMUTABLE))
+**Ha módosítod:** a SQL blokkokat szerkeszd, majd futtasd a `just ddl-generate`
+parancsot (a `db/ddl/schema-v1.1.sql` frissül), és ellenőrizd a `just ddl-diff`
+kapuval.
 
-**A v1.10 (2026-11-25 — **a trigram indexek javítva**: a
-PostgreSQL szerint az `unaccent` **NEM IMMUTABLE** → a
-`lower(unaccent(...))` index-kifejezés **elbukik** („functions in index
-expression must be marked IMMUTABLE") → **az 5 index-kifejezés most
-`lower(x)`** (a `unaccent` nélkül) → **a normalizálás a triggerben
-marad**. A korábbi v1.9 (2026-11-24 — **a bizonyossági szint javítva**:
-a `vessel_verification` nézetben az `ais_identified` ág **csak ENI/IMO-ra
-szűkít** (a MMSI a `ais_partial` ágba megy) → **mind az 5 szint
-elérhető** (a 05 §8.2 badge-táblázata); **a `name_only` a
-`vessel.sort_name <> ''`-t nézi** (a `vessel` táblában nincs `name`
-oszlop); **a CHECK constraint 5 értéket enged** (a `unverified` is);
-**a `02` §6.2 nézet és a `apps/api/src/duna/domain/verification.py`
-ugyanazt a logikát követi** — a Python a kanonikus, az SQL a tükrözése.
-A korábbi v1.8 (2026-11-24 — a 40 órás mérési adat alapján:
-**a SOLAS hajóosztályok (`SOLAS_30`…`SOLAS_90`) a saját
-`ais_type_code`-jukat kapták** → **a `shiptype` → `vessel_type`
-lookup megtalálja őket** — a mérésben 7 olyan `shiptype` jelentkezett
-(37, 35, 33, 79, 89, 99, 156), ami korábban `UNKNOWN`-ra esett volna;
-**+ a `destination`/`destination_eta` oszlop** (a bori B-C-3));
-a swarm review 1. köre után — 113 finding, 10 blokkoló
-javítva; **+ az `admin_api` szűk szerepkör** a `06` – szerkesztői-terv
-§2.1a szerint — a `public_api` **nem** olvashatja az `app_user`-t, ezért
-a szerkesztői session-ellenőrzés külön szerepet kap; **+ a CI-ben a
-`pg_cron` NEM** (a `07` §4.2 stock image) és a **p95 helyett a
-`mean_exec_time`** a `pg_stat_statements`-ből, a **vevő-heartbeat
-határa környezetfüggő** (R1-ben 10 nap, R2-ben 30 perc) — a `prof`
-reviewer H-4/M-8/C-5 findingjei szerint; a DDL futtatva és tesztelve; **+ a `home_river_section_id` és a
-`home_basin_id` oszlopok** a `03` – API-terv `prof` reviewer C-1
-findingje szerint — a `?section=`/`?basin()` katalógus-szűrő adatforrása;
-**+ a teljes referenciaadat-seed** a `bud01` mérésből — a `vessel_type`
-a 93 hajótípussal és a magyar nevekkel, a `language`, a `data_source`,
-a `country`, a `waterway`, a `river_section`, a `basin`, a `cargo_type`
-és az `operator` a referenciákkal; **+ a `position.msg_type` és
-`position.msg_subtype`**, a `position.nav_status` CHECK a szöveges
-értékkészlettel, és a `data_quality_event.reason` → `detail`
-pontosítás — **a `04` – AIS-parser-terv 1. körű swarm review-jának
-(64 finding) séma-korrekciói**)
-**Dátum:** 2026-11-23
-**Kapcsolódó dokumentumok:**
-[`../../README.md`](../../README.md) (adatbázis-terv v1.3) ·
-[`megvalosulas-01-stack-es-struktura.md`](megvalosulas-01-stack-es-struktura.md) (stack + struktúra + scope) ·
-[`README.md`](README.md) (a terv-sorozat tagjai) ·
-[`../../docs/funkcio-leiras.md`](../../docs/funkcio-leiras.md) ·
-[`../../docs/r1-adat-terv.md`](../../docs/r1-adat-terv.md) ·
-[`../../docs/ingest-terv.md`](../../docs/ingest-terv.md) ·
-[`../../docs/ais-vevo-terv.md`](../../docs/ais-vevo-terv.md)
-
-> A dokumentum a repóban a `docs/megvalosulas/megvalosulas-02-adatbazis-ddl.md` útvonalon van.
-
-**Projekt:** `vessel-tracker` — a hajókövető a Dunán és a Balatonon.
-
-**Ez a dokumentum** a teljes R1 adatbázis-sémáját rögzíti: a táblákat,
-az oszlopokat, az indexeket, a constraint-eket, a partícionálást, a
-trigger-eket és a DB-szerepköröket. A séma **az R1 kilépési feltételeit
-szolgálja ki** — nem előzi meg őket, és nem tartalmaz R2+ elemet (a
-`position` R1-ben sima buffer, lásd §7).
-
-> **A séma futtatva van.** A teljes DDL **valódi PostgreSQL 17-en** lefutott
-> és funkcionálisan tesztelve lett (§12): **71 tábla, 157 index, 124 FK,
-> 375 CHECK, 3 particionált tábla, 85 trigger**; **21 funkcionális teszt** —
-> a partial unique index-ek, a CHECK constraint-ek, az upsert, a
-> partíció-TTL, az audit-trigger, a mezőnkénti konfliktus, az
-> azonosító-szinkron, a szerepvédelem, **a DB-szerepkörök** (a
-> `public_api` nem olvassa az `app_user`-t, az `admin_api` a sessiont
-> olvassa, de a `password_hash`-ot nem) — mind működik, a downgrade
-> minden objektumot eldob.
->
-> **A legutóbbi validáció (2026-11-23, a v1.6 sémával — az
-> `admin_api` szűk szerepkörrel): 21/21 zöld.** A validáció **a
-> GRANT-hiányt is feltárta**: az `admin_api`-nak `GRANT USAGE ON SCHEMA
-> public` is kell, különben a táblákat nem látja → **javítva**.
->
-> **Az 1. körű swarm review 113 findingje** (3 reviewer + verifier)
-> feldolgozva — **a 10 blokkoló mind javítva** (§12.4a). A validáció
-> közben **a saját hibáit is feltárta** (a `strip_cron` egy teljes
-> függvénytestet nyelt el; a `validate_ddl.py` a live fájlt olvasta a
-> benyújtott helyett) — ezek is javítva.
-
----
-
-## 1. Mi a séma feladata
-
-A README 3.3 fejezete az **oszloplistát** adja meg — ez a terv abból épül,
-de **nem másolja**:
-
-| A README adja | Ez a terv adja |
-|---|---|
-| az oszlopnevek és a típusok nagyjából | a pontos típust (pontosság, méret, nullability) |
-| a táblák listáját | a PK/FK-constraint-eket, az indexeket, a trigger-eket |
-| a partíció és az index **elvekét** | a konkrét partíciós sémát és a DDL-t |
-| a megőrzési (retention) időtartamokat | a `DROP PARTITION` mechanizmust és a `pg_cron` jobot |
-| a RBAC **szerepeket** | a konkrét `GRANT`/`REVOKE` utasításokat |
-
-**A séma forrása az Alembic migráció** (`db/migrations/versions/`) — a
-`db/ddl/` a **generált** referencia (a CI diff-ellenőrzést futtat a kettő
-között, a 01-es terv §4.3 szerint).
-
----
-
-## 2. Séma-konvenciók
-
-| Konvenció | Szabály |
-|---|---|
-| **Tábla név** | `snake_case` egyes számban (`vessel`, `port`, `lock`) |
-| **PK** | `id bigint GENERATED ALWAYS AS IDENTITY` (a `vessel` kivételével, lásd §4.2) |
-| **FK oszlop** | `<tábla>_id` + `REFERENCES <tábla>(id) ON DELETE RESTRICT` (a referenciatábláknál), `ON DELETE CASCADE` a gyermék-tábláknál |
-| **Időbélyeg** | `timestamptz`, mindenütt `UTC` (a DB timezone beállítva) |
-| **Enum** | **nem** használunk PostgreSQL `ENUM` típust — a `CHECK` constraint + a `code` kódtábla (a README 3.3 `code`/`type` oszlopokat ír elő, nem enumot) |
-| **Kódkatalógus** | külön `*_type` tábla (`vessel_type`, `cargo_type`, `notice_type`, `event_type`, `article_category`) + FK |
-| **Geometria** | PostGIS `geometry(Point,4326)` a pontokra; `geometry(LineString,4326)` a vonalakra |
-| **Névkódok** | `code text` + `UNIQUE` (a `port.code`, `vessel_type.code`, `lock.code`, `waterway.code`, `data_source.code`, `ais_receiver_site.code`) |
-| **i18n mellék-tábla** | `PK(<entity>_id, lang)`, `lang char(2)` FK → `language.code`, `ON DELETE CASCADE` |
-| **Név** | az entity natív neve (latin betűs) a `name` mezőben; a fordítható **leírás** az `*_i18n.description` |
-| **Időzítés** | `created_at`/`updated_at` `timestamptz NOT NULL DEFAULT now()`; a `updated_at`-et egy trigger tartja karban |
-| **Audit** | minden kézzel módosított referencia-rekord kap egy `audit_log` sort (trigger, §6.3) |
-
-### 2.1 Miért nincs `ENUM`
-
-A PostgreSQL `ENUM` típusa **módosításkor DDL-újraírással jár**
-(`ALTER TYPE ... ADD VALUE` a tranzakción belül korlátozott, a
-törlés pedig a `pg_dump`/`pg_restore` problémája). A projekt referencia-
-táblái (kikötőtípus, hajótípus, rakománytípus, eseménytípus) **a
-`code` táblákban** élnek, így:
-- az értékek **szerkeszthetők** a szerkesztői felületen (új kikötőtípus)
-- nincs `ALTER TYPE` migráció
-- a `code` tábla adja a `*_i18n` fordítást is (egy kódtábla, egy fordítási
-  réteg)
-
----
-
-## 3. A séma áttekintése (csoportosítás)
-
-```
-referencia        waterway, waterway_i18n, river_section, river_section_i18n,
-                  gauge, gauge_i18n, port, port_i18n, berth, terminal,
-                  lock, lock_i18n, basin, basin_i18n, marina,
-                  vessel_type, vessel_type_i18n, operator, operator_i18n,
-                  country, unit, currency, fx_rate
-
-flotta            vessel, vessel_i18n, vessel_alias, vessel_identifier,
-                  vessel_data_origin, vessel_cert, vessel_service_period,
-                  convoy, convoy_member
-
-időbeli           position (R1: sima buffer), ais_message_raw
-
-tartalom          notice, notice_i18n, notice_type, event, event_i18n,
-                  event_type, article, article_i18n, article_category
-
-i18n              language, content_key, content_text, translation_task
-
-felhasználó       app_user, feedback, audit_log, feature_flag
-
-rendszer          data_source, ais_receiver_site, job_run,
-                  data_quality_event, ais_gap
-```
-
-**Táblaszám: 47** (a README 3.3 táblajegyzékének 60+ sora ebből ~47 konkrét
-tábla — a `*_i18n` mellék-táblákkal együtt).
-
----
-
-## 4. A referenciatáblák DDL-je
-
-### 4.1 Nyelvkatalógus és i18n
+A blokkok sorrendje és szövege változatlanul a korábbi DDL-tervből származik.
 
 ```sql
 CREATE TABLE language (
@@ -191,8 +23,6 @@ CREATE TABLE language (
     is_rtl      boolean NOT NULL DEFAULT false
 );
 ```
-
-### 4.2 Vízút, szakaszok, mérőállomások
 
 ```sql
 -- A forrás-nyilvántartás: a legkorábbi tabla, mert
@@ -226,14 +56,6 @@ CREATE TABLE content_key (
 );
 CREATE INDEX content_key_domain_idx ON content_key (domain);
 ```
-
-### 4.1a A felhasználó (a hitelesítés és a session)
-
-> A `app_user` a **referenciatáblák között** van, mert több tábla
-> FK-val hivatkozik rá (`audit_log.actor_id`, `feedback.user_id`,
-> `content_text.author_id`, `translation_task.assignee_id`,
-> `position_report.user_id`) — a FK-ordering miatt korábban kell jönnie.
-> A 01-es terv §3.2.2 szerint a `app_user` bővül a hitelesítéssel:
 
 ```sql
 CREATE TABLE app_user (
@@ -276,15 +98,6 @@ CREATE TABLE app_user (
 );
 ```
 
-**A `session_token_hash` a cookieban a token SHA-256-ja megy** — a DB-ben
-nem a nyers token, így egy DB-szivárgás nem ad sessiont.
-
-#### A bejelentkezési próbálkozások korlátja
-
-Az IP-cím és fiók helyett külön domainnel képzett HMAC-kulcs kerül a
-táblába; a lejárt számlálókat a limitáló tranzakció törli. A táblát csak
-a külön limitáló szerep használja, nem a publikus API.
-
 ```sql
 CREATE TABLE login_attempt_limit (
     scope text NOT NULL CHECK (scope IN ('ip', 'account')),
@@ -296,13 +109,6 @@ CREATE TABLE login_attempt_limit (
 CREATE INDEX login_attempt_limit_expiry_idx ON login_attempt_limit (expires_at);
 REVOKE ALL ON login_attempt_limit FROM PUBLIC;
 ```
-
-Az önálló feedback-korlátozó legfeljebb öt időpontot tárol
-pszeudonimizált kliensenként; a táblát a publikus feedback-író szerep
-nem érheti el. Ez még nincs bekötve a végpontba. A `0015` visszavonása
-törli a tárolt próbálkozásokat; előtte az üzemeltetőnek vissza kell
-vonnia a limiter szerep tagságait, különben a migráció leáll. Sikeres
-újraalkalmazás után a szükséges tagságokat ismét ki kell adni.
 
 ```sql
 CREATE TABLE feedback_attempt_limit (
@@ -370,20 +176,6 @@ CREATE TABLE river_section_i18n (
 );
 ```
 
-**A `river_section` és a folyó-korridor geometriája** — a 01-es terv
-§5.5 szerint a fantom-szűrőnek kell egy korridor-polygon. Két lehetőség:
-
-| Opció | Előny | Hátrány |
-|---|---|---|
-| **(a)** `river_section.geom geometry(LineString,4326)` | a szakasz középvonala közvetlenül a táblában; a korridor egy `ST_Buffer`-ral épül | a README 3.3 `river_section` oszloplistájában **nincs** `geom` — a terv ellentmond a referenciának |
-| **(b)** külön `waterway_corridor` tábla | a README-hoz hűs; a korridor külön, szerkeszthető objektum | egy új tábla, ami nincs a README-ban |
-
-**Döntés: (b) `waterway_corridor`.** A README 3.3 oszloplistája **nem
-tartalmaz `geom`-et** a `river_section`-ben, ezért a (a) opció séma-
-szintű ellentmondás lenne. A külön tábla ráadásul **szerkeszthető** (a
-szerkesztői felületen rajzolható a korridor), amit a `river_section`
-középvonalából számított automata buffer nem ad.
-
 ```sql
 CREATE TABLE waterway_corridor (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -396,8 +188,6 @@ CREATE TABLE waterway_corridor (
 );
 CREATE INDEX waterway_corridor_geom_gix ON waterway_corridor USING GIST (geom);
 ```
-
-**A `gauge`** (vízállás-mérő pont):
 
 ```sql
 CREATE TABLE gauge (
@@ -426,8 +216,6 @@ CREATE TABLE gauge_i18n (
     PRIMARY KEY (gauge_id, lang)
 );
 ```
-
-### 4.3 Kikötők, kötődömök, terminálok, zsilipek
 
 ```sql
 CREATE TABLE port (
@@ -527,8 +315,6 @@ CREATE TABLE lock_i18n (
     PRIMARY KEY (lock_id, lang)
 );
 ```
-
-### 4.4 Balaton
 
 ```sql
 -- A hajótípus: a README szerint a 'code' a PK (nem az 'id')
@@ -659,16 +445,6 @@ CREATE TABLE marina (
 -- all (a `ALTER TABLE ... ADD CONSTRAINT` a `0009` vegein).
 ```
 
-**A `marina.notice_ref` FK-ja a `notice` táblára** — a README 3.3 szerint
-„kikötőrend hivatkozás". Mivel a `notice` később jön a DDL-ben, a
-constraint a migrációk végén áll.
-
----
-
-## 5. A flotta
-
-### 5.1 A `vessel` — az MMSI az elsődleges azonosító
-
 ```sql
 CREATE TABLE vessel (
     id                      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -759,16 +535,6 @@ CREATE TABLE vessel (
 );
 ```
 
-A CHECK csak a felsorolt referenciaértékeket engedi, de nem kényszeríti
-ki, hogy dunai merüléshez RNW legyen megadva. Az API a tárolt értéket
-adja vissza; a hiányzó vagy ismeretlen referencia nem tekinthető RNW-nek.
-
-### 5.2 A partial unique index-ek
-
-A README 3.3 B) szerint az `mmsi` és az `eni` **részleges egyediségű**
-(`WHERE ... IS NOT NULL`). Postgresben a `UNIQUE` constraint nem
-feltételes, ezért **partial unique index** kell:
-
 ```sql
 CREATE UNIQUE INDEX vessel_mmsi_uniq ON vessel (mmsi) WHERE mmsi IS NOT NULL;
 CREATE UNIQUE INDEX vessel_eni_uniq  ON vessel (eni)  WHERE eni  IS NOT NULL;
@@ -813,20 +579,7 @@ CREATE INDEX vessel_area_length_idx
     ON vessel (operating_area, length_m) WHERE length_m IS NOT NULL;
 CREATE INDEX vessel_area_updated_idx
     ON vessel (operating_area, updated_at DESC);
-
 ```
-
-**A `vessel` táblához tehát NEM kell `UNIQUE` constraint** — a fenti
-indexek adják. (A §5.1 DDL-jében a `mmsi`, az `eni` és az `imo`
-`UNIQUE` constraintje **törölve** — a `NULL` maradhat, hiszen a
-Balatoni hajóknak nincs ENI-jük, és a `UNIQUE` constraint a NULL-okon
-nem ad egyediséget. A partial unique index egyértelműen kifejezi a
-szándékot: *a nem-NULL értékek egyediek*.)
-
-**A `vessel` PK-ja az `id`** — a `mmsi` a **keresési** kulcs (a README
-3.3/B „elsődleges kulcs"-a a gyakorlatban), nem a DB-szintű PK.
-
-### 5.3 A többi flotta-tábla
 
 ```sql
 CREATE TABLE vessel_i18n (
@@ -985,8 +738,6 @@ CREATE TABLE vessel_service_period (
 CREATE INDEX vessel_service_period_vessel_idx ON vessel_service_period (vessel_id);
 ```
 
-### 5.4 A konvoj (a séma R1-ben, a felbontás R2-ben)
-
 ```sql
 CREATE TABLE convoy (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1014,12 +765,6 @@ CREATE TABLE convoy_member (
 );
 CREATE INDEX convoy_member_vessel_idx ON convoy_member (vessel_id);
 ```
-
----
-
-## 6. Időbeli, tartalmi és rendszer-táblák
-
-### 6.1 A `position` — R1-ben sima buffer
 
 ```sql
 CREATE TABLE position (
@@ -1094,23 +839,6 @@ CREATE TABLE position (
 ) PARTITION BY RANGE (ts);
 ```
 
-**A `position` R1-ben IS particionált** (C-4) — havonta, **90 napos
-TTL-lel**. Két ok:
-
-1. **a README 5.3:** „*Partíció eldobása (`DROP PARTITION`) a TTL
-   betartásához – **nem** `DELETE`-szel*". A particionálatlan buffer
-   ezt sértené.
-2. **a fantom-szűrő 90 napos frissességi szabályt használ** (a 01-es
-   terv §5.5 4. pontja) — a szűrőnek 90 napnyi pozíció kell.
-
-**A 90 nap a README 5.4 „30 s pozíció — 60 nap" értékének konzervatív
-értéke** — a szűrő 90 napja miatt.
-
-**A `position` R1-ben az ingest buffer** — a fantom-szűrő olvassa,
-a UI **nem** (nincs térkép R1-ben). Az **5 perces / 1 órás aggregáció**
-(`position_archive`, `position_hourly`) és a havi/éves partíciók R2
-(ez a tábla R1-ben a `position_archive`-ot nem tartalmazza).
-
 ```sql
 -- a havi particiok (a 0008_partitions.sql migracio)
 CREATE TABLE position_p20261101 PARTITION OF position
@@ -1122,18 +850,11 @@ CREATE TABLE position_p20261101 PARTITION OF position
 CREATE TABLE position_default PARTITION OF position DEFAULT;
 ```
 
-**A `position_default`Partition eldobása** a TTL-eljárásban: ha egy
-partíció 90 napnál régebbi, eldobódik — de a `default` partíciót
-**nem** szabad eldobni, hanem **kiszűrni** (`DELETE` a `default`-ból
-a 90 napnál régebbi sorokra), különben az INSERT-ek elbuknak.
-
 ```sql
 -- a default particio szuresen belul
 DELETE FROM position_default
 WHERE ts < now() - interval '90 days';
 ```
-
-### 6.2 A nyers AIS-üzenetek
 
 ```sql
 CREATE TABLE ais_message_raw (
@@ -1173,12 +894,6 @@ CREATE UNIQUE INDEX ais_message_raw_hash_uniq
 -- A DEFAULT partíció ezt megelezi.
 CREATE TABLE ais_message_raw_default PARTITION OF ais_message_raw DEFAULT;
 ```
-
-**A partíció a 14 napos TTL-hez kell már R1-ben** (a README 3.3 C): a
-`DROP PARTITION` a TTL, nem a `DELETE` (a README 5.3: „Partíció eldobása
-(`DROP PARTITION`) a TTL betartásához – **nem** `DELETE`-szel").
-
-### 6.2a A további időbeli és operatív táblák
 
 ```sql
 -- A vízállás-mérések (R1: a kikötő-adatlapokhoz kell a szinttörténet)
@@ -1232,19 +947,6 @@ CREATE TABLE position_report (
 );
 CREATE INDEX position_report_status_idx ON position_report (status, observed_ts DESC);
 ```
-
-> **A `lock_passage` NEM az R1-be való** — a `voyage_id` FK-ja a
-> `voyage` táblára mutat, ami **R2** (lásd §7 és a 01-es terv §8.2).
-> Az R1-es migráció a `lock_passage`-t nem hozza létre; a tábla a
-> `voyage`-val együtt, az R2-es migrációban jelenik meg.
-
-### 6.2b A bizonyossági szint nézete (H-10)
-
-> **A `bori` reviewer H-10 findingje után.** A `verification_level`
-> szabadon beírható mező volt → a badge **hazudhatott** (pl.
-> `ais_identified`, de nincs `origin='ais'` azonosító). A szint
-> most **származtatott**: a nézet az azonosítók és a mezőnkénti
-> eredetek alapján számolja.
 
 ```sql
 CREATE VIEW vessel_verification AS
@@ -1301,42 +1003,6 @@ SELECT
 FROM vessel v;
 ```
 
-> **A `vessel_verification` nézet 5 szinte számol** (a 05 §8.2
-> badge-táblázata): `ais_identified` · `ais_partial` ·
-> `operator_claimed` · `name_only` · `unverified`.
->
-> **A `name_only` és az `unverified` különbsége:** a `name_only`
-> a **névhez** kötött forrás (a mérésben a hajók 99,6%-a ez), az
-> `unverified` a **forrás nélküli** eset (nincs név sem) → **a
-> `vessel.sort_name <> ''` a döntő** (a `sort_name` a latin hivatalos
-> név denormalizált alakja — a 02 §5.1).
->
-> **Az `ais_partial` elérhetősége (a 2026-11-24-i javítás):** az
-> `ais_identified` ág **csak ENI/IMO-ra szűkít**, **a MMSI a
-> `ais_partial` ágba megy** → **mind az 5 szint elérhető.** (Az
-> eredeti nézetben a `mmsi` az első ágban volt → az `ais_partial` ág
-> **halott kód** volt, és a `name_only`/`unverified` nem létezett.)
-
-**A `vessel.verification_level` a tárolt érték** (gyors olvasás),
-a `vessel_verification.computed_verification_level` a **számított**.
-A kettő eltérése a `is_stale` — ez a **szerkesztői felület
-figyelmeztetése** (a 06-os terv), és a CI teszt is ellenőrzi.
-
-**A területenkénti szabály** (a README 2.10/b): a Duna-katalógusban
-az ENI kötelező, a Balatonon a hívójel vagy a nemzeti hajószám.
-Ez **nem** DB-szinten kényszeríthető ki (a terület a `vessel`-en van,
-a kötelező azonosító a terület függvénye) — a **szerkesztői felület**
-validálja, és a `01`–`03` terv szerinti API is.
-
-### 6.3a A legfrissebb pozíció nézete (a F-DET-06 szöveges helye)
-
-> **A `bori` reviewer C-5 findingje után.** A README 3.3/C a
-> `vessel_last_position`-t előírja: „*Anyagolt nézet: legfrissebb
-> pozíció + kor + sebesség — A térkép és a lista ezt olvassa*".
-> Az R1-ben **nincs térkép**, de a F-DET-06 (M, R1) szövegesen kéri
-> a „hol van / hol közlekedik" információt: „*pl. „Duna, 1642–1635 km,
-> Szob–Budapest szakasz"*". **Ehhez kell nézet.**
-
 ```sql
 -- A legfrissebb pozíció hajonkent (a README 3.3/C szerint)
 CREATE VIEW vessel_last_position AS
@@ -1386,14 +1052,6 @@ FROM port p
 JOIN vessel v ON v.home_port_id = p.id;
 ```
 
-**A szöveges hely összeállítása** (a `03` – API terv végpontja):
-a `vessel_last_position.river_km` + a `river_section_i18n.name` +
-a `waterway_i18n.name` → „Duna, 1642–1635 km, Szob–Budapest szakasz".
-
-**A denormalizált mezők a `vessel`-en** — a `last_position_ts` és a
-`last_river_km` az adatlap gyors olvasásához (a nézet a teljes
-`position`-t scaneli, ami a `DISTINCT ON`-hoz 90 napnyi sort jelent):
-
 ```sql
 ALTER TABLE vessel ADD COLUMN last_position_ts timestamptz;
 ALTER TABLE vessel ADD COLUMN last_river_km numeric(8,3);
@@ -1418,12 +1076,6 @@ CREATE INDEX vessel_area_home_basin_idx
     ON vessel (operating_area, home_basin_id)
     WHERE home_basin_id IS NOT NULL;
 ```
-
-**Ezeket az ingest réteg tartja karban** (nem trigger) — az ingest
-minden pozíció írásakor frissíti a hajó sorát. A triggeres megoldás
-túl sok írást okozna (minden pozíció egy `vessel` UPDATE).
-
-### 6.4 A tartalom- és i18n-táblák
 
 ```sql
 -- A kulcs nyelvenkenti szovege + a publikalasi munkafolyamat
@@ -1560,17 +1212,6 @@ CREATE TABLE article_i18n (
 CREATE INDEX article_i18n_title_trgm ON article_i18n USING GIN (title gin_trgm_ops);
 ```
 
-**A `content_text` az a kulcs, ami a DB-ben a felhasználói szövegeket
-tartja** — az Astro `i18n` csak a routingot adja (a 01-es terv §3.2.1
-szerint a cikkek a DB-ben vannak, és a `status='published'` a publish
-gating).
-
-### 6.4b A mértékegység-, pénznem- és referencia-táblák
-
-> **A `bori` reviewer M-1 findingje után.** A README 3.3/G felsorolja
-> a `unit`, a `currency` és a `fx_rate` táblákat — a terv §3-as
-> listájában szerepeltek, de **DDL-jük nem volt**.
-
 ```sql
 -- A mértékegységek (a hajóméretek SI-alapúak, de a formázás
 -- kliensoldali — a README 4.6; ez a tábla a formázás
@@ -1604,14 +1245,6 @@ CREATE TABLE fx_rate (
 );
 ```
 
-### 6.4c A `ais_gap` — a hajó „néma" periódusa
-
-> **A `bori` reviewer M-1 findingje után.** A README 2.3 szerint az
-> `ais_gap` a **diagnosztika**: „*Mikor volt egy hajó „néma", és
-> miért*". Az R1-ben a fantom-szűrő 90 napos frissességi szabályt
-> használ — a `ais_gap` megmondja, **miért** nincs pozíciója egy
-> hajónak (a vevő kiesése, a hajó kikötőben van, a hiba).
-
 ```sql
 CREATE TABLE ais_gap (
     id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -1629,8 +1262,6 @@ CREATE INDEX ais_gap_vessel_idx ON ais_gap (vessel_id, from_ts DESC);
 CREATE INDEX ais_gap_open_idx ON ais_gap (detected_at DESC)
     WHERE to_ts IS NULL;
 ```
-
-### 6.4a A rendszer- és üzemeltetési táblák
 
 ```sql
 -- A saját AIS vevőhálózat telephelyei
@@ -1705,8 +1336,6 @@ CREATE TABLE feature_flag (
 );
 ```
 
-### 6.3 Az audit
-
 ```sql
 -- A visszajelzes (F-DET-11): az anonim kozossegi jelzes is ide fut
 CREATE TABLE feedback (
@@ -1761,38 +1390,6 @@ CREATE INDEX audit_log_entity_idx ON audit_log (entity_type, entity_id, at DESC)
 CREATE INDEX audit_log_actor_idx ON audit_log (actor_id, at DESC);
 ```
 
----
-
-## 7. A partícionálás és a TTL — R1 és R2
-
-| Tábla | R1 | R2 |
-|---|---|---|
-| `ais_message_raw` | **havi partíció, 14 nap TTL** | változatlan |
-| `position` | **sima tábla** (buffer) | havi partíció + BRIN + GiST az aktuális partíciókon; `position_archive` (5 perc, 3 év) és `position_hourly` (1 óra, 10 év) |
-
-**A TTL mechanizmusa (mindkét esetben):**
-
-**A `pg_cron` jobok definíciója a §8.4-ben van** (a `pg_cron`
-extension a custom image-ben fut — a stock `postgis/postgis:16-3.4`
-image-ben nincs).
-
-**A `drop_expired_partitions` egy `PL/pgSQL` függvény**, amit a
-`db/migrations/versions/` telepít — a `DROP PARTITION` soha nem `DELETE`.
-
----
-
-## 8. A trigger-ek és a DB-függvények
-
-| Trigger | Tábla | Mit csinál |
-|---|---|---|
-| `set_updated_at` | `vessel`, `port`, `notice`, `article`, `app_user` | `updated_at = now()` minden UPDATE-nél |
-| `audit_row_change` | `vessel`, `vessel_i18n`, `port`, `port_i18n`, `vessel_cert`, `vessel_service_period` | a before/after értéket az `audit_log`-ba írja |
-
-**Az audit-trigger `actor_id`-je** a sessionből jön (`current_setting('app.user_id',
-true)`) — a FastAPI middleware állítja be tranzakciónként.
-
-### 8.1 A `set_updated_at` trigger
-
 ```sql
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -1805,13 +1402,7 @@ $$;
 CREATE TRIGGER trg_vessel_updated_at
     BEFORE UPDATE ON vessel
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
 ```
-
-### 8.1c A `route.cargo_types` validálása (P1-17)
-
-> A PostgreSQL CHECK constraint **nem futtathat subquery-t**, ezért a
-> `cargo_type.code` értékek ellenőrzése triggerben történik.
 
 ```sql
 CREATE OR REPLACE FUNCTION validate_route_cargo_types() RETURNS trigger
@@ -1843,13 +1434,6 @@ CREATE TRIGGER trg_route_cargo_types_valid
     FOR EACH ROW EXECUTE FUNCTION validate_route_cargo_types();
 ```
 
-### 8.1b A `role` oszlop védelme (V-N-7)
-
-> **A `verifier` V-N-7 findingje után.** A `role` oszlop a
-> `app_user` **saját** sorában van → a szerkesztő adminná emelhette
-> magát. A trigger csak akkor engedi a változást, ha az aktuális
-> szerep `admin`.
-
 ```sql
 CREATE OR REPLACE FUNCTION guard_role_change() RETURNS trigger
 LANGUAGE plpgsql AS $$
@@ -1871,15 +1455,6 @@ CREATE TRIGGER trg_app_user_guard_role
     BEFORE UPDATE OF role ON app_user
     FOR EACH ROW EXECUTE FUNCTION guard_role_change();
 ```
-
-Az auth-revízió a korábban ellenőrzött credential érvényességét követi.
-Az újabb `BEFORE UPDATE` triggerek nem módosíthatnak utána hitelesítési
-mezőt; a loginhoz a hash-t és a revíziót együtt kell kiolvasni.
-A letiltott fiók sessionjét külön trigger törli, így újraengedélyezéskor
-a korábbi session nem éled fel. Ez nem helyettesíti a letiltás auditját
-és a jogosult adminműveletet. A 0012 migráció minden meglévő sessiont
-egyszer töröl, mert a korábban újraengedélyezett fiókok sessionjeinek
-előélete a jelenlegi állapotból nem állapítható meg.
 
 ```sql
 CREATE FUNCTION revoke_disabled_user_session() RETURNS trigger
@@ -1917,54 +1492,6 @@ CREATE TRIGGER zzz_app_user_auth_revision
     BEFORE UPDATE ON app_user FOR EACH ROW EXECUTE FUNCTION update_auth_revision();
 ```
 
-**A `app.user_role` session-változó** a FastAPI middleware-től jön
-(`SET LOCAL app.user_role = 'admin'`) — a `SET ROLE` DB-szerepkör
-mellett ez a második védvonal.
-
--- **A NORMALIZALAS AZ INDEXBEN NEM LEHET** (a 2026-11-25-i
--- javitas): **a PostgreSQL szerint az `unaccent` NEM IMMUTABLE**
--- -> a "functions in index expression must be marked IMMUTABLE"
--- hiba -> **az index-kifejezes a `lower(name)` (a `unaccent` nelkul)**,
--- **a normalizalas a triggerben marad** (a `sort_name`-t a
--- `set_updated_at`/a `sync_vessel_sort_name` trigger allitja) ->
--- **a keresés a `lower(name)`-re epul, a szabvanyos
--- `unaccent`-alapu keresest az alkalmazas oldalan kell megoldani.**
---
--- A slugot NEM a DB generalja: a hajonev ekezetes es unicode
--- normalizalasara a PostgreSQL `unaccent` extension kellene, es a
--- slug-ot igyis az alkalmazas oldalon kell generalni (a service
--- retegen, a `vessel_service`). A DB a `NOT NULL` + `UNIQUE`
--- constraintet enforces — ez a garancia, hogy a mély link (F-CAT-07)
--- mindig egyértelmű.
--- A **backfill** migracio (`0015_backfill_slugs.sql`) a meglevo
--- hajok slug-jat feltolti az alkalmazas generalojaval.
-
-CREATE TRIGGER trg_port_updated_at
-    BEFORE UPDATE ON port
-    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-CREATE TRIGGER trg_notice_updated_at
-    BEFORE UPDATE ON notice
-    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-CREATE TRIGGER trg_article_updated_at
-    BEFORE UPDATE ON article
-    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-
-CREATE TRIGGER trg_app_user_updated_at
-    BEFORE UPDATE ON app_user
-    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
-```
-
-### 8.1a A `sort_name` karbantartása (H-4)
-
-> **A `bori` reviewer H-4 findingje után.** A katalóguslista a
-> `vessel.sort_name` szerint rendez (a hajónév **nem fordul**, ezért
-> a latin hivatalos név a rendezési kulcs) — de a név a
-> `vessel_i18n`-ben van. A `sort_name`-t az **ingest** tölti be
-> (nem trigger): a név a `vessel_i18n` upsertjakor frissul, a
-> `sort_name` pedig a `vessel`-en ugyanabban a tranzakcióban.
-
 ```sql
 -- A vessel_i18n -> vessel.sort_name szinkron (a hajonev nem fordul,
 -- ezért a 'hu' nyelv hivatalos neve az rendezesi kulcs)
@@ -1997,8 +1524,6 @@ CREATE TRIGGER trg_vessel_i18n_sort_name
     AFTER INSERT OR UPDATE OF name ON vessel_i18n
     FOR EACH ROW EXECUTE FUNCTION sync_vessel_sort_name();
 ```
-
-### 8.2 Az `audit_row_change` trigger
 
 ```sql
 CREATE OR REPLACE FUNCTION audit_row_change() RETURNS trigger
@@ -2181,15 +1706,6 @@ CREATE TRIGGER trg_river_section_audit
     FOR EACH ROW EXECUTE FUNCTION audit_row_change();
 ```
 
-### 8.2a Az azonosító-szinkron (M-5)
-
-> **A `bori` reviewer M-5 findingje után.** A `vessel.mmsi/eni/imo` és
-> a `vessel_identifier` ugyanaz az adat két helyen — trigger/constraint
-> nélkül. **A kanonikus tároló a `vessel_identifier`** (az idősorral),
-> a `vessel` oszlopai a **triggerrel fenntartott gyorsolítás**.
-
-
-
 ```sql
 CREATE OR REPLACE FUNCTION drop_expired_partitions(p_table text, p_keep_days integer)
 RETURNS integer
@@ -2258,7 +1774,6 @@ BEGIN
     RETURN dropped;
 END;
 $$;
-
 ```
 
 ```sql
@@ -2360,78 +1875,6 @@ CREATE TRIGGER trg_vessel_from_identifiers
     FOR EACH ROW EXECUTE FUNCTION sync_vessel_from_identifiers();
 ```
 
-**A `sync_vessel_identifiers` függvény** (a `vessel_identifier`
-AFTER trigger hívja) UPDATE-el a `vessel` sort — a `vessel`
-azonosító oszlopait az aktív primer azonosítókra állítva:
-
-
-
-
-> **A trigger az `AFTER`-ben ír a `vessel`-re → ez egy újabb
-> `vessel` UPDATE-et vált ki, de az NEM vált ki újabb
-> `vessel_identifier` UPDATE-et** (a trigger csak a
-> `vessel_identifier`-en figyel), így nincs rekurzió.
-
-**A fordítások külön mezőszintű diffet kapnak** (a README 6.4: „a
-fordításoknál külön mezőszintű diff, mert a fordítás hibája a
-legegyszerűbb észlelhető hiba") — ez a `content_text` táblára
-érvényes, a fenti trigger a `content_text`-hez nem kerül (az a
-`translation_task` munkafolyamat része, a 06 – Szerkesztői felület
-terv dolga).
-
-### 8.3 A `drop_expired_partitions` függvény
-
-> **Aktuális implementáció (2026-11-27):** az alábbi régi DDL és
-> elnevezési leírás az első sémarevízióhoz tartozik, nem a `head`
-> szerinti működéshez. A `20261127_0002` Alembic-revízió a függvényt
-> lecseréli: a tényleges PostgreSQL partícióhatárokat vizsgálja, és
-> csak a teljesen lejárt, véges felső határú partíciókat dobja el.
-> A default partícióból a határnál régebbi sorokat törli. A részben
-> lejárt partícióban az adatok a teljes partíció lejártáig megmaradnak,
-> a heti ütemezés mellett további késéssel. A művelet a szülőt kizárólagosan
-> zárolja, ezért nagy default partíción az írások késhetnek. A hibák
-> nem maradnak észrevétlenül.
->
-> A régi revízióra visszalépés visszaállítja a hibás régi függvényt:
-> a retention cronokat előbb le kell állítani. A visszalépés a már
-> törölt adatokat nem állítja vissza. A `0001` a saját, rögzített
-> SQL-pillanatképéből épül; a tervből generált DDL nem frissíti a már
-> migrált adatbázist. A `0001` a cron-hívásokat minden esetben eltávolítja,
-> ezért az időzítést külön kell biztosítani.
-
-IF to_date(substring(r.partition_name FROM '_p(\d{8})$'), 'YYYYMMDD') < v_boundary THEN
-                EXECUTE format('DROP TABLE %I', r.partition_name);
-                v_dropped := v_dropped + 1;
-            END IF;
-        EXCEPTION WHEN OTHERS THEN
-            -- a nev nem illeszkedik a mintara: kihagyjuk, nem allunk meg
-            CONTINUE;
-        END;
-    END LOOP;
-
-    RETURN v_dropped;
-END;
-$$;
-```
-
-**A partíció-elnevezési konvenció:** `<tabla>_pYYYYMMDD` — a
-`drop_expired_partitions` erre a mintára illeszkedik, és a `pg_cron`
-hívás hetente egyszer hívja.
-
-**A partíciók NAPIak, nem haviak** (V-C-6): a 14 napos TTL és a
-havi partíció matematikailag üres partíciót hagyhat — a havi
-partíció a hónap elejét jelöli, ami 14 napos TTL mellett már
-„lejárt". A napi partíciók (`_p20261118`) pontosak: a TTL a
-partíció **tartományának vége** alapján dönt (a függvény így
-módosult), és a heti eldobás 7 napos granularitással működik.
-
-> **A havi partíció és a heti eldobás elvben megfelelő** a
-> README 5.3-nak, **de a 14 napos TTL-lel nem** — ezért a
-> partíciók napiak. A `position` (90 napos TTL) is napi partíciókat
-> kap; a 90 napos abban is pontos (a napi partíció + a 90 napos határ).
-
-### 8.4 A `pg_cron` job (a custom image-ben)
-
 ```sql
 -- A pg_cron extension a custom Docker image-ben van (a 01-es terv §3.2)
 CREATE EXTENSION IF NOT EXISTS pg_cron;
@@ -2453,24 +1896,6 @@ SELECT cron.schedule('drop-water-level-partitions', '23 3 * * 1',
 SELECT cron.schedule('drop-position-partitions', '27 3 * * 1',
   $$SELECT drop_expired_partitions('position', 90)$$);
 ```
-
-> **> **A blackboard X-3 findingje (a 05–09-es swarm review-ból):** a
-> `position` **nem volt** a `pg_cron` jobok között → **a 90 napos TTL
-> soha nem futott le** → a `position` partíciók **korlátlanul gyűjtődtek**
-> (a `09` §8.1 szerint ez a legnagyobb tárhelyigény: ~27 millió sor/hó
-> a mérésből). **A javítás: a `drop-position-partitions` heti job** →
-> a `07` §5.2 cronja is ezt a heti ütemet használja.
-
-A `pg_cron` extension a stock `postgis/postgis:16-3.4` image-ben
-> nincs** — a `infra/docker/postgres/Dockerfile` telepíti
-> (`postgresql-16-cron` apt csomag) és a
-> `shared_preload_libraries = 'pg_cron'` beállítással indít. A
-> `cron.schedule` **nem futtatható** stock image-ben; a CI a
-> `db/ddl/schema-v1.1.sql`-t a custom image-ben generálja.
-
----
-
-## 9. A DB-szerepkörök (a README 7.3 hat szerepe)
 
 ```sql
 -- a szerepek (a README 7.3)
@@ -3143,368 +2568,6 @@ REVOKE ALL ON feedback_attempt_limit FROM
     PUBLIC, anon, public_api, admin_api, app_user_role, editor, admin, etl, api_client;
 ```
 
-**A `public` API-kliens (R5) külön szerep** — az R1-ben nincs B2B API.
-
----
-
-## 10. A migrációk
-
-| # | Fájl | Tartalom | Megjegyzés |
-|---|---|---|---|
-| `0001_extensions.sql` | `postgis`, `pg_trgm`, **`unaccent`** extension | a `postgis` a stock image-ben megvan; a `pg_trgm` és az `unaccent` a kereséshez (H-6). **A `pgcrypto` nem kell** — a nyers AIS dedup-kulcsát az ingest számítja (V-N-5) |
-| `0002_lookup_tables.sql` | `language`, `data_source`, `country`, `app_user` | **a legkorábbiak** — sok tábla FK-val hivatkozik rájuk |
-| `0003_geo_tables.sql` | `waterway`, `waterway_i18n`, `river_section`, `river_section_i18n`, `waterway_corridor`, `gauge`, `gauge_i18n` | a folyó-korridor geometriája itt döntődik (Q1) |
-| `0004_port_tables.sql` | `port`, `port_i18n`, `berth`, `operator`, `operator_i18n`, `terminal`, `lock`, `lock_i18n` | |
-| `0005_type_tables.sql` | `vessel_type`, `vessel_type_i18n`, `cargo_type`, `cargo_type_i18n`, `route`, `route_stop`, `route_i18n`, `basin`, `basin_i18n`, `marina` | a `vessel_type.code` a PK (nem `id`) |
-| `0006_fleet_tables.sql` | `vessel`, `vessel_i18n`, `vessel_alias`, `vessel_identifier`, `vessel_data_origin`, `vessel_cert`, `vessel_service_period`, `convoy`, `convoy_member` | |
-| `0007_time_series.sql` | `position` (sima), `ais_message_raw` (particionált), `water_level` (particionált) | a partíciók a `0008`-ban jönnek |
-| `0008_partitions.sql` | a `ais_message_raw_pYYYYMMDD` és `water_level_pYYYYMMDD` partíciók létrehozása + a `partition_default` | |
-| `0009_content_tables.sql` | `content_key`, `content_text`, `translation_task`, `notice_type`, `event_type`, `article_category`, `notice`, `notice_i18n`, `event`, `event_i18n`, `article`, `article_i18n`, `feedback` | |
-| `00010_system_tables.sql` | `ais_receiver_site`, `lock_status`, `vessel_schedule`, `position_report`, `data_quality_event`, `job_run`, `feature_flag`, `audit_log` | |
-| `00011_triggers_and_functions.sql` | `set_updated_at`, `audit_row_change`, `drop_expired_partitions` + a 23 trigger | |
-| `00012_roles_and_grants.sql` | a hat szerepkör és a grantek | idempotens (`DO $$ … $$`) |
-| `00013_pg_cron.sql` | a `pg_cron` extension és a heti TTL-jobok | **csak a custom image-ben futtatható** |
-| `00014_seed_reference.sql` | a `language`, `country`, `vessel_type`, `cargo_type`, `notice_type`, `event_type` referencia-seed | |
-| `0015_backfill_slugs.sql` | a `vessel.slug` feltöltése az alkalmazás generálójával (a mély linkhez, F-CAT-07) | a DB nem generálja — a `unaccent` a DB-ben nem elérhető |
-
-**Alembic wrapper:** a `db/migrations/versions/` az Alembic formátumban
-(`revision` / `down_revision`), és a fenti SQL-ek a `upgrade()` függvényben
-`op.execute()`-tel futnak — a `downgrade()` a fordítottja.
-
-**A `downgrade` kötelező** — a README 8. „Minden séma-változás migrációs
-fájlban (számozott, **visszafordítható**)".
-
-### 10.1 A `downgrade()` — a visszafordíthatóság mintája
-
-> **A `verifier` P1-35 findingje után.** A terv eddig csak **ígérte** a
-> `downgrade()`-t. A README 8. alapján ez R1-kötelező, és a `0002`–`0015`
-> migráció mindegyikéhez kell.
-
-**A kulcs: a FK-függőségek miatt a `DROP TABLE` sorrendje kötelező** —
-a gyermék táblát előbb kell eldobni, mint a szülőt. A sorrend a
-`db/migrations/versions/` fájlnevek fordított sorrendje + a
-`downgrade()`-ön belüli **táblák fordított sorrendben**.
-
-```python
-# db/migrations/versions/0006_fleet_tables.py
-"""fleet tables: vessel, vessel_i18n, vessel_alias, ...
-
-Revision ID: 0006
-Revises: 0005
-"""
-from alembic import op
-
-# A TÁBLÁK FORDÍTOTT SORRENDBEN (a gyermek előbb, mint a szülő)
-_TABLES = [
-    "convoy_member",        # convoy FK-ra mutat
-    "convoy",               # vessel FK-ra mutat
-    "vessel_service_period",
-    "vessel_cert",
-    "vessel_data_origin",
-    "vessel_identifier",
-    "vessel_alias",
-    "vessel_i18n",
-    "vessel",
-]
-
-
-def upgrade():
-    op.execute(open("db/migrations/sql/0006_fleet_tables.sql").read())
-
-
-def downgrade():
-    # A trigger-ek eldobása ELŐTT (a trigger függvénye a táblának kell,
-    # és a DROP TABLE CASCADE a függvényt is eldobja)
-    op.execute("DROP TRIGGER IF EXISTS trg_vessel_audit ON vessel;")
-    op.execute("DROP TRIGGER IF EXISTS trg_vessel_i18n_audit ON vessel_i18n;")
-    for table in _TABLES:
-        op.execute(f"DROP TABLE IF EXISTS {table} CASCADE;")
-```
-
-**A `CASCADE` a `DROP TABLE`-en:** a migráció visszafordításakor a
-`CASCADE` a **saját** függőségeit is eldobja (a view-ket, a
-trigger-eket, az indexeket) — a sorrend a `CASCADE` mellett is
-fontos, hogy a **nem szándékolt** függőségek (más migrációk
-táblái) ne vesszenek el.
-
-**A `downgrade()` ellenőrzése a CI-ben:** a CI a teljes migrációs
-láncot **felfelé** futtatja, majd **lefelé** is, és a két séma
-`information_schema` kimenetét összehasonlítja.
-
-**A `0008_partitions.sql` és a `0013_pg_cron.sql` speciális:**
-- a `0008` a partíciókat **dropálja** (`DROP TABLE ..._pYYYYMMDD`),
-  a `pg_cron` job-ot pedig **töröli** (`SELECT cron.unschedule(...)`)
-- a `0013` a `pg_cron` extensiont **dropálja** (`DROP EXTENSION pg_cron`)
-
-**A `0015_backfill_slugs.sql`** a `downgrade()`-ben a slug-ot
-**üresre állítja** (nem dobja el az oszlopot — az a `0006`-ban jött).
-
----
-
-## 11. A generált `db/ddl/`
-
-```bash
-# **a séma kiírása a DDL-tervből** (a kanonikus forrás)
-just ddl-generate     # -> db/ddl/schema-v1.1.sql
-
-# a drift ellenőrzése (a CI-ban ez a kapu)
-just ddl-diff         # a --check + a git diff --exit-code
-```
-
-**Miért a tervből, nem a `pg_dump`-ból:** a `pg_dump` a **rendelt
-DB-ből** írja ki a sémát → **a CI-ban nincs migrate-elt DB** (a
-pipeline a `strip_cron`/`strip_gis` preprocesszorokkal dolgozik, és a
-`pg_cron` a custom image-ben van) → a `pg_dump` a CI-ban nem
-futtatható, és a `strip_gis` miatt a geometriás oszlopok típusa is
-eltérne.
-
-**A kanonikus forrás a `02` – DDL-terv SQL-blokkjaival** →
-a `db/tools/gen_ddl.py` ugyanazt a blokk-kivonást használja, mint a
-`db/tools/validate_ddl.py` (`extract_ddl`) → **a validált sémia és a
-verziózott `db/ddl/` garantáltan ugyanaz** → **a `just ddl-diff` valódi
-séma-drift-ellenőrzés** (a terv változik → a generált fájl is
-változik → a `git diff --exit-code` elbukik).
-
-**A `just ddl-generate` kötelező a terv módosításakor** — különben
-a `git diff --exit-code` elbukik a CI-ban.
-
-> **A `02` §11 korábbi, `pg_dump`-os előírása (2026-11-24):**
-> a megvalósítás során kiderült, hogy a `pg_dump`-os forma a
-> CI-ban nem futtatható (nincs migrate-elt DB, a `pg_cron` a custom
-> image-ben van, a `strip_gis` megváltoztatná a geometriás
-> oszlopokat) → **a generátor a tervből** (a 2026-11-24-i javítás).
-> A `pg_dump` a **rendelt** környezetben használható a sémák
-> összevetésére (a `09` §4.1 monitoringhoz).
-
----
-
-## 12. A séma validálása (futtatva, 2026-11-15; újrafuttatva 2026-11-22 — a v1.3 sémával)
-
-A terv DDL-je **valódi PostgreSQL 17-en futott le** — nem csak szintaktikailag
-ellenőrzött, hanem **funkcionálisan tesztelve**.
-
-### 12.1 A validációs környezet
-
-| Elem | Érték |
-|---|---|
-| PostgreSQL | **17** (a `pgserver` embedded példány — a konténerben nincs apt/root) |
-| GIS preprocesszor | a `geometry(Point,4326)` → `text`, a GIST → btree, a GIN-trgm → btree |
-| `pg_cron` preprocesszor | a `cron.schedule(...)` hívások kimaradnak (a stock PG-ben nincs `cron` schema) |
-| A validáló script | `db/tools/validate_ddl.py` — a terv markdown-ból kicsomagolja a DDL-t és lefuttatja |
-
-> **A `--no-gis` preprocesszor nem gyengíti a validációt:** a
-> geometriás oszlopok típusa változik csak, a `NOT NULL`, a FK, a
-> `CHECK` és az indexek **változatlanul** futnak. A PostGIS-t a CI
-> a custom image-ben ellenőrzi (a `pg_cron`-nal együtt).
-
-### 12.2 A futtatott eredmények
-
-**A legutóbbi futás (2026-11-22, a seedekkel — a v1.4):**
-
-```
---- a tervbol kinyert DDL ---
-  tabla: 71 | index: 63 | FK: 113 | CHECK: 64
-=== A DDL SIKERESEN LEFUTOTT ===
-  tabla (information_schema):      71
-  index (pg_indexes):             157
-  FK constraint:                  124
-  CHECK constraint:                372
-  particionált tábla:               3
-  trigger (definition):             28
-  trigger (information_schema):    85
-
-=== a funkcionalis fust ===
-  a referencia seed: OK
-  a masodik hajo beszurva: OK
-  a partial unique index (ENI): OK
-  a mezonkenyi konfliktus: OK
-  a vessel_verification nezet: OK -> ais_identified
-  az azonosito-szinkron (a trigger hatasa): OK
-  a role-vedelem: OK
-  a cargo_types trigger: OK
-  a feedback status CHECK: OK
-  a slug unique constraint: OK
-  a draught_reference CHECK: OK
-  a position upsert: OK
-  a particio + TTL: OK
-  az audit trigger: OK
-  a referenciaadatok (nyelv|tipus|tipusnev|orszag|vizszonyat|szakasz|
-      medence|teher|uzemelteto|forras): 3|89|89|24|2|11|4|8|5|5
-  a magyar hajotipus-nevek: 89
-  a meresi tipusok magyar neve: ['8000 = a hajó típusa ismeretlen (belvízi)',
-    '8440 = személyhajó, komp, vöröskeresztes hajó', '8443 = Cruzehajó',
-    '8444 = személyhajó szállás nélkül', '8450 = kisegítő hajó, ...']
-```
-
-**A seed nélkül a séma NEM használható** — a `vessel_type_i18n` a
-`language`-re mutat, a `vessel.vessel_type_code` a `vessel_type`-ra →
-az ingest (a hajótípus kitöltése) elhalna. **A `bud01` mérés (2026-11-22)
-mutatta meg ezt:** a mért hajók `shiptype` kódjai (8443, 8444, 8440,
-8000, 8450, 8430, 8460, 8220, 60, 69, 80, 51, 90) **egyikének sem
-volt magyar neve** a referenciatáblában → a felhasználó a UI-on
-számokat látott volna.
-
-**A `vessel_type` a teljes UNECE-ERI kódrendszert tartalmazza** (89
-típus: a 8000–8519-es belvízi sorozat + a SOLAS 30–90-es) — a magyar
-nevek a `vessel_type_i18n`-ben. A forrás: az UNECE SC.3/WP.3
-belvízi AIS-egyezmény (`ECE/TRANS/SC.3/WP.3/2020/22`) és a CESNI
-`L_dir_syst_auto_ident_en_1.pdf`.
-
-**A korábbi futás (2026-11-15, a v1.2 — a `home_*` oszlopok nélkül):**
-
-```
-  tabla (information_schema):      71
-  index (pg_indexes):             150
-  FK constraint:                  121
-  CHECK constraint:                370
-  particionált tábla:               3
-  trigger (definition):             28
-  trigger (information_schema):    85
-```
-
-**A különbség a `home_*` oszlopok és az indexeik:**
-- **+2 FK** (`home_river_section_id` → `river_section`, `home_basin_id` → `basin`);
-- **+7 index** (a `vessel_area_home_section_idx`, a `vessel_area_home_basin_idx`,
-  és a `home_*` oszlopokon épülő további indexek);
-- **+2 CHECK** (a `NOT NULL` megkötések).
-
-> **A validáló script maga indítja el a postgres-t** (`pgserver.get_server`)
-> — a korábbi változat egy külső, külön indított szerverre számított
-> → a „connection to server failed" hibával leállt. A javítás után a
-> script önállóan reprodukálható (`db/tools/validate_ddl.py --no-gis --keep`).
-
-> **A trigger-szám kétféleképpen mérhető:** a `pg_trigger` 28
-> trigger-definíciót számol (a `CREATE TRIGGER` utasításokat), az
-> `information_schema.triggers` 85-öt (minden trigger az
-> INSERT/UPDATE/DELETE eseményre külön sort ad).
-
-### 12.3 A funkcionális füst (mind zöld)
-
-| Teszt | Eredmény |
-|---|---|
-| A referencia-seed (nyelv, forrás, ország, vízút, hajótípus, kikötő, hajó) | **OK** |
-| A **partial unique index** elutasítja a duplikált ENI-t | **OK** — `Key (eni)=(11111111) already exists` |
-| A `slug` egyediség (a mély link, F-CAT-07) | **OK** |
-| A `draught_reference` CHECK elutasítja a nem-`RNW` értéket | **OK** |
-| A `position` upsert (`ON CONFLICT (vessel_id, ts) DO UPDATE`) | **OK** — az utolsó írás nyer |
-| A partíció létrejön és a `drop_expired_partitions` eldobja | **OK** — a régi partíció eldobódott |
-| Az `audit_row_change` trigger a before/after értéket rögzíti | **OK** — `UPDATE \| 110.00 \| 111.00` |
-| A **mezőnkénti konfliktus** tárolható (C-1) | **OK** — 2 forrás, 2 konfliktus |
-| A `vessel_verification` nézet kiszámolja a bizonyossági szintet (H-10) | **OK** — `ais_identified` |
-| Az **azonosító-szinkron** mindkét irányban (M-5) | **OK** — a trigger átírja a `vessel.eni`-t |
-| A hat DB-függvény létrejön | **OK** — `set_updated_at`, `audit_row_change`, `drop_expired_partitions`, `sync_vessel_sort_name`, `sync_vessel_identifiers`, `sync_vessel_from_identifiers` |
-| A **downgrade** minden objektumot eldob (nincs maradó függőség) | **OK** — 0 maradó tábla |
-| A **role-védelem** elutasítja a szerkesztő adminná emelését (V-N-7) | **OK** — „A szerepváltás csak az admin számára engedélyezett" |
-| A `route.cargo_types` trigger elutasítja az ismeretlen kódot (P1-17) | **OK** — „Ismeretlen rakománytípus: {NEM_LETEZO_KOD}" |
-| A `feedback` status/handled_at konzisztencia (P1-16) | **OK** — az ellentmondás elbukik |
-
-### 12.4 A validáció során talált és javított hibák
-
-A validáció **6 valódi hibát** talált a terv első verziójában — mind
-javasítva:
-
-| # | Hiba | Javítás |
-|---|---|---|
-| 1 | A `data_source` tábla **egyáltalán nem volt** a DDL-ben, pedig 7 tábla FK-val hivatkozik rá | új §4.1 — a legkorábbi migrációba kerül |
-| 2 | Az `app_user` a `audit_log`/`feedback`/`content_text` **után** jött → FK-hiba | új §4.1a — a referenciatáblák közé |
-| 3 | A `country`, `waterway`, `waterway_i18n`, `river_section` DDL-je **nem kódblokkban** volt → a generátor kihagyta | a blokkok egységesítve |
-| 4 | A `lock_passage` a `voyage`-ra FK-zik (R2) → R1-ben nem létezhet | kivéve az R1-es DDL-ből, R4-re halasztva |
-| 5 | A `notice`, `event`, `article`, `content_key`, `content_text`, `translation_task`, `feedback` **nincs DDL-jük**, pedig a trigger-ek rájuk hivatkoznak | új §6.4 — a teljes tartalom-séma |
-| 6 | A `CREATE ROLE` **nem idempotens** → a migráció újrafuttatása elbukik | `DO $$ … IF NOT EXISTS … $$` blokk |
-
-**A validáció a swarm review közben további hibákat talált** — ezek
-mind a **javítások beírása közben** keletkeztek, és mind javítva:
-
-| # | Hiba | Javítás |
-|---|---|---|
-| 7 | A `strip_cron` regexe **a `drop_expired_partitions` függvény teljes testét elnyelte** (a `cron.schedule` mintája mohó volt) → a függvény csonka maradt a tervben | a minta a dollar-quoted string végéig megy; a függvénytest visszaírva; **páratlanság-ellenőrző** a preprocesszorban |
-| 8 | A `sync_vessel_identifiers` és a `sync_vessel_from_identifiers` **függvények eltűntek** a tervből egy átrendezéskor | visszaírva; a trigger-ek **a függvények után** jönnek (a Postgres a trigger létrehozásakor már ismeri a függvényt) |
-| 9 | A kétirányú azonosító-szinkron **rekurzál** volt (a `vessel` → `vessel_identifier` → `vessel` lánc) | egyirányú: a `vessel_identifier` AFTER trigger UPDATE-el a `vessel`-t, a `vessel` BEFORE trigger a NEW-be betölti az értékeket → a lánc egy lépésben leáll |
-| 10 | A `sync_vessel_to_identifiers` trigger `ON CONFLICT DO NOTHING`-t használt, de a `vessel_identifier`-ben **nincs `UNIQUE` constraint** (csak partial index) → a `DO NOTHING` nem célzott | `GET DIAGNOSTICS ROW_COUNT` + `UPDATE`/`INSERT` elágazás |
-| 11 | A `msg_hash` generált oszlop kifejezése **nem immutable** volt (a `timestamptz::text` a timezone-től függ) | a hash-t az **ingest** számítja (Python `hashlib`), a DB csak tárolja |
-| 12 | A `route.cargo_types` CHECK constraint **subquery-t tartalmazott** → a PostgreSQL elutasítja | a validálás triggerben (`validate_route_cargo_types`) |
-| 13 | A `job_run` a `data_quality_event` **után** jött, pedig a dead-letter a futáshoz FK-zik | a `job_run` előrébb került (FK-ordering) |
-| 14 | A `guard_role_change` és a `validate_route_cargo_types` **trigger** a függvényük **után** kell, nem előtte | a blokkok átrendezve |
-| 15 | A `data_source`/`content_key` **FK-ordering**: a `basin.name_key` a `content_key`-re mutat, ami később jött | a `content_key` a legkorábbi migrációba került |
-
-### 12.4a Az 1. körű swarm review eredménye
-
-**A terv az 1. körű swarm review-n ment át** — 3 reviewer + verifier:
-
-| Reviewer | Findingek | Terület |
-|---|---|---|
-| `bori` | 32 (5C/10H/12M/5L) | a felhasználói érték (a katalógushoz elegendő adat, a forrásjelölés, a bizonyossági szintek) |
-| `prof` | 50 | a séma technikai helyessége |
-| `preshaz` | 31 | az üzemeltethetőség (a backup, a növekedés, a TTL, a gronzások) |
-| **verifier** | 26 (10C/8H/12M/8L) + **8 új** | a három review auditja — a findingek valóságának ellenőrzése |
-| **összesen** | **113 finding** (104 valós, 9 félreértelmezett) | **10 blokkoló (P0)**, ~20 magas, ~28 közepes |
-
-**A 10 P0 blokkoló mind javítva** (a részletek a §12.4 táblázatban és
-a terv megfelelő szakaszainak a kommentjeiben — minden javítás a
-finding azonosítójával szerepel, pl. „V-C-1", „P1-17").
-
-**A két legfontosabb tanulság:**
-
-1. **A §12.3 „funkcionális füst (mind zöld)" állítás hamis volt.** A
-   füst 8 tesztje **egyetlen** valós hibát sem értett — a
-   `set_updated_at` trigger hibája, az `etl` gronzáshiánya és a
-   partition-hiány egyike sem derül ki benne. **A füst most 16
-   teszt**, és mindegyik egy-egy **konkrét findinget** őriz (a
-   komment megnevezi, melyiket).
-2. **A validáló script a live fájlt olvasta, nem az auditáltat**
-   (V-N-1) — ezért a „mind zöld" semmmit nem mondott a benyújtott
-   tervről. A script most a `--plan` kapcsolóval bármely tervet
-   validál, és a terv **a saját scriptjével** lett validálva.
-
-### 12.5 A validáció reprodukálhatósága
-
-```bash
-# a repo-ban (a db/tools/ könyvtárban)
-python db/tools/validate_ddl.py --no-gis --keep
-
-# a CI-ben (a custom image-ben, PostGIS-sel)
-python db/tools/validate_ddl.py
-```
-
----
-
-## 13. A séma ellenőrzőlistája (a release-terv 3.5 alapján)
-
-| # | Feltétel | Hol ellenőrizhető |
-|---|---|---|
-| 1 | A Duna-katalógusban ≥ 60% ENI-vel azonosítható | `SELECT count(*) FILTER (WHERE eni IS NOT NULL)::numeric / count(*) FROM vessel WHERE operating_area='duna'` |
-| 2 | A Balaton-katalógusban ≥ 90% hajószámmal vagy IMO-val azonosítható | a `vessel_identifier` alapján |
-| 3 | Nincs fantom hajó | `status <> 'excluded'` a katalógus-lekérdezésben |
-| 4 | Minden hajóoldalon forrás és frissítési dátum | a `vessel_data_origin` + `source_id` nem NULL |
-| 5 | Duplikált hajószám rekord: 0 | a partial unique index-ek garantálják |
-| 6 | Minden hajótípus lefordítva három nyelvre | a `vessel_type_i18n` hiánylista-lekérdezés |
-| 7 | Minden kikötő és zsilip lefordítva három nyelvre | a `port_i18n` / `lock_i18n` hiánylista-lekérdezés |
-| 8 | A séma visszafordítható | `alembic downgrade base` a CI-ben |
-
----
-
-## 13. A mentés, a visszaállítás és a monitorozás
-
-> **A `verifier` P1-31 és P1-32 findingje után.** A README 8. fejezete
-> a mentési és a figyelési módszert előírja, de a tervben **egyáltalán
-> nem volt szó róla** — a séma-tervnek a DB-szintű háttérfeladatokat
-> is rögzítenie kell, mert ezek a séma alakját is meghatározzák
-> (a partíciók, a TTL, a `job_run`).
-
-### 13.1 A mentés és a visszaállítás
-
-| Szempont | Megoldás | Miért |
-|---|---|---|
-| **Teljes mentés** | hetente `pg_basebackup` (a README 8.) | a teljes DB egy fájlban, konzisztens pillanatképben |
-| **FOLYAMATOS WAL-archívum** | `archive_mode = on`, `archive_command` a tárolóba | **PITR** (point-in-time recovery) |
-| **PITR-ablak** | **7 nap** (a README 8.) | a visszaállítási pontosság és a tárhely költsége közötti mérleg |
-| **RPO** | **15 perc** (a WAL-archivum 15 percenként zsync-el) | egy nem archivált WAL elveszhet |
-| **RTO** | **2 óra** (a heti mentés + a WAL-visszajátszás) | a heti mentés a legnagyobb visszaállítási lépés |
-| **A `position` adatai** | a teljes mentésben (R1-ben nincs külön archivum) | R1-ben a séma egyszerű |
-| **Az R2-es archívum** | a `position_archive` (5 perces) külön tablaként, a napi mentésben | a 7 napos PITR nem elég a hosszú elemzési igényekhez |
-
-**A mentés nem a séma része, de a séma függése:**
-
 ```sql
 -- A WAL-archivum a PITR alapja (a postgresql.conf-ban, nem a DB-ben)
 -- archive_mode = on
@@ -3947,75 +3010,6 @@ VALUES
     ('SOLAS_99', 'hu', 'egyéb hajó (további információ nélkül)', NULL);
 ```
 
-**A mentés ellenőrzése (a `job_run` táblába):** a heti mentés **magát
-is** egy `job_run` sor rögzíti (`job_name = 'backup-full'`) — így a
-monitorozás egy helyen látja a mentések és a feldolgozás állapotát.
-
-**A visszaállítási próba:** a heti mentés **mindig** visszaállítással
-ellenőrzött (egy külön, ideiglenes adatbázisban) — egy soha nem
-tesztelt mentés nem mentés. A `job_run` sora a próba eredményét is
-tartalmazza (`status = 'success'` csak a sikeres visszaállítás után).
-
-### 13.2 A monitorozás és a riasztás
-
-| Metrika | Forrás | Riasztási határ |
-|---|---|---|
-| A feldolgozás sikeressége | `job_run.status` | a `failed`/`partial` sorok száma > 0 |
-| A pozíciófedettség | a `position` tábla és a `vessel_last_position` nézet alapján | a hajók > 20%-ának nincs 1 óránál régebbi pozíciója |
-| A partíció-méret | `pg_class` (`pg_total_relation_size`) | egy partíció > 5 GB |
-| A lekérdezési latencia | `pg_stat_statements` | a `mean_exec_time` > 100 ms (az alkalmazásszintű p95 a `duration_ms`-ből — a `03` §9) |
-| A hibák | `data_quality_event` | a nyitott `critical` események száma > 0 |
-| A vevőhálózat | `ais_receiver_site.last_seen_at` | **R1-ben 10 nap, R2-ben (élő MQTT) 30 perc** (a `09` §4.1) |
-
-**A riasztási mechanizmus (R1-ben):** a `pg_cron` **a `job_run` táblát
-tölti**, a riasztás pedig egy **külső watchdog** (a 09 – Üzemeltetés
-terv dolga) figyeli a `job_run` és a `data_quality_event` táblát, és
-Telegramon értesít. **Az R1-ben nincs külső monitoring-rendszer** — a
-watchdog a `09` – Üzemeltetés tervben készül.
-
-**A `pg_stat_statements` extension** a `0001_extensions.sql`-ben — a
-latencia-méréshez kell (a custom image-ben).
-
-### 13.3 A `pg_cron` a környezetekben
-
-| Környezet | A `pg_cron` | A partíció-létrehozás | Megjegyzés |
-|---|---|---|---|
-| **local (compose)** | **igen** (a custom image) | **manuálisan** a `0008` migrációban | a fejlesztő nem futtat cron-migrációt |
-| **teszt (CI)** | **nem** | a `0008` migráció fut a `strip_cron` preprocesszort használva | **a CI a stock PostGIS image-et használja** (a `07` §4.2) → **nincs benne `pg_cron`** → **a `0008` a preprocesszortól változatlan formában fut** → **a cron-függvények a CI-ban nem futnak** (a `09` §9 smoke tesztje a custom image-ben ellenőrzi) |
-| **production** | **igen** | **a `pg_cron` heti job-ja** | a `0008_partitions.sql` a létrehozó függvényt is telepíti |
-
-**A `0008_partitions.sql` két dolgot tesz:**
-1. létrehozza a `create_partitions_for_next_months()` függvényt
-2. a `pg_cron`-nal heti ütemben meghívja (előre 2 hónap partícióit
-   létrehozva) — **a `pg_cron` nélküli környezetben a
-   `0008` kézi lépésként is futtatható**
-
----
-
-## 14. Nyitott kérdések (a 01-es terv §12 nyitott pontjaihoz)
-
-| # | Kérdés | Alapértelmezés | Állapot |
-|---|---|---|---|
-| Q1 | A `river_section` kapjon `geom geometry(LineString)` oszlopot, vagy külön `waterway_corridor` tábla? | **külön tábla** — a README 3.3 oszloplistájában nincs `geom` (§4.2) | **lezárva** |
-| Q2 | Az `app_user` kapjon `watchlist`-et a `app_user` táblába, vagy külön táblát? | **külön tábla** (R2) — az R1-ben nincs figyelőlista | nyitva (R2) |
-| Q3 | A `position` R1-ben particionált legyen? | **igen** — a 90 napos TTL csak `DROP PARTITION`-nel tartható (a README 5.3), és a fantom-szűrő 90 napnyit igényel | **lezárva** |
-| Q4 | A `notice_type` / `event_type` / `article_category` kódkatalógus legyen, vagy `CHECK` constraint? | **kódkatalógus-tábla** — a README FK-val hivatkozik nekik | **lezárva** |
-| Q5 | A `feedback` státusz-készlete | `new` / `accepted` / `rejected` (a README 3.3 F) — a `status` oszlop `CHECK`-kel | **lezárva** |
-| Q6 | A `position` upsert frissítse-e a `geom`-et? (a P1-24 finding) | **igen** — a tárolt pozíció nem lehet elavult (a `sog` frissül, a pont nem) | **lezárva** |
-| Q7 | A partíciók napiak vagy haviak? (a P1-31 finding) | **napiak** — a 14 napos TTL a havi partícióval matematikailag üres partíciót hagy (V-C-6) | **lezárva** |
-| Q8 | A `msg_hash` a DB-ben generálódjon, vagy az ingest számítsa? (a V-N-5 finding) | **az ingest számítja** — a DB-beli generált oszlop `IMMUTABLE` kifejezést igényelne, ami a `timestamptz` miatt nem lehetséges | **lezárva** |
-| Q9 | A `position` TTL 90 nap — de a README 5.4 „30 s pozíció — 60 nap"-ot ír | **90 nap** (a fantom-szűrő 90 napos frissességi szabálya miatt konzervatív) — **a README pontosítása szükséges** | **Miklós döntése** |
-| Q10 | A `water_level` TTL 90 nap — a README nem ad értéket | **90 nap** (a V-N-3 finding: a README-ből nem vezethető le) | **Miklós döntése** |
-| Q11 | Az `api_client` szerep R1-ben mit láthat? | **a szűk kimenet** (a README 7.3) — a konkrét gronzás az R5-ben | nyitva (R5) |
-| Q12 | A `vessel.verification_level` tárolt érték vagy származtatott? (a H-10 finding) | **mindkettő** — a tárolt a gyors olvasás, a `vessel_verification` nézet a számított; az eltérés a `is_stale` | **lezárva** |
-
-### A feedback review adatbázishatára
-
-A 0017 migráció SECURITY DEFINER tranzakciója külön NOLOGIN tulajdonost és
-hívót használ. A következő blokk a migráció upgrade SQL-jét tükrözi;
-az előfeltételek és az üzemi korlátok a 06-os tervben találhatók.
-
-<!-- feedback-review-ddl-begin -->
 ```sql
 BEGIN;
 DO $check$
@@ -4209,17 +3203,6 @@ GRANT EXECUTE ON FUNCTION vt_feedback_private.review_feedback(text, bigint, text
 TO vt_feedback_review_caller;
 COMMIT;
 ```
-<!-- feedback-review-ddl-end -->
-
-### A fordítási hiánylista adatbázishatára (0020)
-
-Az alábbi nézet csak metaadatot ad, és a CLI hiánylista szemantikáját
-követi; az olvasó szerep nem éri el közvetlenül a szövegeket. A szerepek és
-a séma nem létezhetnek előre, a migráció superusert igényel. A nézet owner
-szerepe olvashatja a tartalomszöveget, ezért e szerep tagsága különösen
-érzékeny. A downgrade előtt az olvasói tagságokat vissza kell vonni, és az
-eredeti sématulajdonosnak kell végrehajtania a műveletet. További
-objektumokat vagy grantokat nem távolít el automatikusan.
 
 ```sql
 BEGIN;
@@ -4340,8 +3323,3 @@ SELECT pg_catalog.set_config('search_path',
                             pg_catalog.current_setting('vt_translation.original_search_path'), true);
 COMMIT;
 ```
-
----
-
-*Ez a terv a `docs/megvalósulas/` sorozat második darabja. Következik: 03 –
-API-specifikáció, 04 – AIS-parser specifikáció.*

@@ -1,22 +1,18 @@
 import { expect, test } from "@playwright/test";
 
-test("operator fleet separates live areas, paginates independently and handles errors", async ({
-  page,
-}) => {
+test("operator fleet shows the Danube area and paginates", async ({ page }) => {
   const requests: URL[] = [];
-  let failBalaton = true;
   await page.route(/\/api\/v1\/vessels\?/, (route) => {
     const url = new URL(route.request().url());
     requests.push(url);
     const area = url.searchParams.get("area");
     const currentPage = Number(url.searchParams.get("page"));
-    if (area === "balaton" && failBalaton)
-      return route.fulfill({ status: 503 });
     const data =
       area === "duna"
         ? [
             {
               id: currentPage,
+              operating_area: "duna",
               slug: "fleet-test",
               name: `Fleet ${currentPage}`,
               name_language: "en",
@@ -56,20 +52,13 @@ test("operator fleet separates live areas, paginates independently and handles e
   );
   await expect(duna.locator("[data-results] a")).toHaveAttribute(
     "href",
-    /\/en\/hajos\/fleet-test\/\?/,
+    /\/hu\/hajoadatlap\/\?id=1$/,
   );
-  await expect(balaton.locator("[data-feedback]")).toContainText(
-    "nem érhető el",
-  );
-  await expect(balaton.locator("[data-empty]")).toBeHidden();
-  failBalaton = false;
-  await balaton.getByRole("button", { name: "Újrapróbálás" }).click();
-  await expect(balaton.locator("[data-empty]")).toBeVisible();
+  await expect(balaton).toHaveCount(0);
   await duna.getByRole("button", { name: "Következő" }).click();
   await expect(duna.locator("[data-page]")).toHaveText("Oldal 2");
   expect(new URL(page.url()).searchParams.get("duna_page")).toBe("2");
   await expect(duna.locator("[data-results]")).toContainText("Fleet 2");
-  await expect(balaton.locator("[data-page]")).toHaveText("Oldal 1");
   await page.goBack();
   await expect(duna.locator("[data-page]")).toHaveText("Oldal 1");
   await page.goForward();
@@ -133,9 +122,7 @@ test("operator fleet exposes labelled build snapshots without JavaScript", async
     await expect(
       visitor.locator('[data-fleet-area="duna"] [data-results]'),
     ).toContainText("DUNA TEST");
-    await expect(
-      visitor.locator('[data-fleet-area="balaton"] [data-empty]'),
-    ).toBeVisible();
+    await expect(visitor.locator('[data-fleet-area="balaton"]')).toHaveCount(0);
     await expect(visitor.locator("[data-pagination]").first()).toBeHidden();
   } finally {
     await context.close();

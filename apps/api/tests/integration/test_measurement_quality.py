@@ -20,7 +20,15 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
-from pyais.messages import MessageType5
+from pyais.messages import (
+    MessageType1,
+    MessageType5,
+    MessageType8Dac200Fid10,
+    MessageType18,
+    MessageType24PartA,
+    MessageType24PartB,
+    MessageType27,
+)
 from sqlalchemy.engine import Connection
 
 from duna.ingest import partitions
@@ -35,6 +43,34 @@ spec = importlib.util.spec_from_file_location("load_measurement", SCRIPT)
 assert spec is not None and spec.loader is not None
 loader = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loader)
+
+
+def static_report(**overrides: object) -> SimpleNamespace:
+    """**A teljes 5-ös statikus AIS-jelentés** (a betöltő minden mezőjét olvassa)."""
+    values: dict[str, object] = {
+        "message_type": 5,
+        "ais_version": 0,
+        "imo": None,
+        "shipname": "TEST VESSEL",
+        "callsign": "",
+        "ship_type": None,
+        "length_m": None,
+        "beam_m": None,
+        "draught_m": None,
+        "destination": "",
+        "eta_month": None,
+        "eta_day": None,
+        "eta_hour": None,
+        "eta_minute": None,
+        "epfd": 1,
+        "to_bow": None,
+        "to_stern": None,
+        "to_port": None,
+        "to_starboard": None,
+        "dte": 0,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
 
 
 @pytest.fixture
@@ -94,6 +130,727 @@ def test_quality_events_are_persisted_deduplicated_and_reopened(
     assert sum(resolved_at is None for (resolved_at,) in rows) == 1
 
 
+def test_inland_eni_is_imported_with_origin_and_conflicts_are_not_overwritten(
+    db: Connection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(850000000, 850000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    eni_values = (
+        db.execute(
+            sa.text("""
+            SELECT candidate::text FROM generate_series(91000000, 91000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE eni = candidate::text)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'eni' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 2
+        """)
+        )
+        .scalars()
+        .all()
+    )
+    assert mmsi is not None and len(eni_values) == 2
+    loader._write_static_vessel(
+        db, mmsi=mmsi, name=f"test {uuid4().hex}", callsign=None, type_code="ERI_8000"
+    )
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    source_id = db.scalar(sa.text("SELECT id FROM data_source WHERE code = 'own-ais-budapest'"))
+
+    def message(eni: str) -> str:
+        return "\n".join(
+            pyais.encode_msg(
+                MessageType8Dac200Fid10(
+                    msg_type=8,
+                    repeat=0,
+                    mmsi=mmsi,
+                    spare_1=b"",
+                    dac=200,
+                    fid=10,
+                    vin=eni,
+                    length=100,
+                    beam=10,
+                    shiptype=8010,
+                    hazard=5,
+                    draught=2,
+                    loaded=0,
+                    speed_q=False,
+                    course_q=False,
+                    heading_q=False,
+                    spare=b"",
+                )
+            )
+        )
+
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon)"
+        )
+        source.execute("CREATE TABLE ais_message (id, mmsi, type, nmea, received_at)")
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, 8, ?, ?)",
+            [
+                (1, mmsi, message(eni_values[0]), "2026-11-30 12:00:00"),
+                (2, mmsi, message(eni_values[1]), "2026-11-30 13:00:00"),
+                (3, mmsi, message(eni_values[0]), "2026-11-30 11:00:00"),
+            ],
+        )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+    with sqlite3.connect(database) as source:
+        source.row_factory = sqlite3.Row
+        loader._load_inland_identifiers(db, source, source_id, allowed_mmsis=set())
+    assert db.scalar(sa.text("SELECT eni FROM vessel WHERE id = :id"), {"id": vessel_id}) is None
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 0
+    )
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 0
+    )
+
+    assert (
+        db.scalar(sa.text("SELECT eni FROM vessel WHERE id = :id"), {"id": vessel_id})
+        == (eni_values[0])
+    )
+    origin = db.execute(
+        sa.text("""
+            SELECT value_snapshot, source_id, observed_at FROM vessel_data_origin
+            WHERE vessel_id = :id AND field_name = 'eni' AND origin = 'ais' AND is_current
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert origin == (eni_values[0], source_id, datetime(2026, 11, 30, 12, tzinfo=UTC))
+    observations = dict(
+        db.execute(
+            sa.text("""
+                SELECT field_name, value_snapshot FROM vessel_data_origin
+                WHERE vessel_id = :id AND field_name LIKE 'ais.inland.%'
+            """),
+            {"id": vessel_id},
+        ).all()
+    )
+    assert observations["ais.inland.convoy_length_m"] == "100.0"
+    assert observations["ais.inland.draught_m"] == "2.0"
+    assert (
+        db.scalar(sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}) is None
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+            SELECT count(*) FROM data_quality_event
+            WHERE entity_type = 'ais_message' AND entity_id = 2
+              AND detail = 'identifier_conflict: inland AIS ENI' AND resolved_at IS NULL
+        """)
+        )
+        == 1
+    )
+    assert "azonosítóütközést" in capsys.readouterr().err
+
+
+def test_inland_only_vessel_is_created(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(880000000, 880000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    assert mmsi is not None
+    nmea = "\n".join(
+        pyais.encode_msg(
+            MessageType8Dac200Fid10(
+                msg_type=8,
+                repeat=0,
+                mmsi=mmsi,
+                spare_1=b"",
+                dac=200,
+                fid=10,
+                vin="",
+                length=100,
+                beam=10,
+                shiptype=8010,
+                hazard=5,
+                draught=2,
+                loaded=0,
+                speed_q=False,
+                course_q=False,
+                heading_q=False,
+                spare=b"",
+            )
+        )
+    )
+    database = tmp_path / "inland-only.db"
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon)"
+        )
+        source.execute("CREATE TABLE ais_message (id, mmsi, type, nmea, received_at)")
+        source.execute(
+            "INSERT INTO ais_message VALUES (1, ?, 8, ?, ?)",
+            (mmsi, nmea, "2026-11-30 12:00:00"),
+        )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+    assert loader.load_measurement(database, "postgresql://test") == 1
+    assert loader.load_measurement(database, "postgresql://test") == 0
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+    assert not db.scalar(
+        sa.text("SELECT EXISTS (SELECT 1 FROM vessel_i18n WHERE vessel_id = :id)"),
+        {"id": vessel_id},
+    )
+
+
+def test_class_b_parts_are_imported_without_replacing_curated_values(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mmsis = (
+        db.execute(
+            sa.text("""
+        SELECT candidate FROM generate_series(890000000, 890000099) AS candidate
+        WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+          AND NOT EXISTS (
+              SELECT 1 FROM vessel_identifier
+              WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+          )
+        LIMIT 4
+    """)
+        )
+        .scalars()
+        .all()
+    )
+    assert len(mmsis) == 4
+    loader._write_static_vessel(
+        db, mmsi=mmsis[1], name="CURATED NAME", callsign=None, type_code=loader.UNKNOWN_TYPE
+    )
+
+    def part_a(name: str) -> str:
+        return "\n".join(
+            pyais.encode_msg(
+                MessageType24PartA(
+                    msg_type=24, repeat=0, mmsi=243123456, partno=0, shipname=name, spare_1=b""
+                )
+            )
+        )
+
+    part_b = "\n".join(
+        pyais.encode_msg(
+            MessageType24PartB(
+                msg_type=24,
+                repeat=0,
+                mmsi=243123456,
+                partno=1,
+                ship_type=60,
+                vendorid="ABC",
+                model=1,
+                serial=123,
+                callsign="HG1234",
+                to_bow=10,
+                to_stern=15,
+                to_port=3,
+                to_starboard=4,
+                spare_1=b"",
+            )
+        )
+    )
+    auxiliary_part_b = "\n".join(
+        pyais.encode_msg(
+            MessageType24PartB(
+                msg_type=24,
+                repeat=0,
+                mmsi=982431234,
+                partno=1,
+                ship_type=60,
+                vendorid="ABC",
+                model=0,
+                serial=0,
+                callsign="HG9999",
+                to_bow=10,
+                to_stern=15,
+                to_port=3,
+                to_starboard=4,
+                spare_1=b"",
+            )
+        )
+    )
+    extended = "\n".join(
+        pyais.encode_dict(
+            {
+                "type": 19,
+                "mmsi": 243123456,
+                "shipname": "EXTENDED NAME",
+                "ship_type": 60,
+                "to_bow": 10,
+                "to_stern": 15,
+                "to_port": 3,
+                "to_starboard": 4,
+                "epfd": 1,
+                "accuracy": 1,
+                "second": 61,
+                "raim": 1,
+                "dte": 0,
+                "assigned": 1,
+            }
+        )
+    )
+    empty_extended = "\n".join(pyais.encode_dict({"type": 19, "mmsi": 243123456}))
+
+    def type_5(name: str) -> str:
+        return "\n".join(
+            pyais.encode_dict({"type": 5, "mmsi": 243123456, "shipname": name, "ship_type": 70})
+        )
+
+    database = tmp_path / "class-b.db"
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon)"
+        )
+        source.execute("CREATE TABLE ais_message (id, mmsi, type, nmea, received_at)")
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, 24, ?, ?)",
+            [
+                (1, mmsis[0], part_a("NEW NAME"), "2026-11-30 12:00:00"),
+                (2, mmsis[0], part_b, "2026-11-30 12:10:00"),
+                (3, mmsis[0], part_a("OLD NAME"), "2026-11-30 11:00:00"),
+                (4, mmsis[1], part_a("OTHER NAME"), "2026-11-30 12:00:00"),
+                (7, mmsis[2], part_a("NEWER 24"), "2026-11-30 12:30:00"),
+                (14, mmsis[3], part_a("LATEST 24"), "2026-11-30 12:30:00"),
+                (16, mmsis[1], auxiliary_part_b, "2026-11-30 12:10:00"),
+            ],
+        )
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, 19, ?, ?)",
+            [
+                (5, mmsis[0], extended, "2026-11-30 12:20:00"),
+                (6, mmsis[1], extended, "2026-11-30 12:20:00"),
+                (8, mmsis[2], extended, "2026-11-30 12:20:00"),
+                (9, mmsis[2], empty_extended, "2026-11-30 12:40:00"),
+            ],
+        )
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, 5, ?, ?)",
+            [
+                (10, mmsis[0], type_5("OLDER FIVE"), "2026-11-30 11:55:00"),
+                (11, mmsis[2], type_5("LATEST FIVE"), "2026/11/30 12:50:00"),
+                (12, mmsis[2], type_5(""), "2026-11-30 13:00:00"),
+                (15, mmsis[3], type_5("OLDER FIVE"), "2026-11-30 12:20:00"),
+            ],
+        )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+    loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest")
+    loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest")
+    rows = db.execute(
+        sa.text("""
+        SELECT v.mmsi, i.name FROM vessel v JOIN vessel_i18n i ON i.vessel_id = v.id
+        WHERE v.mmsi IN :mmsis ORDER BY v.mmsi
+    """).bindparams(sa.bindparam("mmsis", expanding=True)),
+        {"mmsis": mmsis},
+    ).all()
+    assert rows == [
+        (mmsis[0], "EXTENDED NAME"),
+        (mmsis[1], "CURATED NAME"),
+        (mmsis[2], "LATEST FIVE"),
+        (mmsis[3], "LATEST 24"),
+    ]
+    observations = dict(
+        db.execute(
+            sa.text("""
+                SELECT o.field_name, o.value_snapshot FROM vessel_data_origin o
+                JOIN vessel v ON v.id = o.vessel_id
+                WHERE v.mmsi = :mmsi AND o.field_name LIKE 'ais.24.%'
+            """),
+            {"mmsi": mmsis[0]},
+        ).all()
+    )
+    assert observations["ais.24.name"] == "NEW NAME"
+    assert observations["ais.24.callsign"] == "HG1234"
+    assert observations["ais.24.ship_type"] == "60"
+    assert observations["ais.24.vendor_id"] == "ABC"
+    assert observations["ais.24.model_code"] == "1"
+    assert observations["ais.24.serial_code"] == "123"
+    assert observations["ais.24.length_m"] == "25.0"
+    assert observations["ais.24.to_bow_m"] == "10"
+    assert observations["ais.24.to_stern_m"] == "15"
+    assert observations["ais.24.to_port_m"] == "3"
+    assert observations["ais.24.to_starboard_m"] == "4"
+    auxiliary_fields = (
+        db.execute(
+            sa.text("""
+            SELECT o.field_name FROM vessel_data_origin o JOIN vessel v ON v.id = o.vessel_id
+            WHERE v.mmsi = :mmsi AND o.field_name LIKE 'ais.24.%'
+        """),
+            {"mmsi": mmsis[1]},
+        )
+        .scalars()
+        .all()
+    )
+    assert "ais.24.mothership_mmsi" in auxiliary_fields
+    assert "ais.24.to_bow_m" not in auxiliary_fields
+    assert "ais.24.to_stern_m" not in auxiliary_fields
+    assert "ais.24.to_port_m" not in auxiliary_fields
+    assert "ais.24.to_starboard_m" not in auxiliary_fields
+    device_values = db.execute(
+        sa.text("""
+            SELECT o.field_name, o.value_snapshot, o.observed_at, s.code
+            FROM vessel_data_origin o JOIN vessel v ON v.id = o.vessel_id
+            JOIN data_source s ON s.id = o.source_id
+            WHERE v.mmsi = :mmsi AND o.field_name IN
+                ('ais.24.vendor_id', 'ais.24.model_code', 'ais.24.serial_code')
+              AND o.is_current
+            ORDER BY o.field_name
+        """),
+        {"mmsi": mmsis[1]},
+    ).all()
+    assert device_values == [
+        (field, value, datetime(2026, 11, 30, 12, 10, tzinfo=UTC), "own-ais-budapest")
+        for field, value in [
+            ("ais.24.model_code", "0"),
+            ("ais.24.serial_code", "0"),
+            ("ais.24.vendor_id", "ABC"),
+        ]
+    ]
+    extended_observations = dict(
+        db.execute(
+            sa.text("""
+                SELECT o.field_name, o.value_snapshot FROM vessel_data_origin o
+                JOIN vessel v ON v.id = o.vessel_id
+                WHERE v.mmsi = :mmsi AND o.field_name LIKE 'ais.19.%'
+            """),
+            {"mmsi": mmsis[0]},
+        ).all()
+    )
+    assert extended_observations == {
+        "ais.19.name": "EXTENDED NAME",
+        "ais.19.ship_type": "60",
+        "ais.19.length_m": "25.0",
+        "ais.19.beam_m": "7.0",
+        "ais.19.position_device": "1",
+        "ais.19.position_accuracy": "1",
+        "ais.19.utc_second": "61",
+        "ais.19.to_bow_m": "10",
+        "ais.19.to_stern_m": "15",
+        "ais.19.to_port_m": "3",
+        "ais.19.to_starboard_m": "4",
+        "ais.19.raim": "1",
+        "ais.19.dte": "0",
+        "ais.19.assigned": "1",
+    }
+    assert db.execute(
+        sa.text("""
+            SELECT s.code, o.observed_at, o.origin
+            FROM vessel_data_origin o JOIN vessel v ON v.id = o.vessel_id
+            JOIN data_source s ON s.id = o.source_id
+            WHERE v.mmsi = :mmsi AND o.field_name = 'ais.19.name' AND o.is_current
+        """),
+        {"mmsi": mmsis[0]},
+    ).one() == ("own-ais-budapest", datetime(2026, 11, 30, 12, 20, tzinfo=UTC), "ais")
+    assert db.execute(
+        sa.text("""
+            SELECT o.value_snapshot, o.observed_at, s.code
+            FROM vessel_data_origin o JOIN vessel v ON v.id = o.vessel_id
+            JOIN data_source s ON s.id = o.source_id
+            WHERE v.mmsi = :mmsi AND o.field_name = 'name.hu' AND o.origin = 'ais'
+              AND o.is_current
+        """),
+        {"mmsi": mmsis[2]},
+    ).one() == ("LATEST FIVE", datetime(2026, 11, 30, 12, 50, tzinfo=UTC), "own-ais-budapest")
+    flags = db.execute(
+        sa.text("""
+            SELECT o.field_name, o.value_snapshot, s.code, o.observed_at
+            FROM vessel_data_origin o JOIN vessel v ON v.id = o.vessel_id
+            JOIN data_source s ON s.id = o.source_id
+            WHERE v.mmsi = :mmsi AND o.field_name IN
+                ('ais.19.raim', 'ais.19.dte', 'ais.19.assigned') AND o.is_current
+            ORDER BY o.field_name
+        """),
+        {"mmsi": mmsis[2]},
+    ).all()
+    assert flags == [
+        (field, "0", "own-ais-budapest", datetime(2026, 11, 30, 12, 40, tzinfo=UTC))
+        for field in ("ais.19.assigned", "ais.19.dte", "ais.19.raim")
+    ]
+    assert (
+        db.scalar(sa.text("SELECT sort_name FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsis[0]})
+        == "extended name"
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+        SELECT count(*) FROM vessel_identifier i JOIN vessel v ON v.id = i.vessel_id
+        WHERE v.mmsi = :mmsi AND i.identifier_type = 'callsign' AND i.value = 'HG1234'
+    """),
+            {"mmsi": mmsis[0]},
+        )
+        == 1
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+        SELECT count(*) FROM vessel_data_origin o JOIN vessel v ON v.id = o.vessel_id
+        WHERE v.mmsi = :mmsi AND o.field_name IN ('name.hu', 'callsign')
+          AND o.observed_at IS NOT NULL AND o.source_id IS NOT NULL
+    """),
+            {"mmsi": mmsis[0]},
+        )
+        == 2
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+        SELECT count(*) FROM data_quality_event
+        WHERE entity_id = 6 AND detail = 'field_conflict: AIS 19 name' AND resolved_at IS NULL
+    """)
+        )
+        == 1
+    )
+    newer = "\n".join(pyais.encode_dict({"type": 19, "mmsi": 243123456, "shipname": "LATER NAME"}))
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "INSERT INTO ais_message VALUES (?, ?, 19, ?, ?)",
+            (13, mmsis[0], newer, "2026-11-30 14:00:00"),
+        )
+    loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest")
+    assert (
+        db.scalar(
+            sa.text("""
+            SELECT i.name FROM vessel_i18n i JOIN vessel v ON v.id = i.vessel_id
+            WHERE v.mmsi = :mmsi AND i.lang = 'hu'
+        """),
+            {"mmsi": mmsis[0]},
+        )
+        == "EXTENDED NAME"
+    )
+    assert db.execute(
+        sa.text("""
+            SELECT o.value_snapshot, o.observed_at FROM vessel_data_origin o
+            JOIN vessel v ON v.id = o.vessel_id
+            WHERE v.mmsi = :mmsi AND o.field_name = 'ais.19.name' AND o.is_current
+        """),
+        {"mmsi": mmsis[0]},
+    ).one() == ("LATER NAME", datetime(2026, 11, 30, 14, tzinfo=UTC))
+    assert (
+        db.scalar(
+            sa.text("""
+            SELECT count(*) FROM data_quality_event
+            WHERE entity_id = 13 AND detail = 'field_conflict: AIS 19 name'
+              AND resolved_at IS NULL
+        """)
+        )
+        == 1
+    )
+
+
+def test_last_reception_uses_latest_valid_message_and_never_goes_backwards(
+    db: Connection, tmp_path: Path
+) -> None:
+    mmsi = db.scalar(
+        sa.text("""
+        SELECT candidate FROM generate_series(810000000, 810000099) AS candidate
+        WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+          AND NOT EXISTS (
+              SELECT 1 FROM vessel_identifier
+              WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+          )
+        LIMIT 1
+    """)
+    )
+    assert mmsi is not None
+    loader._write_static_vessel(
+        db, mmsi=mmsi, name="EXISTING NAME", callsign=None, type_code=loader.UNKNOWN_TYPE
+    )
+    database = tmp_path / "receptions.db"
+    with sqlite3.connect(database) as source:
+        source.row_factory = sqlite3.Row
+        source.execute("CREATE TABLE ais_message (id, mmsi, type, received_at)")
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, ?, ?)",
+            [
+                (1, mmsi, 1, "2026/11/30 11:00:00"),
+                (2, mmsi, 24, "2026-11-30T14:00:00+01:00"),
+                (3, mmsi, 5, "invalid"),
+            ],
+        )
+        loader._load_last_receptions(db, source)
+        assert db.scalar(
+            sa.text("SELECT last_ais_received_at FROM vessel WHERE mmsi = :mmsi"),
+            {"mmsi": mmsi},
+        ) == datetime(2026, 11, 30, 13, tzinfo=UTC)
+        source.execute("DELETE FROM ais_message WHERE id = 2")
+        loader._load_last_receptions(db, source)
+    assert db.scalar(
+        sa.text("SELECT last_ais_received_at FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi}
+    ) == datetime(2026, 11, 30, 13, tzinfo=UTC)
+    assert (
+        db.scalar(
+            sa.text("""
+        SELECT count(*) FROM data_quality_event
+        WHERE entity_id = 3 AND detail = 'invalid AIS reception timestamp' AND resolved_at IS NULL
+    """)
+        )
+        == 1
+    )
+
+
+def test_inland_eni_does_not_conflict_with_other_vessel_core_identifier(db: Connection) -> None:
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(870000000, 870000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    eni = "38601857"
+    assert mmsi is not None
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel WHERE eni = :eni"), {"eni": eni}) == 0
+    loader._write_static_vessel(
+        db, mmsi=mmsi, name=f"test {uuid4().hex}", callsign=None, type_code="ERI_8000"
+    )
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel (slug, eni, vessel_type_code, operating_area)
+            VALUES (:slug, :eni, 'ERI_8000', 'duna')
+        """),
+        {"slug": f"other-{uuid4().hex}", "eni": eni},
+    )
+    body = "AIVDM,1,1,,A,83Wj9l@j2dv=d<N=MhO@S@QU3L00,0"
+    frame = f"!{body}*{compute_checksum(body):02X}"
+    event_id = time.time_ns()
+    with sqlite3.connect(":memory:") as source:
+        source.row_factory = sqlite3.Row
+        source.execute("CREATE TABLE ais_message (id, mmsi, type, nmea, received_at)")
+        source.execute(
+            "INSERT INTO ais_message VALUES (?, ?, 8, ?, ?)",
+            (event_id, mmsi, frame, "2026-11-30 12:00:00"),
+        )
+        loader._load_inland_identifiers(db, source, None)
+
+    assert db.scalar(sa.text("SELECT eni FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi}) is None
+    assert (
+        db.scalar(
+            sa.text("""
+            SELECT count(*) FROM data_quality_event
+            WHERE entity_id = :id AND detail = 'identifier_conflict: inland AIS ENI'
+        """),
+            {"id": event_id},
+        )
+        == 1
+    )
+
+
+def test_position_only_vessels_are_imported_and_later_named(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from duna.ingest import decoder
+
+    mmsis = (
+        db.execute(
+            sa.text("""
+            SELECT candidate FROM generate_series(860000000, 860000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 3
+        """)
+        )
+        .scalars()
+        .all()
+    )
+    assert len(mmsis) == 3
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as source:
+        source.executescript(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
+        )
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, ?, '', '2026-11-30 12:00:00')",
+            [(1, mmsis[0], 1), (2, mmsis[1], 18), (3, mmsis[2], 21)],
+        )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+    assert loader.load_measurement(database, "postgresql://test") == 2
+    assert loader.load_measurement(database, "postgresql://test") == 2
+    vessels = db.execute(
+        sa.text(
+            "SELECT id, mmsi, slug, sort_name FROM vessel WHERE mmsi IN :mmsis ORDER BY mmsi"
+        ).bindparams(sa.bindparam("mmsis", expanding=True)),
+        {"mmsis": mmsis},
+    ).all()
+    assert len(vessels) == 2
+    assert all(v.slug == str(v.mmsi) and v.sort_name == "" for v in vessels)
+    assert (
+        db.scalar(
+            sa.text("SELECT count(*) FROM vessel_i18n WHERE vessel_id = :id"), {"id": vessels[0].id}
+        )
+        == 0
+    )
+
+    body = "AIVDM,1,1,,A,test,0"
+    frame = f"!{body}*{compute_checksum(body):02X}"
+    with sqlite3.connect(database) as source:
+        source.execute("INSERT INTO ais_state (mmsi) VALUES (?)", (mmsis[0],))
+        source.execute(
+            "INSERT INTO ais_message VALUES (4, ?, 5, ?, '2026-11-30 12:00:00')",
+            (mmsis[0], frame),
+        )
+    monkeypatch.setattr(
+        decoder,
+        "decode_static",
+        lambda *_args, **_kwargs: static_report(ship_type=0),
+    )
+    assert loader.load_measurement(database, "postgresql://test") == 2
+    assert db.execute(
+        sa.text("""
+            SELECT v.slug, v.sort_name, i.name FROM vessel v
+            JOIN vessel_i18n i ON i.vessel_id = v.id AND i.lang = 'hu'
+            WHERE v.mmsi = :mmsi
+        """),
+        {"mmsi": mmsis[0]},
+    ).one() == (str(mmsis[0]), "test vessel", "TEST VESSEL")
+
+
 @pytest.mark.parametrize("source_code", [None, "own-ais-budapest"])
 def test_measurement_loader_keeps_mmsi_identity_when_names_collide(
     db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_code: str | None
@@ -120,16 +877,14 @@ def test_measurement_loader_keeps_mmsi_identity_when_names_collide(
     with sqlite3.connect(database) as source:
         source.executescript(
             "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
-            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
         )
         source.executemany("INSERT INTO ais_state (mmsi) VALUES (?)", [(m,) for m in mmsis])
         source.executemany(
-            "INSERT INTO ais_message VALUES (?, ?, 5, ?)",
+            "INSERT INTO ais_message VALUES (?, ?, 5, ?, '2026-11-30 12:00:00')",
             [(index, mmsi, frame) for index, mmsi in enumerate(mmsis, 1)],
         )
-    report = SimpleNamespace(
-        shipname=name, callsign="", ship_type=None, imo=None, destination="", draught_m=None
-    )
+    report = static_report(shipname=name)
     monkeypatch.setattr(decoder, "decode_static", lambda *args, **kwargs: report)
     monkeypatch.setattr(
         sa,
@@ -190,11 +945,13 @@ def test_measurement_loader_rejects_unknown_or_inactive_source_before_writing(
     with sqlite3.connect(database) as source:
         source.executescript(
             "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
-            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
         )
         if not empty:
             source.execute("INSERT INTO ais_state (mmsi) VALUES (812345678)")
-            source.execute("INSERT INTO ais_message VALUES (1, 812345678, 5, 'unused')")
+            source.execute(
+                "INSERT INTO ais_message VALUES (1, 812345678, 5, 'unused', '2026-11-30 12:00:00')"
+            )
     db.execute(
         sa.text("""
             INSERT INTO data_source (code, name, provider, license_type, quality_tier, active)
@@ -512,14 +1269,14 @@ def test_static_stream_rolls_back_vessels_and_quality_events(
     with sqlite3.connect(database) as source:
         source.executescript(
             "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
-            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
         )
         source.execute("INSERT INTO ais_state (mmsi) VALUES (?)", (mmsi,))
         source.executemany(
-            "INSERT INTO ais_message VALUES (?, ?, 5, ?)",
+            "INSERT INTO ais_message VALUES (?, ?, 5, ?, '2026-11-30 12:00:00')",
             [(event_id, mmsi, "invalid"), (event_id + 1, mmsi, frame)],
         )
-    report = SimpleNamespace(shipname=f"rollback {uuid4().hex}", callsign="", ship_type=None)
+    report = static_report(shipname=f"rollback {uuid4().hex}")
     monkeypatch.setattr(decoder, "decode_static", lambda *args, **kwargs: report)
 
     @contextmanager
@@ -556,6 +1313,139 @@ def test_static_stream_rolls_back_vessels_and_quality_events(
     )
 
 
+def test_class_a_observations_keep_latest_valid_report_and_are_idempotent(
+    db: Connection, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mmsi = 876012345
+    vessel_id = loader._find_or_create_vessel(db, mmsi=mmsi, name="", type_code="ERI_8000")
+    report = MessageType1(
+        msg_type=1,
+        repeat=0,
+        mmsi=mmsi,
+        status=5,
+        turn=0,
+        speed=0,
+        accuracy=1,
+        lon=19,
+        lat=47,
+        course=0,
+        heading=0,
+        second=60,
+        maneuver=0,
+        spare_1=b"",
+        raim=1,
+        radio=0,
+    )
+    encoded = pyais.encode_msg(report)[0]
+    from duna.ingest.decoder import encode_standard_6bit, payload_to_bits
+
+    fields = encoded.split(",")
+    bits = payload_to_bits(fields[5])
+    bits[42:50] = [1, 0, 0, 0, 0, 0, 0, 0]
+    fields[5] = encode_standard_6bit(
+        [int("".join(str(bit) for bit in bits[i : i + 6]), 2) for i in range(0, len(bits), 6)]
+    )
+    body = ",".join(fields)[1:].split("*")[0]
+    frame = f"!{body}*{compute_checksum(body):02X}"
+    class_b = MessageType18(
+        msg_type=18,
+        repeat=0,
+        mmsi=mmsi,
+        reserved_1=0,
+        speed=1,
+        accuracy=1,
+        lon=19,
+        lat=47,
+        course=2,
+        heading=3,
+        second=61,
+        reserved_2=0,
+        cs=1,
+        display=0,
+        dsc=1,
+        band=0,
+        msg22=1,
+        assigned=0,
+        raim=1,
+        radio=12345,
+    )
+    long_range = MessageType27(
+        msg_type=27,
+        repeat=0,
+        mmsi=mmsi,
+        accuracy=1,
+        raim=0,
+        status=15,
+        lon=19,
+        lat=47,
+        speed=1,
+        course=2,
+        gnss=1,
+        spare_1=b"",
+    )
+    with sqlite3.connect(":memory:") as source:
+        source.row_factory = sqlite3.Row
+        source.execute(
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, received_at)"
+        )
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, ?, ?, ?)",
+            [
+                (1, mmsi, 1, frame, "2040-01-05T00:00:00+02:00"),
+                (2, mmsi, 1, frame, "2040/01/05 00:00:00"),
+                (3, mmsi, 1, "!AIVDM,1,1,,A,broken,0*00", "2040-01-06 00:00:00"),
+                (4, mmsi, 18, "\n".join(pyais.encode_msg(class_b)), "2040-01-07 00:00:00"),
+                (5, mmsi, 27, "\n".join(pyais.encode_msg(long_range)), "2040-01-08 00:00:00"),
+            ],
+        )
+        loader._load_position_observations(db, source, None)
+        loader._load_position_observations(db, source, None)
+
+    observations = db.execute(
+        sa.text("""
+            SELECT field_name, value_snapshot, observed_at FROM vessel_data_origin
+            WHERE vessel_id = :id AND field_name LIKE 'ais.class_a.%'
+        """),
+        {"id": vessel_id},
+    ).all()
+    assert {row.field_name: row.value_snapshot for row in observations} == {
+        "ais.class_a.nav_status": "5",
+        "ais.class_a.turn_code": "-128",
+        "ais.class_a.position_accuracy": "1",
+        "ais.class_a.utc_second": "60",
+        "ais.class_a.maneuver": "0",
+        "ais.class_a.raim": "1",
+        "ais.class_a.radio": "0",
+    }
+    assert {row.observed_at for row in observations} == {datetime(2040, 1, 5, tzinfo=UTC)}
+    additional = dict(
+        db.execute(
+            sa.text("""
+                SELECT field_name, value_snapshot FROM vessel_data_origin
+                WHERE vessel_id = :id AND (field_name LIKE 'ais.18.%' OR field_name LIKE 'ais.27.%')
+            """),
+            {"id": vessel_id},
+        ).all()
+    )
+    assert additional == {
+        "ais.18.position_accuracy": "1",
+        "ais.18.utc_second": "61",
+        "ais.18.cs": "1",
+        "ais.18.display": "0",
+        "ais.18.dsc": "1",
+        "ais.18.band": "0",
+        "ais.18.msg22": "1",
+        "ais.18.assigned": "0",
+        "ais.18.raim": "1",
+        "ais.18.radio": "12345",
+        "ais.27.position_accuracy": "1",
+        "ais.27.raim": "0",
+        "ais.27.nav_status": "15",
+        "ais.27.gnss": "1",
+    }
+    assert "1 hibás AIS pozícióüzenet" in capsys.readouterr().err
+
+
 def test_complete_measurement_import_and_retry_on_disposable_database(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -590,10 +1480,10 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
             draught=4.2,
             destination="TEST",
             dte=0,
-            month=0,
-            day=0,
-            hour=0,
-            minute=0,
+            month=1,
+            day=6,
+            hour=14,
+            minute=30,
             spare_1=b"",
         )
         frame = "\n".join(pyais.encode_msg(message))
@@ -685,11 +1575,33 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
         assert loader.load_measurement(database, url, source_code="own-ais-budapest") == 1
         loaded = snapshot()
         assert loaded[:3] == failed[:3]
+        with engine.connect() as conn:
+            ais_values = dict(
+                conn.execute(
+                    sa.text("""
+                        SELECT field_name, value_snapshot FROM vessel_data_origin
+                        WHERE vessel_id = :id AND field_name LIKE 'ais.5.%'
+                    """),
+                    {"id": loaded[0].id},
+                ).all()
+            )
+        assert ais_values["ais.5.destination"] == "TEST"
+        assert ais_values["ais.5.draught_m"] == "4.2"
+        assert ais_values["ais.5.eta_month"] == "1"
+        assert ais_values["ais.5.eta_day"] == "6"
+        assert ais_values["ais.5.eta_hour"] == "14"
+        assert ais_values["ais.5.eta_minute"] == "30"
+        assert ais_values["ais.5.ais_version"] == "0"
+        assert ais_values["ais.5.to_bow_m"] == "20"
+        assert ais_values["ais.5.to_stern_m"] == "80"
+        assert ais_values["ais.5.to_port_m"] == "6"
+        assert ais_values["ais.5.to_starboard_m"] == "4"
+        assert ais_values["ais.5.dte"] == "0"
         assert loaded[3] == [
             (
                 datetime(2040, 1, 5, 1, tzinfo=UTC),
                 1,
-                Decimal("1.50"),
+                Decimal("0.77"),
                 Decimal("30.00"),
                 Decimal("40.00"),
                 475000000,
@@ -699,7 +1611,7 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
             (
                 datetime(2040, 2, 5, 1, tzinfo=UTC),
                 1,
-                Decimal("2.50"),
+                Decimal("1.29"),
                 Decimal("60.00"),
                 Decimal("70.00"),
                 480000000,
@@ -758,6 +1670,9 @@ def test_positions_stream_and_replay_transactionally(
                 (4, 1, "2039-12-05 00:00:00", 1),
                 (5, mmsi, "2040-04-05 00:00:00", 1),
                 (6, mmsi, "2041-01-05 00:00:00", 5),
+                (7, mmsi, "2040-03-06 00:00:00", 18),
+                (8, mmsi, "2040-03-07 00:00:00", 27),
+                (9, mmsi, "2040-03-08 00:00:00", 1),
             ],
         )
         source.executemany(
@@ -769,6 +1684,9 @@ def test_positions_stream_and_replay_transactionally(
                 (4, 47.5, 19.0, 1, 30, 40),
                 (5, 91, 19.0, 1, 30, 40),
                 (6, 47.5, 19.0, 1, 30, 40),
+                (7, 48, 20, 120, 0, 0),
+                (8, 48, 20, 62, 0, 0),
+                (9, 48, 20, 102.2, 0, 0),
             ],
         )
 
@@ -802,8 +1720,8 @@ def test_positions_stream_and_replay_transactionally(
         },
     )
 
-    assert loader.load_positions(engine, database) == 3
-    assert loader.load_positions(engine, database) == 3
+    assert loader.load_positions(engine, database) == 6
+    assert loader.load_positions(engine, database) == 6
     assert months_seen == [
         ["203912", "204001", "204002", "204003", "204004"],
         ["203912", "204001", "204002", "204003", "204004"],
@@ -816,8 +1734,11 @@ def test_positions_stream_and_replay_transactionally(
         {"id": vessel_id},
     ).all()
     assert rows == [
-        (1, 1, 30, 40, 475000000, 190000000),
-        (3, None, None, None, 480000000, 200000000),
+        (1, Decimal("0.51"), 30, 40, 475000000, 190000000),
+        (3, Decimal("30.87"), None, None, 480000000, 200000000),
+        (18, None, 0, 0, 480000000, 200000000),
+        (27, None, 0, 0, 480000000, 200000000),
+        (1, None, 0, 0, 480000000, 200000000),
     ]
     db.execute(sa.text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
 

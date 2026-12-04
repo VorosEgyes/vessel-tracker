@@ -17,6 +17,7 @@ import {
   formatVesselNumber,
   identifierTypeLabel,
   originLabel,
+  positionRows,
   vesselMessages,
   vesselStaticPaths,
 } from "../../../lib/vessel";
@@ -35,6 +36,11 @@ import {
   vesselTypePath,
 } from "../../../lib/vessel-types";
 import FieldOrigins from "../../../components/FieldOrigins.astro";
+import VesselCorrection from "../../../components/VesselCorrection.astro";
+import {
+  aisObservationLabel,
+  aisObservationValue,
+} from "../../../lib/ais-observations";
 import TranslationNotice from "../../../components/TranslationNotice.astro";
 import SearchBar from "../../../components/SearchBar.astro";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
@@ -117,7 +123,7 @@ const operatorLink =
   Number.isSafeInteger(vessel.operator_id) &&
   vessel.operator_id > 0 &&
   vessel.operator_name?.trim()
-    ? `/${lang}/${area}/hajok/?operator=${vessel.operator_id}`
+    ? `/${lang}/duna/hajok/?operator=${vessel.operator_id}`
     : null;
 const associatedLocks: { id: number; name: string; language: Language }[] = [];
 if (area === "duna") {
@@ -267,14 +273,7 @@ const fields = [
   },
   {
     title: detail.location,
-    items: [
-      ["location_text", detail.location, value(vessel.location_text)],
-      [
-        null,
-        detail.positionTime,
-        formatTimestamp(vessel.last_position_ts, lang),
-      ],
-    ],
+    items: [["location_text", detail.location, value(vessel.location_text)]],
   },
 ];
 const displayedFields = new Set([
@@ -318,7 +317,9 @@ const recordedValues: Record<string, boolean> = {
   destination_eta: vessel.destination_eta != null,
 };
 const otherOrigins = origins.filter(
-  (origin) => !displayedFields.has(origin.field_name),
+  (origin) =>
+    !displayedFields.has(origin.field_name) &&
+    !origin.field_name.startsWith("ais."),
 );
 const canonical = new URL(Astro.url.pathname, site).href;
 const alternateUrls = Object.fromEntries(
@@ -398,14 +399,14 @@ const vesselJsonLd = JSON.stringify({
     </header>
     <main
       data-detail-lang={lang}
-      data-detail-area={area}
+      data-detail-area="duna"
       data-vessel-id={vessel.id}
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
     >
       <button class="print-button" type="button" data-print>
         {detail.print}
       </button>
-      <a class="back-link" href={`/${lang}/${area}/hajok`}>← {detail.back}</a>
+      <a class="back-link" href={`/${lang}/duna/hajok`}>← {detail.back}</a>
       <section class="intro">
         <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
         <FieldOrigins
@@ -483,7 +484,69 @@ const vesselJsonLd = JSON.stringify({
           >
         </p>
       </section>
+      <figure id="vessel-photo" hidden={!vessel.photo}>
+        <img
+          data-photo-image
+          src={vessel.photo
+            ? `${import.meta.env.PUBLIC_API_BASE_URL || ""}/api/v1/vessels/${vessel.id}/photo`
+            : undefined}
+          alt={vessel.name}
+          style="max-width: 100%; height: auto"
+        />
+        <figcaption>
+          {detail.source}: <span data-photo-source>{vessel.photo?.source}</span>
+          · {detail.photoRights}: <span data-photo-rights
+            >{vessel.photo?.rights}</span
+          >
+        </figcaption>
+      </figure>
       <div class="detail-grid">
+        <section class="detail-panel">
+          <h2>{detail.observations}</h2>
+          <p>{detail.observationNote}</p>
+          <dl data-ais-observations>
+            {
+              origins
+                .filter((origin) => origin.field_name.startsWith("ais."))
+                .map((origin) => (
+                  <>
+                    <dt>{aisObservationLabel(origin.field_name, lang)}</dt>
+                    <dd>{aisObservationValue(origin, lang)}</dd>
+                  </>
+                ))
+            }
+          </dl>
+        </section>
+        <section class="detail-panel" id="live-ais">
+          <h2>{detail.receptionTitle}</h2>
+          <dl>
+            <dt>{detail.receptionTime}</dt>
+            <dd data-ais-reception>
+              {formatTimestamp(vessel.last_ais_received_at ?? null, lang)}
+            </dd>
+            <dt>{detail.positionTime}</dt>
+            <dd data-ais-position>
+              {formatTimestamp(vessel.last_position_ts, lang)}
+            </dd>
+          </dl>
+          <dl data-ais-position-data>
+            {
+              positionRows(vessel, lang).map(([label, value]) => (
+                <>
+                  <>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </>
+                </>
+              ))
+            }
+          </dl>
+          <p>{detail.positionSpeedNote}</p>
+          <p data-ais-status role="status">{detail.receptionSnapshot}</p>
+          <button type="button" data-ais-retry hidden
+            >{detail.receptionRetry}</button
+          >
+        </section>
         {
           fields.map((group, index) => (
             <section class="detail-panel">
@@ -525,22 +588,28 @@ const vesselJsonLd = JSON.stringify({
                   <div>
                     <dt>{label}</dt>
                     <dd>
-                      {key === "location_text" &&
-                      vessel.location_parts.length ? (
-                        vessel.location_parts.map((part, index) => (
-                          <>
-                            {index > 0 && ", "}
-                            <span lang={part.translation?.used ?? undefined}>
-                              {part.kind === "river_km" && part.text != null
-                                ? formatRiverKilometer(part.text, lang)
-                                : value(part.text)}
-                            </span>
-                            <TranslationNotice
-                              info={part.translation ?? undefined}
-                              {lang}
-                            />
-                          </>
-                        ))
+                      {key === "location_text" ? (
+                        <span data-ais-location>
+                          {vessel.location_parts.length
+                            ? vessel.location_parts.map((part, index) => (
+                                <>
+                                  {index > 0 && ", "}
+                                  <span
+                                    lang={part.translation?.used ?? undefined}
+                                  >
+                                    {part.kind === "river_km" &&
+                                    part.text != null
+                                      ? formatRiverKilometer(part.text, lang)
+                                      : value(part.text)}
+                                  </span>
+                                  <TranslationNotice
+                                    info={part.translation ?? undefined}
+                                    {lang}
+                                  />
+                                </>
+                              ))
+                            : text}
+                        </span>
                       ) : key && portLinks[key] ? (
                         <a
                           href={portLinks[key].href}
@@ -662,226 +731,188 @@ const vesselJsonLd = JSON.stringify({
             </section>
           ))
         }
-        {
-          associatedLocks.length > 0 && (
+        <details class="additional-details">
+          <summary>{detail.moreDetails}</summary>
+          <div class="detail-grid">
+            {
+              associatedLocks.length > 0 && (
+                <section class="detail-panel">
+                  <h2>{detail.portLocks}</h2>
+                  <p>{detail.portLocksNotice}</p>
+                  <ul>
+                    {associatedLocks.map((lock) => (
+                      <li>
+                        <a
+                          href={lockPath(lock.language, lock.id)}
+                          lang={lock.language}
+                        >
+                          {lock.name}
+                        </a>
+                        {lock.language !== lang &&
+                          ` · ${t.fallbackLanguage}: ${lock.language.toUpperCase()}`}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )
+            }
             <section class="detail-panel">
-              <h2>{detail.portLocks}</h2>
-              <p>{detail.portLocksNotice}</p>
-              <ul>
-                {associatedLocks.map((lock) => (
-                  <li>
-                    <a
-                      href={lockPath(lock.language, lock.id)}
-                      lang={lock.language}
-                    >
-                      {lock.name}
-                    </a>
-                    {lock.language !== lang &&
-                      ` · ${t.fallbackLanguage}: ${lock.language.toUpperCase()}`}
-                  </li>
-                ))}
-              </ul>
+              <h2>{detail.identifierRecords}</h2>
+              {
+                identifiers.length ? (
+                  <ul class="record-list">
+                    {identifiers.map((identifier) => (
+                      <li>
+                        <strong>
+                          {identifierTypeLabel(
+                            identifier.identifier_type,
+                            lang,
+                          )}
+                          : {identifier.value}
+                        </strong>
+                        {identifier.is_primary && (
+                          <span> · {detail.primary}</span>
+                        )}
+                        <dl>
+                          <div>
+                            <dt>{detail.origin}</dt>
+                            <dd>{originLabel(identifier.origin, lang)}</dd>
+                          </div>
+                          <div>
+                            <dt>{detail.source}</dt>
+                            <dd>
+                              {value(identifier.source_name)}
+                              {identifier.source_code &&
+                                ` (${identifier.source_code})`}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{detail.validFrom}</dt>
+                            <dd>
+                              {formatVesselDate(identifier.valid_from, lang)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{detail.validTo}</dt>
+                            <dd>
+                              {identifier.valid_to
+                                ? formatVesselDate(identifier.valid_to, lang)
+                                : detail.notClosed}
+                            </dd>
+                          </div>
+                        </dl>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{t.missing}</p>
+                )
+              }
             </section>
-          )
-        }
-        <section class="detail-panel">
-          <h2>{detail.identifierRecords}</h2>
-          {
-            identifiers.length ? (
-              <ul class="record-list">
-                {identifiers.map((identifier) => (
-                  <li>
-                    <strong>
-                      {identifierTypeLabel(identifier.identifier_type, lang)}:{" "}
-                      {identifier.value}
-                    </strong>
-                    {identifier.is_primary && <span> · {detail.primary}</span>}
-                    <dl>
-                      <div>
-                        <dt>{detail.origin}</dt>
-                        <dd>{originLabel(identifier.origin, lang)}</dd>
-                      </div>
-                      <div>
-                        <dt>{detail.source}</dt>
-                        <dd>
-                          {value(identifier.source_name)}
-                          {identifier.source_code &&
-                            ` (${identifier.source_code})`}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>{detail.validFrom}</dt>
-                        <dd>{formatVesselDate(identifier.valid_from, lang)}</dd>
-                      </div>
-                      <div>
-                        <dt>{detail.validTo}</dt>
-                        <dd>
-                          {identifier.valid_to
-                            ? formatVesselDate(identifier.valid_to, lang)
-                            : detail.notClosed}
-                        </dd>
-                      </div>
-                    </dl>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>{t.missing}</p>
-            )
-          }
-        </section>
-        <section class="detail-panel">
-          <h2>{detail.certificates}</h2>
-          {
-            certificates.length ? (
-              <ul class="record-list">
-                {certificates.map((certificate) => (
-                  <li>
-                    <strong>{certificate.cert_type}</strong>
-                    <dl>
-                      <div>
-                        <dt>{detail.authority}</dt>
-                        <dd>{value(certificate.authority)}</dd>
-                      </div>
-                      <div>
-                        <dt>{detail.issuedAt}</dt>
-                        <dd>{formatVesselDate(certificate.issued_at, lang)}</dd>
-                      </div>
-                      <div>
-                        <dt>{detail.expiresAt}</dt>
-                        <dd>
-                          {formatVesselDate(certificate.expires_at, lang)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>{detail.documentRef}</dt>
-                        <dd>{value(certificate.document_ref)}</dd>
-                      </div>
-                    </dl>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>{t.missing}</p>
-            )
-          }
-        </section>
-        <section class="detail-panel">
-          <h2>{detail.history}</h2>
-          <h3>{detail.formerNames}</h3>
-          {
-            aliases.length ? (
-              <ul>
-                {aliases.map((alias) => (
-                  <li>
-                    {alias.name} · {aliasTypeLabel(alias.name_type, lang)} (
-                    {formatVesselDate(alias.valid_from, lang)} –{" "}
-                    {formatVesselDate(alias.valid_to, lang)})
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>{t.missing}</p>
-            )
-          }
-          <h3>{detail.ownership}</h3>
-          {
-            vessel.ownership?.length ? (
-              <ul>
-                {vessel.ownership.map((period) => (
-                  <li>
-                    <span
-                      lang={period.operator_name_translation.used ?? undefined}
-                    >
-                      {value(period.operator_name)}
-                    </span>
-                    <TranslationNotice
-                      info={period.operator_name_translation}
-                      {lang}
-                    />{" "}
-                    ({formatVesselDate(period.valid_from, lang)} –{" "}
-                    {period.valid_to
-                      ? formatVesselDate(period.valid_to, lang)
-                      : detail.current}
-                    )
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>{t.missing}</p>
-            )
-          }
-        </section>
-        <section class="detail-panel">
-          <h2>{detail.otherSources}</h2>
-          {
-            otherOrigins.length ? (
-              <FieldOrigins origins={otherOrigins} {lang} showField />
-            ) : (
-              <p>{t.missing}</p>
-            )
-          }
-        </section>
-        <section class="detail-panel feedback-panel">
-          <h2>{detail.correction}</h2>
-          <p>{detail.correctionHelp}</p>
-          <form id="correction-form">
-            <label for="correction-body">{detail.correctionLabel}</label>
-            <textarea
-              id="correction-body"
-              name="body"
-              minlength="3"
-              maxlength="2000"
-              required></textarea>
-            <div class="claim-fields">
-              <label for="claim-length">{t.length}</label>
-              <input
-                id="claim-length"
-                name="length_m"
-                type="text"
-                inputmode="decimal"
-                value={vessel.length_m ?? ""}
-                data-original={vessel.length_m ?? ""}
-              />
-              <label for="claim-beam">{detail.beam}</label>
-              <input
-                id="claim-beam"
-                name="beam_m"
-                type="text"
-                inputmode="decimal"
-                value={vessel.beam_m ?? ""}
-                data-original={vessel.beam_m ?? ""}
-              />
-              <label for="claim-draught">{detail.draught}</label>
-              <input
-                id="claim-draught"
-                name="draught_max_m"
-                type="text"
-                inputmode="decimal"
-                value={vessel.draught_max_m ?? ""}
-                data-original={vessel.draught_max_m ?? ""}
-              />
-              <label for="claim-passengers">{detail.passengers}</label>
-              <input
-                id="claim-passengers"
-                name="passenger_capacity"
-                type="number"
-                min="0"
-                value={vessel.passenger_capacity ?? ""}
-                data-original={vessel.passenger_capacity ?? ""}
-              />
-            </div>
-            <button type="button" id="send-correction">
-              {detail.correctionSubmit}
-            </button>
-          </form>
-          <noscript><p>{detail.correctionNoScript}</p></noscript>
-          <p id="correction-status" role="status" aria-live="polite" hidden></p>
-        </section>
+            <section class="detail-panel">
+              <h2>{detail.certificates}</h2>
+              {
+                certificates.length ? (
+                  <ul class="record-list">
+                    {certificates.map((certificate) => (
+                      <li>
+                        <strong>{certificate.cert_type}</strong>
+                        <dl>
+                          <div>
+                            <dt>{detail.authority}</dt>
+                            <dd>{value(certificate.authority)}</dd>
+                          </div>
+                          <div>
+                            <dt>{detail.issuedAt}</dt>
+                            <dd>
+                              {formatVesselDate(certificate.issued_at, lang)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{detail.expiresAt}</dt>
+                            <dd>
+                              {formatVesselDate(certificate.expires_at, lang)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{detail.documentRef}</dt>
+                            <dd>{value(certificate.document_ref)}</dd>
+                          </div>
+                        </dl>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{t.missing}</p>
+                )
+              }
+            </section>
+            <section class="detail-panel">
+              <h2>{detail.history}</h2>
+              <h3>{detail.formerNames}</h3>
+              {
+                aliases.length ? (
+                  <ul>
+                    {aliases.map((alias) => (
+                      <li>
+                        {alias.name} · {aliasTypeLabel(alias.name_type, lang)} (
+                        {formatVesselDate(alias.valid_from, lang)} –{" "}
+                        {formatVesselDate(alias.valid_to, lang)})
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{t.missing}</p>
+                )
+              }
+              <h3>{detail.ownership}</h3>
+              {
+                vessel.ownership?.length ? (
+                  <ul>
+                    {vessel.ownership.map((period) => (
+                      <li>
+                        <span
+                          lang={
+                            period.operator_name_translation.used ?? undefined
+                          }
+                        >
+                          {value(period.operator_name)}
+                        </span>
+                        <TranslationNotice
+                          info={period.operator_name_translation}
+                          {lang}
+                        />{" "}
+                        ({formatVesselDate(period.valid_from, lang)} –{" "}
+                        {period.valid_to
+                          ? formatVesselDate(period.valid_to, lang)
+                          : detail.current}
+                        )
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>{t.missing}</p>
+                )
+              }
+            </section>
+            <section class="detail-panel">
+              <h2>{detail.otherSources}</h2>
+              {
+                otherOrigins.length ? (
+                  <FieldOrigins origins={otherOrigins} {lang} showField />
+                ) : (
+                  <p>{t.missing}</p>
+                )
+              }
+            </section>
+          </div>
+        </details>
+        <VesselCorrection {lang} {vessel} />
       </div>
     </main>
     <script>
       import "../../../scripts/vessel-navigation";
+      import "../../../scripts/vessel-live";
     </script>
     <LanguagePreference />
   </body>

@@ -19,6 +19,8 @@ import sqlalchemy as sa
 from build_frontend import REPO_ROOT, _run_command, _wait_for_health
 from run_integration import _run_migrations, _start_pgserver
 
+from duna.config import Settings
+
 
 def main() -> int:
     def terminate(signum, _frame):
@@ -330,8 +332,11 @@ def _run_browser_tests(pnpm: str, directory: str) -> int:
         listener.listen(128)
         api_port = listener.getsockname()[1]
         api_url = f"http://127.0.0.1:{api_port}"
-        env = dict(os.environ)
+        settings_names = {name.upper() for name in Settings.model_fields}
+        env = {key: value for key, value in os.environ.items() if key.upper() not in settings_names}
         env.update(
+            DATABASE_URL=os.environ["DATABASE_URL"],
+            ANON_DATABASE_URL=os.environ["ANON_DATABASE_URL"],
             API_BASE_URL=api_url,
             PUBLIC_API_BASE_URL=api_url,
             SITE_URL=web_url,
@@ -347,10 +352,12 @@ def _run_browser_tests(pnpm: str, directory: str) -> int:
                 "duna.main:app",
                 "--fd",
                 str(listener.fileno()),
+                "--app-dir",
+                str(REPO_ROOT / "apps" / "api" / "src"),
                 "--log-level",
                 "warning",
             ],
-            cwd=REPO_ROOT,
+            cwd=directory,
             env=env,
             pass_fds=(listener.fileno(),),
         )

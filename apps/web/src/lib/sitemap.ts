@@ -1,4 +1,4 @@
-import { areas, languages, vesselPath } from "./catalog";
+import { languages, publicAreas, vesselPath } from "./catalog";
 import { listAllVessels } from "./vessel";
 import { listPortsForBuild, portPath } from "./ports";
 import { listLocksForBuild, lockPath } from "./locks";
@@ -33,7 +33,7 @@ export function getSitemapUrls(site: URL, apiBaseUrl: string) {
 
 async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
   const [vesselLists, ports, locks, sections, types] = await Promise.all([
-    Promise.all(areas.map((area) => listAllVessels(apiBaseUrl, area))),
+    Promise.all(publicAreas.map((area) => listAllVessels(apiBaseUrl, area))),
     listPortsForBuild(apiBaseUrl),
     listLocksForBuild(apiBaseUrl),
     listSectionsForBuild(apiBaseUrl),
@@ -42,7 +42,7 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
   const vessels = vesselLists.flat();
   const seenSlugs = new Set<string>();
 
-  const catalogUrls = areas.flatMap((area) =>
+  const catalogUrls = publicAreas.flatMap((area) =>
     languages.map((language) => {
       const location = new URL(`/${language}/${area}/hajok/`, site).href;
       return {
@@ -67,9 +67,13 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
     seenSlugs.add(vessel.slug);
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(vessel.slug))
       throw new Error(`Invalid vessel slug in sitemap: ${vessel.slug}`);
-    const availableLanguages = languages.filter((language) =>
-      vessel.available_languages.includes(language),
-    );
+    const availableLanguages = vessel.available_languages.length
+      ? languages.filter((language) =>
+          vessel.available_languages.includes(language),
+        )
+      : vessel.name_language === null
+        ? [...languages]
+        : [];
     if (!availableLanguages.length) return [];
     const alternates = [
       ...availableLanguages.map((language) => ({

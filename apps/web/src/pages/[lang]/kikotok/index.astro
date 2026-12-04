@@ -1,12 +1,6 @@
 ---
-import {
-  areas,
-  languages,
-  messages,
-  type Language,
-} from "../../../lib/catalog";
+import { languages, messages, type Language } from "../../../lib/catalog";
 import { listPortsForBuild, portMessages } from "../../../lib/ports";
-import { searchMessages } from "../../../lib/search";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import SearchBar from "../../../components/SearchBar.astro";
@@ -18,7 +12,6 @@ export function getStaticPaths() {
 const lang = Astro.params.lang as Language;
 const t = messages[lang];
 const ports = portMessages[lang];
-const search = searchMessages[lang];
 const apiUrl = import.meta.env.API_BASE_URL;
 if (!apiUrl) throw new Error("API_BASE_URL is required to build port pages");
 const builtPorts = (await listPortsForBuild(apiUrl)).map(({ port }) => ({
@@ -66,15 +59,6 @@ const builtPorts = (await listPortsForBuild(apiUrl)).map(({ port }) => ({
       <section class="intro">
         <h1>{ports.title}</h1>
         <p>{ports.notice}</p>
-        <nav class="area-tabs" aria-label={search.area}>
-          {
-            areas.map((area) => (
-              <a data-ports-area={area} href={`/${lang}/kikotok/?area=${area}`}>
-                {t[area]}
-              </a>
-            ))
-          }
-        </nav>
       </section>
       <section class="catalog-panel" aria-label={ports.title}>
         <form id="ports-filters" class="filters" method="get">

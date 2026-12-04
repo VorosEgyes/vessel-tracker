@@ -34,10 +34,7 @@ const t = searchMessages[lang];
     <script define:vars={{ lang }}>
       const params = new URLSearchParams(window.location.search);
       const area = params.get("area");
-      if (
-        params.getAll("area").length === 1 &&
-        (area === "duna" || area === "balaton")
-      ) {
+      if (params.getAll("area").length === 1 && area === "duna") {
         document.getElementById("search-redirect-loading").hidden = false;
         document.getElementById("search-redirect-recovery").hidden = true;
         const query = new URLSearchParams({ q: params.get("q") || "" });

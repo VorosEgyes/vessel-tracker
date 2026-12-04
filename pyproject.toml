@@ -21,6 +21,7 @@ dependencies = [
     "pydantic-settings>=2.6",
     "httpx>=0.27",
     "python-multipart>=0.0.17",   # a tömeges import (a F-ADM-07)
+    "pillow>=11.3.0",
     "orjson>=3.10",                # a gyors JSON (a F-NF-01)
     "argon2-cffi>=23.1.0",
 ]

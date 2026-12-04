@@ -1,0 +1,121 @@
+import { createApiClient } from "@vessel-tracker/api-client";
+import { languages, messages } from "../lib/catalog";
+import {
+  formatRiverKilometer,
+  formatTimestamp,
+  renderPositionRows,
+  vesselMessages,
+} from "../lib/vessel";
+import { renderAisObservations } from "../lib/ais-observations";
+
+const root = document.querySelector<HTMLElement>("[data-vessel-id]");
+const panel = document.querySelector<HTMLElement>("#live-ais");
+const reception = panel?.querySelector<HTMLElement>("[data-ais-reception]");
+const position = panel?.querySelector<HTMLElement>("[data-ais-position]");
+const positionData = panel?.querySelector<HTMLElement>(
+  "[data-ais-position-data]",
+);
+const location = document.querySelector<HTMLElement>("[data-ais-location]");
+const status = panel?.querySelector<HTMLElement>("[data-ais-status]");
+const retry = panel?.querySelector<HTMLButtonElement>("[data-ais-retry]");
+const photo = document.querySelector<HTMLElement>("#vessel-photo");
+const photoImage = photo?.querySelector<HTMLImageElement>("[data-photo-image]");
+const photoSource = photo?.querySelector<HTMLElement>("[data-photo-source]");
+const photoRights = photo?.querySelector<HTMLElement>("[data-photo-rights]");
+const observations = document.querySelector<HTMLElement>(
+  "[data-ais-observations]",
+);
+if (
+  !root ||
+  !panel ||
+  !reception ||
+  !position ||
+  !positionData ||
+  !location ||
+  !status ||
+  !retry ||
+  !photo ||
+  !photoImage ||
+  !photoSource ||
+  !photoRights ||
+  !observations
+)
+  throw new Error("AIS detail panel is incomplete");
+
+const selectedLanguage = languages.find(
+  (item) => item === root.dataset.detailLang,
+);
+const id = Number(root.dataset.vesselId);
+if (!selectedLanguage || !Number.isSafeInteger(id) || id < 1)
+  throw new Error("Invalid AIS detail identity");
+const lang = selectedLanguage;
+const client = createApiClient({
+  baseUrl: root.dataset.apiBase || window.location.origin,
+  fetch: (input: Request) => fetch(input, { cache: "no-store" }),
+});
+async function refresh() {
+  retry!.hidden = true;
+  try {
+    const result = await client.GET("/api/v1/vessels/{id}", {
+      params: { path: { id }, query: { lang } },
+    });
+    if (!result.response.ok || !result.data || result.data.data.id !== id)
+      throw new Error(
+        `AIS detail request failed: HTTP ${result.response.status}`,
+      );
+    const vessel = result.data.data;
+    const receptionText = formatTimestamp(
+      vessel.last_ais_received_at ?? null,
+      lang,
+    );
+    const positionText = formatTimestamp(vessel.last_position_ts ?? null, lang);
+    location!.replaceChildren();
+    if (vessel.location_parts.length) {
+      for (const [index, part] of vessel.location_parts.entries()) {
+        if (index) location!.append(", ");
+        const text = document.createElement("span");
+        if (part.translation?.used) text.lang = part.translation.used;
+        text.textContent =
+          part.kind === "river_km" && part.text != null
+            ? formatRiverKilometer(part.text, lang)
+            : (part.text ?? messages[lang].missing);
+        location!.append(text);
+        const translation = part.translation;
+        const notice = translation?.missing
+          ? messages[lang].translationMissing
+          : translation?.fallback && translation.used
+            ? `${messages[lang].fallbackLanguage}: ${translation.used.toUpperCase()}`
+            : null;
+        if (notice) {
+          const label = document.createElement("span");
+          label.className = "translation-notice";
+          label.textContent = notice;
+          location!.append(label);
+        }
+      }
+    } else {
+      location!.textContent = vessel.location_text ?? messages[lang].missing;
+    }
+    reception!.textContent = receptionText;
+    position!.textContent = positionText;
+    renderPositionRows(positionData!, vessel, lang);
+    renderAisObservations(observations!, vessel.origins ?? [], lang);
+    photo!.hidden = !vessel.photo;
+    if (vessel.photo) {
+      photoImage!.src = `${root!.dataset.apiBase || ""}/api/v1/vessels/${id}/photo?v=${encodeURIComponent(vessel.photo.updated_at)}`;
+      photoSource!.textContent = vessel.photo.source;
+      photoRights!.textContent = vessel.photo.rights;
+    } else {
+      photoImage!.removeAttribute("src");
+    }
+    status!.hidden = true;
+  } catch (error) {
+    console.error("AIS detail refresh failed", error);
+    status!.textContent = vesselMessages[lang].receptionError;
+    status!.hidden = false;
+    retry!.hidden = false;
+  }
+}
+
+retry.addEventListener("click", () => void refresh());
+void refresh();

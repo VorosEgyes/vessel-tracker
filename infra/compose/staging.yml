@@ -1,13 +1,10 @@
-# **A staging compose** (a `07` §5.3 — a staging a `main`-en a CI
-# sikere utan deployol, a `release-terv` 9. szerint).
+# **A staging compose** .
 #
-# **A image-ek a REGISTRY-bol jonnek** (a `07` §10 Q2: a CI buildeli es
-# a registry-be pusholja) -> **a `IMAGE_TAG` a `github.sha`** -> **a
+# **A image-ek a REGISTRY-bol jonnek**  -> **a `IMAGE_TAG` a `github.sha`** -> **a
 # postgres custom image is ugyanaz a tag** (a `build.yml` ugyanazzal a
 # sha-val buildeli).
 #
-# **A titkok a FALJLRENDSZEREN vannak** (a `07` §7.2: a `/srv/app/.env`
-# 0600, root) -> **a compose a `env_file`-bol olvas** -> **a repo-ban
+# **A titkok a FALJLRENDSZEREN vannak**  -> **a compose a `env_file`-bol olvas** -> **a repo-ban
 # nincs semmilyen jelszo**.
 
 name: duna-staging
@@ -19,7 +16,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?a POSTGRES_PASSWORD a .env-ben}
       POSTGRES_DB: duna
-    # **A WAL archivum a PITR-hez** (a `09` §3: `archive_mode = on`) ->
+    # **A WAL archivum a PITR-hez**  ->
     # **a `archive_command` a `/srv/app/backups/wal` konyvtarba ir**.
     command:
       - postgres
@@ -34,12 +31,12 @@ services:
       # **A `cron.database_name` a `duna`** (a `POSTGRES_DB`) ->
       # **a pg_cron csak ebben az adatbazisban fut** (a default
       # `postgres`) -> **kulonben a `CREATE EXTENSION pg_cron`
-      # elbukik** -> **a retenciós jobok (a `02` §12) sosem lennek
-      # utemezve** -> **a DB korlatlanul hizik** (a `09` §10 Q6).
+      # elbukik** -> **a retenciós jobok  sosem lennek
+      # utemezve** -> **a DB korlatlanul hizik** .
       - -c
       - cron.database_name=duna
       # **A PITR: a visszaallitas az archivumbol olvas** -> **a
-      # `restore_command` nelkul az archivum sose fogy el** (a `09` §3).
+      # `restore_command` nelkul az archivum sose fogy el** .
       # **A `-c` KELL** -> **a PostgreSQL csak a `-c <nev>=<ertek>` alakban
       # fogad GUC-ot** -> **`restore_command=...` egy pozicios argumentum
       # lenne** -> **a szerver el sem indulna** ("invalid argument").
@@ -48,8 +45,7 @@ services:
     volumes:
       - duna-postgres:/var/lib/postgresql/data
       - ${BACKUP_DIR:-/srv/app/backups}/wal:/srv/app/backups/wal
-    # **A DB a HOSTROL is elerheto** (a `09` §3.1: a `pg_basebackup` és a
-    # `pg_dump` a host cronjan fut) -> **csak a localhoston** (a DB nem
+    # **A DB a HOSTROL is elerheto**  -> **csak a localhoston** (a DB nem
     # publikus) -> **a `127.0.0.1` a kulcs**.
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"

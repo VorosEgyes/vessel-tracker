@@ -17,6 +17,13 @@ const next = document.querySelector<HTMLButtonElement>("#vessel-next");
 const pageLabel = document.querySelector<HTMLElement>("#vessel-page");
 const editor = document.querySelector<HTMLElement>("#vessel-editor");
 const editorTitle = document.querySelector<HTMLElement>("#vessel-editor-title");
+const photoForm = document.querySelector<HTMLFormElement>("#vessel-photo-form");
+const photoRemove = document.querySelector<HTMLButtonElement>(
+  "#vessel-photo-remove",
+);
+const photoMessage = document.querySelector<HTMLElement>(
+  "#vessel-photo-message",
+);
 const fieldsForm = document.querySelector<HTMLFormElement>(
   "#vessel-fields-form",
 );
@@ -56,6 +63,9 @@ if (
   !pageLabel ||
   !editor ||
   !editorTitle ||
+  !photoForm ||
+  !photoRemove ||
+  !photoMessage ||
   !fieldsForm ||
   !fieldsMessage ||
   !namesForm ||
@@ -97,6 +107,7 @@ let hasMore = false;
 let requestId = 0;
 let activeRequest: AbortController | undefined;
 let editing: EditingView | undefined;
+let editorRequestId = 0;
 
 function fieldValue(name: string): string | null {
   const input = fieldsForm!.querySelector<HTMLInputElement | HTMLSelectElement>(
@@ -230,11 +241,15 @@ function renderOrigins(items: EditingView["origins"]) {
 }
 
 async function openEditor(vesselId: number, message?: string) {
+  const current = ++editorRequestId;
+  editing = undefined;
   editor!.hidden = false;
   editorTitle!.textContent = `Hajó #${vesselId}`;
   fieldsMessage!.textContent = message ?? "A hajó betöltése…";
   namesMessage!.textContent = "";
   certificateMessage!.textContent = "";
+  photoForm!.reset();
+  photoMessage!.textContent = "";
   try {
     const result = await client.GET("/api/admin/v1/vessels/{vessel_id}", {
       params: { path: { vessel_id: vesselId } },
@@ -242,6 +257,7 @@ async function openEditor(vesselId: number, message?: string) {
       cache: "no-store",
       referrerPolicy: "no-referrer",
     });
+    if (current !== editorRequestId) return;
     if (!result.response.ok || !result.data) {
       fieldsMessage!.textContent =
         result.response.status === 401
@@ -249,6 +265,7 @@ async function openEditor(vesselId: number, message?: string) {
           : "A hajó nem érhető el. Próbáld újra később.";
       return;
     }
+
     const view = result.data as EditingView;
     editing = view;
     for (const name of TEXT_FIELDS) setField(name, view.fields[name] ?? null);
@@ -263,9 +280,106 @@ async function openEditor(vesselId: number, message?: string) {
     renderChanges();
     fieldsMessage!.textContent = message ?? "";
   } catch {
-    fieldsMessage!.textContent = "A hajó nem érhető el. Próbáld újra később.";
+    if (current === editorRequestId)
+      fieldsMessage!.textContent = "A hajó nem érhető el. Próbáld újra később.";
   }
 }
+
+function readPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Cannot read photo"));
+    reader.onload = () => {
+      if (typeof reader.result !== "string" || !reader.result.includes(","))
+        reject(new Error("Invalid photo"));
+      else resolve(reader.result.slice(reader.result.indexOf(",") + 1));
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+photoForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!editing) return;
+  const vesselId = editing.id;
+  const form = new FormData(photoForm!);
+  const file = form.get("photo");
+  const source = form.get("source");
+  const rights = form.get("rights");
+  if (
+    !(file instanceof File) ||
+    !file.size ||
+    file.size > 5_000_000 ||
+    typeof source !== "string" ||
+    !source.trim() ||
+    typeof rights !== "string" ||
+    !rights.trim()
+  ) {
+    photoMessage!.textContent =
+      "Adj meg egy legfeljebb 5 MB-os képet, forrást és felhasználási jogot.";
+    return;
+  }
+  photoMessage!.textContent = "A kép feltöltése…";
+  try {
+    const token = await csrfToken();
+    if (!token) throw new Error("Missing CSRF token");
+    const content = await readPhoto(file);
+    const result = await client.PUT("/api/admin/v1/vessels/{vessel_id}/photo", {
+      params: { path: { vessel_id: vesselId } },
+      body: { content, source, rights },
+      headers: { "X-CSRF-Token": token },
+      credentials: "include",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    if (editing?.id !== vesselId) return;
+    if (!result.response.ok) {
+      photoMessage!.textContent =
+        result.response.status === 422
+          ? "A kép formátuma vagy a megadott adatok érvénytelenek."
+          : "A kép nem tölthető fel. Ellenőrizd a munkamenetet, majd próbáld újra.";
+      return;
+    }
+    photoForm!.reset();
+    photoMessage!.textContent = "A kép mentése sikerült.";
+  } catch (error) {
+    console.error("Photo upload failed", error);
+    if (editing?.id === vesselId)
+      photoMessage!.textContent =
+        "A kép nem tölthető fel. Próbáld újra később.";
+  }
+});
+
+photoRemove.addEventListener("click", async () => {
+  if (!editing) return;
+  const vesselId = editing.id;
+  photoMessage!.textContent = "A kép eltávolítása…";
+  try {
+    const token = await csrfToken();
+    if (!token) throw new Error("Missing CSRF token");
+    const result = await client.DELETE(
+      "/api/admin/v1/vessels/{vessel_id}/photo",
+      {
+        params: { path: { vessel_id: vesselId } },
+        headers: { "X-CSRF-Token": token },
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      },
+    );
+    if (editing?.id !== vesselId) return;
+    photoMessage!.textContent = result.response.ok
+      ? "A képet eltávolítottuk."
+      : result.response.status === 404
+        ? "Ehhez a hajóhoz nincs kép."
+        : "A kép nem távolítható el. Ellenőrizd a munkamenetet, majd próbáld újra.";
+  } catch (error) {
+    console.error("Photo removal failed", error);
+    if (editing?.id === vesselId)
+      photoMessage!.textContent =
+        "A kép nem távolítható el. Próbáld újra később.";
+  }
+});
 
 /** A mentés előtti változások listája (a panel előnézete). */
 function renderChanges() {

@@ -1,6 +1,6 @@
 ---
 import {
-  areas,
+  publicAreas,
   languages,
   messages,
   referenceOptionLabel,
@@ -49,7 +49,9 @@ if (!apiUrl)
   throw new Error("API_BASE_URL is required to build operator pages");
 const operator = operatorName(Astro.props.operator, lang);
 const fleets = await Promise.all(
-  areas.map((area) => fetchOperatorFleet(apiUrl, area, lang, operator.id)),
+  publicAreas.map((area) =>
+    fetchOperatorFleet(apiUrl, area, lang, operator.id),
+  ),
 );
 const t = messages[lang];
 const labels = operatorMessages[lang];
@@ -107,7 +109,7 @@ const nameLabel = referenceOptionLabel(operator, lang);
         <noscript><p>{labels.snapshot}</p></noscript>
       </section>
       {
-        areas.map((area, index) => {
+        publicAreas.map((area, index) => {
           const fleet = fleets[index];
           const query = operatorCatalogParams(operator.id);
           const catalogUrl = `/${lang}/${area}/hajok/?operator=${operator.id}`;
@@ -140,7 +142,8 @@ const nameLabel = referenceOptionLabel(operator, lang);
                     {fleet.data.map((vessel) => (
                       <tr>
                         <td class="vessel-name">
-                          {vessel.available_languages.length ? (
+                          {vessel.available_languages.length ||
+                          vessel.name_language === null ? (
                             <a
                               lang={vessel.name_language ?? undefined}
                               href={vesselPathWithCatalog(
@@ -148,6 +151,7 @@ const nameLabel = referenceOptionLabel(operator, lang);
                                   lang,
                                   vessel.slug,
                                   vessel.available_languages,
+                                  vessel.name_language,
                                 ),
                                 area,
                                 query.toString(),
@@ -164,6 +168,7 @@ const nameLabel = referenceOptionLabel(operator, lang);
                             vessel.name.length,
                           )}
                           {!vessel.available_languages.length &&
+                            vessel.name_language !== null &&
                             ` · ${labels.unavailable}`}
                         </td>
                         <td>

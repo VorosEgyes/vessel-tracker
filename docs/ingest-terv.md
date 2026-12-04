@@ -3,7 +3,12 @@
 **Verzió:** 1.1 (2026-11-23 — **a `bud01` mérés alapján átírva**; a
 v1.0 az MQTT-alapú architektúrát írta le, de a mérésben a Pi **helyi
 SQLite-ot ír** és **hetente húz** — az MQTT-kimenet nincs bekapcsolva)
-**Kapcsolódó dokumentumok:** [`pi-eloallitas.md`](pi-eloallitas.md) (a Pi előkészítése) · [`ais-vevo-terv.md`](ais-vevo-terv.md) (a vevőhálózat) · [`r1-adat-terv.md`](r1-adat-terv.md) (az AIS-adat és az ENI) · [`../README.md`](../README.md) (adatbázis terv, 6. fejezet: ingest)
+**Kapcsolódó dokumentumok:** [`pi-eloallitas.md`](pi-eloallitas.md) (a Pi előkészítése) · [`ais-vevo-terv.md`](ais-vevo-terv.md) (a vevő) · [`funkcio-leiras.md`](funkcio-leiras.md) (a hatókör) · [`../README.md`](../README.md)
+
+> **Hatókör:** ez a terv az **élő** adatút terve (MQTT → központi ingest),
+> ami **nem R1** — az R1 offline betöltővel dolgozik. A folyószakasz-
+> enrichment (a folyó-km) és a fantomszűrés nem az R1 része. A hatókör:
+> [funkcióleírás](funkcio-leiras.md).
 
 ---
 
@@ -26,7 +31,7 @@ SQLite-ot ír** és **hetente húz** — az MQTT-kimenet nincs bekapcsolva)
 >    érkezik, hanem **fájlokban**;
 > 2. **a Pi kiesése nem veszti el az adatot** — a heti lehúzás a NAS-ra
 >    kerül, és a feldolgozás **újrajátszható** (a dedup miatt
->    idempotens — a `04` – parser-terv §6.1);
+>    idempotens — a `04` – parser-terv);
 > 3. **a Mac kiesése nem számít** — a láncban nincs Mac (a `Pi → NAS`
 >    közvetlen SSH, a `command=` korlátozással).
 >
@@ -85,7 +90,7 @@ megnyitási jogot az adatbázisra.
 **A `VIRTUAL` pontok és a navigációs lámpák** (a mérés valós adata):
 a `992438xxx` MMSI-k a **Duna navigációs infrastruktúrájának**
 állomásai — **nem hajók** → a feldolgozás a fantom-szűrőben zárja ki
-őket (a `04` – parser-terv §4.7.1).
+őket.
 
 > **Az MQTT-út R2-ben jöhet** (az élő pozíció-stream) → a diagram
 > a `-Q mqtts://…` sort R2-re hagyja.
@@ -170,7 +175,7 @@ R1-ben használt, heti SQLite-átvételt nem helyettesíti.
 
 > **A `unique on` és a `position_interval 60` FLAG-EK ELHIVTAK** a
 > v0.71-ben → **a dedupot a feldolgozás végzi** (a `msg_hash` alapján,
-> a `04` – parser-terv §6.1) → **a nyers adat teljes** (a mérésben
+> a `04` – parser-terv) → **a nyers adat teljes** (a mérésben
 > 37 494 üzenet/óra, ebből 199 hajó).
 
 > **A topikus sablonok:** az AIS-catcher a témában placeholder-eket is támogat (`%mmsi%`, `%type%`, `%channel%`, `%station%`, `%rxtimeux%`). **Ne ezeket használd** a terméküzeneteknél – egy fix `duna/ais/<site>/msg` témát használj, hogy az ACL egyszerű legyen, és a site-ot a broker hitelesített felhasználónevéből lehessen megállapítani. A per-hajó témák a külső fogyasztóknak (térkép, értesítés) hasznosak.
@@ -371,7 +376,7 @@ bind mounton keresztül a martin munkamappájába ír:
 mert a lehúzási kulcs a saját home-jában van.
 
 **A feldolgozás** a `*.db` fájlokat olvassa (a `04` – parser-terv
-§8.0) → **a dedup a `msg_hash` alapján → a backfill idempotens** → a
+) → **a dedup a `msg_hash` alapján → a backfill idempotens** → a
 félig feldolgozott fájl újrafuttatható.
 
 > **A `RETENTION 35` nap a mérés + 5 nap tartalék** — ha a heti
@@ -406,13 +411,13 @@ Ez a lista a mérési fázis végén futtatható, és **a projekt legkockázatos
 | 3 | **Van-e benne `fairway hectometre` mező?** | **NEM** — a magyar szakaszon a pozíciók fairway-mezője **üres** → **a `river_km` a navigációs lámpák neveiből vagy geo-illesztésből jön** (a `04` – parser-terv C-5) |
 | 4 | A `vin` mező (ENI) a várt formátumban van-e? | **egy hajónál jött le ENI** (a `GONDOLA`, 8601836) → **a `vessel.eni` a kulcs, de ritka** (a mérésben 0,5%) |
 | 5 | A `draught` a RNW-re értendő-e? | **igen** — a magyar hajóknál értelmes (a Balatonnál nem) |
-| 6 | Az `eri ship type` kódok a `vessel_type` típusokra fordíthatók-e? | **IGEN — a 02-es v1.4 seedje 89 típust tartalmaz** (a mérés 14 kódja mind benne van: 8444/8443/8440/8000/60/69/80/8450/51/0/90/8430/8460/8220) |
+| 6 | Az `eri ship type` kódok a `vessel_type` típusokra fordíthatók-e? | **IGEN — a sémában 93 típus van**, a mérés kódjai mind benne |
 | 7 | Mennyi a `repeat` (ismétlődő üzenet) arány? | a mérésben a 15-ös típus (interrogálás) 60 üzenet (0,2%); a `repeat` a pozícióknál gyakori → **a dedup a feldolgozás dolga** (a `msg_hash`) |
-| 8 | A `rxtime` pontossága (a Pi órája) | **a PPM kalibráció a 7–8 értékre állította be** (a `rtl_test -p`, 25 perc) |
+| 8 | Az `rxtime` pontossága (a Pi órája) | **a PPM kalibráció a 7–8 értékre állította be** (a `rtl_test -p`, 25 perc) |
 | 9 | Üzenetszám csúcsidőben | **átlag ~10,4/mp, csúcs ~100–300/mp** (a reggeli átkelés) |
-| 10 | Van-e „ghost" hajó (a folyón kívüli pozíció)? | **IGEN — a navigációs lámpák (106) és a bázisállomások (3) nem hajók** → a fantom-szűrő kizárja őket (a `04` – parser-terv §4.7.1) | a pozíció-validáció szabályainak finomítása |
+| 10 | Van-e „ghost" hajó (a folyón kívüli pozíció)? | **IGEN — a navigációs lámpák (106) és a bázisállomások (3) nem hajók** → **a betöltő kizárja őket** (a `99`/`111`/`970`/`972`/`974`/`00` prefixek) | a [kiadási feltételek B3 blokkolója](release-terv.md) — **lezárva** |
 
-> **A 3. pont a legfontosabb.** A teljes adatbázis-terv azon a feltételezésen áll, hogy a folyó-km **közvetlenül az AIS-ből jön**. Ez a feltételezés a 30 napos mérés végén **empirikusan igazolódik vagy megdől** – és ha megdől, az `r1-adat-terv.md` 1.5 fejezetét és az adatbázis-terv 5.2 fejezetét módosítani kell. **Ezért a mérés a legfontosabb következő lépés, nem az infrastruktúra.**
+> **A mérés lezárult; a fenti sorok a jelenlegi állapotot rögzítik.** A folyó-km (a folyószakasz-enrichment) **nem az R1 része** — a katalógus nem szűr folyószakasz szerint. Az élő ingest továbbra is nyitott; az R1 offline betöltővel dolgozik, és **a vételi idő oszlopneve már egyeztetett** — a betöltő felismeri a `rxtime`-ot (a mérési adatban) és a `received_at`-ot (a termékadatbázisban), és **a hiányzó oszlop hiba**, nem figyelmeztetés (a [kiadási feltételek B2 blokkolója](release-terv.md) lezárva).
 
 ---
 

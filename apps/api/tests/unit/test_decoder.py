@@ -20,6 +20,9 @@ import pytest
 from duna.ingest.decoder import (
     STANDARD_ARMOR,
     decode_aid_to_navigation,
+    decode_class_b_extended,
+    decode_class_b_static,
+    decode_inland_static,
     decode_message,
     decode_physical_6bit,
     decode_position,
@@ -266,10 +269,10 @@ def test_a_statikus_a_pyais_szal():
         draught=4.2,
         destination="BUDAFEST",
         dte=0,
-        month=0,
-        day=0,
-        hour=0,
-        minute=0,
+        month=11,
+        day=30,
+        hour=14,
+        minute=23,
         spare_1=b"",
     )
     sentences = pyais.encode_msg(reference)
@@ -290,6 +293,202 @@ def test_a_statikus_a_pyais_szal():
     assert ours.dte == ref.dte
     assert ours.length_m == ref.to_bow + ref.to_stern
     assert ours.beam_m == ref.to_port + ref.to_starboard
+    assert (ours.eta_month, ours.eta_day, ours.eta_hour, ours.eta_minute) == (11, 30, 14, 23)
+
+    reference.month = 0
+    reference.day = 0
+    reference.hour = 24
+    reference.minute = 60
+    unknown = decode_static(*_assemble(pyais.encode_msg(reference)))
+    assert (unknown.eta_month, unknown.eta_day, unknown.eta_hour, unknown.eta_minute) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+def test_inland_static_matches_reference():
+    import pyais
+    from pyais.messages import MessageType8Dac200Fid10
+
+    reference = MessageType8Dac200Fid10(
+        msg_type=8,
+        repeat=0,
+        mmsi=243072204,
+        spare_1=b"",
+        dac=200,
+        fid=10,
+        vin="02345678",
+        length=105.2,
+        beam=11.4,
+        shiptype=8010,
+        hazard=2,
+        draught=2.37,
+        loaded=1,
+        speed_q=True,
+        course_q=False,
+        heading_q=True,
+        spare=b"",
+    )
+    sentences = pyais.encode_msg(reference)
+    payload, fill = _assemble(sentences)
+    result = decode_inland_static(payload, fill)
+
+    assert result.mmsi == reference.mmsi
+    assert result.eni == reference.vin
+    assert result.length_m == pytest.approx(reference.length)
+    assert result.beam_m == pytest.approx(reference.beam)
+    assert result.vessel_type == reference.shiptype
+    assert result.hazardous_cargo == reference.hazard
+    assert result.draught_m == pytest.approx(reference.draught)
+    assert result.loaded == 1
+    assert (result.speed_quality, result.course_quality, result.heading_quality) == (
+        True,
+        False,
+        True,
+    )
+
+
+def test_inland_static_defaults_and_invalid_values():
+    import pyais
+    from pyais.messages import MessageType8Dac200Fid10
+
+    payload, fill = _assemble(
+        pyais.encode_msg(
+            MessageType8Dac200Fid10(
+                msg_type=8,
+                repeat=0,
+                mmsi=243072204,
+                spare_1=b"",
+                dac=200,
+                fid=10,
+                vin="",
+                length=0,
+                beam=0,
+                shiptype=0,
+                hazard=5,
+                draught=0,
+                loaded=0,
+                speed_q=False,
+                course_q=False,
+                heading_q=False,
+                spare=b"",
+            )
+        )
+    )
+    result = decode_inland_static(payload, fill)
+    assert result.eni is None
+    assert result.length_m is None
+    assert result.beam_m is None
+    assert result.vessel_type is None
+    assert result.hazardous_cargo is None
+    assert result.draught_m is None
+    assert result.loaded is None
+
+    zero_eni = payload_to_bits(payload, fill)
+    zero_eni[56:104] = [int(bit) for bit in "110000" * 8]
+    zero_eni.extend([0] * (-len(zero_eni) % 6))
+    values = [
+        int("".join(str(bit) for bit in zero_eni[i : i + 6]), 2) for i in range(0, len(zero_eni), 6)
+    ]
+    assert decode_inland_static(encode_standard_6bit(values), fill).eni is None
+
+    bits = payload_to_bits(payload, fill)
+    bits[155:157] = [1, 1]
+    bits.extend([0] * (-len(bits) % 6))
+    values = [int("".join(str(bit) for bit in bits[i : i + 6]), 2) for i in range(0, len(bits), 6)]
+    with pytest.raises(ValueError, match="érvénytelen érték"):
+        decode_inland_static(encode_standard_6bit(values), fill)
+    with pytest.raises(ValueError, match="nem belvízi"):
+        decode_inland_static("15M67FC000G?ufbE`FepT@3n00Sa")
+
+
+def test_inland_static_measurement_sample():
+    report = decode_inland_static("83Wj9l@j2dv=d<N=MhO@S@QU3L00", physical=True)
+    assert report.eni == "38601857"
+    assert report.vessel_type == 8460
+    assert report.length_m == 25.0
+    assert report.beam_m == 7.0
+    assert report.draught_m == 1.1
+
+
+def test_extended_class_b_matches_reference_and_rejects_invalid_frames():
+    import pyais
+
+    sentences = pyais.encode_dict(
+        {
+            "type": 19,
+            "mmsi": 243123456,
+            "shipname": "EXTENDED",
+            "ship_type": 60,
+            "to_bow": 10,
+            "to_stern": 15,
+            "to_port": 3,
+            "to_starboard": 4,
+            "epfd": 1,
+        }
+    )
+    reference = pyais.decode(*[sentence.encode() for sentence in sentences])
+    report = decode_class_b_extended(*_assemble(sentences))
+    assert (report.mmsi, report.name, report.vessel_type) == (
+        reference.mmsi,
+        reference.shipname,
+        reference.ship_type,
+    )
+    assert (report.length_m, report.beam_m, report.position_device) == (25.0, 7.0, 1)
+    with pytest.raises(ValueError):
+        decode_class_b_extended("15M67FC000G?ufbE`FepT@3n00Sa")
+    with pytest.raises(ValueError):
+        decode_class_b_extended(_assemble(sentences)[0][:-1])
+
+
+@pytest.mark.parametrize(("raim", "dte", "assigned"), [(0, 1, 0), (1, 0, 1)])
+def test_extended_class_b_status_flags_match_reference(raim, dte, assigned):
+    import pyais
+
+    sentences = pyais.encode_dict(
+        {"type": 19, "mmsi": 243123456, "raim": raim, "dte": dte, "assigned": assigned}
+    )
+    reference = pyais.decode(*[sentence.encode() for sentence in sentences])
+    report = decode_class_b_extended(*_assemble(sentences))
+    assert (report.raim, report.dte, report.assigned) == (
+        reference.raim,
+        reference.dte,
+        reference.assigned,
+    )
+
+
+def test_class_b_static_parts_match_reference():
+    import pyais
+    from pyais.messages import MessageType24PartA, MessageType24PartB
+
+    part_a = MessageType24PartA(
+        msg_type=24, repeat=0, mmsi=243123456, partno=0, shipname="TEST BOAT", spare_1=b""
+    )
+    part_b = MessageType24PartB(
+        msg_type=24,
+        repeat=0,
+        mmsi=243123456,
+        partno=1,
+        ship_type=60,
+        vendorid="ABC",
+        model=1,
+        serial=123,
+        callsign="HG1234",
+        to_bow=10,
+        to_stern=15,
+        to_port=3,
+        to_starboard=4,
+        spare_1=b"",
+    )
+    a = decode_class_b_static(*_assemble(pyais.encode_msg(part_a)))
+    b = decode_class_b_static(*_assemble(pyais.encode_msg(part_b)))
+    assert (a.mmsi, a.part, a.name) == (243123456, 0, "TEST BOAT")
+    assert (b.mmsi, b.part, b.callsign, b.vessel_type) == (243123456, 1, "HG1234", 60)
+    assert (b.length_m, b.beam_m, b.mothership_mmsi) == (25.0, 7.0, None)
+    with pytest.raises(ValueError, match="nem 24-es"):
+        decode_class_b_static("15M67FC000G?ufbE`FepT@3n00Sa")
 
 
 # ---------------------------------------------------------------------

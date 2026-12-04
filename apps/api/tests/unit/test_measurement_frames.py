@@ -31,6 +31,35 @@ def sentence(payload: str) -> str:
     return f"!{body}*{compute_checksum(body):02X}"
 
 
+# **A valós hajó-MMSI-k** (a betöltő a nem hajó AIS-állomásokat kizárja)
+VESSEL_MMSI = 100_000_001
+OTHER_VESSEL_MMSI = 100_000_002
+THIRD_VESSEL_MMSI = 100_000_003
+RECEPTION_TIME = "2026/12/01 00:00:00"
+
+
+def stub_sub_loaders(monkeypatch: pytest.MonkeyPatch) -> None:
+    """**A rész-betöltőket kikapcsoljuk** (ezeket külön teszteli a fájl)."""
+    for name in (
+        "_load_detected_vessels",
+        "_load_inland_identifiers",
+        "_load_ais_names_and_callsigns",
+        "_load_last_receptions",
+        "_load_ais_observations",
+        "_load_position_observations",
+    ):
+        monkeypatch.setattr(loader, name, lambda *_args, **_kwargs: 0)
+
+
+def quality_events(calls: list) -> list[dict[str, object]]:
+    """**A megfigyelési események írása** a hívások között (a sorrend nem biztos)."""
+    for call in calls:
+        parameters = call.args[1] if len(call.args) > 1 else None
+        if isinstance(parameters, list) and parameters and "detail" in parameters[0]:
+            return parameters
+    raise AssertionError("nem történt adatminőségi esemény írása")
+
+
 def test_loader_reports_invalid_and_decode_errors_and_processes_single_frame(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -38,17 +67,17 @@ def test_loader_reports_invalid_and_decode_errors_and_processes_single_frame(
     with sqlite3.connect(database) as conn:
         conn.executescript(
             "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
-            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
         )
         conn.executemany("INSERT INTO ais_state (mmsi) VALUES (?)", [(1,), (2,), (3,)])
         conn.executemany(
-            "INSERT INTO ais_message VALUES (?, ?, 5, ?)",
+            "INSERT INTO ais_message VALUES (?, ?, 5, ?, ?)",
             [
-                (10, 1, sentence("ok")),
-                (20, 2, sentence("bad") + "X"),
-                (30, 3, sentence("short")),
-                (40, 1, sentence("bad") + "X"),
-                (50, 1, sentence("new")),
+                (10, VESSEL_MMSI, sentence("ok"), RECEPTION_TIME),
+                (20, OTHER_VESSEL_MMSI, sentence("bad") + "X", RECEPTION_TIME),
+                (30, THIRD_VESSEL_MMSI, sentence("short"), RECEPTION_TIME),
+                (40, VESSEL_MMSI, sentence("bad") + "X", RECEPTION_TIME),
+                (50, VESSEL_MMSI, sentence("new"), RECEPTION_TIME),
             ],
         )
 
@@ -88,14 +117,15 @@ def test_loader_reports_invalid_and_decode_errors_and_processes_single_frame(
     find_or_create = MagicMock(return_value=123)
     monkeypatch.setattr(loader, "_find_or_create_vessel", find_or_create)
     monkeypatch.setattr(loader, "_guard_existing_identifiers", lambda *_args, **_kwargs: None)
+    stub_sub_loaders(monkeypatch)
     assert loader.load_measurement(database, "postgresql://test") == 1
     captured = capsys.readouterr()
     assert "2 rekordban hibás fragmentum" in captured.err
     assert "2 rekordban nincs teljes frame" in captured.err
     assert "1 dekódolási hiba" in captured.err
     execute = engine.begin.return_value.__enter__.return_value.execute
-    assert execute.call_count == 3
-    event_parameters = execute.call_args_list[2].args[1]
+    assert execute.call_count == 2
+    event_parameters = quality_events(execute.call_args_list)
     assert event_parameters == [
         {
             "entity_id": 40,
@@ -110,17 +140,64 @@ def test_loader_reports_invalid_and_decode_errors_and_processes_single_frame(
             "detail": "parser_error: invalid or incomplete AIS frame",
         },
     ]
-    assert find_or_create.call_args.kwargs["name"] == "LATEST"
+    # **a név a megfigyelési úton íródik be** -> a statikus körben üres
+    assert find_or_create.call_args.kwargs["name"] == ""
     assert execute.call_args_list[0].args[1]["vessel_id"] == 123
 
     execute.reset_mock()
     assert loader.load_measurement(database, "postgresql://test", limit=2) == 1
     captured = capsys.readouterr()
-    assert "1 rekordban hibás fragmentum" in captured.err
-    assert "0 dekódolási hiba" in captured.err
-    assert execute.call_args_list[2].args[1] == [
-        {"entity_id": 40, "detail": "parser_error: invalid or incomplete AIS frame"}
+    # **a `limit` a betöltendő HAJÓK számára vonatkozik** (nem a sorokéra):
+    # a fixture egyetlen betölthető hajót tartalmaz -> a limit nem állítja meg.
+    assert "2 rekordban hibás fragmentum" in captured.err
+    assert "1 dekódolási hiba" in captured.err
+    assert quality_events(execute.call_args_list) == [
+        {"entity_id": 40, "detail": "parser_error: invalid or incomplete AIS frame"},
+        {"entity_id": 30, "detail": "decoder_error: invalid static AIS payload"},
+        {"entity_id": 20, "detail": "parser_error: invalid or incomplete AIS frame"},
     ]
+
+
+def test_the_limit_caps_the_number_of_loaded_vessels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A `limit` a betöltött hajók számát korlátozza** (nem a feldolgozott sorokét)."""
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as conn:
+        conn.executescript(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
+        )
+        conn.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, 5, ?, ?)",
+            [
+                (10, VESSEL_MMSI, sentence("ok"), RECEPTION_TIME),
+                (20, OTHER_VESSEL_MMSI, sentence("ok"), RECEPTION_TIME),
+                (30, THIRD_VESSEL_MMSI, sentence("ok"), RECEPTION_TIME),
+            ],
+        )
+
+    def decode(payload, fill_bits, *, physical):
+        assert fill_bits == 0 and physical
+        return SimpleNamespace(
+            shipname="TEST",
+            callsign="",
+            ship_type=None,
+            imo=None,
+            destination="",
+            draught_m=None,
+        )
+
+    engine = MagicMock()
+    engine.begin.return_value.__enter__.return_value.scalar.return_value = 123
+    monkeypatch.setattr(sa, "create_engine", lambda _: engine)
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+    monkeypatch.setattr(decoder, "decode_static", decode)
+    monkeypatch.setattr(loader, "_find_or_create_vessel", MagicMock(return_value=123))
+    monkeypatch.setattr(loader, "_guard_existing_identifiers", lambda *_args, **_kwargs: None)
+    stub_sub_loaders(monkeypatch)
+
+    assert loader.load_measurement(database, "postgresql://test", limit=2) == 2
 
 
 def test_static_quality_events_are_written_in_batches(
@@ -130,12 +207,12 @@ def test_static_quality_events_are_written_in_batches(
     with sqlite3.connect(database) as conn:
         conn.executescript(
             "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
-            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
         )
-        conn.execute("INSERT INTO ais_state (mmsi) VALUES (1)")
+        conn.execute("INSERT INTO ais_state (mmsi) VALUES (?)", (VESSEL_MMSI,))
         conn.executemany(
-            "INSERT INTO ais_message VALUES (?, 1, 5, ?)",
-            [(i, "invalid") for i in range(1, 1002)],
+            "INSERT INTO ais_message VALUES (?, ?, 5, ?, ?)",
+            [(i, VESSEL_MMSI, "invalid", RECEPTION_TIME) for i in range(1, 1002)],
         )
     batches: list[list[dict[str, object]]] = []
     monkeypatch.setattr(sa, "create_engine", lambda _: MagicMock())
@@ -143,10 +220,62 @@ def test_static_quality_events_are_written_in_batches(
     monkeypatch.setattr(
         loader, "_record_quality_events", lambda _conn, events: batches.append(list(events))
     )
+    stub_sub_loaders(monkeypatch)
 
     assert loader.load_measurement(database, "postgresql://test") == 0
     assert [len(batch) for batch in batches] == [500, 500, 1]
     assert {event["entity_id"] for batch in batches for event in batch} == set(range(1, 1002))
+
+
+def test_loader_rejects_a_measurement_database_without_a_reception_time_column(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A hiányzó vételi-idő oszlop hiba** -> a betöltés nem indulhat el csendben."""
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as conn:
+        conn.executescript(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea);"
+        )
+    monkeypatch.setattr(sa, "create_engine", lambda _: MagicMock())
+
+    with pytest.raises(SystemExit) as excinfo:
+        loader.load_measurement(database, "postgresql://test")
+
+    message = str(excinfo.value)
+    assert "vételi-idő oszlop" in message
+    assert "rxtime" in message
+
+
+@pytest.mark.parametrize("column", loader.RECEPTION_COLUMNS)
+def test_every_known_ais_catcher_reception_column_is_accepted(column: str, tmp_path: Path) -> None:
+    """**A vevő verziójától függ az oszlop neve** -> mindegyiket fogadjuk el."""
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as conn:
+        conn.executescript(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
+            f"CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, {column});"
+        )
+    with sqlite3.connect(database) as conn:
+        assert loader._reception_column(conn) == column
+
+
+@pytest.mark.parametrize(
+    ("mmsi", "is_vessel"),
+    [
+        (100_000_001, True),
+        (243_118_520, True),
+        (992_438_000, False),  # a lámpa (a NAVTEK `992438xxx`)
+        (980_000_000, True),  # a szülő hajóhoz tartozó segédeszköz -> hajó
+        (111_000_000, False),  # a SAR-repülő (`111...`)
+        (970_000_000, False),  # az AIS SART (`970...`)
+        (972_000_000, False),  # a MOB (`972...`)
+        (974_000_000, False),  # az EPIRB (`974...`)
+        (2_441_020, False),  # a bázisállomás (a `00...` a 9 jegyű formában)
+    ],
+)
+def test_non_vessel_ais_stations_are_excluded(mmsi: int, is_vessel: bool) -> None:
+    assert loader._is_vessel_mmsi(mmsi) is is_vessel
 
 
 def test_preview_shows_successful_loader_warnings(
@@ -165,6 +294,23 @@ def test_preview_shows_successful_loader_warnings(
     captured = capsys.readouterr()
     assert "Betöltve" in captured.out
     assert "FIGYELMEZTETÉS: hibás frame" in captured.err
+
+
+def test_preview_stops_on_a_failed_measurement_load(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A sikertelen betöltés megállítja az előnézetet** (nem üres katalógus mutató)."""
+    (tmp_path / "measurement.db").touch()
+    monkeypatch.setattr(preview, "DEFAULT_DB_DIR", tmp_path)
+    monkeypatch.setattr(
+        preview.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(
+            returncode=1, stdout="", stderr="HIBA: nincs vételi-idő oszlop"
+        ),
+    )
+    with pytest.raises(SystemExit, match="a betöltés nem sikerült"):
+        preview._load_measurement("postgresql://test")
 
 
 def test_measurement_timestamps_are_utc() -> None:

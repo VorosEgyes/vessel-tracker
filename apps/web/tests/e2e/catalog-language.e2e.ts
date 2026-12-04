@@ -25,10 +25,10 @@ test("catalog language changes retain filters after submit and history navigatio
 test("clearing filters restores the same waterway and default sort", async ({
   page,
 }) => {
-  await page.goto("/en/balaton/hajok/?q=Browser&sort=length&order=desc&page=2");
+  await page.goto("/en/duna/hajok/?q=Browser&sort=length&order=desc&page=2");
   await expect(page.locator('#filters input[name="q"]')).toHaveValue("Browser");
   await page.getByRole("link", { name: "Clear filters" }).click();
-  await expect(page).toHaveURL(/\/en\/balaton\/hajok\/$/);
+  await expect(page).toHaveURL(/\/en\/duna\/hajok\/$/);
   await expect(page.locator('#filters input[name="q"]')).toBeEmpty();
   await expect(page.locator('#filters select[name="sort"]')).toHaveValue(
     "name",

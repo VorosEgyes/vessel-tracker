@@ -3,10 +3,7 @@ import { expect, test } from "@playwright/test";
 test("search results return to the same waterway and query through language changes", async ({
   page,
 }) => {
-  for (const [area, query] of [
-    ["duna", "87654321"],
-    ["balaton", "REGISTRY"],
-  ]) {
+  for (const [area, query] of [["duna", "87654321"]]) {
     await page.goto(`/hu/${area}/kereses/?q=${query}`);
     await page.locator("#search-results a").first().click();
     await expect(page.locator(".back-link")).toHaveText(
@@ -56,7 +53,7 @@ test("fallback language and special characters preserve the search context", asy
   expect(url.searchParams.get("q")).toBe(query);
 });
 
-test("search links require the built identity and chosen language", async ({
+test("search uses API-backed details for identities absent from the build", async ({
   page,
 }) => {
   await page.route("**/api/v1/search?**", async (route) => {
@@ -97,16 +94,13 @@ test("search links require the built identity and chosen language", async ({
     "New language",
     "No translation",
   ])
-    await expect(results.getByRole("link", { name })).toHaveCount(0);
-  await expect(results).toContainText(
-    "Die Detailseite ist im aktuellen Build nicht verfügbar.",
-  );
-  await expect(results).toContainText(
-    "Detailseite nicht verfügbar: kein Name in einer unterstützten Sprache.",
-  );
+    await expect(results.getByRole("link", { name })).toHaveAttribute(
+      "href",
+      /^\/de\/hajoadatlap\/\?id=9000[12]$/,
+    );
 });
 
-test("search shows results without links on manifest failure and retries without duplicates", async ({
+test("search keeps API-backed links on manifest failure and retries without duplicates", async ({
   page,
 }) => {
   let manifestFails = true;
@@ -115,7 +109,10 @@ test("search shows results without links on manifest failure and retries without
   );
   await page.goto("/hu/duna/kereses/?q=87654321");
   await expect(page.locator("#search-results")).toContainText("DUNA TEST");
-  await expect(page.locator("#search-results a")).toHaveCount(0);
+  await expect(page.locator("#search-results a")).toHaveAttribute(
+    "href",
+    /^\/hu\/hajoadatlap\/\?id=/,
+  );
   await expect(page.locator("#search-feedback")).toContainText(
     "A hajóadatlap-linkek nem ellenőrizhetők",
   );

@@ -1,11 +1,12 @@
 """Editor-only corrections of the vessel fields."""
 
+import asyncio
 import logging
 from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -35,11 +36,27 @@ from duna.services.vessel_editor import (
     record_vessel_origin,
     remove_vessel_certificate,
 )
+from duna.services.vessel_photo import InvalidPhotoError, decode_photo, remove_photo, save_photo
 
 router = APIRouter(prefix="/vessels", tags=["editor vessels"])
 conflict_router = APIRouter(prefix="/conflicts", tags=["editor conflicts"])
 claim_router = APIRouter(prefix="/claims", tags=["editor claims"])
 logger = logging.getLogger(__name__)
+
+
+class VesselPhotoUpload(BaseModel):
+    """Photo contents as base64, with the source and publication rights."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str
+    source: str = Field(min_length=1, max_length=500)
+    rights: str = Field(min_length=1, max_length=500)
+
+    @field_validator("source", "rights", mode="before")
+    @classmethod
+    def strip_metadata(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class VesselTranslationUpdate(BaseModel):
@@ -112,6 +129,83 @@ def get_vessel_editor_factory(request: Request) -> async_sessionmaker[AsyncSessi
     if factory is None:
         raise HTTPException(status_code=503, detail="Vessel editing is not configured")
     return factory
+
+
+@router.put(
+    "/{vessel_id}/photo",
+    status_code=204,
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/json": {"schema": VesselPhotoUpload.model_json_schema()}},
+        }
+    },
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Vessel not found"},
+        413: {"description": "Photo request is too large"},
+        422: {"description": "Invalid photo or metadata"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def upload_vessel_photo(
+    request: Request,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)],
+) -> Response:
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 6_680_000:
+            raise HTTPException(status_code=413, detail="Photo request is too large")
+        body.extend(chunk)
+    try:
+        payload = VesselPhotoUpload.model_validate_json(body)
+        content, media_type = await asyncio.to_thread(decode_photo, payload.content)
+    except (ValidationError, InvalidPhotoError):
+        raise HTTPException(status_code=422, detail="Invalid photo or metadata") from None
+    try:
+        saved = await save_photo(
+            factory,
+            vessel_id=vessel_id,
+            actor_id=identity.id,
+            content=content,
+            media_type=media_type,
+            source=payload.source,
+            rights=payload.rights,
+        )
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel photo upload unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if not saved:
+        raise HTTPException(status_code=404, detail="Vessel not found")
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/{vessel_id}/photo",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Photo not found"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def delete_vessel_photo(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)],
+) -> Response:
+    try:
+        removed = await remove_photo(factory, vessel_id=vessel_id, actor_id=identity.id)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel photo removal unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if not removed:
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return Response(status_code=204)
 
 
 @router.patch(

@@ -1,0 +1,75 @@
+---
+import type { components } from "@vessel-tracker/api-client";
+import { messages, type Language } from "../lib/catalog";
+import { vesselMessages } from "../lib/vessel";
+
+interface Props {
+  lang: Language;
+  vessel?: components["schemas"]["VesselDetail"];
+  hidden?: boolean;
+}
+
+const { lang, vessel, hidden = false } = Astro.props;
+const t = messages[lang];
+const detail = vesselMessages[lang];
+---
+
+<section
+  class="detail-panel feedback-panel"
+  data-vessel-correction
+  hidden={hidden}
+>
+  <h2>{detail.correction}</h2>
+  <p>{detail.correctionHelp}</p>
+  <form id="correction-form">
+    <label for="correction-body">{detail.correctionLabel}</label>
+    <textarea
+      id="correction-body"
+      name="body"
+      minlength="3"
+      maxlength="2000"
+      required></textarea>
+    <div class="claim-fields">
+      <label for="claim-length">{t.length}</label>
+      <input
+        id="claim-length"
+        name="length_m"
+        type="text"
+        inputmode="decimal"
+        value={vessel?.length_m ?? ""}
+        data-original={vessel?.length_m ?? ""}
+      />
+      <label for="claim-beam">{detail.beam}</label>
+      <input
+        id="claim-beam"
+        name="beam_m"
+        type="text"
+        inputmode="decimal"
+        value={vessel?.beam_m ?? ""}
+        data-original={vessel?.beam_m ?? ""}
+      />
+      <label for="claim-draught">{detail.draught}</label>
+      <input
+        id="claim-draught"
+        name="draught_max_m"
+        type="text"
+        inputmode="decimal"
+        value={vessel?.draught_max_m ?? ""}
+        data-original={vessel?.draught_max_m ?? ""}
+      />
+      <label for="claim-passengers">{detail.passengers}</label>
+      <input
+        id="claim-passengers"
+        name="passenger_capacity"
+        type="number"
+        min="0"
+        value={vessel?.passenger_capacity ?? ""}
+        data-original={vessel?.passenger_capacity ?? ""}
+      />
+    </div>
+    <button type="button" id="send-correction">{detail.correctionSubmit}</button
+    >
+  </form>
+  <noscript><p>{detail.correctionNoScript}</p></noscript>
+  <p id="correction-status" role="status" aria-live="polite" hidden></p>
+</section>

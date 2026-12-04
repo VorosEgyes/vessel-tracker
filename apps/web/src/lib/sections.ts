@@ -13,7 +13,7 @@ export const sectionMessages = {
     country: "Országkód",
     range: "Folyókilométer-tartomány",
     draught: "Tárolt legnagyobb merülés",
-    catalog: "Hazai szakaszhoz rendelt hajók",
+    catalog: "Hajókatalógus",
     notice: "Buildkori törzsadatok; nem aktuális hajózási tájékoztatás.",
   },
   en: {
@@ -21,7 +21,7 @@ export const sectionMessages = {
     country: "Country code",
     range: "River kilometre range",
     draught: "Recorded maximum draught",
-    catalog: "Vessels assigned to this home section",
+    catalog: "Vessel catalogue",
     notice:
       "Reference data from the build; not current navigation information.",
   },
@@ -30,7 +30,7 @@ export const sectionMessages = {
     country: "Ländercode",
     range: "Stromkilometerbereich",
     draught: "Erfasster maximaler Tiefgang",
-    catalog: "Schiffe mit diesem Heimatabschnitt",
+    catalog: "Schiffskatalog",
     notice: "Stammdaten vom Build; keine aktuelle Schifffahrtsinformation.",
   },
 } as const;

@@ -26,6 +26,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    LargeBinary,
     Numeric,
     SmallInteger,
     String,
@@ -204,6 +205,9 @@ class Vessel(Base):
     last_position_ts: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    last_ais_received_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     destination: Mapped[str | None] = mapped_column(String, nullable=True)
     destination_port_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("port.id"), nullable=True
@@ -237,6 +241,22 @@ class Vessel(Base):
     type: Mapped[VesselType] = relationship(lazy="joined")
     operator: Mapped[Operator | None] = relationship(lazy="joined")
     names: Mapped[list[VesselI18n]] = relationship(lazy="selectin", back_populates="vessel")
+
+
+class VesselPhoto(Base):
+    """A hajó szerkesztő által feltöltött fényképe."""
+
+    __tablename__ = "vessel_photo"
+
+    vessel_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("vessel.id", ondelete="CASCADE"), primary_key=True
+    )
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    media_type: Mapped[str] = mapped_column(String)
+    source: Mapped[str] = mapped_column(String)
+    rights: Mapped[str] = mapped_column(String)
+    uploaded_by: Mapped[int] = mapped_column(BigInteger, ForeignKey("app_user.id"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class VesselI18n(Base):

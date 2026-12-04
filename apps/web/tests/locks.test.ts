@@ -6,11 +6,22 @@ it("resolves requested, fallback and missing lock languages without inventing li
     { id: 1, code: "<lock>", port_id: 1, available_languages: ["hu", "de"] },
     { id: 2, code: "fallback", port_id: 1, available_languages: ["en"] },
     { id: 3, code: "missing", port_id: 1, available_languages: [] },
+    { id: 4, code: "lake-lock", port_id: 2, available_languages: ["hu"] },
   ];
   const fetcher = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname === "/api/v1/waterways")
+        return Response.json({
+          data: [{ id: 1, code: "DUNA" }],
+          meta: { page: 1, has_more: false },
+        });
+      if (url.pathname === "/api/v1/ports")
+        return Response.json({
+          data: [{ id: 1, waterway_id: 1 }],
+          meta: { page: 1, has_more: false },
+        });
       if (url.pathname === "/api/v1/locks")
         return Response.json({
           data: locks,
@@ -59,6 +70,16 @@ it("rejects a detail response that cannot represent the generated language", asy
     .spyOn(globalThis, "fetch")
     .mockImplementation(async (input) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.pathname === "/api/v1/waterways")
+        return Response.json({
+          data: [{ id: 1, code: "DUNA" }],
+          meta: { page: 1, has_more: false },
+        });
+      if (url.pathname === "/api/v1/ports")
+        return Response.json({
+          data: [{ id: 1, waterway_id: 1 }],
+          meta: { page: 1, has_more: false },
+        });
       return Response.json(
         url.pathname === "/api/v1/locks"
           ? { data: [lock], meta: { page: 1, has_more: false } }
@@ -86,9 +107,14 @@ it("returns an empty lock list", async () => {
   vi.resetModules();
   const fetcher = vi
     .spyOn(globalThis, "fetch")
-    .mockResolvedValue(
-      Response.json({ data: [], meta: { page: 1, has_more: false } }),
-    );
+    .mockImplementation(async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      return Response.json({
+        data:
+          url.pathname === "/api/v1/waterways" ? [{ id: 1, code: "DUNA" }] : [],
+        meta: { page: 1, has_more: false },
+      });
+    });
   try {
     const { lockListForBuild } = await import("../src/lib/locks");
     expect(await lockListForBuild("https://empty.test", "hu")).toEqual([]);

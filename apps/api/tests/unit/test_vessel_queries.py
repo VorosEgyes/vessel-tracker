@@ -24,7 +24,7 @@ def session():
             id INTEGER PRIMARY KEY, slug TEXT, sort_name TEXT, vessel_type_code TEXT,
             operating_area TEXT, status TEXT, verification_level TEXT, operator_id INTEGER,
             home_port_id INTEGER, destination_port_id INTEGER, home_river_section_id INTEGER, home_basin_id INTEGER,
-            last_position_ts TEXT,
+            last_position_ts TEXT, last_ais_received_at TEXT,
             flag_country_code TEXT, length_m NUMERIC, updated_at TEXT,
             mmsi INTEGER, eni TEXT, imo TEXT, callsign TEXT, build_year INTEGER,
             beam_m NUMERIC, draught_max_m NUMERIC, draught_reference TEXT,
@@ -51,6 +51,13 @@ def session():
         """CREATE TABLE vessel_last_position (
             vessel_id INTEGER, ts TEXT, river_km NUMERIC, river_section_id INTEGER, basin_id INTEGER,
             sog_mps NUMERIC
+        )""",
+        """CREATE TABLE position (
+            vessel_id INTEGER, ts TEXT, lat_e7 INTEGER, lon_e7 INTEGER,
+            sog_mps NUMERIC, cog_deg NUMERIC, heading_deg NUMERIC, source_kind TEXT
+        )""",
+        """CREATE TABLE vessel_photo (
+            vessel_id INTEGER, source TEXT, rights TEXT, updated_at TEXT
         )""",
         "CREATE TABLE country (code TEXT, name_local TEXT)",
         """CREATE TABLE vessel_data_origin (
@@ -227,6 +234,36 @@ async def test_catalog_searches_exact_identifiers_with_other_filters(session):
         assert items == []
     lake, _, _ = await list_vessels(session, VesselFilters(area="balaton", q="87654321"))
     assert [item.id for item in lake] == [3]
+
+
+@pytest.mark.asyncio
+async def test_a_vessel_of_another_area_never_leaks_into_the_duna_catalog(session) -> None:
+    """**A terület-szivárgás:** a másik terület hajója nem kerül a duna katalógusba.
+
+    **Az AIS-vétel önmagában nem változtatja meg a hajó területét:** a
+    funkcióleírás szerint a balatoni adatok az R1-ben nem publikálódnak.
+    """
+    await session.execute(
+        text(
+            "INSERT INTO vessel (id, slug, sort_name, vessel_type_code, operating_area, status,"
+            " verification_level, last_ais_received_at)"
+            " VALUES (4, 'd', 'balatoni veto', 'ship', 'balaton', 'active', 'name_only',"
+            " '2026-01-01 12:00:00')"
+        )
+    )
+    await session.execute(text("INSERT INTO vessel_i18n VALUES (4, 'hu', 'BALATONI VETŐ')"))
+    await session.execute(text("INSERT INTO vessel_verification VALUES (4, 'name_only', 0)"))
+
+    items, total, _ = await list_vessels(session, VesselFilters(area="duna", lang="hu"))
+    assert total == 2
+    assert all(item.id != 4 for item in items)
+
+    found, _, _ = await list_vessels(session, VesselFilters(area="duna", q="BALATONI"))
+    assert found == []
+
+    lake, lake_total, _ = await list_vessels(session, VesselFilters(area="balaton", lang="hu"))
+    assert lake_total == 2
+    assert [item.id for item in lake] == [3, 4]
 
 
 @pytest.mark.asyncio

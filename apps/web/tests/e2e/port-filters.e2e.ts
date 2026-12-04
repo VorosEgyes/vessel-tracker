@@ -57,10 +57,7 @@ test("port filters survive paging and language changes, but reset paging on area
   await expect(page.locator("#ports-page")).toHaveText("Seite 2");
   expect(requests.at(-1)?.searchParams.get("lang")).toBe("de");
   expect(requests.at(-1)?.searchParams.get("port_type")).toBe("marina");
-  await page.locator('[data-ports-area="balaton"]').click();
-  await expect(page.locator("#ports-page")).toHaveText("Seite 1");
-  expect(requests.at(-1)?.searchParams.get("waterway_id")).toBe("2");
-  expect(requests.at(-1)?.searchParams.get("country_code")).toBe("HU");
+  await expect(page.locator('[data-ports-area="balaton"]')).toHaveCount(0);
   await page.locator("#ports-clear").click();
   await expect(page.locator("#ports-page")).toHaveText("Seite 1");
   await expect(page.getByLabel("Typ", { exact: true })).toHaveValue("");

@@ -1,6 +1,6 @@
 """Shared expressions for localized vessel data."""
 
-from sqlalchemy import case, exists, func, select
+from sqlalchemy import String, case, cast, exists, func, select
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
 
@@ -42,6 +42,15 @@ def vessel_name(lang: str, *, return_language: bool = False) -> ColumnElement[st
         .limit(1)
         .correlate(Vessel)
         .scalar_subquery()
+    )
+
+
+def vessel_display_name(lang: str) -> ColumnElement[str]:
+    return func.coalesce(
+        vessel_name(lang),
+        func.nullif(Vessel.sort_name, ""),
+        "MMSI " + cast(Vessel.mmsi, String),
+        "",
     )
 
 

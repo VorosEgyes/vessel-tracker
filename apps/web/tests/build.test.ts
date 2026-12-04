@@ -24,6 +24,13 @@ const vessels = [
     available_languages: ["hu", "en"],
   },
   {
+    id: 998,
+    slug: "243123456",
+    operating_area: "duna",
+    name: "243123456",
+    available_languages: [],
+  },
+  {
     id: 3,
     slug: "balaton-one",
     operating_area: "balaton",
@@ -58,7 +65,12 @@ const ports = [
     waterway_id: 2,
     available_languages: ["hu"],
   },
-  { id: 33, code: "unnamed /", waterway_id: 1, available_languages: [] },
+  {
+    id: 33,
+    code: "unnamed </script> /",
+    waterway_id: 1,
+    available_languages: [],
+  },
   { id: 34, code: "bud-1", waterway_id: 1, available_languages: ["hu"] },
 ];
 const lock = {
@@ -430,7 +442,7 @@ const server = createServer((request, response) => {
         name: "NO <NAME>",
         available_languages: [],
       });
-    const perPage = area === "duna" ? 3 : 2;
+    const perPage = area === "duna" ? 4 : 2;
     response.end(
       JSON.stringify({
         data: items
@@ -438,14 +450,16 @@ const server = createServer((request, response) => {
           .map((vessel) => ({
             ...vessel,
             name_language:
-              vessel.id === 999
-                ? "fr"
-                : [url.searchParams.get("lang"), "en", "hu", "de"].find(
-                    (candidate) =>
-                      vessel.available_languages.some(
-                        (language) => language === candidate,
-                      ),
-                  ),
+              vessel.id === 998
+                ? null
+                : vessel.id === 999
+                  ? "fr"
+                  : [url.searchParams.get("lang"), "en", "hu", "de"].find(
+                      (candidate) =>
+                        vessel.available_languages.some(
+                          (language) => language === candidate,
+                        ),
+                    ),
             name_fallback:
               vessel.id === 999 ||
               !vessel.available_languages.includes(
@@ -603,7 +617,10 @@ const server = createServer((request, response) => {
     JSON.stringify({
       data: {
         ...vessel,
-        name: `${vessel.name} ${url.searchParams.get("lang")}`,
+        name:
+          vessel.id === 998
+            ? vessel.name
+            : `${vessel.name} ${url.searchParams.get("lang")}`,
         vessel_type_code: vessel.id === 1 ? "type-2" : "missing-type",
         vessel_type_name: vessel.id === 1 ? "Type <2> en" : "Ship",
         operator_id: vessel.id === 1 ? 2 : null,
@@ -938,14 +955,18 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   const manifest: unknown = JSON.parse(
     await readFile(join(output, "vessel-paths.json"), "utf8"),
   );
-  const expectedPaths = vessels.flatMap((vessel) =>
-    vessel.available_languages.map((lang) => ({
-      id: vessel.id,
-      slug: vessel.slug,
-      area: vessel.operating_area,
-      lang,
-    })),
-  );
+  const expectedPaths = vessels
+    .filter((vessel) => vessel.operating_area === "duna")
+    .flatMap((vessel) =>
+      (vessel.id === 998 ? ["hu", "en", "de"] : vessel.available_languages).map(
+        (lang) => ({
+          id: vessel.id,
+          slug: vessel.slug,
+          area: vessel.operating_area,
+          lang,
+        }),
+      ),
+    );
   expect(manifest).toHaveLength(expectedPaths.length);
   expect(manifest).toEqual(expect.arrayContaining(expectedPaths));
   for (const language of ["hu", "en", "de"]) {
@@ -1110,7 +1131,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         languages: "Sprachen",
       },
     }[language]!;
-    for (const area of ["duna", "balaton"]) {
+    for (const area of ["duna"]) {
       const searchPage = await readFile(
         join(output, `${language}/${area}/kereses/index.html`),
         "utf8",
@@ -1155,6 +1176,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).toContain(
         '<select name="verification" aria-describedby="verification-help">',
       );
+      expect(html).toContain('id="advanced-filters" class="advanced-filters"');
       expect(html).toContain('<option value="scrapped">');
       expect(html).toContain('<option value="ais_partial">');
       const vessel = vessels.find((item) => item.operating_area === area)!;
@@ -1173,10 +1195,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           en: "Other language",
           de: "Andere Sprache",
         }[language];
-        expect(html).toContain('<span lang="fr"> NO &lt;NAME&gt; </span>');
+        expect(html).toMatch(/<span lang="fr">\s*NO &lt;NAME&gt;\s*<\/span>/);
         expect(html).toContain(`${fallback}: FR`);
         expect(html).toContain(unavailable);
         expect(html).not.toContain("/hajos/without-name/");
+        expect(html).toContain(`href="/${language}/hajos/243123456/"`);
         if (language === "de")
           expect(html).toContain('href="/en/hajos/duna-two/"');
       }
@@ -1196,8 +1219,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         `<link rel="alternate" hreflang="x-default" href="https://vessel.example/hu/${area}/hajok/">`,
       );
     }
-    for (const vessel of vessels.filter((item) =>
-      item.available_languages.includes(language),
+    for (const vessel of vessels.filter(
+      (item) =>
+        item.operating_area === "duna" &&
+        item.available_languages.includes(language),
     )) {
       const html = await readFile(
         join(output, `${language}/hajos/${vessel.slug}/index.html`),
@@ -1550,24 +1575,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(html).not.toContain(expected.aisDimensionWarning);
     }
   }
-  const balatonEnglishCatalogue = await readFile(
-    join(output, "en/balaton/hajok/index.html"),
-    "utf8",
-  );
-  const balatonDetail = await readFile(
-    join(output, "hu/hajos/balaton-one/index.html"),
-    "utf8",
-  );
-  const toiletCell = balatonDetail.match(
-    /<dt>WC<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
-  )?.[1];
-  const deckCell = balatonDetail.match(
-    /<dt>Zárt fedélzet<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
-  )?.[1];
-  expect(toiletCell).toContain("Nem");
-  expect(toiletCell).toContain("Az adat aktuális eredete nincs megadva.");
-  expect(deckCell).toContain("Nincs adat");
-  expect(deckCell).not.toContain("Az adat aktuális eredete nincs megadva.");
+  await expect(
+    readFile(join(output, "en/balaton/hajok/index.html"), "utf8"),
+  ).rejects.toThrow();
+  await expect(
+    readFile(join(output, "hu/hajos/balaton-one/index.html"), "utf8"),
+  ).rejects.toThrow();
   const vesselWithPort = await readFile(
     join(output, "de/hajos/duna-one/index.html"),
     "utf8",
@@ -1576,9 +1589,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     /href="\/hu\/kikotok\/p-31\/" hreflang="hu">\s*<span lang="hu">Kikötő<\/span>\s*<\/a>/,
   );
   expect(vesselWithPort).toContain("Free-text destination");
-  expect(vesselWithPort).toMatch(
-    /href="\/hu\/kikotok\/p-32\/" hreflang="hu">\s*<span lang="hu">Célkikötő neve<\/span>\s*<\/a>/,
-  );
+  expect(vesselWithPort).not.toContain('href="/hu/kikotok/p-32/"');
   const vesselWithoutPortPage = await readFile(
     join(output, "hu/hajos/duna-two/index.html"),
     "utf8",
@@ -1612,15 +1623,15 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(vesselWithPort).toContain('href="/hu/zsilipek/z-41/"');
   expect(vesselWithPort).toContain("Magyar zsilip");
   expect(vesselWithPort).toContain('href="/de/zsilipek/z-42/"');
-  expect(balatonEnglishCatalogue).toContain('href="/hu/hajos/balaton-one/"');
   await expect(
     readFile(join(output, "en/hajos/balaton-one/index.html"), "utf8"),
   ).rejects.toThrow();
   const sitemapIndex = await readFile(join(output, "sitemap.xml"), "utf8");
   expect(sitemapIndex).toContain("https://vessel.example/sitemap-1.xml");
   const sitemap = await readFile(join(output, "sitemap-1.xml"), "utf8");
+  expect(sitemap).toContain("https://vessel.example/hu/hajos/243123456/");
   expect(sitemap).not.toContain("/hajos/without-name/");
-  expect(sitemap).toContain("https://vessel.example/hu/hajos/balaton-one/");
+  expect(sitemap).not.toContain("https://vessel.example/hu/hajos/balaton-one/");
   expect(sitemap).not.toContain("https://vessel.example/en/hajos/balaton-one/");
   expect(sitemap).toContain('hreflang="hu"');
   expect(sitemap).toContain('hreflang="x-default"');
@@ -1641,7 +1652,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(lockDetail).toContain("Magyar zsilip");
   expect(lockDetail).toContain('href="/hu/zsilipek/"');
   for (const lang of ["hu", "en", "de"]) {
-    for (const area of ["duna", "balaton"]) {
+    for (const area of ["duna"]) {
       const catalog = await readFile(
         join(output, `${lang}/${area}/hajok/index.html`),
         "utf8",
@@ -1658,6 +1669,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     expect(list).toContain("Deutsche Schleuse");
     expect(list).toContain("UNNAMED &lt;lock&gt;");
     expect(list).not.toContain("/zsilipek/z-46/");
+    expect(list).not.toContain("/zsilipek/z-44/");
+    expect(list).not.toContain("/zsilipek/z-45/");
     expect(list.match(/href="\/hu\/zsilipek\/z-41\/"/g)).toHaveLength(1);
     expect(sitemap).not.toContain(
       `https://vessel.example/${lang}/zsilipek/</loc>`,
@@ -1665,17 +1678,18 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   }
   expect(lockDetail).toContain('href="/hu/kikotok/p-31/"');
   expect(lockDetail).toContain('action="/hu/duna/kereses/"');
-  const lakeLockPage = await readFile(
-    join(output, "hu/zsilipek/z-44/index.html"),
+  const liveDetail = await readFile(
+    join(output, "hu/hajoadatlap/index.html"),
     "utf8",
   );
-  expect(lakeLockPage).toContain('action="/hu/balaton/kereses/"');
-  const unknownLockPage = await readFile(
-    join(output, "hu/zsilipek/z-45/index.html"),
-    "utf8",
-  );
-  expect(unknownLockPage).toContain('role="search"');
-  expect(unknownLockPage).toContain('action="/hu/kereses/"');
+  expect(liveDetail).toContain('id="dynamic-vessel"');
+  expect(liveDetail).toContain('name="robots" content="noindex, nofollow"');
+  await expect(
+    readFile(join(output, "hu/zsilipek/z-44/index.html")),
+  ).rejects.toThrow();
+  await expect(
+    readFile(join(output, "hu/zsilipek/z-45/index.html")),
+  ).rejects.toThrow();
   for (const lang of ["hu", "en", "de"]) {
     const redirectPage = await readFile(
       join(output, `${lang}/kereses/index.html`),
@@ -1693,8 +1707,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         join(output, `${lang}/${section}/index.html`),
         "utf8",
       );
-      expect(contentPage).toContain(`action="/${lang}/kereses/"`);
-      expect(contentPage).toContain('name="area" required');
+      expect(contentPage).toContain(`action="/${lang}/duna/kereses/"`);
+      expect(contentPage).not.toContain('name="area" required');
     }
   }
   expect(lockDetail).toContain("https://vessel.example/hu/zsilipek/z-41/");
@@ -1707,7 +1721,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     "utf8",
   );
   expect(section).toContain("Section &lt;hu&gt;");
-  expect(section).toContain('href="/hu/duna/hajok/?section=1"');
+  expect(section).toContain('href="/hu/duna/hajok/"');
   expect(section).toContain('hreflang="en"');
   expect(section).not.toContain('hreflang="de"');
   expect(sitemap).toContain("https://vessel.example/hu/szakaszok/s-1/");
@@ -1775,7 +1789,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(operatorList).toContain("Legal &lt;5&gt;");
   expect(operatorList).toContain("Übersetzung nicht verfügbar");
   expect(operatorList).toContain('href="/de/duna/hajok/?operator=5"');
-  expect(operatorList).toContain('href="/de/balaton/hajok/?operator=5"');
+  expect(operatorList).not.toContain('href="/de/balaton/hajok/?operator=5"');
   const operatorDetail = await readFile(
     join(output, "de/uzemeltetok/5/index.html"),
     "utf8",
@@ -1792,20 +1806,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   await expect(
     readFile(join(output, "en/zsilipek/z-41/index.html"), "utf8"),
   ).rejects.toThrow();
-  const balatonPort = await readFile(
-    join(output, "hu/kikotok/p-32/index.html"),
-    "utf8",
-  );
-  expect(balatonPort).toContain('hreflang="hu"');
-  expect(balatonPort).toContain('action="/hu/balaton/kereses/"');
-  expect(balatonPort).not.toContain('hreflang="en"');
+  await expect(
+    readFile(join(output, "hu/kikotok/p-32/index.html"), "utf8"),
+  ).rejects.toThrow();
   await expect(
     readFile(join(output, "en/kikotok/p-32/index.html"), "utf8"),
   ).rejects.toThrow();
   await expect(
     readFile(join(output, "hu/kikotok/p-33/index.html"), "utf8"),
   ).rejects.toThrow();
-  expect(sitemap).toContain("https://vessel.example/hu/kikotok/p-32/");
+  expect(sitemap).not.toContain("https://vessel.example/hu/kikotok/p-32/");
   expect(sitemap).not.toContain("https://vessel.example/en/kikotok/p-32/");
   expect(sitemap).not.toContain("/kikotok/p-35/");
   await expect(
@@ -1816,7 +1826,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     "utf8",
   );
   expect(portList).not.toContain('"code":"LATE"');
-  expect(portList).toContain('"code":"BAL \\u003c/script> / 2"');
+  expect(portList).toContain('"code":"unnamed \\u003c/script> /"');
   expect(
     await readFile(join(output, "hu/kikotok/p-34/index.html"), "utf8"),
   ).toContain("bud-1");
@@ -1845,7 +1855,6 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     "/api/v1/operators",
     "/api/v1/waterways",
     "/api/v1/river-sections",
-    "/api/v1/basins",
     "/api/v1/ports",
     "port-detail",
     "/api/v1/locks",

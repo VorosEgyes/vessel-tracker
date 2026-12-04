@@ -1,6 +1,6 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
 import {
-  areas,
+  publicAreas,
   collectReferencePages,
   languages,
   type Area,
@@ -29,7 +29,7 @@ export function parsePortFilters(params: URLSearchParams): PortFilters | null {
 
 export function portListContext(search: string): URLSearchParams | null {
   const input = new URLSearchParams(search);
-  const area = areas.find((item) => item === input.get("area"));
+  const area = publicAreas.find((item) => item === input.get("area"));
   const rawPage = input.get("page") ?? "1";
   if (
     !area ||
@@ -254,7 +254,7 @@ export function listPortsForBuild(baseUrl: string, fetcher?: typeof fetch) {
 async function collectPortsForBuild(baseUrl: string, fetcher?: typeof fetch) {
   const entries: { port: Port; area: Area }[] = [];
   const ids = new Set<number>();
-  for (const area of areas) {
+  for (const area of publicAreas) {
     for (let page = 1; ; page++) {
       const result = await fetchPortPage(baseUrl, area, "hu", page, fetcher);
       for (const port of result.data) {

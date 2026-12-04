@@ -1,7 +1,11 @@
 # Saját AIS vevőhálózat – tervezés
 
 **Verzió:** 1.0 (2026-11-14)
-**Kapcsolódó dokumentumok:** [`r1-adat-terv.md`](r1-adat-terv.md) (8. fejezet: a feed) · [`release-terv.md`](release-terv.md) (R1-0 fázis) · [`pi-eloallitas.md`](pi-eloallitas.md) (a Pi előkészítése lépésről lépésre) · [`../README.md`](../README.md) (adatbázis terv)
+**Kapcsolódó dokumentumok:** [`funkcio-leiras.md`](funkcio-leiras.md) (a hatókör) · [`release-terv.md`](release-terv.md) (a kiadás) · [`pi-eloallitas.md`](pi-eloallitas.md) (a Pi előkészítése lépésről lépésre) · [`../README.md`](../README.md)
+
+> **Hatókör:** egyetlen vevő, a Duna. A vevőtől elvárt **folyószakasz- és
+> fantomszűrés nem R1** — a katalógus azt mutatja, amit a vevő lát. A
+> szabályok: [funkcióleírás](funkcio-leiras.md).
 
 ---
 

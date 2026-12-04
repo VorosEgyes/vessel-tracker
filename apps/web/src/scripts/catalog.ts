@@ -1,5 +1,6 @@
 import {
   fetchCatalog,
+  liveVesselPath,
   catalogFormFields,
   messages,
   PassengerCapacityError,
@@ -17,7 +18,6 @@ import {
   catalogContext,
   vesselPathWithCatalog,
 } from "../lib/catalog-navigation";
-import { searchMessages } from "../lib/search";
 import {
   builtCatalogVesselLink,
   fetchBuiltVesselPaths,
@@ -25,8 +25,13 @@ import {
 
 const root = document.querySelector<HTMLElement>("#catalog");
 const form = document.querySelector<HTMLFormElement>("#filters");
+const advancedFilters =
+  document.querySelector<HTMLDetailsElement>("#advanced-filters");
 const results = document.querySelector<HTMLTableSectionElement>("#results");
 const feedback = document.querySelector<HTMLElement>("#feedback");
+const legacySectionNotice = document.querySelector<HTMLElement>(
+  "#legacy-section-notice",
+);
 const retry = document.querySelector<HTMLButtonElement>("#catalog-retry");
 const empty = document.querySelector<HTMLElement>("#empty");
 const previous = document.querySelector<HTMLButtonElement>("#previous");
@@ -36,8 +41,10 @@ const pageLabel = document.querySelector<HTMLElement>("#page-label");
 if (
   !root ||
   !form ||
+  !advancedFilters ||
   !results ||
   !feedback ||
+  !legacySectionNotice ||
   !retry ||
   !empty ||
   !previous ||
@@ -79,13 +86,8 @@ function render(catalog: Catalog, paths: Set<string> | null) {
           lang,
           path
             ? vesselPathWithCatalog(path, area, window.location.search)
-            : null,
+            : liveVesselPath(lang, vessel.id),
         );
-        if (!vessel.available_languages.length) {
-          cell.append(` · ${searchMessages[lang].unavailable}`);
-        } else if (paths && !path) {
-          cell.append(` · ${t.vesselNotBuilt}`);
-        }
       } else if (index === 1) {
         renderVesselType(cell, vessel, lang);
       } else if (index === 3) {
@@ -115,6 +117,18 @@ function updateLanguageLinks() {
 }
 
 async function load() {
+  const params = new URLSearchParams(window.location.search);
+  if (area === "duna" && params.has("section")) {
+    params.delete("section");
+    params.delete("page");
+    const query = params.toString();
+    history.replaceState(
+      history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+    legacySectionNotice!.hidden = false;
+  }
   updateLanguageLinks();
   const current = ++requestId;
   feedback!.hidden = false;
@@ -125,7 +139,6 @@ async function load() {
   previous!.disabled = true;
   next!.disabled = true;
   try {
-    const params = new URLSearchParams(window.location.search);
     const displayParams = new URLSearchParams(params);
     displayParams.delete("min_passengers");
     displayParams.delete("max_passengers");
@@ -134,6 +147,9 @@ async function load() {
     displayParams.delete("has_restaurant");
     displayParams.delete("has_reported_accessibility");
     const query = parseQuery(displayParams, area, lang);
+    if (query.status || query.verification || query.moving !== undefined) {
+      advancedFilters!.open = true;
+    }
     for (const name of catalogFormFields) {
       const field = form!.elements.namedItem(name);
       if (
@@ -151,10 +167,7 @@ async function load() {
             : String(query[name] ?? "");
         if (
           field instanceof HTMLSelectElement &&
-          (name === "type" ||
-            name === "operator" ||
-            name === "section" ||
-            name === "basin")
+          (name === "type" || name === "operator" || name === "basin")
         ) {
           field.querySelector("option[data-unlisted]")?.remove();
           if (

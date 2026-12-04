@@ -22,6 +22,8 @@ async function setup(page: Page) {
     savedNames: 0,
     addedCerts: 0,
     removedCerts: 0,
+    savedPhoto: undefined as Record<string, unknown> | undefined,
+    removedPhoto: false,
     lastFields: undefined as Record<string, unknown> | undefined,
     lastName: undefined as Record<string, unknown> | undefined,
     certificates: [] as { id: number; cert_type: string }[],
@@ -31,7 +33,7 @@ async function setup(page: Page) {
     const headers = {
       "Access-Control-Allow-Origin": new URL(page.url()).origin,
       "Access-Control-Allow-Credentials": "true",
-      "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+      "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
       "Access-Control-Allow-Headers": "content-type, x-csrf-token",
     };
     if (request.method() === "OPTIONS") {
@@ -57,6 +59,18 @@ async function setup(page: Page) {
         headers,
         json: { csrf_token: csrfToken },
       });
+      return;
+    }
+    if (path.endsWith("/photo") && request.method() === "PUT") {
+      expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
+      state.savedPhoto = request.postDataJSON();
+      await route.fulfill({ status: 204, headers });
+      return;
+    }
+    if (path.endsWith("/photo") && request.method() === "DELETE") {
+      expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
+      state.removedPhoto = true;
+      await route.fulfill({ status: 204, headers });
       return;
     }
     if (path.endsWith("/certificates") && request.method() === "POST") {
@@ -120,6 +134,35 @@ async function setup(page: Page) {
   await page.goto("/szerkeszto/hajok/");
   return state;
 }
+
+test("the editor uploads and removes a photo with its source and rights", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
+  await expect(page.locator("#vessel-length")).toHaveValue("85.50");
+  await page.locator("#vessel-photo-file").setInputFiles({
+    name: "ship.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("sample"),
+  });
+  await page.locator("#vessel-photo-source").fill("Fotós");
+  await page.locator("#vessel-photo-rights").fill("Engedéllyel");
+  await page.getByRole("button", { name: "Kép feltöltése" }).click();
+  await expect(page.locator("#vessel-photo-message")).toHaveText(
+    "A kép mentése sikerült.",
+  );
+  expect(state.savedPhoto).toEqual({
+    content: "c2FtcGxl",
+    source: "Fotós",
+    rights: "Engedéllyel",
+  });
+  await page.getByRole("button", { name: "Kép eltávolítása" }).click();
+  await expect(page.locator("#vessel-photo-message")).toHaveText(
+    "A képet eltávolítottuk.",
+  );
+  expect(state.removedPhoto).toBe(true);
+});
 
 test("the vessel list opens the editor with the stored values", async ({
   page,

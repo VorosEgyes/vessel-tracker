@@ -3,10 +3,10 @@
 
 A `report_vessels.sh` a mérési SQLite-adatbázisra fut (a Pi-on), és
 abban **nincs** a `vessel_type` / `vessel_type_i18n` tábla (az a
-PostgreSQL-ben van, a `02` – DDL-terv seedje szerint) → **a típusnevek
+PostgreSQL-ben van, a séma forrásfájljának seedje szerint) → **a típusnevek
 a seedből jönnek**.
 
-**A CASE lista a `02` – DDL-tervből generálódik**, hogy a riport és a
+**A CASE lista a séma forrásfájlból generálódik**, hogy a riport és a
 DB **mindig egyezzen** (a seed 88 típusa + a magyar nevek).
 
 Használat (a repó gyökeréből):
@@ -23,8 +23,8 @@ import pathlib
 import re
 import sys
 
-# a 02 – DDL-terv (a repo gyökerében)
-DEFAULT_PLAN = pathlib.Path("docs/megvalosulas/megvalosulas-02-adatbazis-ddl.md")
+# a séma forrásfájlja (a repo gyökerében)
+DEFAULT_PLAN = pathlib.Path("db/ddl/schema-source.md")
 DEFAULT_REPORT = pathlib.Path("scripts/ais-receiver/report_vessels.sh")
 
 
@@ -69,7 +69,10 @@ def build_case(types: dict[int, str]) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--plan", type=pathlib.Path, default=DEFAULT_PLAN, help="a 02-es DDL-terv (a seed forrasa)"
+        "--plan",
+        type=pathlib.Path,
+        default=DEFAULT_PLAN,
+        help="a séma forrásfájlja (a seed forrasa)",
     )
     ap.add_argument(
         "--report", type=pathlib.Path, default=DEFAULT_REPORT, help="a report_vessels.sh (a cel)"
