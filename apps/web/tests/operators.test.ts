@@ -22,7 +22,7 @@ describe("operator fleets", () => {
     );
     const result = await fetchOperatorFleet(
       "https://api.example.test",
-      "balaton",
+      "duna",
       "de",
       42,
       2,
@@ -33,7 +33,7 @@ describe("operator fleets", () => {
     expect(url.pathname).toBe("/api/v1/vessels");
     expect(Object.fromEntries(url.searchParams)).toMatchObject({
       operator: "42",
-      area: "balaton",
+      area: "duna",
       lang: "de",
       page: "2",
     });

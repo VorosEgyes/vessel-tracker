@@ -6,7 +6,6 @@ type Certificate = components["schemas"]["VesselCertDetail"];
 
 const root = document.querySelector<HTMLElement>("#editor-vessels");
 const filter = document.querySelector<HTMLFormElement>("#vessel-filter");
-const area = document.querySelector<HTMLSelectElement>('[name="area"]');
 const query = document.querySelector<HTMLInputElement>('[name="q"]');
 const status = document.querySelector<HTMLElement>("#vessel-status");
 const retry = document.querySelector<HTMLButtonElement>("#vessel-retry");
@@ -52,7 +51,6 @@ const changesEmpty = document.querySelector<HTMLElement>(
 if (
   !root ||
   !filter ||
-  !area ||
   !query ||
   !status ||
   !retry ||
@@ -157,7 +155,11 @@ async function loadList(target: number) {
     const result = await client.GET("/api/v1/vessels", {
       params: {
         query: {
-          area: area!.value as "duna" | "balaton",
+          // **AZ R1-BEN CSAK A DUNA PUBLIKÁLÓDIK** (a
+          // `funkcio-leiras` §1) -> **a szerkesztő a nyilvános
+          // katalógust böngészi** -> **nincs terület-választó** ->
+          // **a terület fixen a `duna`**.
+          area: "duna",
           lang: "hu",
           q: query!.value.trim() || undefined,
           page: target,

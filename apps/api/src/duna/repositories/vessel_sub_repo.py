@@ -14,6 +14,10 @@
 adja → **a szűrő `valid_to IS NOT NULL`** → **a `name_type='official'`
 **és** `valid_to IS NULL` sor a **jelenlegi** név — az a
 `vessel`/`vessel_i18n`-ből jön, **nem** duplikálódik itt.**
+
+**A TERÜLET-SZŰRŐ MINDEN AL-VÉGPOINTON** (a `duna.domain.areas`) →
+**a nem publikált (balatoni) hajó al-végpontjai 404-et adnak** (a
+`_require_vessel` függőség) → **nem üres listát.**
 """
 
 from __future__ import annotations
@@ -25,12 +29,14 @@ from sqlalchemy.sql.selectable import ScalarSelect
 from duna.db.models import (
     DataSource,
     OperatorI18n,
+    Vessel,
     VesselAlias,
     VesselCert,
     VesselDataOrigin,
     VesselIdentifier,
     VesselOwnership,
 )
+from duna.domain.areas import PUBLISHED_AREA
 from duna.domain.text import NAME_WHITESPACE
 from duna.repositories.expressions import language_order
 from duna.schemas.common import TranslationFallback
@@ -60,6 +66,8 @@ async def list_aliases(session: AsyncSession, vessel_id: int) -> list[VesselAlia
             VesselAlias.valid_to,
         )
         .where((VesselAlias.vessel_id == vessel_id) & (VesselAlias.valid_to.is_not(None)))
+        .join(Vessel, Vessel.id == VesselAlias.vessel_id)
+        .where(Vessel.operating_area == PUBLISHED_AREA)
         .order_by(VesselAlias.valid_to.desc())
     )
     rows = (await session.execute(stmt)).all()
@@ -102,6 +110,8 @@ async def list_ownership(session: AsyncSession, vessel_id: int, lang: str) -> li
             VesselOwnership.valid_to,
         )
         .where(VesselOwnership.vessel_id == vessel_id)
+        .join(Vessel, Vessel.id == VesselOwnership.vessel_id)
+        .where(Vessel.operating_area == PUBLISHED_AREA)
         .order_by(VesselOwnership.valid_from.desc())
     )
     rows = (await session.execute(stmt)).all()
@@ -137,6 +147,8 @@ async def list_certificates(session: AsyncSession, vessel_id: int) -> list[Vesse
             VesselCert.document_ref,
         )
         .where(VesselCert.vessel_id == vessel_id)
+        .join(Vessel, Vessel.id == VesselCert.vessel_id)
+        .where(Vessel.operating_area == PUBLISHED_AREA)
         .order_by(VesselCert.expires_at.asc().nulls_last(), VesselCert.id.asc())
     )
     rows = (await session.execute(stmt)).all()
@@ -174,6 +186,8 @@ async def list_identifiers(session: AsyncSession, vessel_id: int) -> list[Vessel
         )
         .outerjoin(DataSource, DataSource.id == VesselIdentifier.source_id)
         .where(VesselIdentifier.vessel_id == vessel_id)
+        .join(Vessel, Vessel.id == VesselIdentifier.vessel_id)
+        .where(Vessel.operating_area == PUBLISHED_AREA)
         .order_by(
             VesselIdentifier.is_primary.desc(),
             VesselIdentifier.identifier_type.asc(),
@@ -214,6 +228,8 @@ async def list_data_origins(session: AsyncSession, vessel_id: int) -> list[Field
         )
         .outerjoin(DataSource, DataSource.id == VesselDataOrigin.source_id)
         .where((VesselDataOrigin.vessel_id == vessel_id) & (VesselDataOrigin.is_current.is_(True)))
+        .join(Vessel, Vessel.id == VesselDataOrigin.vessel_id)
+        .where(Vessel.operating_area == PUBLISHED_AREA)
         .order_by(VesselDataOrigin.field_name, VesselDataOrigin.observed_at.desc())
     )
     rows = (await session.execute(stmt)).all()

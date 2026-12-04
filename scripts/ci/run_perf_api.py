@@ -24,7 +24,7 @@ LIMITS_MS = {
     "catalog": 800,
     "catalog_identifier": 800,
     "catalog_destination": 800,
-    "catalog_capacity": 800,
+    "catalog_filtered": 800,
     "catalog_literal": 800,
     "detail": 400,
     "search": 200,

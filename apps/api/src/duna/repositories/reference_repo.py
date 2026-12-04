@@ -6,6 +6,7 @@ from typing import Any, Literal
 from sqlalchemy import bindparam, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.domain.areas import PUBLISHED_AREA
 from duna.domain.text import NAME_WHITESPACE
 
 ReferenceKind = Literal[
@@ -253,13 +254,15 @@ async def list_port_operators(
                MAX(CASE WHEN v.home_port_id = :id THEN 1 ELSE 0 END) AS is_home,
                MAX(CASE WHEN v.destination_port_id = :id THEN 1 ELSE 0 END) AS is_destination
         FROM vessel v
-        WHERE v.home_port_id = :id OR v.destination_port_id = :id
+        WHERE (v.home_port_id = :id OR v.destination_port_id = :id)
+          AND v.operating_area = :area
         GROUP BY v.operator_id
     """
     params = {
         "id": port_id,
         "lang": lang,
         "whitespace": NAME_WHITESPACE,
+        "area": PUBLISHED_AREA,
         "limit": per_page,
         "offset": (page - 1) * per_page,
     }
@@ -334,7 +337,9 @@ async def list_port_vessels(
             SELECT id, slug, sort_name, operating_area,
                    CASE WHEN home_port_id = :id THEN 1 ELSE 0 END AS is_home,
                    CASE WHEN destination_port_id = :id THEN 1 ELSE 0 END AS is_destination
-            FROM vessel WHERE home_port_id = :id OR destination_port_id = :id
+            FROM vessel
+            WHERE (home_port_id = :id OR destination_port_id = :id)
+              AND operating_area = :area
         ),
         page AS (SELECT * FROM matching ORDER BY id LIMIT :limit OFFSET :offset)
         SELECT p.code AS port_code, p.waterway_id,
@@ -355,6 +360,7 @@ async def list_port_vessels(
                     "id": port_id,
                     "lang": lang,
                     "whitespace": NAME_WHITESPACE,
+                    "area": PUBLISHED_AREA,
                     "limit": per_page,
                     "offset": (page - 1) * per_page,
                 },

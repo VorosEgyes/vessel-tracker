@@ -1,27 +1,6 @@
 {
   "components": {
     "schemas": {
-      "AreaHint": {
-        "description": "A terület-hint (a `bori` reviewer H-2 findingje).\n\n**A `not-found-in-area` hibakód KIKERÜLT** (a terület-szivárgás\ntiltása, a `release-terv` 3.5) → **az üres eredmény a `meta`-ban\negy `area_hint`-et ad** → **a felhasználó tudja, hogy területet\nkell váltania, de NEM tudja meg, melyik hajóról van szó** (a\ndarabszám szándékosan nincs).",
-        "properties": {
-          "has_matches": {
-            "description": "van-e talalat a masik teruleten (a darabszam nelkul)",
-            "title": "Has Matches",
-            "type": "boolean"
-          },
-          "other_area": {
-            "description": "a masik terulet: 'duna' | 'balaton'",
-            "title": "Other Area",
-            "type": "string"
-          }
-        },
-        "required": [
-          "other_area",
-          "has_matches"
-        ],
-        "title": "AreaHint",
-        "type": "object"
-      },
       "ArticleCategory": {
         "properties": {
           "code": {
@@ -1725,17 +1704,6 @@
       "PageMeta": {
         "description": "A lapozás metaadatai.",
         "properties": {
-          "area_hint": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AreaHint"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a kereso eredmenye: a masik teruleten van-e talalat (a `bori` H-2 findingje — a darabszam nelkul, hogy ne legyen terulet-szivargas)"
-          },
           "has_more": {
             "default": false,
             "description": "van-e a következő oldal",
@@ -8329,11 +8297,8 @@
             "name": "area",
             "required": true,
             "schema": {
+              "const": "duna",
               "description": "a terulet",
-              "enum": [
-                "duna",
-                "balaton"
-              ],
               "title": "Area",
               "type": "string"
             }
@@ -8470,11 +8435,8 @@
             "name": "area",
             "required": true,
             "schema": {
+              "const": "duna",
               "description": "a terulet",
-              "enum": [
-                "duna",
-                "balaton"
-              ],
               "title": "Area",
               "type": "string"
             }
@@ -8571,178 +8533,6 @@
                 }
               ],
               "title": "Verification"
-            }
-          },
-          {
-            "in": "query",
-            "name": "section",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 9223372036854775807,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Section"
-            }
-          },
-          {
-            "in": "query",
-            "name": "basin",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 9223372036854775807,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Basin"
-            }
-          },
-          {
-            "in": "query",
-            "name": "home_section",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 9223372036854775807,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Home Section"
-            }
-          },
-          {
-            "in": "query",
-            "name": "home_basin",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 9223372036854775807,
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Home Basin"
-            }
-          },
-          {
-            "in": "query",
-            "name": "min_passengers",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 2147483647,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Min Passengers"
-            }
-          },
-          {
-            "in": "query",
-            "name": "max_passengers",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 2147483647,
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Max Passengers"
-            }
-          },
-          {
-            "in": "query",
-            "name": "has_enclosed_deck",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Has Enclosed Deck"
-            }
-          },
-          {
-            "in": "query",
-            "name": "has_toilet",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Has Toilet"
-            }
-          },
-          {
-            "in": "query",
-            "name": "has_restaurant",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Has Restaurant"
-            }
-          },
-          {
-            "in": "query",
-            "name": "has_reported_accessibility",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "boolean"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Has Reported Accessibility"
             }
           },
           {
@@ -8846,7 +8636,7 @@
     },
     "/api/v1/vessels/{id}": {
       "get": {
-        "description": "A hajó adatlapja (a F-DET-01…16).\n\n**A `meta.total` `None`** (egy objektum nincs lapozva) → **a\n`Data[T]` burkoló a `03` §5.5 szerint** (a `Page[T]` csak\nlistához való).\n\n**A `404`, ha nincs ilyen hajó.**",
+        "description": "A hajó adatlapja (a F-DET-01…16).\n\n**A `meta.total` `None`** (egy objektum nincs lapozva) → **a\n`Data[T]` burkoló a `03` §5.5 szerint** (a `Page[T]` csak\nlistához való).\n\n**A `404`, ha nincs ilyen hajó** → **vagy ha a hajó nem a\npublikált területen van** (a `duna.domain.areas`) → **a balatoni\nhajó adatlapja ID alapján sem kérdezhető le.**",
         "operationId": "get_vessel_endpoint_api_v1_vessels__id__get",
         "parameters": [
           {

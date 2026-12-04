@@ -97,7 +97,18 @@ async def _literal_matches(
 
 async def search(
     session: AsyncSession, params: SearchParams
-) -> tuple[list[VesselListItem], int | None, bool, bool]:
+) -> tuple[list[VesselListItem], int | None, bool]:
+    """A globális kereső.
+
+    **A visszatérés:** `(a találatok, a teljes darabszám vagy None, van-e
+    több oldal)`.
+
+    **NINCS MÁSIK TERÜLET-LEKÉRDEZÉS** (a korábbi `area_hint` ág) →
+    **az R1-ben egyetlen terület publikálódik** (a `funkcio-leiras` §1)
+    → **a másik terület létezése sem árulkodhat** → **a `meta`-ban
+    nincs `area_hint`** → **a kliens nem tudja meg, hogy a Balatonon
+    van-e találat.**
+    """
     raw = params.q.strip()
     if not raw:
         raise ValueError("a keresoszoveg nem lehet ures")
@@ -110,21 +121,12 @@ async def search(
         return (
             [vessel_list_item(row, params.lang) for row in rows[: params.limit]],
             total,
-            False,
             len(rows) > params.limit,
         )
 
     if "%" in raw or "_" in raw:
         items = await _literal_matches(session, params, raw, params.limit + 1)
-        if items:
-            return items[: params.limit], None, False, len(items) > params.limit
-        other_area = "balaton" if params.area == "duna" else "duna"
-        other = SearchParams(area=other_area, q=raw, lang=params.lang, limit=1)
-        other_identifier = _base_select(other).where(active_identifier_match(raw)).limit(1)
-        hint = (await session.execute(other_identifier)).first() is not None or bool(
-            await _literal_matches(session, other, raw, 1)
-        )
-        return [], None, hint, False
+        return items[: params.limit], None, len(items) > params.limit
 
     name_stmt = (
         _base_select(params)
@@ -133,14 +135,4 @@ async def search(
     )
     rows = (await session.execute(name_stmt.limit(params.limit + 1))).all()
     items = [vessel_list_item(row, params.lang) for row in rows[: params.limit]]
-    other_has_matches = False
-    if not items:
-        other_area = "balaton" if params.area == "duna" else "duna"
-        other = SearchParams(area=other_area, q=raw, lang=params.lang, limit=1)
-        stmt = (
-            _base_select(other)
-            .where(or_(active_identifier_match(raw), _name_match(raw, params.lang)))
-            .limit(1)
-        )
-        other_has_matches = (await session.execute(stmt)).first() is not None
-    return items, None, other_has_matches, len(rows) > params.limit
+    return items, None, len(rows) > params.limit

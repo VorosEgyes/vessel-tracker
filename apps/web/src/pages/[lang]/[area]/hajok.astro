@@ -15,6 +15,7 @@ import {
   vesselNameLabel,
   type Area,
   type Language,
+  type PublicArea,
 } from "../../../lib/catalog";
 import "../../../styles/catalog.css";
 import SearchBar from "../../../components/SearchBar.astro";
@@ -33,7 +34,7 @@ export async function getStaticPaths() {
 }
 
 const lang = Astro.params.lang as Language;
-const area = Astro.params.area as Area;
+const area = Astro.params.area as PublicArea;
 const t = messages[lang];
 const apiUrl = import.meta.env.API_BASE_URL;
 if (!apiUrl) throw new Error("API_BASE_URL is required to build the catalogue");
@@ -195,81 +196,6 @@ const alternatePaths = Object.fromEntries(
               {t.verificationHelp}
             </p>
           </details>
-          {
-            area === "balaton" && (
-              <label>
-                {t.basin}
-                <select name="basin">
-                  <option value="">{t.all}</option>
-                  {options.locations.map((item) => (
-                    <option value={String(item.id)}>
-                      {referenceOptionLabel(item, lang)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )
-          }
-          {
-            area === "balaton" && (
-              <>
-                <label>
-                  {t.minPassengers}
-                  <input
-                    name="min_passengers"
-                    type="text"
-                    inputmode="numeric"
-                    pattern="[0-9]*"
-                  />
-                </label>
-                <label>
-                  {t.maxPassengers}
-                  <input
-                    name="max_passengers"
-                    type="text"
-                    inputmode="numeric"
-                    pattern="[0-9]*"
-                  />
-                </label>
-                <label>
-                  {t.enclosedDeck}
-                  <select name="has_enclosed_deck">
-                    <option value="">{t.all}</option>
-                    <option value="true">{t.yes}</option>
-                    <option value="false">{t.no}</option>
-                  </select>
-                </label>
-                <label>
-                  {t.toilet}
-                  <select name="has_toilet">
-                    <option value="">{t.all}</option>
-                    <option value="true">{t.yes}</option>
-                    <option value="false">{t.no}</option>
-                  </select>
-                </label>
-                <label>
-                  {t.restaurant}
-                  <select name="has_restaurant">
-                    <option value="">{t.all}</option>
-                    <option value="true">{t.yes}</option>
-                    <option value="false">{t.no}</option>
-                  </select>
-                </label>
-                <label>
-                  {t.reportedAccessibility}
-                  <select
-                    name="has_reported_accessibility"
-                    aria-describedby="accessibility-note"
-                  >
-                    <option value="">{t.all}</option>
-                    <option value="true">{t.yes}</option>
-                    <option value="false">{t.no}</option>
-                  </select>
-                </label>
-                <p id="accessibility-note">{t.accessibilityNote}</p>
-              </>
-            )
-          }
           <label
             >{t.sort}
             <select name="sort">

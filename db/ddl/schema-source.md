@@ -526,6 +526,10 @@ CREATE TABLE vessel (
     valid_to                date,
     created_at              timestamptz NOT NULL DEFAULT now(),
     updated_at              timestamptz NOT NULL DEFAULT now(),
+    -- **Az utolso AIS-vetel idopontja** (a `0033` migracio adja hozza)
+    -- -> **a poziciotol fuggetlenul** (a hajo akkor is "friss", ha
+    -- nincs uj pozicioja) -> **NULL = nem ismert**.
+    last_ais_received_at    timestamptz,
     CHECK (valid_to IS NULL OR valid_from IS NULL OR valid_to >= valid_from),
     -- A F-NF-20 a Dunara vonatkozik (RNW); a Balatoni hajonak nincs
     -- RNW-je, ezert a 'lake_operator' es az 'unknown' is ertekes
@@ -739,6 +743,21 @@ CREATE INDEX vessel_service_period_vessel_idx ON vessel_service_period (vessel_i
 ```
 
 ```sql
+-- A **szerkesztoi fenykep** (a `0034` migracio) -> **hajonkent egy
+-- kep** (a `vessel_id` a PRIMARY KEY) -> **a hajo torlesekor a kep is
+-- torlodik** (a `ON DELETE CASCADE`).
+CREATE TABLE vessel_photo (
+    vessel_id   bigint PRIMARY KEY REFERENCES vessel(id) ON DELETE CASCADE,
+    content     bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 5000000),
+    media_type  text NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    source      text NOT NULL CHECK (length(trim(source)) BETWEEN 1 AND 500),
+    rights      text NOT NULL CHECK (length(trim(rights)) BETWEEN 1 AND 500),
+    uploaded_by bigint NOT NULL REFERENCES app_user(id),
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+```
+
+```sql
 CREATE TABLE convoy (
     id            bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     lead_vessel_id bigint NOT NULL REFERENCES vessel(id),
@@ -837,6 +856,16 @@ CREATE TABLE position (
     CONSTRAINT position_river_km_check CHECK (river_km IS NULL OR river_km >= 0),
     CONSTRAINT position_shoreline_km_check CHECK (shoreline_km IS NULL OR shoreline_km >= 0)
 ) PARTITION BY RANGE (ts);
+```
+
+```sql
+-- **A sebesseg egysegjeloloje a kommentben** (a `0035` migracio)
+-- -> **a migracio idempotens**: ha a kommentben mar van az
+-- `unit=mps` jelolo, a konvertalas nem fut ujra.
+-- **A kanonikus forrasban is ugyanez a komment kell** -> **kulonben
+-- a forrasbol epitett adatbazisben a migracio MASODSZOR is
+-- atvaltana a csomo -> m/s erteket.**
+COMMENT ON COLUMN public.position.sog_mps IS 'speed over ground; unit=mps; the values imported before migration 0035 were stored in knots and were converted by that migration';
 ```
 
 ```sql
@@ -2222,6 +2251,10 @@ GRANT SELECT (id, vessel_id, cert_type, authority, issued_at, expires_at, docume
       INSERT (vessel_id, cert_type, authority, issued_at, expires_at, document_ref)
     ON vessel_cert TO vt_vessel_editor;
 GRANT DELETE ON vessel_cert TO vt_vessel_editor;
+-- **A hajofenykep** (a `0034` migracio) -> **a szerkeszto feltolti es
+-- torli a kepet** -> **a tabaszintu jog kell** (a PostgreSQL-nak nincs
+-- oszlopszintu DELETE jog).
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.vessel_photo TO vt_vessel_editor;
 -- **A konfliktusok** (a F-ADM-09) -> **a nézet a ketto aktualis
 -- eredetet mutatja**, a dontes az `is_current` jelolest allitja ->
 -- **a `vessel` oszlopra a gyoztes ertek kerul** (a parameter tipusat
@@ -2493,6 +2526,12 @@ GRANT SELECT ON vessel_verification, vessel_last_position,
 -- A `position` a `vessel_last_position` nézet alaptáblája — a nézet
 -- olvasása a `position` SELECT-jogát is igényli.
 GRANT SELECT ON position TO public_api;
+
+-- **A hajofenykep** (a `0034` migracio) -> **a publikus API a kepet
+-- olvashatja, de a `uploaded_by`-t nem** (az a feltolto belepett
+-- felhasznaloja).
+GRANT SELECT (vessel_id, content, media_type, source, rights, updated_at)
+    ON public.vessel_photo TO public_api;
 
 -- Az `anon` **csak** a visszajelzést írhatja (F-DET-11).
 -- **A sequence-jogosultság is kell!** — a `feedback.id` GENERATED

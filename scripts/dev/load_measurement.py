@@ -120,8 +120,53 @@ def _record_quality_events(conn: Connection, events: list[Mapping[str, int | str
 UNKNOWN_TYPE = "ERI_8000"
 
 
-def _find_or_create_vessel(conn: Connection, *, mmsi: int, name: str, type_code: str) -> int:
-    """Keep an existing MMSI's identity and use a suffix for a colliding name."""
+def _update_unknown_type(conn: Connection, *, vessel_id: int, type_code: str) -> None:
+    """**Az ismeretlen hajótípust a most ismert típusra frissítjük.**
+
+    **A `vessel_type_code`:** **a hajótípus nélkül először látott hajó
+    az `UNKNOWN_TYPE` helyőrzőt kapja** (a `02` seed) -> **a később
+    megismert valódi típus felülírhatja** -> **a már ismert típust
+    SOHA nem írjuk felül**, és **az ismeretlent nem írjuk rá az
+    ismertre.**
+
+    **A `type_code` a `02` seedből jön** (a `type_by_ais_code`) ->
+    **érvényes `vessel_type` kód** (a FK).
+    """
+    if type_code == UNKNOWN_TYPE:
+        return
+
+    import sqlalchemy as sa
+
+    conn.execute(
+        sa.text("""
+            UPDATE vessel SET vessel_type_code = :type_code
+             WHERE id = :id AND vessel_type_code = :unknown
+        """),
+        {"id": vessel_id, "type_code": type_code, "unknown": UNKNOWN_TYPE},
+    )
+
+
+def _find_or_create_vessel(
+    conn: Connection,
+    *,
+    mmsi: int,
+    name: str,
+    type_code: str,
+    slug_name: str | None = None,
+) -> int:
+    """**A hajó megkeresése az MMSI-je alapján, vagy létrehozása.**
+
+    **A `slug` a NÉVBŐL készül** (a `02` §8.1a) -> **a `slug_name` a
+    slug alapja** (ha nincs megadva, a `name`) -> **a névnélkül
+    először látott hajónál az MMSI** (a `generate_slug` visszaesése).
+
+    **A `name` a `sort_name`-hez kell** (a `vessel_i18n`-be most nem
+    írt névnél üres marad) -> **a `slug_name` ettől független.**
+
+    **A névütközés** (egy másik hajó már ezt a slug-et viseli) ->
+    **a `slug-mmsi` toldalék** -> **a meglévő hajóhoz NEM nyúlunk**
+    (a mély link, a F-CAT-07).
+    """
     import sqlalchemy as sa
 
     from duna.domain.slug import generate_slug
@@ -130,9 +175,11 @@ def _find_or_create_vessel(conn: Connection, *, mmsi: int, name: str, type_code:
     existing = sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi")
     vessel_id = conn.scalar(existing, {"mmsi": mmsi})
     if vessel_id is not None:
+        # **a hajótípus később kiderülhet** -> **a helyőrzőt frissítjük**
+        _update_unknown_type(conn, vessel_id=int(vessel_id), type_code=type_code)
         return int(vessel_id)
 
-    slug = generate_slug(name, mmsi)
+    slug = generate_slug(name if slug_name is None else slug_name, mmsi)
     for candidate in (slug, f"{slug}-{mmsi}"):
         vessel_id = conn.scalar(
             sa.text("""
@@ -171,7 +218,16 @@ def _write_static_vessel(
     import sqlalchemy as sa
 
     vessel_id = _find_or_create_vessel(
-        conn, mmsi=mmsi, name=name if insert_name else "", type_code=type_code
+        conn,
+        mmsi=mmsi,
+        name=name if insert_name else "",
+        type_code=type_code,
+        # **a slug a NÉVBŐL készül** (a `02` §8.1a) -> **a névből
+        # akkor is, ha a nevet most NEM írjuk be a `vessel_i18n`-be**
+        # (az `insert_name=False` a megfigyelési útra bízza a nevet) ->
+        # **a `sort_name` viszont üres marad** (azt a megfigyelési út
+        # tölti fel).
+        slug_name=name,
     )
     _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
     if insert_name:
@@ -997,7 +1053,14 @@ def load_measurement(
 ) -> int:
     """A mérési adat betöltése a PostgreSQL-be.
 
-    **A visszatérés:** a betöltött hajók száma.
+    **A `limit` a FELDOLGOZOTT hajók max. száma** (a katalógusban) ->
+    **a pozíció-batch-ben ugyanez a `limit` a pozíció-SOROK max.
+    száma** (a `load_positions`) -> **a CLI `--help` szövege ezt
+    mondja ki.**
+
+    **A visszatérés:** a FELDOLGOZOTT hajók száma (a már létező hajók
+    is beleszámítanak -> **az újonnan létrehozott hajók száma a
+    kiírásban külön**).
     """
     sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
@@ -1043,6 +1106,11 @@ def load_measurement(
                     )
                     if source_id is None:
                         raise ValueError(f"Unknown or inactive data source: {source_code}")
+                # **az újonnan létrehozott hajók száma** (a `vessel`
+                # tábla mérete előtte és utána) -> **a feldolgozott és a
+                # létrehozott hajónak nem ugyanaz a száma** (a
+                # újrafuttatás nem hoz létre új hajót).
+                vessels_before = int(conn.scalar(sa.text("SELECT count(*) FROM vessel")) or 0)
                 quality_events: list[Mapping[str, int | str]] = []
                 initial_rows = () if first is None else (first,)
                 for row in itertools.chain(initial_rows, raw_rows):
@@ -1079,9 +1147,18 @@ def load_measurement(
                         )
                         continue
                     name = report.shipname.strip()
+                    # **a hajótípus a névtől függetlenül ismert lehet**
+                    # -> **a névnélküli üzenet is hordozhatja** ->
+                    # **a `vessel_type_code`-ot így nem dobjuk el.**
+                    ais_code = int(report.ship_type) if report.ship_type is not None else None
+                    type_code = (
+                        type_by_ais_code.get(ais_code, UNKNOWN_TYPE)
+                        if ais_code is not None
+                        else UNKNOWN_TYPE
+                    )
                     if not name:
                         vessel_id = _find_or_create_vessel(
-                            conn, mmsi=mmsi, name="", type_code=UNKNOWN_TYPE
+                            conn, mmsi=mmsi, name="", type_code=type_code
                         )
                         _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
                         _ensure_mmsi_identifier(
@@ -1093,15 +1170,12 @@ def load_measurement(
                             break
                         continue
                     seen.add(mmsi)
-                    ais_code = int(report.ship_type) if report.ship_type is not None else None
                     _write_static_vessel(
                         conn,
                         mmsi=mmsi,
                         name=name,
                         callsign=report.callsign.strip() or None,
-                        type_code=type_by_ais_code.get(ais_code, UNKNOWN_TYPE)
-                        if ais_code is not None
-                        else UNKNOWN_TYPE,
+                        type_code=type_code,
                         source_id=source_id,
                         # **A nevet a megfigyelési út írja be** (a vételi
                         # idővel, a legfrissebb üzenetből) -> **a statikus
@@ -1119,6 +1193,7 @@ def load_measurement(
                 _load_last_receptions(conn, con, seen if limit else None)
                 _load_ais_observations(conn, con, source_id, seen if limit else None)
                 _load_position_observations(conn, con, source_id, seen if limit else None)
+                vessels_after = int(conn.scalar(sa.text("SELECT count(*) FROM vessel")) or 0)
 
             if invalid_frames or missing_frames or decode_errors:
                 print(
@@ -1128,7 +1203,13 @@ def load_measurement(
                     f"{decode_errors} dekódolási hiba",
                     file=sys.stderr,
                 )
-            print(f"a betöltött hajók: {loaded}")
+            # **a feldolgozott és az újonnan létrehozott hajók száma
+            # külön** -> **az újrafuttatás ugyanazt a feldolgozott
+            # számot írja ki, de nem hoz létre új hajót.**
+            print(
+                f"a feldolgozott hajók: {loaded} "
+                f"(ebből {vessels_after - vessels_before} újonnan létrehozott)"
+            )
             loaded_positions = load_positions(engine, db_path, limit)
             print(f"a betöltött pozíciók: {loaded_positions}")
             return loaded
@@ -1194,6 +1275,20 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
     **A fizikailag lehetetlen ertekek** (a lat/lon 91-180 fok, a SOG
     0-60 m/s felett, a COG/heading 360) -> **`None`** (a 04 §7) ->
     **a DB `CHECK` constraintjei nem buktathatjak el a batch-et.**
+
+    **A `limit` itt SOR-limit** (a betöltendő pozícióüzenetek
+    száma), **nem hajószám** -> **a `load_measurement` a hajók
+    számával korlátoz.**
+
+    **A hibás időbélyeg nem buktatja el a batch-et** -> **a
+    `data_quality_event` esemény a hibás sorra** -> **a sor kimarad,
+    a többi betöltődik** (a `load_positions`/`_sanitize` elve).
+
+    **A tranzakciók:** **a katalógus (a hajók, az azonosítók, a
+    megfigyelések) és a pozíciók KÜLÖN tranzakcióban** ->
+    **a pozíciós batch hibája nem vonja vissza a katalógust** ->
+    **a betöltés ezért kétszer futtatható** (a `position` dedupja a
+    `PRIMARY KEY (vessel_id, ts)` miatt).
     """
     sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
@@ -1216,7 +1311,8 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
         con.row_factory = sqlite3.Row
         reception_column = _reception_column(con)
         sql = f"""
-            SELECT m.mmsi,
+            SELECT m.id,
+                   m.mmsi,
                    m.{reception_column},
                    m.type,
                    p.lat,
@@ -1255,23 +1351,36 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
             "(vessel_id, ts, msg_type, sog_mps, cog_deg, heading_deg, lat_e7, lon_e7) "
             "FROM STDIN"
         )
+        events: list[Mapping[str, int | str]] = []
         with raw.cursor().copy(copy_sql) as copy:
             for row in rows:
-                stamp = _parse_timestamp(row[reception_column])
+                try:
+                    stamp = _parse_timestamp(row[reception_column])
+                except ValueError:
+                    # **A hibás időbélyeg nem buktatja el a batch-et** ->
+                    # **a sor kimarad, az esemény rögzül** (a négy
+                    # másik adatminőségi hely ugyanígy jár el) ->
+                    # **a többi sor betöltődik.**
+                    events.append(
+                        {"entity_id": int(row["id"]), "detail": "invalid AIS reception timestamp"}
+                    )
+                    continue
                 first_stamp = stamp if first_stamp is None else min(first_stamp, stamp)
                 last_stamp = stamp if last_stamp is None else max(last_stamp, stamp)
                 vessel_id = vessel_ids.get(int(row["mmsi"]))
                 if vessel_id is None:
                     continue
-                lat = row["lat"]
-                lon = row["lon"]
+                lat = _sanitize(row["lat"], -90.0, 90.0)
+                lon = _sanitize(row["lon"], -180.0, 180.0)
                 if lat is None or lon is None:
-                    continue
-                if not (-90.0 <= float(lat) <= 90.0) or not (-180.0 <= float(lon) <= 180.0):
                     continue
                 speed_knots = row["speed"]
                 # The highest AIS speed code means "at least", not an exact speed.
-                speed_limit = 62 if row["type"] == 27 else 102.15
+                # **A 27-es üzenet SOG mezője 12 bites** (a 10 bites
+                # `1022` -> "102.2 csomó vagy több") -> **a legnagyobb
+                # kód `4094` -> "409.4 csomó vagy több"** -> **a 409.35
+                # csomós limit a 102.15-ös limit 12 bites mintája.**
+                speed_limit = 409.35 if row["type"] == 27 else 102.15
                 valid_speed = _sanitize(speed_knots, 0.0, speed_limit, inclusive_max=False)
                 speed = _sanitize(
                     None if valid_speed is None else valid_speed * (1852 / 3600),
@@ -1287,11 +1396,22 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                         speed,
                         _sanitize(row["course"], 0.0, 360.0),
                         _sanitize(row["heading"], 0.0, 360.0),
-                        round(float(lat) * 10_000_000),
-                        round(float(lon) * 10_000_000),
+                        round(lat * 10_000_000),
+                        round(lon * 10_000_000),
                     )
                 )
                 written += 1
+
+        # **a `COPY` alatt nem futtatható másik parancs** -> **az
+        # események a `COPY` után mennek ki** (a többi helyen a
+        # `data_quality_event` a hibás üzenetre hivatkozik).
+        for index in range(0, len(events), 500):
+            _record_quality_events(conn, events[index : index + 500])
+        if events:
+            print(
+                f"FIGYELMEZTETÉS: {len(events)} érvénytelen AIS vételi idő a pozíciók között",
+                file=sys.stderr,
+            )
 
         if first_stamp is None or last_stamp is None:
             return 0
@@ -1322,10 +1442,16 @@ def _sanitize(value, low: float, high: float, inclusive_max: bool = True):
     **A DB `CHECK` constraintjei** (a `position_sog_check` stb.)
     **megérlnek** -> **a betöltés nem hagyhatja, hogy egy hibás sor
     elbuktassa a WHOLE batch-et.**
+
+    **A nem számérték** (a vevő SQLite-jében szöveg is lehet) ->
+    **`None`** (ismeretlen) -> **soha nem kivétel.**
     """
     if value is None:
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
     ok = low <= number <= high if inclusive_max else low <= number < high
     return number if ok else None
 
@@ -1338,7 +1464,14 @@ def main() -> int:
         type=pathlib.Path,
         help="a mérési SQLite fájl (a default: a legutóbbi a /opt/data/martin/work/ais-data/)",
     )
-    ap.add_argument("--limit", type=int, help="a betöltendő hajók max. száma")
+    ap.add_argument(
+        "--limit",
+        type=int,
+        help=(
+            "a betöltendő hajók max. száma a katalógusban; "
+            "a pozíció-batch-ben a betöltendő pozíció-SOROK max. száma"
+        ),
+    )
     ap.add_argument("--source-code", help="a mérési adat igazolt, aktív data_source kódja")
     args = ap.parse_args()
 

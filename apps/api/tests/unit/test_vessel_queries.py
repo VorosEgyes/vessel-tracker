@@ -142,7 +142,7 @@ async def test_catalog_and_search_report_selected_type_language(session):
     assert items[0].vessel_type_name == "Ship"
     assert items[0].vessel_type_name_language == "en"
     assert items[0].vessel_type_name_fallback
-    results, _, _, _ = await search(session, SearchParams(area="duna", q="12345678", lang="de"))
+    results, _, _ = await search(session, SearchParams(area="duna", q="12345678", lang="de"))
     assert results[0].vessel_type_name_language == "en"
     assert results[0].vessel_type_name_fallback
     await session.execute(text("DELETE FROM vessel_type_i18n WHERE lang IN ('en', 'hu')"))
@@ -150,7 +150,7 @@ async def test_catalog_and_search_report_selected_type_language(session):
     assert items[0].vessel_type_name == "ship"
     assert items[0].vessel_type_name_language is None
     assert items[0].vessel_type_name_fallback
-    results, _, _, _ = await search(session, SearchParams(area="duna", q="12345678", lang="de"))
+    results, _, _ = await search(session, SearchParams(area="duna", q="12345678", lang="de"))
     assert results[0].vessel_type_name == "ship"
     assert results[0].vessel_type_name_language is None
     assert results[0].vessel_type_name_fallback
@@ -202,7 +202,7 @@ async def test_catalog_and_search_distinguish_operator_translation_from_no_opera
     await session.execute(text("UPDATE vessel SET operator_id = NULL WHERE id = 1"))
     items, _, _ = await list_vessels(session, VesselFilters(area="duna", lang="hu"))
     assert items[0].operator_name_translation is None
-    results, _, _, _ = await search(session, SearchParams(area="duna", q="12345678", lang="hu"))
+    results, _, _ = await search(session, SearchParams(area="duna", q="12345678", lang="hu"))
     assert results[0].operator_name_translation is None
 
 
@@ -271,43 +271,38 @@ async def test_global_search_treats_wildcards_as_literal(session):
     await session.execute(text("UPDATE vessel SET sort_name = 'abc def' WHERE id = 2"))
     await session.execute(text("UPDATE vessel_i18n SET name = 'abc def' WHERE vessel_id = 2"))
     for query in ("%%", "__", "teszt%ajo", "teszt_ajo", "abc%def", "abc_def", "%🚢"):
-        items, _, hint, _ = await search(session, SearchParams(area="duna", q=query))
+        items, _, _ = await search(session, SearchParams(area="duna", q=query))
         assert items == []
-        assert not hint
     await session.execute(text("UPDATE vessel_i18n SET name = 'Hajó 50%_A' WHERE vessel_id = 1"))
     await session.execute(text("UPDATE vessel SET sort_name = 'hajo 50  a' WHERE id = 1"))
     await session.execute(text("UPDATE vessel SET callsign = 'CALL_1' WHERE id = 2"))
     await session.execute(text("UPDATE vessel_i18n SET name = 'Lake 50%_A' WHERE vessel_id = 3"))
-    items, _, hint, _ = await search(session, SearchParams(area="duna", q="%🚢"))
+    items, _, _ = await search(session, SearchParams(area="duna", q="%🚢"))
     assert items == []
-    assert not hint
-    items, _, hint, _ = await search(session, SearchParams(area="duna", q="%\u0301"))
+    items, _, _ = await search(session, SearchParams(area="duna", q="%\u0301"))
     assert items == []
-    assert not hint
     await session.execute(text("UPDATE vessel SET callsign = 'A%' WHERE id = 2"))
-    items, _, hint, _ = await search(session, SearchParams(area="duna", q="A\u0338%"))
+    items, _, _ = await search(session, SearchParams(area="duna", q="A\u0338%"))
     assert items == []
-    assert not hint
     await session.execute(text("UPDATE vessel SET callsign = 'CALL_1' WHERE id = 2"))
     for query, expected in (("50%", 1), ("%_A", 1), ("hajo 50%", 1), ("CALL_", 2)):
-        items, _, _, _ = await search(session, SearchParams(area="duna", q=query))
+        items, _, _ = await search(session, SearchParams(area="duna", q=query))
         assert [item.id for item in items] == [expected]
-    items, _, hint, _ = await search(session, SearchParams(area="balaton", q="CALL_"))
+    items, _, _ = await search(session, SearchParams(area="balaton", q="CALL_"))
     assert items == []
-    assert hint
-    items, _, _, _ = await search(session, SearchParams(area="balaton", q="50%"))
+    items, _, _ = await search(session, SearchParams(area="balaton", q="50%"))
     assert [item.id for item in items] == [3]
     await session.execute(
         text("INSERT INTO vessel_identifier VALUES (5, 1, 'callsign', 'ID_%', 1, NULL)")
     )
-    items, total, _, _ = await search(session, SearchParams(area="duna", q="ID_%"))
+    items, total, _ = await search(session, SearchParams(area="duna", q="ID_%"))
     assert [item.id for item in items] == [1]
     assert total == 1
     await session.execute(text("DELETE FROM vessel_i18n WHERE vessel_id = 2"))
     await session.execute(
         text("UPDATE vessel SET sort_name = 'hajo_1', callsign = NULL WHERE id = 2")
     )
-    items, _, _, _ = await search(session, SearchParams(area="duna", q="_1"))
+    items, _, _ = await search(session, SearchParams(area="duna", q="_1"))
     assert [item.id for item in items] == [2]
 
 
@@ -315,7 +310,7 @@ async def test_global_search_treats_wildcards_as_literal(session):
 async def test_literal_search_preserves_non_latin_diacritics(session):
     await session.execute(text("UPDATE vessel_i18n SET name = 'αλφα%' WHERE vessel_id = 1"))
     for query, expected in (("αλφα%", [1]), ("άλφα%", [])):
-        items, _, _, _ = await search(session, SearchParams(area="duna", q=query))
+        items, _, _ = await search(session, SearchParams(area="duna", q=query))
         assert [item.id for item in items] == expected
         items, _, _ = await list_vessels(session, VesselFilters(area="duna", q=query))
         assert [item.id for item in items] == expected
@@ -324,7 +319,7 @@ async def test_literal_search_preserves_non_latin_diacritics(session):
             text("UPDATE vessel_i18n SET name = :name WHERE vessel_id = 1"), {"name": name}
         )
         for query, expected in ((name, [1]), ("_α", [])):
-            items, _, _, _ = await search(session, SearchParams(area="duna", q=query))
+            items, _, _ = await search(session, SearchParams(area="duna", q=query))
             assert [item.id for item in items] == expected
             items, _, _ = await list_vessels(session, VesselFilters(area="duna", q=query))
             assert [item.id for item in items] == expected
@@ -348,7 +343,7 @@ async def test_literal_search_limits_only_verified_matches(session):
             text("INSERT INTO vessel_verification VALUES (:id, 'name_only', 0)"),
             {"id": vessel_id},
         )
-    items, _, _, more = await search(session, SearchParams(area="duna", q="hajo 50%", limit=1))
+    items, _, more = await search(session, SearchParams(area="duna", q="hajo 50%", limit=1))
     assert [item.id for item in items] == [110]
     assert more
     items, _, more = await list_vessels(
@@ -585,14 +580,13 @@ async def test_balaton_restaurant_filter_excludes_unknown_and_combines_filters(s
 
 
 @pytest.mark.asyncio
-async def test_search_identifier_matches_non_displayed_identifier_and_other_area(session):
-    items, total, _, _ = await search(session, SearchParams("duna", "243000001", "en"))
+async def test_search_identifier_matches_non_displayed_identifier(session):
+    items, total, _ = await search(session, SearchParams("duna", "243000001", "en"))
     assert [item.id for item in items] == [1]
     assert total == 1
-    items, _, hint, _ = await search(session, SearchParams("duna", "87654321"))
+    items, _, _ = await search(session, SearchParams("duna", "87654321"))
     assert items == []
-    assert hint is True
-    items, _, _, more = await search(session, SearchParams("duna", "teszthajo", limit=1))
+    items, _, more = await search(session, SearchParams("duna", "teszthajo", limit=1))
     assert len(items) == 1
     assert more
 
@@ -612,7 +606,7 @@ async def test_display_identifier_preference_by_area_and_active_status(session):
 async def test_catalog_and_search_map_the_same_row(session):
     await session.execute(text("UPDATE vessel_verification SET is_stale = 1 WHERE vessel_id = 1"))
     catalog, _, _ = await list_vessels(session, VesselFilters(area="duna", lang="en"))
-    results, _, _, _ = await search(session, SearchParams("duna", "243000001", "en"))
+    results, _, _ = await search(session, SearchParams("duna", "243000001", "en"))
     assert results == [catalog[0]]
     assert results[0].verification_source == "stored_stale"
     assert results[0].available_languages == catalog[0].available_languages

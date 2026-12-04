@@ -18,7 +18,7 @@ NAMES = (
         "catalog",
         "catalog_identifier",
         "catalog_destination",
-        "catalog_capacity",
+        "catalog_filtered",
         "catalog_literal",
         "detail",
         "search",
@@ -152,15 +152,20 @@ class CatalogUser(HttpUser):
                 response.failure("Literal catalogue search returned unexpected vessels")
 
     @task
-    def catalog_capacity(self):
+    def catalog_filtered(self):
+        """**A SZURT KATALOGUS** (az R1-es szurokkel: a `status`) ->
+        **a balatoni utaskapacitas-szuro NINCS a nyilvános feluleten**
+        (a `funkcio-leiras` §3.1) -> **a forgatokonyv az R1-es
+        szuroket mieri**.
+        """
         if load_complete.is_set():
             gevent.sleep(0.1)
             return
         with (
-            tracked("catalog_capacity") as token,
+            tracked("catalog_filtered") as token,
             self.client.get(
-                "/api/v1/vessels?area=balaton&min_passengers=80&max_passengers=100",
-                name="catalog_capacity",
+                "/api/v1/vessels?area=duna&status=active&sort=name&order=asc&per_page=50",
+                name="catalog_filtered",
                 catch_response=True,
                 timeout=5,
                 context={"perf_token": token},
@@ -169,15 +174,8 @@ class CatalogUser(HttpUser):
             if response.ok:
                 body = response.json()
                 data = body.get("data", [])
-                if (
-                    len(data) != 21
-                    or body.get("meta", {}).get("total") != 21
-                    or any(
-                        not 80 <= int(item["slug"].removeprefix("perf-lake-")) <= 100
-                        for item in data
-                    )
-                ):
-                    response.failure("Capacity filter did not return the expected seeded vessels")
+                if len(data) != 50 or any(item.get("status") != "active" for item in data):
+                    response.failure("Filtered catalogue did not return the expected vessels")
 
     @task
     def detail(self):

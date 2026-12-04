@@ -1,5 +1,5 @@
 import { createApiClient } from "@vessel-tracker/api-client";
-import type { Area, Language } from "./catalog";
+import type { Language, PublicArea } from "./catalog";
 
 export const searchMessages = {
   hu: {
@@ -17,7 +17,6 @@ export const searchMessages = {
     suggestions: "Mit tehetsz?",
     searchTip:
       "Ellenőrizd a helyesírást, vagy keress a név egy részére vagy azonosítóra.",
-    otherArea: (area: string) => `Keresés a másik vízterületen: ${area}`,
     browse: "Hajókatalógus megtekintése",
     ports: "Kikötők és vízi létesítmények megtekintése",
     correction: "Hiányzó hajó bejelentése",
@@ -28,7 +27,6 @@ export const searchMessages = {
     error: "A keresés nem érhető el. Próbáld újra később.",
     found: (count: number) => `Találatok: ${count}.`,
     unavailable: "Adatlap nem érhető el: nincs név támogatott nyelven.",
-    hint: "A másik vízterületen található egyezés.",
     more: "További találatok lehetnek. Pontosítsd a keresést.",
     nojs: "A kereséshez JavaScript szükséges.",
   },
@@ -46,7 +44,6 @@ export const searchMessages = {
     suggestions: "What can you do?",
     searchTip:
       "Check the spelling, or search for part of the name or an identifier.",
-    otherArea: (area: string) => `Search the other waterway: ${area}`,
     browse: "Browse the vessel catalogue",
     ports: "Browse ports and waterway facilities",
     correction: "Report a missing vessel",
@@ -57,7 +54,6 @@ export const searchMessages = {
     error: "Search is unavailable. Please try again later.",
     found: (count: number) => `Results: ${count}.`,
     unavailable: "Detail unavailable: no name in a supported language.",
-    hint: "There are matches in the other waterway.",
     more: "There may be more results. Refine your search.",
     nojs: "JavaScript is required for search.",
   },
@@ -75,7 +71,6 @@ export const searchMessages = {
     suggestions: "Was können Sie tun?",
     searchTip:
       "Prüfen Sie die Schreibweise oder suchen Sie nach einem Namensteil oder einer Kennung.",
-    otherArea: (area: string) => `Im anderen Gewässer suchen: ${area}`,
     browse: "Schiffskatalog ansehen",
     ports: "Häfen und Wasseranlagen ansehen",
     correction: "Fehlendes Schiff melden",
@@ -88,7 +83,6 @@ export const searchMessages = {
     found: (count: number) => `Treffer: ${count}.`,
     unavailable:
       "Detailseite nicht verfügbar: kein Name in einer unterstützten Sprache.",
-    hint: "Im anderen Gewässer gibt es Treffer.",
     more: "Es gibt möglicherweise weitere Treffer. Verfeinern Sie Ihre Suche.",
     nojs: "Für die Suche ist JavaScript erforderlich.",
   },
@@ -96,7 +90,7 @@ export const searchMessages = {
 
 export async function searchVessels(
   baseUrl: string,
-  area: Area,
+  area: PublicArea,
   lang: Language,
   q: string,
 ) {

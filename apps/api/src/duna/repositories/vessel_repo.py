@@ -32,6 +32,7 @@ from duna.db.models import (
     VesselIdentifier,
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
+from duna.domain.areas import PUBLISHED_AREA
 from duna.domain.text import (
     NAME_WHITESPACE,
     literal_search_matches,
@@ -53,7 +54,20 @@ MOVING_FRESHNESS_HOURS = 24
 
 
 async def vessel_exists(session: AsyncSession, vessel_id: int) -> bool:
-    return await session.scalar(select(Vessel.id).where(Vessel.id == vessel_id)) is not None
+    """Létezik-e a hajó **a publikált területen**.
+
+    **A terület-szűrő a publikálási határ** (a `duna.domain.areas`) →
+    **a nem publikált (balatoni) hajó a nyilvános API-n nem létezik**
+    → **az al-végpontok 404-et adnak rá** (nem 200-at üres adattal).
+    """
+    return (
+        await session.scalar(
+            select(Vessel.id).where(
+                (Vessel.id == vessel_id) & (Vessel.operating_area == PUBLISHED_AREA)
+            )
+        )
+        is not None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,7 +360,12 @@ async def list_vessels(
             offset += len(rows)
 
     total: int | None = None
-    if filters.q is None:
+    # **A `q` üres (vagy csak whitespace) -> NINCS keresőfeltétel**
+    # (a `build_vessel_query` a `filters.q.strip()`-et nézi) -> **a
+    # számláló ugyanaz a teljes katalógus** -> **a `total` nem lehet
+    # `None`**, különben a lapa `total: null` mellett érkezne (a
+    # trigram-alapú keresés `None`-t ad, de a nem kereső lista nem).
+    if filters.q is None or not filters.q.strip():
         count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
         total = (await session.execute(count_stmt)).scalar_one()
 

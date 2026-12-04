@@ -2,6 +2,7 @@
 
 import importlib.util
 import sqlite3
+import sys
 from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -141,7 +142,9 @@ def test_loader_reports_invalid_and_decode_errors_and_processes_single_frame(
         },
     ]
     # **a név a megfigyelési úton íródik be** -> a statikus körben üres
+    # (a `sort_name`-hez) -> **a slug viszont a névből készül**
     assert find_or_create.call_args.kwargs["name"] == ""
+    assert find_or_create.call_args.kwargs["slug_name"] == "LATEST"
     assert execute.call_args_list[0].args[1]["vessel_id"] == 123
 
     execute.reset_mock()
@@ -319,3 +322,29 @@ def test_measurement_timestamps_are_utc() -> None:
     )
     local = datetime(2026, 12, 1, tzinfo=timezone(timedelta(hours=2)))
     assert loader._parse_timestamp(local) == datetime(2026, 11, 30, 22, tzinfo=UTC)
+
+
+def test_the_sanitizer_never_raises_on_a_non_numeric_value() -> None:
+    """**A szöveges érték -> `None`** (a batch-et nem buktathatja el)."""
+    assert loader._sanitize("abc", 0.0, 60.0) is None
+    assert loader._sanitize("", 0.0, 60.0) is None
+    assert loader._sanitize(None, 0.0, 60.0) is None
+    assert loader._sanitize(12.5, 0.0, 60.0) == 12.5
+    assert loader._sanitize(61.0, 0.0, 60.0) is None
+
+
+def test_the_limit_help_text_describes_both_limits(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """**A `--limit` a hajókra ÉS a pozíció-sorokra is vonatkozik.**
+
+    **A súgó pontosan ezt kell mondja** (a `main()`).
+    """
+    monkeypatch.setattr(sys, "argv", ["load_measurement.py", "--help"])
+    with pytest.raises(SystemExit):
+        loader.main()
+    # **az argparse sortörést tesz a súgóba** -> **a szöveget
+    # egységesítjük**
+    help_text = " ".join(capsys.readouterr().out.split())
+    assert "hajók max. száma" in help_text
+    assert "pozíció-SOROK max. száma" in help_text

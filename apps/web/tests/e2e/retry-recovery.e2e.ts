@@ -56,7 +56,7 @@ test("port list discards a partial rendering before retrying", async ({
   await expect(page.locator("#ports-retry")).toBeHidden();
 });
 
-test("catalogue retries its current filters and does not retry invalid filters", async ({
+test("catalogue retries its current filters and does not retry a rejected request", async ({
   page,
 }) => {
   let fail = true;
@@ -70,7 +70,13 @@ test("catalogue retries its current filters and does not retry invalid filters",
   await expect(page.locator("#results")).toContainText("DUNA TEST");
   await expect(page.locator("#catalog-retry")).toBeHidden();
   await expect(page).toHaveURL(/q=87654321/);
-  await page.goto("/hu/duna/hajok/?min_passengers=-1");
+  // **A 4xx NEM UJITHATO** (a hibas keres -> egy uj proba ugyanazt
+  // adja) -> **a feedback lathato, a retry gomb rejtve** ->
+  // **az 5xx ujithato** (a fenti eset).
+  await page.route(/\/api\/v1\/vessels\?/, (route) =>
+    route.fulfill({ status: 422, json: { detail: "nem tamogatott szurok" } }),
+  );
+  await page.goto("/hu/duna/hajok/?q=87654321");
   await expect(page.locator("#feedback")).toBeVisible();
   await expect(page.locator("#catalog-retry")).toBeHidden();
 });

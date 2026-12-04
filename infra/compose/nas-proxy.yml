@@ -27,9 +27,15 @@ services:
       # erre a cimre ad tanusitvanyt** -> **a `LOGIN_ORIGINS` es a
       # `CORS_ORIGINS` UGYANAZ a cim legyen** (a `deployment-first-run.md`).
       VT_SITE_ADDRESS: ${VT_SITE_ADDRESS:?a VT_SITE_ADDRESS kotelezo}
+      # **A HOSTNEV (a port nelkul)** -> **a Caddy `default_sni`-je**
+      # (a `Caddyfile`) -> **a bongeszo IP-cimre nem kuld SNI-t** ->
+      # **a `default_sni` nelkul a TLS kezdes elbukik** -> **ez a
+      # staging bongeszoben nem nyithato meg**. A productionben a
+      # domainnev es a cim ugyanaz.
+      VT_SITE_HOST: ${VT_SITE_HOST:?a VT_SITE_HOST kotelezo (a hostnev a port nelkul)}
     ports:
       # **UGYANAZ A PORT** -> **a Caddy a site address portjan hallgat**
-      # (a `VT_SITE_ADDRESS`-ben) -> **a `443`-ra映射elt kontenerben a
+      # (a `VT_SITE_ADDRESS`-ben) -> **a `443`-ra mapelt kontenerben a
       # Caddy a `9443`-on hallgatna** -> **a TLS kezdes elbukna**.
       - "${PROXY_PORT:-8443}:${PROXY_PORT:-8443}"
     # **A `depends_on` NEM lehet** -> **a `web` es az `api` a MASIK

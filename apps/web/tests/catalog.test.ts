@@ -115,11 +115,11 @@ describe("catalogue", () => {
     expect(
       parseQuery(
         new URLSearchParams("q=%20boat%20&sort=length&order=desc&page=2"),
-        "balaton",
+        "duna",
         "en",
       ),
     ).toEqual({
-      area: "balaton",
+      area: "duna",
       lang: "en",
       q: "boat",
       sort: "length",
@@ -129,79 +129,27 @@ describe("catalogue", () => {
     });
   });
 
-  it("keeps and validates inclusive Balaton passenger bounds", () => {
-    const params = new URLSearchParams("min_passengers=0&max_passengers=120");
-    expect(parseQuery(params, "balaton", "hu")).toMatchObject({
-      min_passengers: 0,
-      max_passengers: 120,
-    });
-    const context = catalogContext("balaton", params.toString());
-    expect(catalogReturnPath("hu", "duna", context.toString())).toBe(
-      "/hu/balaton/hajok?min_passengers=0&max_passengers=120",
-    );
-    for (const raw of ["-1", "1.5", "1e2", "2147483648", "abc"]) {
-      expect(() =>
-        parseQuery(
-          new URLSearchParams({ min_passengers: raw }),
-          "balaton",
-          "hu",
-        ),
-      ).toThrow();
-    }
-    expect(() =>
-      parseQuery(
-        new URLSearchParams("min_passengers=120&max_passengers=80"),
-        "balaton",
-        "hu",
-      ),
-    ).toThrow();
-    expect(() => parseQuery(params, "duna", "hu")).toThrow();
-  });
-
-  it("preserves Balaton amenity filters including false and rejects invalid values", () => {
+  it("drops the retired Balaton and section filters from the catalogue query", () => {
+    // **AZ R1-BEN NINCS BALATONI SZURŐ** (a `funkcio-leiras` §3.1) ->
+    // **a frontend nem építi be őket a kérésbe** -> **az API 422-t ad
+    // rájuk**, ezért a kliens sem viszi tovább.
     const params = new URLSearchParams(
-      "has_enclosed_deck=true&has_toilet=false&has_restaurant=true&has_reported_accessibility=false",
+      "min_passengers=0&max_passengers=120&has_enclosed_deck=true&has_toilet=false&basin=7&section=5",
     );
-    expect(parseQuery(params, "balaton", "hu")).toMatchObject({
-      has_enclosed_deck: true,
-      has_toilet: false,
-      has_restaurant: true,
-      has_reported_accessibility: false,
-    });
-    expect(
-      catalogReturnPath(
-        "hu",
-        "duna",
-        catalogContext("balaton", params.toString()).toString(),
-      ),
-    ).toBe(
-      "/hu/balaton/hajok?has_enclosed_deck=true&has_toilet=false&has_restaurant=true&has_reported_accessibility=false",
+    const query = parseQuery(params, "duna", "hu");
+    expect(query).not.toHaveProperty("min_passengers");
+    expect(query).not.toHaveProperty("max_passengers");
+    expect(query).not.toHaveProperty("has_enclosed_deck");
+    expect(query).not.toHaveProperty("has_toilet");
+    expect(query).not.toHaveProperty("basin");
+    expect(query).not.toHaveProperty("section");
+    // **a katalógus-kontekxtus sem tartalmazza** -> **a visszatérés
+    // nem hordozza a rejtett szűrőket**.
+    const context = catalogContext("duna", params.toString());
+    expect(context.get("catalog_query")).toBeNull();
+    expect(catalogReturnPath("hu", "duna", context.toString())).toBe(
+      "/hu/duna/hajok",
     );
-    expect(() => parseQuery(params, "duna", "hu")).toThrow();
-    expect(() =>
-      parseQuery(new URLSearchParams("has_toilet=unknown"), "balaton", "hu"),
-    ).toThrow();
-    expect(() =>
-      parseQuery(
-        new URLSearchParams("has_restaurant=unknown"),
-        "balaton",
-        "hu",
-      ),
-    ).toThrow();
-    expect(() =>
-      parseQuery(
-        new URLSearchParams("has_reported_accessibility=unknown"),
-        "balaton",
-        "hu",
-      ),
-    ).toThrow();
-    expect(() =>
-      parseQuery(
-        new URLSearchParams("has_reported_accessibility=false"),
-        "duna",
-        "hu",
-      ),
-    ).toThrow();
   });
 
   it("preserves exact nonempty type codes in catalogue requests and return links", async () => {
@@ -603,18 +551,6 @@ describe("catalogue query and translations", () => {
     expect(
       parseQuery(new URLSearchParams("moving=invalid"), "duna", "hu").moving,
     ).toBeUndefined();
-    expect(
-      parseQuery(new URLSearchParams("section=5&basin=7"), "duna", "hu")
-        .section,
-    ).toBeUndefined();
-    expect(
-      parseQuery(new URLSearchParams("section=5&basin=7"), "balaton", "hu")
-        .basin,
-    ).toBe(7);
-    expect(
-      parseQuery(new URLSearchParams("section=9007199254740992"), "duna", "hu")
-        .section,
-    ).toBeUndefined();
     for (const operator of ["0", "-1", "1.5", "1e2", "9007199254740992", ""]) {
       expect(
         parseQuery(new URLSearchParams({ operator }), "duna", "hu").operator,
@@ -627,7 +563,7 @@ describe("catalogue query and translations", () => {
     }
     for (const verification of verificationLevels) {
       expect(
-        parseQuery(new URLSearchParams({ verification }), "balaton", "en")
+        parseQuery(new URLSearchParams({ verification }), "duna", "en")
           .verification,
       ).toBe(verification);
     }
@@ -756,7 +692,7 @@ describe("catalogue query and translations", () => {
         new URL(
           request instanceof Request ? request.url : String(request),
         ).searchParams.get("area"),
-      ).toBe("balaton");
+      ).toBe("duna");
       return Response.json({
         data: [],
         meta: { page: 1, total: 0, per_page: 50, has_more: false },
@@ -764,7 +700,7 @@ describe("catalogue query and translations", () => {
     });
     const data = await fetchCatalog(
       "https://example.test",
-      "balaton",
+      "duna",
       "de",
       new URLSearchParams(),
       fetcher,

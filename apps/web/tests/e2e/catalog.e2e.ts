@@ -524,6 +524,46 @@ test("Balaton pages are not published", async ({ request }) => {
   }
 });
 
+test("the Balaton area is not published by the public API", async ({
+  page,
+  request,
+}) => {
+  // **A STATIKUS OLDAL NEM PROXYPEL A `/api`-t** -> **a `request`
+  // fixture a statikus szerverre menne** -> **a hívott API-címet a
+  // oldal `data-api-base` attribútuma adja** (a `PUBLIC_API_BASE_URL`).
+  await page.goto("/hu/duna/hajok/");
+  const apiBase = await page.locator("#catalog").getAttribute("data-api-base");
+  expect(apiBase).toBeTruthy();
+  // **A BALATONI KATALÓGUS NEM LÉTEZIK** (a `funkcio-leiras` §1:
+  // "nincs balatoni katalógus, balatoni szűrő vagy balatoni
+  // adatlap") -> **a `balaton` terület 422**.
+  const balaton = await request.get(`${apiBase}/api/v1/vessels?area=balaton`);
+  expect(balaton.status()).toBe(422);
+  // **A BALATONI HAJÓ NEM A DUNA KATALÓGUSBAN VAN** -> **a
+  // `operating_area` minden sorban `duna`**.
+  const catalog = await request.get(`${apiBase}/api/v1/vessels?area=duna`);
+  expect(catalog.ok()).toBeTruthy();
+  const body = await catalog.json();
+  expect(
+    body.data.filter(
+      (vessel: { operating_area: string }) => vessel.operating_area !== "duna",
+    ),
+  ).toEqual([]);
+  // **A KERESŐ SEM SZIVÁROGTATJA A BALATONI TALÁLATOT** -> **a
+  // `meta` nem tartalmaz terület-hintet**.
+  const search = await request.get(
+    `${apiBase}/api/v1/search?q=REGISTRY&area=duna`,
+  );
+  expect(search.ok()).toBeTruthy();
+  const searchBody = await search.json();
+  expect(searchBody.meta).not.toHaveProperty("area_hint");
+  expect(
+    searchBody.data.filter(
+      (vessel: { operating_area: string }) => vessel.operating_area !== "duna",
+    ),
+  ).toEqual([]);
+});
+
 test("vessel type pages lead to an exact catalogue filter", async ({
   page,
 }) => {

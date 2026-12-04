@@ -340,58 +340,21 @@ def test_a_area_szuro_kotelezo(client: TestClient):
     assert resp.status_code == 422
 
 
-def test_catalog_section_and_basin_filters(client: TestClient, seeded_vessel: int):
-    import sqlalchemy as sa
-
-    url = sa.engine.make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
-    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
-    with engine.begin() as conn:
-        original = conn.execute(
-            text("SELECT home_river_section_id, home_basin_id FROM vessel WHERE id = :id"),
-            {"id": seeded_vessel},
-        ).one()
-        section = conn.scalar(text("SELECT id FROM river_section ORDER BY id LIMIT 1"))
-        basin = conn.scalar(text("SELECT id FROM basin ORDER BY id LIMIT 1"))
-        assert section is not None and basin is not None
-        conn.execute(
-            text(
-                "UPDATE vessel SET home_river_section_id = :section, home_basin_id = :basin "
-                "WHERE id = :id"
-            ),
-            {"section": section, "basin": basin, "id": seeded_vessel},
-        )
-    try:
-        for key, value in (
-            ("section", section),
-            ("home_section", section),
-            ("basin", basin),
-            ("home_basin", basin),
-        ):
-            response = client.get("/api/v1/vessels", params={"area": "duna", key: value})
-            assert response.status_code == 200
-            assert seeded_vessel in [item["id"] for item in response.json()["data"]]
-            for invalid in ("not-an-integer", "9223372036854775808"):
-                assert (
-                    client.get("/api/v1/vessels", params={"area": "duna", key: invalid}).status_code
-                    == 422
-                )
-        conflict = client.get(
-            "/api/v1/vessels",
-            params={"area": "duna", "section": section, "home_section": section + 1000000},
-        )
-        assert conflict.status_code == 200
-        assert conflict.json()["data"] == []
-        assert conflict.json()["meta"]["total"] == 0
-    finally:
-        with engine.begin() as conn:
-            conn.execute(
-                text(
-                    "UPDATE vessel SET home_river_section_id = :section, "
-                    "home_basin_id = :basin WHERE id = :id"
-                ),
-                {"section": original[0], "basin": original[1], "id": seeded_vessel},
+def test_catalog_section_and_basin_filters_are_hidden(client: TestClient, seeded_vessel: int):
+    """**A FOLYOSZAKASZ-ES MEDENCE-SZURO NINCSEN AZ R1-BEN** (a
+    `funkcio-leiras` §3.1: „a folyószakasz- és terület szerinti
+    szűrési lehetőség" nem mutatható) -> **a nyilvános API 422-t ad
+    rájuk** -> **a szűrők elrejtve vannak, nem törölve** (a
+    `VesselFilters` továbbra is kezeli őket).
+    """
+    for key in ("section", "home_section", "basin", "home_basin"):
+        response = client.get("/api/v1/vessels", params={"area": "duna", key: 1})
+        assert response.status_code == 422
+        for invalid in ("not-an-integer", "9223372036854775808"):
+            assert (
+                client.get("/api/v1/vessels", params={"area": "duna", key: invalid}).status_code
+                == 422
             )
-        engine.dispose()
 
 
 def test_catalog_moving_filter_uses_fresh_active_positive_speed(client: TestClient):
@@ -493,9 +456,14 @@ def test_catalog_filters_work_with_public_api_role(client: TestClient, seeded_ve
 
     app.dependency_overrides[get_session] = public_role_session
     try:
-        for filters in ({"section": 1}, {"basin": 1}, {"moving": True}, {"moving": False}):
+        for filters in ({"moving": True}, {"moving": False}, {"status": "active"}):
             response = client.get("/api/v1/vessels", params={"area": "duna", **filters})
             assert response.status_code == 200
+        # **a rejtett szurok a szereppel sem mukodnek** (a `funkcio-leiras`
+        # §3.1) -> **422**
+        for filters in ({"section": 1}, {"basin": 1}, {"home_section": 1}, {"home_basin": 1}):
+            response = client.get("/api/v1/vessels", params={"area": "duna", **filters})
+            assert response.status_code == 422
     finally:
         app.dependency_overrides.pop(get_session)
 
@@ -608,12 +576,47 @@ def test_catalogue_search_accepts_exact_identifier(client: TestClient, seeded_ve
     assert response.status_code == 200
     assert seeded_vessel in [item["id"] for item in response.json()["data"]]
     assert response.json()["meta"]["total"] is None
+    # **a balatoni terulet nem letezik** (a `funkcio-leiras` §1) ->
+    # **a masik terulet nem keresheto a szuroben**
     other_area = client.get("/api/v1/vessels", params={"area": "balaton", "q": "87654321"})
-    assert seeded_vessel not in [item["id"] for item in other_area.json()["data"]]
+    assert other_area.status_code == 422
+
+
+def test_catalog_reports_the_total_for_an_empty_search(client: TestClient, seeded_vessel: int):
+    """**AZ URES (VAGY CSAK WHITESPACE) `q` NEM KERESO SZURES** ->
+    **a szamlalo a teljes katalogust adja** (nem `None`) -> **a lapa
+    es a darabszam osszhangban van**.
+    """
+    without = client.get("/api/v1/vessels", params={"area": "duna", "per_page": 1})
+    assert without.status_code == 200
+    for raw in ("", " ", "  "):
+        response = client.get("/api/v1/vessels", params={"area": "duna", "q": raw})
+        assert response.status_code == 200
+        assert response.json()["meta"]["total"] == without.json()["meta"]["total"]
+        assert response.json()["meta"]["total"] is not None
+    # **a tenyleges keresesnel a `total` `None`** (a trigram-alapu
+    # kereses nem indexelheto a szamlalashoz) -> **a ketto nem
+    # moszodik ossze**.
+    searched = client.get("/api/v1/vessels", params={"area": "duna", "q": "87654321"})
+    assert searched.status_code == 200
+    assert searched.json()["meta"]["total"] is None
 
 
 @pytest.mark.asyncio
-async def test_balaton_capacity_filter_api(seeded_vessel: int):
+async def test_only_the_duna_area_is_published(seeded_vessel: int):
+    """**AZ R1-BEN CSAK A DUNA PUBLIKÁLÓDIK** (a `funkcio-leiras` §1:
+    „nincs balatoni katalógus, balatoni szűrő vagy balatoni adatlap";
+    a `release-terv` §3.3: „a Balaton-adatok megmaradnak, de **nem
+    publikálódnak**").
+
+    **A balatoni hajó:**
+    - **nem létezik a katalógusban** (a `balaton` terület 422);
+    - **a rejtett szűrők 422-t adnak** (a balatoni és a
+      folyószakasz-szűrők nincsenek a nyilvános felületen);
+    - **ID alapján sem kérdezhető le** (az adatlap, az al-végpontok
+      és a kép is 404) -> **a szivárgás útját a `area` paraméter
+      sem nyitja meg**.
+    """
     engine = create_async_engine(os.environ["DATABASE_URL"])
     try:
         async with engine.connect() as connection:
@@ -622,11 +625,28 @@ async def test_balaton_capacity_filter_api(seeded_vessel: int):
                 async with AsyncSession(bind=connection) as session:
                     await session.execute(
                         text(
-                            "UPDATE vessel SET operating_area = 'balaton', passenger_capacity = 80, "
-                            "has_enclosed_deck = true, has_toilet = false, has_restaurant = true "
+                            "UPDATE vessel SET operating_area = 'balaton', "
+                            "passenger_capacity = 80, has_enclosed_deck = true, "
+                            "has_toilet = false, has_restaurant = true "
                             "WHERE id = :id"
                         ),
                         {"id": seeded_vessel},
+                    )
+                    # **egy kep a hajon** -> **a fotó-végpont 404-e a
+                    # terulet-szuro miatt van, nem a kep hianya miatt**.
+                    user_id = await session.scalar(
+                        text(
+                            "INSERT INTO app_user (auth_provider, role) "
+                            "VALUES ('oidc', 'admin') RETURNING id"
+                        )
+                    )
+                    await session.execute(
+                        text(
+                            "INSERT INTO vessel_photo (vessel_id, content, media_type, "
+                            "source, rights, uploaded_by) "
+                            "VALUES (:vessel, :content, 'image/png', 'test', 'test', :user)"
+                        ),
+                        {"vessel": seeded_vessel, "content": b"\x89PNG-test", "user": user_id},
                     )
 
                     async def override_session():
@@ -637,112 +657,55 @@ async def test_balaton_capacity_filter_api(seeded_vessel: int):
                         async with AsyncClient(
                             transport=ASGITransport(app=app), base_url="http://test"
                         ) as client:
-                            for minimum, maximum, expected in ((80, 80, True), (81, 120, False)):
-                                response = await client.get(
-                                    "/api/v1/vessels",
-                                    params={
-                                        "area": "balaton",
-                                        "min_passengers": minimum,
-                                        "max_passengers": maximum,
-                                    },
-                                )
-                                assert response.status_code == 200
-                                assert (
-                                    seeded_vessel
-                                    in [item["id"] for item in response.json()["data"]]
-                                ) is expected
+                            # **a balatoni terulet nem letezik**
+                            response = await client.get(
+                                "/api/v1/vessels", params={"area": "balaton"}
+                            )
+                            assert response.status_code == 422
+                            # **a duna katalogusban nincs a balatoni hajo**
+                            response = await client.get(
+                                "/api/v1/vessels", params={"area": "duna", "per_page": 200}
+                            )
+                            assert response.status_code == 200
+                            assert seeded_vessel not in [
+                                item["id"] for item in response.json()["data"]
+                            ]
+                            # **a rejtett szurok 422-t adnak**
                             for params in (
-                                {"area": "balaton", "min_passengers": -1},
-                                {"area": "balaton", "max_passengers": 2147483648},
-                                {"area": "balaton", "min_passengers": 100, "max_passengers": 80},
-                                {"area": "duna", "min_passengers": 0},
-                                {"area": "duna", "has_toilet": "false"},
+                                {"area": "duna", "min_passengers": 80},
+                                {"area": "duna", "max_passengers": 120},
                                 {"area": "duna", "has_enclosed_deck": "true"},
+                                {"area": "duna", "has_toilet": "false"},
                                 {"area": "duna", "has_restaurant": "true"},
                                 {"area": "duna", "has_reported_accessibility": "false"},
-                                {"has_reported_accessibility": "true"},
-                                {"area": "balaton", "has_toilet": "invalid"},
-                                {"area": "balaton", "has_restaurant": "unknown"},
-                                {"area": "balaton", "has_reported_accessibility": "unknown"},
+                                {"area": "duna", "basin": 1},
+                                {"area": "duna", "section": 1},
+                                {"area": "duna", "home_section": 1},
+                                {"area": "duna", "home_basin": 1},
                             ):
                                 response = await client.get("/api/v1/vessels", params=params)
                                 assert response.status_code == 422
-                            for toilet, expected in (("false", True), ("true", False)):
-                                response = await client.get(
-                                    "/api/v1/vessels",
-                                    params={
-                                        "area": "balaton",
-                                        "q": "87654321",
-                                        "has_enclosed_deck": "true",
-                                        "has_toilet": toilet,
-                                    },
-                                )
-                                assert response.status_code == 200
-                                assert (
-                                    seeded_vessel
-                                    in [item["id"] for item in response.json()["data"]]
-                                ) is expected
-                            detail = await client.get(f"/api/v1/vessels/{seeded_vessel}")
-                            assert detail.json()["data"]["has_enclosed_deck"] is True
-                            assert detail.json()["data"]["has_toilet"] is False
-                            assert detail.json()["data"]["has_restaurant"] is True
-                            for value, expected in (("true", True), ("false", False)):
-                                response = await client.get(
-                                    "/api/v1/vessels",
-                                    params={
-                                        "area": "balaton",
-                                        "q": "87654321",
-                                        "has_restaurant": value,
-                                    },
-                                )
-                                assert response.status_code == 200
-                                assert (
-                                    seeded_vessel
-                                    in [item["id"] for item in response.json()["data"]]
-                                ) is expected
-                            await session.execute(
-                                text("UPDATE vessel SET has_restaurant = NULL WHERE id = :id"),
-                                {"id": seeded_vessel},
+                            # **a hajo adatlapja es az al-vegpontjai 404-et adnak**
+                            for path in (
+                                f"/api/v1/vessels/{seeded_vessel}",
+                                f"/api/v1/vessels/{seeded_vessel}/aliases",
+                                f"/api/v1/vessels/{seeded_vessel}/ownership",
+                                f"/api/v1/vessels/{seeded_vessel}/certificates",
+                                f"/api/v1/vessels/{seeded_vessel}/identifiers",
+                                f"/api/v1/vessels/{seeded_vessel}/data-origin",
+                                f"/api/v1/vessels/{seeded_vessel}/photo",
+                            ):
+                                response = await client.get(path)
+                                assert response.status_code == 404
+                            # **a kereso nem adja vissza es nem hintel**
+                            response = await client.get(
+                                "/api/v1/search",
+                                params={"q": "87654321", "area": "duna"},
                             )
-                            for value in ("true", "false"):
-                                response = await client.get(
-                                    "/api/v1/vessels",
-                                    params={
-                                        "area": "balaton",
-                                        "q": "87654321",
-                                        "has_restaurant": value,
-                                    },
-                                )
-                                assert seeded_vessel not in [
-                                    item["id"] for item in response.json()["data"]
-                                ]
-                            detail = await client.get(f"/api/v1/vessels/{seeded_vessel}")
-                            assert detail.json()["data"]["has_restaurant"] is None
-                            for stored in (True, False, None):
-                                await session.execute(
-                                    text(
-                                        "UPDATE vessel SET has_reported_accessibility = :value "
-                                        "WHERE id = :id"
-                                    ),
-                                    {"id": seeded_vessel, "value": stored},
-                                )
-                                for value in (True, False):
-                                    response = await client.get(
-                                        "/api/v1/vessels",
-                                        params={
-                                            "area": "balaton",
-                                            "q": "87654321",
-                                            "min_passengers": 80,
-                                            "has_reported_accessibility": str(value).lower(),
-                                        },
-                                    )
-                                    assert response.status_code == 200
-                                    assert (
-                                        seeded_vessel
-                                        in [item["id"] for item in response.json()["data"]]
-                                    ) is (stored is value)
-                                detail = await client.get(f"/api/v1/vessels/{seeded_vessel}")
-                                assert detail.json()["data"]["has_reported_accessibility"] is stored
+                            assert response.status_code == 200
+                            body = response.json()
+                            assert seeded_vessel not in [item["id"] for item in body["data"]]
+                            assert "area_hint" not in body["meta"]
                     finally:
                         del app.dependency_overrides[get_session]
             finally:
@@ -781,15 +744,16 @@ async def test_catalogue_search_by_destination_unlocode_postgresql(seeded_vessel
                         async with AsyncClient(
                             transport=ASGITransport(app=app), base_url="http://test"
                         ) as client:
-                            for area, expected in (("duna", True), ("balaton", False)):
-                                response = await client.get(
-                                    "/api/v1/vessels", params={"area": area, "q": "zzq9z"}
-                                )
-                                assert response.status_code == 200
-                                assert (
-                                    seeded_vessel
-                                    in [item["id"] for item in response.json()["data"]]
-                                ) is expected
+                            response = await client.get(
+                                "/api/v1/vessels", params={"area": "duna", "q": "zzq9z"}
+                            )
+                            assert response.status_code == 200
+                            assert seeded_vessel in [item["id"] for item in response.json()["data"]]
+                            # **a balatoni terulet nem letezik** -> **422**
+                            response = await client.get(
+                                "/api/v1/vessels", params={"area": "balaton", "q": "zzq9z"}
+                            )
+                            assert response.status_code == 422
                     finally:
                         del app.dependency_overrides[get_session]
             finally:
@@ -1280,7 +1244,7 @@ async def test_catalog_and_search_return_selected_vessel_name_language(seeded_ve
                         items, _, _ = await list_vessels(
                             session, VesselFilters(area="duna", lang="de", q="87654321")
                         )
-                        matches, _, _, _ = await search(
+                        matches, _, _ = await search(
                             session, SearchParams(area="duna", lang="de", q="87654321")
                         )
                         for results in (items, matches):
@@ -1331,7 +1295,7 @@ async def test_unnamed_vessel_uses_mmsi_in_catalog_search_and_detail(seeded_vess
                     items, _, _ = await list_vessels(
                         session, VesselFilters(area="duna", lang="hu", q="87654321")
                     )
-                    matches, _, _, _ = await search(
+                    matches, _, _ = await search(
                         session, SearchParams(area="duna", lang="hu", q="87654321")
                     )
                     for results in (items, matches):
@@ -1382,14 +1346,14 @@ async def test_receiver_observation_does_not_override_the_stored_area(seeded_ves
                     filters = VesselFilters(area="duna", lang="hu", q="87654321")
                     params = SearchParams(area="duna", lang="hu", q="87654321")
                     items, _, _ = await list_vessels(session, filters)
-                    matches, _, _, _ = await search(session, params)
+                    matches, _, _ = await search(session, params)
                     assert all(item.id != seeded_vessel for item in items)
                     assert all(item.id != seeded_vessel for item in matches)
 
                     lake_filters = VesselFilters(area="balaton", lang="hu", q="87654321")
                     lake_params = SearchParams(area="balaton", lang="hu", q="87654321")
                     lake, _, _ = await list_vessels(session, lake_filters)
-                    lake_matches, _, _, _ = await search(session, lake_params)
+                    lake_matches, _, _ = await search(session, lake_params)
                     assert any(item.id == seeded_vessel for item in lake)
                     assert any(item.id == seeded_vessel for item in lake_matches)
             finally:
@@ -1427,34 +1391,29 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                     )
                     assert [item.id for item in before] == [item.id for item in after]
                     assert total_before == total_after
-                    found, total, _, _ = await search(
+                    found, total, _ = await search(
                         session, SearchParams(area="duna", q=identifier, lang="en")
                     )
                     assert [item.id for item in found] == [seeded_vessel]
                     assert total == 1
-                    found, _, hint, _ = await search(
-                        session, SearchParams(area="balaton", q=identifier)
-                    )
+                    found, _, _ = await search(session, SearchParams(area="balaton", q=identifier))
                     assert not found
-                    assert hint
-                    found, _, hint, _ = await search(
+                    found, _, _ = await search(
                         session, SearchParams(area="duna", q="%%", lang="hu")
                     )
                     assert not found
-                    assert not hint
                     await session.execute(
                         text("UPDATE vessel SET callsign = 'TEST_%' WHERE id = :id"),
                         {"id": seeded_vessel},
                     )
-                    found, _, _, _ = await search(
+                    found, _, _ = await search(
                         session, SearchParams(area="duna", q="ST_%", lang="hu")
                     )
                     assert [item.id for item in found] == [seeded_vessel]
-                    found, _, hint, _ = await search(
+                    found, _, _ = await search(
                         session, SearchParams(area="balaton", q="ST_%", lang="hu")
                     )
                     assert not found
-                    assert hint
                     await session.execute(
                         text(
                             "UPDATE vessel_i18n SET name = 'Hajó 50%_A' WHERE vessel_id = :id AND lang = 'hu'"
@@ -1465,7 +1424,7 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                         text("UPDATE vessel SET sort_name = 'hajo 50  a' WHERE id = :id"),
                         {"id": seeded_vessel},
                     )
-                    found, _, _, _ = await search(
+                    found, _, _ = await search(
                         session, SearchParams(area="duna", q="hajo 50%", lang="hu")
                     )
                     assert [item.id for item in found] == [seeded_vessel]
@@ -1486,7 +1445,7 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                         {"id": seeded_vessel},
                     )
                     for query, expected in (("αλφα%", [seeded_vessel]), ("άλφα%", [])):
-                        found, _, _, _ = await search(
+                        found, _, _ = await search(
                             session, SearchParams(area="duna", q=query, lang="hu")
                         )
                         assert [item.id for item in found] == expected
@@ -1501,7 +1460,7 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                         {"id": seeded_vessel},
                     )
                     for query, expected in (("_ά", [seeded_vessel]), ("_α", [])):
-                        found, _, _, _ = await search(
+                        found, _, _ = await search(
                             session, SearchParams(area="duna", q=query, lang="hu")
                         )
                         assert [item.id for item in found] == expected
@@ -1674,24 +1633,23 @@ def test_a_kereso_nev_egyezes_ekezet_fuggetlen(client: TestClient, seeded_vessel
     assert body["meta"]["total"] is None
 
 
-def test_a_kereso_a_masik_teruleten_is_keres(client: TestClient):
-    """**A terület szűkít** (a F-SRCH-04, a F-SRCH-07) -> **a `duna`
-    keresés NEM találhat balatoni hajót** -> **az üres eredmény mellett
-    a `meta.area_hint` jelzi, hogy a másik területen van találat**
-    (a `bori` reviewer H-2 findingje) -> **a darabszám NÉLKÜL**
-    (a terület-szivárgás tiltása).
+def test_a_kereso_nem_keres_masik_teruleten(client: TestClient):
+    """**AZ R1-BEN EGYETLEN TERULET PUBLIKALODUNK** (a `funkcio-leiras`
+    §1) -> **a `balaton` terület nem keresheto** -> **a `meta` nem
+    tartalmaz terulet-hintet** -> **a masik terulet letete sem
+    arulkodhat**.
     """
     resp = client.get("/api/v1/search", params={"q": "teszthajo", "area": "balaton"})
+    assert resp.status_code == 422
+
+    resp = client.get("/api/v1/search", params={"q": "teszthajo", "area": "duna"})
     assert resp.status_code == 200
     body = resp.json()
 
-    # **a balatoni katalogusban nincs a hajo**
-    assert body["data"] == []
-
-    hint = body["meta"]["area_hint"]
-    assert hint is not None
-    assert hint["other_area"] == "duna"
-    assert hint["has_matches"] is True
+    # **a duna katalogusban van a hajo**
+    assert body["data"]
+    # **nincs terulet-hint** (a `meta.area_hint` megszunt)
+    assert "area_hint" not in body["meta"]
 
 
 def test_a_kereso_rovid_q_422(client: TestClient):

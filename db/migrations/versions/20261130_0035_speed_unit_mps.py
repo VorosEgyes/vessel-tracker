@@ -32,8 +32,19 @@ down_revision = "20261130_0034"
 branch_labels = None
 depends_on = None
 
-# **egy csomó = 0,514444 m/s**
-KNOTS_TO_MPS = 0.514444
+# **egy csomó = 1852/3600 m/s** (a pontos arany) -> **a betöltő
+# (`scripts/dev/load_measurement.py`) is ugyanezt az aranyt használja**
+# -> **a ket helyen azonos az atváltas.**
+#
+# **A SQL-ben a `1852.0 / 3600.0` szerepel** (nem a kerekített
+# `0.514444` decimal) -> **a szorzas osztas a PostgreSQL-ben pontos**
+# -> **a migralt ertek megegyezik a betöltővel.**
+KNOTS_NUMERATOR = 1852.0
+KNOTS_DENOMINATOR = 3600.0
+KNOTS_TO_MPS = KNOTS_NUMERATOR / KNOTS_DENOMINATOR
+# **a SQL-beli szorzas/osztas alakja** (a fenti aranybol -> **nem
+# divergalhat a `KNOTS_TO_MPS`-tol**)
+KNOTS_TO_MPS_SQL = f"{KNOTS_NUMERATOR} / {KNOTS_DENOMINATOR}"
 # **az egységjelölő a kommentben** -> **a migráció ezzel idempotens**
 UNIT_MARKER = "unit=mps"
 COLUMN_COMMENT = (
@@ -67,7 +78,7 @@ def upgrade() -> None:
     op.execute(
         f"""
         UPDATE public.position
-           SET sog_mps = round(sog_mps * {KNOTS_TO_MPS}, 2)
+           SET sog_mps = round(sog_mps * {KNOTS_TO_MPS_SQL}, 2)
          WHERE sog_mps IS NOT NULL
         """
     )

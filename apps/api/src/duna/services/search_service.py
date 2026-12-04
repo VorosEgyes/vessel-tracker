@@ -18,12 +18,15 @@ async def search_vessels(
     q: str,
     lang: str = "hu",
     limit: int = 20,
-) -> tuple[list[VesselListItem], int | None, bool, bool]:
+) -> tuple[list[VesselListItem], int | None, bool]:
     """A globális kereső.
 
     **A visszatérés:** `(a találatok, a teljes darabszám vagy None,
-    van-e találat a MÁSIK területen)` → **a `meta.area_hint`-hoz
-    kell** (a `bori` reviewer H-2 findingje).
+    van-e több oldal)`.
+
+    **NINCS MÁSIK TERÜLET-HINT** (a korábbi `area_hint`) → **az R1-ben
+    egyetlen terület publikálódik** → **a másik terület létezése sem
+    árulkodhat.**
     """
     params = SearchParams(area=area, q=q, lang=lang, limit=limit)
     return await search(session, params)

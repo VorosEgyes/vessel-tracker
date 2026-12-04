@@ -4,8 +4,8 @@ import {
   renderVesselType,
   renderVesselOperator,
   renderVesselName,
-  type Area,
   type Language,
+  type PublicArea,
 } from "../lib/catalog";
 import { searchMessages, searchVessels } from "../lib/search";
 import { vesselPathWithSearch } from "../lib/search-navigation";
@@ -51,7 +51,9 @@ if (
   throw new Error("Search page is incomplete");
 
 const lang = root.dataset.lang as Language;
-const area = root.dataset.area as Area;
+// **A PUBLIKÁLT TERÜLET** (az R1-ben csak a `duna`) -> **a kereső
+// egyetlen területen keres** -> **nincs terület-választó**.
+const area = root.dataset.area as PublicArea;
 const t = searchMessages[lang];
 const q = new URLSearchParams(location.search).get("q")?.trim() ?? "";
 const input = document.querySelector<HTMLInputElement>(
@@ -119,10 +121,10 @@ async function load() {
     }
     const rows = document.createDocumentFragment();
     for (const vessel of data.data) {
-      if (
-        vessel.operating_area !== area &&
-        !(area === "duna" && vessel.operating_area === "balaton")
-      )
+      // **A TERÜLET-ELLENŐRZÉS** (a `funkcio-leiras` §1) -> **a
+      // kereső csak a duna területen keres** -> **a másik terület
+      // találata nem jöhet vissza**.
+      if (vessel.operating_area !== area)
         throw new Error("Search returned a different waterway");
       const row = document.createElement("tr");
       const values = [

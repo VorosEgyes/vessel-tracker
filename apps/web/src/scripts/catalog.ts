@@ -1,10 +1,9 @@
 import {
+  CatalogRequestError,
   fetchCatalog,
   liveVesselPath,
   catalogFormFields,
   messages,
-  PassengerCapacityError,
-  AmenityFilterError,
   parseQuery,
   renderVesselType,
   renderVesselOperator,
@@ -13,6 +12,7 @@ import {
   type Area,
   type Catalog,
   type Language,
+  type PublicArea,
 } from "../lib/catalog";
 import {
   catalogContext,
@@ -55,7 +55,9 @@ if (
 }
 
 const lang = root.dataset.lang as Language;
-const area = root.dataset.area as Area;
+// **A PUBLIKÁLT TERÜLET** (az R1-ben csak a `duna`) -> **a
+// `data-area` a szerkezeti generálás miatt a `duna`**.
+const area = root.dataset.area as PublicArea;
 const t = messages[lang];
 const apiBase = root.dataset.apiBase || window.location.origin;
 let requestId = 0;
@@ -139,14 +141,7 @@ async function load() {
   previous!.disabled = true;
   next!.disabled = true;
   try {
-    const displayParams = new URLSearchParams(params);
-    displayParams.delete("min_passengers");
-    displayParams.delete("max_passengers");
-    displayParams.delete("has_enclosed_deck");
-    displayParams.delete("has_toilet");
-    displayParams.delete("has_restaurant");
-    displayParams.delete("has_reported_accessibility");
-    const query = parseQuery(displayParams, area, lang);
+    const query = parseQuery(params, area, lang);
     if (query.status || query.verification || query.moving !== undefined) {
       advancedFilters!.open = true;
     }
@@ -156,18 +151,10 @@ async function load() {
         field instanceof HTMLInputElement ||
         field instanceof HTMLSelectElement
       ) {
-        const selected =
-          name === "min_passengers" ||
-          name === "max_passengers" ||
-          name === "has_enclosed_deck" ||
-          name === "has_toilet" ||
-          name === "has_restaurant" ||
-          name === "has_reported_accessibility"
-            ? (params.get(name) ?? "")
-            : String(query[name] ?? "");
+        const selected = String(query[name] ?? "");
         if (
           field instanceof HTMLSelectElement &&
-          (name === "type" || name === "operator" || name === "basin")
+          (name === "type" || name === "operator")
         ) {
           field.querySelector("option[data-unlisted]")?.remove();
           if (
@@ -210,15 +197,13 @@ async function load() {
   } catch (error) {
     if (current !== requestId) return;
     console.error("Catalogue request failed", error);
-    feedback!.textContent =
-      error instanceof PassengerCapacityError
-        ? t.capacityError
-        : error instanceof AmenityFilterError
-          ? t.amenityError
-          : t.error;
-    retry!.hidden =
-      error instanceof PassengerCapacityError ||
-      error instanceof AmenityFilterError;
+    feedback!.textContent = t.error;
+    // **A 4xx NEM UJITHATO** (a hibas keres -> egy uj proba ugyanazt
+    // adja) -> **a retry gomb rejtve** -> **az 5xx és a halozati
+    // hiba ujithato** -> **a retry gomb lathato**.
+    retry!.hidden = !(
+      !(error instanceof CatalogRequestError) || error.status >= 500
+    );
     results!.replaceChildren();
     empty!.hidden = true;
   }

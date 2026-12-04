@@ -6,7 +6,11 @@ import {
 
 export const languages = ["hu", "en", "de"] as const;
 export const areas = ["duna", "balaton"] as const;
-export const publicAreas: readonly Area[] = ["duna"];
+/** **AZ R1-BEN CSAK A DUNA PUBLIKÁLÓDIK** (a `funkcio-leiras` §1:
+ *  „nincs balatoni katalógus, balatoni szűrő vagy balatoni adatlap") ->
+ *  **a `publicAreas` a publikált terület**, a `areas` a séma szerint
+ *  lehetséges területek halmaza (a `vessel.operating_area`). */
+export const publicAreas = ["duna"] as const satisfies readonly Area[];
 export const vesselStatuses = [
   "active",
   "inactive",
@@ -27,18 +31,13 @@ export const catalogFormFields = [
   "status",
   "verification",
   "moving",
-  "basin",
   "type",
   "operator",
-  "min_passengers",
-  "max_passengers",
-  "has_enclosed_deck",
-  "has_toilet",
-  "has_restaurant",
-  "has_reported_accessibility",
 ] as const;
 export type Language = (typeof languages)[number];
 export type Area = (typeof areas)[number];
+/** A publikált terület (az R1-ben csak a `duna`). */
+export type PublicArea = (typeof publicAreas)[number];
 export type Catalog = components["schemas"]["Page_VesselListItem_"];
 export const locales: Record<Language, string> = {
   hu: "hu-HU",
@@ -442,12 +441,9 @@ export function renderVesselOperator(
   cell.append(name, vesselOperatorLabel(vessel, lang).slice(value.length));
 }
 
-export class PassengerCapacityError extends Error {}
-export class AmenityFilterError extends Error {}
-
 export function parseQuery(
   params: URLSearchParams,
-  area: Area,
+  area: PublicArea,
   lang: Language,
 ): CatalogQuery {
   const sort = params.get("sort");
@@ -461,41 +457,13 @@ export function parseQuery(
   const type = params.get("type");
   const rawOperator = params.get("operator") ?? "";
   const operator = /^[1-9]\d*$/.test(rawOperator) ? Number(rawOperator) : 0;
-  const rawLocation = area === "balaton" ? (params.get("basin") ?? "") : "";
-  const location = /^[1-9]\d*$/.test(rawLocation) ? Number(rawLocation) : 0;
   const moving = params.get("moving");
-  function passengerBound(name: "min_passengers" | "max_passengers") {
-    const raw = params.get(name);
-    if (raw === null || raw === "") return undefined;
-    if (area !== "balaton" || !/^\d+$/.test(raw) || Number(raw) > 2147483647)
-      throw new PassengerCapacityError(`Invalid ${name} filter`);
-    return Number(raw);
-  }
-  const minPassengers = passengerBound("min_passengers");
-  const maxPassengers = passengerBound("max_passengers");
-  if (
-    minPassengers !== undefined &&
-    maxPassengers !== undefined &&
-    minPassengers > maxPassengers
-  )
-    throw new PassengerCapacityError("Invalid passenger capacity range");
-  function amenity(
-    name:
-      | "has_enclosed_deck"
-      | "has_toilet"
-      | "has_restaurant"
-      | "has_reported_accessibility",
-  ) {
-    const raw = params.get(name);
-    if (raw === null || raw === "") return undefined;
-    if (area !== "balaton" || (raw !== "true" && raw !== "false"))
-      throw new AmenityFilterError(`Invalid ${name} filter`);
-    return raw === "true";
-  }
-  const enclosedDeck = amenity("has_enclosed_deck");
-  const toilet = amenity("has_toilet");
-  const restaurant = amenity("has_restaurant");
-  const accessibility = amenity("has_reported_accessibility");
+  // **A BALATONI SZŰRŐK ÉS A FOLYÓSZAKASZ-SZŰRÉS NINCSENEK AZ
+  // R1-BEN** (a `funkcio-leiras` §3.1: „a folyószakasz- és
+  // terület szerinti szűrési lehetőség" és „a Balaton bármilyen
+  // felülete" nem mutatható) -> **a nyilvános katalógus csak a
+  // felsorolt szűrőket fogadja** -> **egy ilyen paramétert a
+  // frontend nem épít be, az API pedig 422-t ad rá**.
   return {
     area,
     lang,
@@ -506,18 +474,7 @@ export function parseQuery(
       ? { moving: moving === "true" }
       : {}),
     ...(type ? { type } : {}),
-    ...(minPassengers !== undefined ? { min_passengers: minPassengers } : {}),
-    ...(maxPassengers !== undefined ? { max_passengers: maxPassengers } : {}),
-    ...(enclosedDeck !== undefined ? { has_enclosed_deck: enclosedDeck } : {}),
-    ...(toilet !== undefined ? { has_toilet: toilet } : {}),
-    ...(restaurant !== undefined ? { has_restaurant: restaurant } : {}),
-    ...(accessibility !== undefined
-      ? { has_reported_accessibility: accessibility }
-      : {}),
     ...(Number.isSafeInteger(operator) && operator > 0 ? { operator } : {}),
-    ...(Number.isSafeInteger(location) && location > 0
-      ? { basin: location }
-      : {}),
     sort:
       sort === "type" || sort === "length" || sort === "updated_at"
         ? sort
@@ -597,9 +554,20 @@ export async function fetchCatalogOptions(
   };
 }
 
+export class CatalogRequestError extends Error {
+  /** A HTTP státusz (a `0` hálózati hiba). */
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Catalogue request failed: HTTP ${status}`);
+    this.name = "CatalogRequestError";
+    this.status = status;
+  }
+}
+
 export async function fetchCatalog(
   baseUrl: string,
-  area: Area,
+  area: PublicArea,
   lang: Language,
   params: URLSearchParams,
   fetcher?: typeof fetch,
@@ -612,7 +580,7 @@ export async function fetchCatalog(
     params: { query: parseQuery(params, area, lang) },
   });
   if (!result.response.ok || !result.data) {
-    throw new Error(`Catalogue request failed: HTTP ${result.response.status}`);
+    throw new CatalogRequestError(result.response.status);
   }
   return result.data;
 }

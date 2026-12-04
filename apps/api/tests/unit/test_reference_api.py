@@ -193,7 +193,10 @@ def test_port_operators_group_relations_and_paginate(client):
     response = client.get("/api/v1/ports/1/operators", params={"lang": "de", "per_page": 1})
     assert response.status_code == 200
     body = response.json()
-    assert body["meta"]["total"] == 3 and body["meta"]["has_more"]
+    # **A BALATONI HAJO NEM SZIVAROG A KIKOTON KERESZTUL** (a
+    # `funkcio-leiras` §1) -> **a 3-as (balatoni) hajo kimarad** ->
+    # **a csoportok szama 2** (az 1-es uzemelteto + a NULL).
+    assert body["meta"]["total"] == 2 and body["meta"]["has_more"]
     assert body["data"] == [
         {
             "operator_id": 1,
@@ -209,22 +212,20 @@ def test_port_operators_group_relations_and_paginate(client):
         ]
         == "en"
     )
+    # **A MASODIK OLDAL A NULL UZEMELTETO CSOPORT** -> **a 2-es
+    # uzemelteto (a 3-as, BALATONI hajo uzemeltetoje) kimarad** ->
+    # **a masik terulet uzemeltetoje nem szivarog**.
     second = client.get(
         "/api/v1/ports/1/operators", params={"lang": "de", "per_page": 1, "page": 2}
     ).json()
-    assert second["data"][0]["relations"] == ["destination"]
-    assert second["data"][0]["name"] == "Deutscher Betreiber"
-    english = client.get(
-        "/api/v1/ports/1/operators", params={"lang": "en", "per_page": 1, "page": 2}
-    ).json()
-    assert english["data"][0]["name_language"] == "de"
-    assert english["data"][0]["name_fallback"]
+    assert second["data"][0]["relations"] == ["home"]
+    assert second["data"][0]["operator_id"] is None
+    assert second["data"][0]["name"] is None
+    assert not second["meta"]["has_more"]
     third = client.get("/api/v1/ports/1/operators", params={"per_page": 1, "page": 3}).json()
-    assert third["data"][0]["operator_id"] is None
-    assert third["data"][0]["name"] is None
-    assert not third["meta"]["has_more"]
+    assert third["data"] == []
     empty_page = client.get("/api/v1/ports/1/operators", params={"per_page": 1, "page": 4}).json()
-    assert empty_page["data"] == [] and empty_page["meta"]["total"] == 3
+    assert empty_page["data"] == [] and empty_page["meta"]["total"] == 2
     empty_port = client.get("/api/v1/ports/2/operators").json()
     assert empty_port["data"] == [] and empty_port["meta"]["total"] == 0
     assert client.get("/api/v1/ports/99/operators").status_code == 404
@@ -243,7 +244,8 @@ def test_port_vessels_are_deduplicated_localized_and_paginated(client):
     assert first.status_code == 200
     body = first.json()
     assert body["port_code"] == "BUD" and body["waterway_id"] == 1
-    assert body["meta"]["total"] == 4 and body["meta"]["has_more"]
+    # **a balatoni hajo (a 3-as) kimarad** -> **a teljes darabszam 3**
+    assert body["meta"]["total"] == 3 and body["meta"]["has_more"]
     assert body["data"][0] == {
         "id": 1,
         "slug": "ship-one",
@@ -259,12 +261,14 @@ def test_port_vessels_are_deduplicated_localized_and_paginated(client):
     assert second["name"] == "Deutsches Schiff"
     assert second["name_language"] == "de" and second["name_fallback"]
     assert second["relations"] == ["home"]
+    # **a harmadik oldalon a 4-es hajo van** (a 3-as, balatoni hajo
+    # kimarad a listabol)
     third = client.get("/api/v1/ports/1/vessels", params={"per_page": 1, "page": 3}).json()
-    assert third["data"][0]["relations"] == ["destination"]
-    assert third["data"][0]["name"] == "Ship Three"
+    assert third["data"][0]["relations"] == ["home"]
+    assert third["data"][0]["name"] == "Ship Four"
     assert third["data"][0]["name_language"] is None
     empty = client.get("/api/v1/ports/1/vessels", params={"page": 9}).json()
-    assert empty["data"] == [] and empty["meta"]["total"] == 4
+    assert empty["data"] == [] and empty["meta"]["total"] == 3
     assert client.get("/api/v1/ports/2/vessels").json()["meta"]["total"] == 0
     assert client.get("/api/v1/ports/99/vessels").status_code == 404
     assert client.get("/api/v1/ports/1/vessels", params={"page": 0}).status_code == 422

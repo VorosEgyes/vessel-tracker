@@ -4,6 +4,7 @@ import {
   fetchCatalog,
   messages,
   type Area,
+  type PublicArea,
   type Language,
 } from "./catalog";
 
@@ -109,7 +110,7 @@ export function operatorFleetPage(params: URLSearchParams, area: Area): number {
 
 export async function fetchOperatorFleet(
   baseUrl: string,
-  area: Area,
+  area: PublicArea,
   lang: Language,
   id: number,
   page = 1,

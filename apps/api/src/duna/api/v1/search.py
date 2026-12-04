@@ -5,9 +5,10 @@ KÖTELEZŐ** (a `prof` reviewer M-5 findingje) → **a `q` minimális
 hossza 2 karakter** (a `Query(min_length=2)` → **a 422
 `validation-error`**).
 
-**A `meta.area_hint`** (a `bori` reviewer H-2 findingje) → **az üres
-eredmény mellett jelzi, hogy a másik területen van találat** → **a
-darabszám nélkül** (a terület-szivárgás tiltása, a `release-terv` 3.5).
+**AZ R1-BEN CSAK A DUNA PUBLIKÁLÓDIK** (a `funkcio-leiras` §1) → **a
+`area` csak `duna` lehet** → **a másik terület létezése sem
+árulkodhat** → **a `meta.area_hint` ELTŰNT** (a korábbi, a Balaton
+létezését fedi fel) → **az üres eredmény egyszerűen üres eredmény.**
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.db.session import get_session
-from duna.schemas.common import AreaHint, Page, PageMeta
+from duna.schemas.common import Page, PageMeta
 from duna.schemas.vessel import VesselListItem
 from duna.services import search_service
 
@@ -29,7 +30,7 @@ router = APIRouter(prefix="/search", tags=["search"])
 async def search_endpoint(
     session: Annotated[AsyncSession, Depends(get_session)],
     q: Annotated[str, Query(min_length=2, description="a keresoszove")],
-    area: Annotated[Literal["duna", "balaton"], Query(description="a terulet")],
+    area: Annotated[Literal["duna"], Query(description="a terulet")],
     lang: Annotated[str, Query(description="a nyelv kódja")] = "hu",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> Page[VesselListItem]:
@@ -44,7 +45,7 @@ async def search_endpoint(
     """
     if len(q.strip()) < 2:
         raise HTTPException(status_code=422, detail="a keresoszoveg legalabb 2 karakter legyen")
-    items, total, other_has_matches, has_more = await search_service.search_vessels(
+    items, total, has_more = await search_service.search_vessels(
         session, area=area, q=q, lang=lang, limit=limit
     )
 
@@ -55,13 +56,5 @@ async def search_endpoint(
             page=1,
             per_page=limit,
             has_more=has_more,
-            area_hint=(
-                AreaHint(
-                    other_area="balaton" if area == "duna" else "duna",
-                    has_matches=other_has_matches,
-                )
-                if not items
-                else None
-            ),
         ),
     )

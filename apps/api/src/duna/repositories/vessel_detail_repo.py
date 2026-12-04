@@ -28,6 +28,7 @@ from duna.db.models import (
     VesselType,
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
+from duna.domain.areas import PUBLISHED_AREA
 from duna.domain.text import NAME_WHITESPACE
 from duna.repositories.expressions import (
     operator_name,
@@ -149,7 +150,9 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             (POSITION.c.vessel_id == VESSEL_LAST_POSITION.c.vessel_id)
             & (POSITION.c.ts == VESSEL_LAST_POSITION.c.ts),
         )
-        .where(Vessel.id == vessel_id),
+        .where(
+            (Vessel.id == vessel_id) & (Vessel.operating_area == PUBLISHED_AREA),
+        ),
     )
     return stmt
 
@@ -160,6 +163,11 @@ async def get_vessel_detail(
     """A hajóadatlap (a F-DET-01…16).
 
     **`None`, ha nincs ilyen hajó** → **a router 404-et ad.**
+
+    **A TERÜLET-SZŰRŐ A `build_detail_query`-ban** (a
+    `duna.domain.areas`) → **a nem publikált (balatoni) hajó
+    adatlapja nem létezik a nyilvános API-n** → **a router 404-et ad
+    rá, nem üres adatlapot.**
     """
     stmt = build_detail_query(vessel_id, lang)
     row = (await session.execute(stmt)).first()
@@ -170,9 +178,9 @@ async def get_vessel_detail(
     ownership = await list_ownership(session, vessel_id, lang)
     photo = (
         await session.execute(
-            select(VesselPhoto.source, VesselPhoto.rights, VesselPhoto.updated_at).where(
-                VesselPhoto.vessel_id == vessel_id
-            )
+            select(VesselPhoto.source, VesselPhoto.rights, VesselPhoto.updated_at)
+            .join(Vessel, Vessel.id == VesselPhoto.vessel_id)
+            .where((VesselPhoto.vessel_id == vessel_id) & (Vessel.operating_area == PUBLISHED_AREA))
         )
     ).one_or_none()
     location_text = None

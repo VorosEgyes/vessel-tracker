@@ -76,6 +76,9 @@ it("links catalogue records only when the selected name language was built", asy
     ).toBeNull();
   }
   expect(builtCatalogVesselLink(vessel, "balaton", "en", paths)).toBeNull();
+  // **A BALATONI HAJÓ NEM LINKELHETŐ A DUNA KATALÓGUSBÓL** (a
+  // `funkcio-leiras` §1: a balatoni adatok nem publikálódnak) ->
+  // **a terület-ellenőrzés aktív védelem**, nem elnéző kivétel.
   expect(
     builtCatalogVesselLink(
       { ...vessel, id: 8, slug: "observed", operating_area: "balaton" },
@@ -83,7 +86,7 @@ it("links catalogue records only when the selected name language was built", asy
       "hu",
       paths,
     ),
-  ).toBe("/hu/hajos/observed/");
+  ).toBeNull();
   expect(
     builtCatalogVesselLink(
       { ...vessel, available_languages: ["de", "en"] },

@@ -5,7 +5,7 @@ import {
   languages,
   locales,
   messages,
-  type Area,
+  type PublicArea,
   type Language,
 } from "./catalog";
 
@@ -416,7 +416,7 @@ export function renderPositionRows(
 
 export async function listAllVessels(
   baseUrl: string,
-  area: Area,
+  area: PublicArea,
   fetcher?: typeof fetch,
 ): Promise<ListItem[]> {
   const vessels: ListItem[] = [];
@@ -472,10 +472,11 @@ async function collectVesselStaticPaths(
   const seenIds = new Set<number>();
   const vessels = lists.flatMap((list, index) =>
     list.map((vessel) => {
-      if (
-        vessel.operating_area !== publicAreas[index] &&
-        !(publicAreas[index] === "duna" && vessel.operating_area === "balaton")
-      )
+      // **A TERÜLET-ELLENŐRZÉS AKTÍV VÉDELEM** (a `funkcio-leiras`
+      // §1: a balatoni adatok nem publikálódnak) -> **a duna
+      // katalógusban nincs balatoni hajó** -> **ha mégis lenne, a
+      // build elbukik**, nem pedig balatoni nyilvános oldalt generál.
+      if (vessel.operating_area !== publicAreas[index])
         throw new Error(`Inconsistent vessel area for ${vessel.id}`);
       return vessel;
     }),

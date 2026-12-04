@@ -76,7 +76,7 @@ export function builtCatalogVesselLink(
   );
   if (
     !language ||
-    (vessel.operating_area !== area && area !== "duna") ||
+    vessel.operating_area !== area ||
     !paths.has(key(vessel.id, vessel.slug, vessel.operating_area, language))
   )
     return null;

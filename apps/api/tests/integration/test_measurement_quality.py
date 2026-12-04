@@ -855,6 +855,7 @@ def test_position_only_vessels_are_imported_and_later_named(
 def test_measurement_loader_keeps_mmsi_identity_when_names_collide(
     db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source_code: str | None
 ) -> None:
+    from duna.domain.slug import generate_slug
     from duna.ingest import decoder
 
     mmsis = (
@@ -903,6 +904,14 @@ def test_measurement_loader_keeps_mmsi_identity_when_names_collide(
     ).all()
     assert len(vessels) == 2
     assert vessels[0].slug != vessels[1].slug
+    # **a slug a NÉVBŐL készül** (a `02` §8.1a) -> **a névütközés
+    # esetén az `mmsi` toldalék** (a `m.id` DESC sorrend -> a második
+    # üzenet kapja az egyszerű slug-et).
+    base = generate_slug(name, mmsis[0])
+    slugs = {v.mmsi: v.slug for v in vessels}
+    assert base == generate_slug(name, mmsis[1])
+    assert slugs[mmsis[1]] == base
+    assert slugs[mmsis[0]] == f"{base}-{mmsis[0]}"
     assert all(v.flag_country_code is None for v in vessels)
     expected_source = (
         db.scalar(sa.text("SELECT id FROM data_source WHERE code = :code"), {"code": source_code})
@@ -1549,23 +1558,46 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
                 ).all()
                 return vessel, identifiers, events, positions
 
-        with pytest.raises(ValueError):
-            loader.load_measurement(database, url, source_code="own-ais-budapest")
-        failed = snapshot()
-        assert failed[0][1:] == (mmsi, "SOLAS_70", None, "SYNTHETIC VESSEL")
-        assert [row[1:] for row in failed[1]] == [
+        expected_positions = [
+            (
+                datetime(2040, 1, 5, 1, tzinfo=UTC),
+                1,
+                Decimal("0.77"),
+                Decimal("30.00"),
+                Decimal("40.00"),
+                475000000,
+                190000000,
+                "ais",
+            ),
+            (
+                datetime(2040, 2, 5, 1, tzinfo=UTC),
+                1,
+                Decimal("1.29"),
+                Decimal("60.00"),
+                Decimal("70.00"),
+                480000000,
+                200000000,
+                "ais",
+            ),
+        ]
+        # **a hibás időbélyeg (a 4. üzenet) nem buktatja el a
+        # batch-et** -> **a katalógus és a pozíciók is betöltődnek**
+        assert loader.load_measurement(database, url, source_code="own-ais-budapest") == 1
+        first_run = snapshot()
+        assert first_run[0][1:] == (mmsi, "SOLAS_70", None, "SYNTHETIC VESSEL")
+        assert [row[1:] for row in first_run[1]] == [
             ("callsign", "TEST123", "ais", "own-ais-budapest"),
             ("mmsi", str(mmsi), "ais", "own-ais-budapest"),
         ]
-        assert len(failed[2]) == 1
-        assert failed[2][0][1:] == (
+        assert len(first_run[2]) == 1
+        assert first_run[2][0][1:] == (
             "ais_message",
             2,
             "warning",
             "parser_error: invalid or incomplete AIS frame",
             None,
         )
-        assert failed[3] == []
+        assert first_run[3] == expected_positions
         assert "hibás fragmentum" in capsys.readouterr().err
 
         with sqlite3.connect(database) as source:
@@ -1574,7 +1606,7 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
             )
         assert loader.load_measurement(database, url, source_code="own-ais-budapest") == 1
         loaded = snapshot()
-        assert loaded[:3] == failed[:3]
+        assert loaded[:3] == first_run[:3]
         with engine.connect() as conn:
             ais_values = dict(
                 conn.execute(
@@ -1597,28 +1629,7 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
         assert ais_values["ais.5.to_port_m"] == "6"
         assert ais_values["ais.5.to_starboard_m"] == "4"
         assert ais_values["ais.5.dte"] == "0"
-        assert loaded[3] == [
-            (
-                datetime(2040, 1, 5, 1, tzinfo=UTC),
-                1,
-                Decimal("0.77"),
-                Decimal("30.00"),
-                Decimal("40.00"),
-                475000000,
-                190000000,
-                "ais",
-            ),
-            (
-                datetime(2040, 2, 5, 1, tzinfo=UTC),
-                1,
-                Decimal("1.29"),
-                Decimal("60.00"),
-                Decimal("70.00"),
-                480000000,
-                200000000,
-                "ais",
-            ),
-        ]
+        assert loaded[3] == expected_positions
         assert loader.load_measurement(database, url, source_code="own-ais-budapest") == 1
         assert snapshot() == loaded
     finally:
@@ -1737,19 +1748,28 @@ def test_positions_stream_and_replay_transactionally(
         (1, Decimal("0.51"), 30, 40, 475000000, 190000000),
         (3, Decimal("30.87"), None, None, 480000000, 200000000),
         (18, None, 0, 0, 480000000, 200000000),
-        (27, None, 0, 0, 480000000, 200000000),
+        # **a 27-es üzenet SOG-ja 12 bites** -> **a 62 csomó érvényes**
+        (27, Decimal("31.90"), 0, 0, 480000000, 200000000),
         (1, None, 0, 0, 480000000, 200000000),
     ]
     db.execute(sa.text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
 
     with connect(database) as source:
         source.execute("UPDATE ais_message SET received_at = 'invalid' WHERE id = 4")
-    with pytest.raises(ValueError):
-        loader.load_positions(engine, database)
-    assert len(months_seen) == 2
+    # **a hibás időbélyeg nem buktatja el a batch-et** -> **a sor
+    # kimarad, az esemény rögzül, a többi betöltődik**
+    assert loader.load_positions(engine, database) == 6
+    assert len(months_seen) == 3
+    assert months_seen[2] == ["204001", "204002", "204003", "204004"]
+    assert db.execute(
+        sa.text("""
+            SELECT entity_id, detail FROM data_quality_event
+            WHERE entity_type = 'ais_message' AND entity_id = 4 AND resolved_at IS NULL
+        """)
+    ).all() == [(4, "invalid AIS reception timestamp")]
     assert (
         db.scalar(sa.text("SELECT count(*) FROM position WHERE vessel_id = :id"), {"id": vessel_id})
-        == 0
+        == 5
     )
 
     with connect(database) as source:
@@ -1758,9 +1778,11 @@ def test_positions_stream_and_replay_transactionally(
     with pytest.raises(RuntimeError, match="injected failure"):
         loader.load_positions(engine, database)
     engine.fail_after_insert = False
+    # **a meghiúsult betöltés nem hagyott új pozíciót** (a korábbi
+    # betöltés sorai megmaradtak)
     assert (
         db.scalar(sa.text("SELECT count(*) FROM position WHERE vessel_id = :id"), {"id": vessel_id})
-        == 0
+        == 5
     )
     assert (
         db.scalar(sa.text("SELECT to_regclass(:name)"), {"name": f"{schema}.position_p20400501"})
@@ -1770,4 +1792,276 @@ def test_positions_stream_and_replay_transactionally(
     with connect(database) as source:
         source.execute("DELETE FROM ais_message")
     assert loader.load_positions(engine, database) == 0
-    assert len(months_seen) == 3
+    assert len(months_seen) == 4
+
+
+def measurement_db(tmp_path: Path, messages: list[tuple[int, int, str, str]]) -> Path:
+    """**A mérési SQLite teszt-adatbázis** (a `ais_message` a `rxtime`-mal)."""
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as source:
+        source.executescript(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon);"
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, type, nmea, rxtime);"
+        )
+        source.executemany("INSERT INTO ais_message VALUES (?, ?, ?, ?, ?)", messages)
+    return database
+
+
+def static_frame() -> str:
+    """**Egy érvényes 5-ös statikus AIS-keret** (a dekódert a teszt stubolja)."""
+    body = "AIVDM,1,1,,A,test,0"
+    return f"!{body}*{compute_checksum(body):02X}"
+
+
+def free_mmsi(db: Connection, start: int) -> int:
+    """**Egy még nem használt hajó-MMSI** (a `vessel`/`vessel_identifier` nélkül)."""
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(:start, :start + 99) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """),
+        {"start": start},
+    )
+    assert mmsi is not None
+    return int(mmsi)
+
+
+def test_measurement_vessel_slug_comes_from_the_name_and_never_changes(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A `slug` a NÉVBŐL készül** (a `02` §8.1a) -> **nem az MMSI-ből.**
+
+    **A név a megfigyelési úton íródik be** -> **a statikus körben nem**
+    -> **a slugnek akkor is a névből kell lennie.**
+    """
+    from duna.domain.slug import generate_slug
+    from duna.ingest import decoder
+
+    mmsi = free_mmsi(db, 896000000)
+    database = measurement_db(tmp_path, [(1, mmsi, 5, static_frame(), "2026-11-30 12:00:00")])
+    name = f"Slug Hajo {uuid4().hex}"
+    report = static_report(shipname=name)
+    monkeypatch.setattr(decoder, "decode_static", lambda *args, **kwargs: report)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    assert loader.load_measurement(database, "postgresql://test") == 1
+    slug = db.scalar(sa.text("SELECT slug FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert slug == generate_slug(name, mmsi)
+    assert slug != str(mmsi)
+    assert (
+        db.scalar(
+            sa.text("""
+                SELECT i.name FROM vessel_i18n i JOIN vessel v ON v.id = i.vessel_id
+                WHERE v.mmsi = :mmsi AND i.lang = 'hu'
+            """),
+            {"mmsi": mmsi},
+        )
+        == name
+    )
+
+    # **a későbbi átnevezés NEM írja át a slug-et** (a mély link, a F-CAT-07)
+    report.shipname = f"Uj Hajo {uuid4().hex}"
+    assert loader.load_measurement(database, "postgresql://test") == 1
+    assert db.scalar(sa.text("SELECT slug FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi}) == slug
+
+
+def test_a_vessel_first_seen_without_a_type_gets_its_real_type_later(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A hajótípus később kiderülhet** -> **a helyőrzőt frissítjük.**
+
+    **A már ismert típust NEM írjuk felül**, és **az ismeretlent sem
+    írjuk rá az ismertre.**
+    """
+    mmsi = free_mmsi(db, 897000000)
+    database = measurement_db(tmp_path, [(1, mmsi, 1, "", "2026-11-30 12:00:00")])
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    def vessel_type() -> str:
+        return str(
+            db.scalar(
+                sa.text("SELECT vessel_type_code FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi}
+            )
+        )
+
+    # **a hajót csak egy pozícióüzenetből látjuk** -> **nincs típusa**
+    assert loader.load_measurement(database, "postgresql://test") == 1
+    assert vessel_type() == loader.UNKNOWN_TYPE
+
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "INSERT INTO ais_message VALUES (2, ?, 5, ?, '2026-11-30 13:00:00')",
+            (
+                mmsi,
+                "\n".join(
+                    pyais.encode_dict(
+                        {"type": 5, "mmsi": mmsi, "shipname": "TYPE HAJO", "ship_type": 70}
+                    )
+                ),
+            ),
+        )
+    assert loader.load_measurement(database, "postgresql://test") == 1
+    assert vessel_type() == "SOLAS_70"
+
+    # **a már ismert típust egy másik típus nem írja felül**
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "INSERT INTO ais_message VALUES (3, ?, 5, ?, '2026-11-30 14:00:00')",
+            (
+                mmsi,
+                "\n".join(
+                    pyais.encode_dict(
+                        {"type": 5, "mmsi": mmsi, "shipname": "TYPE HAJO", "ship_type": 60}
+                    )
+                ),
+            ),
+        )
+    loader.load_measurement(database, "postgresql://test")
+    assert vessel_type() == "SOLAS_70"
+
+    # **a típus nélküli üzenet nem írja rá az ismeretlent az ismertre**
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "INSERT INTO ais_message VALUES (4, ?, 5, ?, '2026-11-30 15:00:00')",
+            (
+                mmsi,
+                "\n".join(pyais.encode_dict({"type": 5, "mmsi": mmsi, "shipname": "TYPE HAJO"})),
+            ),
+        )
+    loader.load_measurement(database, "postgresql://test")
+    assert vessel_type() == "SOLAS_70"
+
+
+def test_the_loader_reports_the_processed_and_the_newly_created_vessel_counts(
+    db: Connection,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """**A feldolgozott és az újonnan létrehozott hajók száma külön.**
+
+    **Az újrafuttatás ugyanannyi hajót feldolgoz, de nem hoz létre
+    újat** -> **a kiírás ezt megmutatja.**
+    """
+    from duna.ingest import decoder
+
+    mmsis = [free_mmsi(db, 898000000 + index) for index in range(2)]
+    database = measurement_db(
+        tmp_path,
+        [
+            (index, mmsi, 5, static_frame(), "2026-11-30 12:00:00")
+            for index, mmsi in enumerate(mmsis, 1)
+        ],
+    )
+    monkeypatch.setattr(
+        decoder, "decode_static", lambda *args, **kwargs: static_report(shipname="COUNT HAJO")
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    assert loader.load_measurement(database, "postgresql://test") == 2
+    assert "a feldolgozott hajók: 2 (ebből 2 újonnan létrehozott)" in capsys.readouterr().out
+    assert loader.load_measurement(database, "postgresql://test") == 2
+    assert "a feldolgozott hajók: 2 (ebből 0 újonnan létrehozott)" in capsys.readouterr().out
+
+
+def test_a_malformed_position_timestamp_or_a_text_value_skips_the_row(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**Egy hibás sor nem buktatja el a pozíciós batch-et.**
+
+    **A hibás időbélyeg** -> **adatminőségi esemény, a sor kimarad** ->
+    **a szöveges érték** -> **`None`** (ismeretlen) -> **nem kivétel.**
+    """
+    schema = f"row_test_{uuid4().hex}"
+    db.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    db.exec_driver_sql(
+        f'CREATE TABLE "{schema}".position '
+        "(LIKE public.position INCLUDING ALL) PARTITION BY RANGE (ts)"
+    )
+    db.exec_driver_sql(f'CREATE TABLE "{schema}".vessel (id bigint PRIMARY KEY, mmsi bigint)')
+    db.exec_driver_sql(f'SET LOCAL search_path TO "{schema}", public')
+
+    class Engine:
+        def connect(self):
+            return nullcontext(db)
+
+        @contextmanager
+        def begin(self):
+            with db.begin_nested():
+                yield db
+
+    engine = Engine()
+    ensure_partitions = partitions.ensure_partitions
+
+    def capture_partitions(conn, table, months):
+        return ensure_partitions(conn, table, months, schema=schema)
+
+    monkeypatch.setattr(partitions, "ensure_partitions", capture_partitions)
+
+    mmsi = 100_000_000 + uuid4().int % 800_000_000
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as source:
+        source.executescript(
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, received_at, type);"
+            "CREATE TABLE ais_position (msg_id, lat, lon, speed, course, heading);"
+        )
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, ?, ?)",
+            [
+                (1, mmsi, "2040-01-05 00:00:00", 1),
+                (2, mmsi, "not-a-timestamp", 1),
+                (3, mmsi, "2040-01-06 00:00:00", 1),
+                (4, mmsi, "2040-01-07 00:00:00", 27),
+            ],
+        )
+        source.executemany(
+            "INSERT INTO ais_position VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (1, 47.5, 19.0, 1, 30, 40),
+                (2, 47.5, 19.0, 1, 30, 40),
+                (3, "not-a-number", 19.0, 1, 30, 40),
+                (4, 48, 20, 62, 0, 0),
+            ],
+        )
+    db.execute(
+        sa.text("INSERT INTO vessel (id, mmsi) VALUES (:id, :mmsi)"), {"id": 1, "mmsi": mmsi}
+    )
+
+    # **a hibás időbélyeg és a szöveges koordináta kimarad, a többi betöltődik**
+    assert loader.load_positions(engine, database) == 2
+    assert db.execute(
+        sa.text("""
+            SELECT entity_id, detail FROM data_quality_event
+            WHERE entity_type = 'ais_message' AND entity_id = 2 AND resolved_at IS NULL
+        """)
+    ).all() == [(2, "invalid AIS reception timestamp")]
+    rows = db.execute(
+        sa.text("""
+            SELECT msg_type, sog_mps, lat_e7, lon_e7 FROM position WHERE vessel_id = 1 ORDER BY ts
+        """)
+    ).all()
+    assert rows == [
+        (1, Decimal("0.51"), 475000000, 190000000),
+        # **a 27-es üzenet 12 bites SOG-ja** -> **a 62 csomó érvényes**
+        (27, Decimal("31.90"), 480000000, 200000000),
+    ]

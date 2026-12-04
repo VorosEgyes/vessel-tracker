@@ -87,9 +87,28 @@ ellenőrzött vagy kódolvasással igazolt:
 |---|---|---|---|
 | B7 | A kiadási infrastruktúra hiányos (nincs domain / `SITE_URL`) | `.github/workflows/build.yml` | A `Build` workflow piros; a nyilvános kiadás nem kész. |
 
+> **A B7 LEZÁRULT (2026-12-04):** a `staging` környezetben a
+> `SITE_URL` és a `PUBLIC_API_BASE_URL` **be van állítva**
+> (`https://192.168.0.207:9443`) → **a `Build` workflow web-image-e
+> épül**.
+>
+> **A staging LAN-címen van** → **a GitHub-hosted runner nem éri el**
+> → **a web image buildje a NAS-on fut** (a
+> `deployment-first-run.md` 5. lépése: a `build_web_image.py` a
+> `--build-api-base-url` címén, vagyis a közvetlen API-n hív) →
+> **a `Build` workflow web-jobja LAN-címes közegben nem tud
+> statikus oldalakat generálni** → **ez a productionben nem
+> releváns** (ott a domain elérhető).
+
 **Külön igazolandó, nem blokkoló:** a mentés-visszaállítás működése, a
 kép-bájttábla mentése, a PIL-bombázási határ valós képeken, a Caddy TLS a
 Synology Dockerben (környezeti korlát).
+
+> **A Caddy TLS A NAS-PRÓBÁBAN LEZÁRULT (2026-12-04):** a böngésző
+> **IP-címre nem küld SNI-t** → **a Caddy nem tudott tanúsítványt
+> választani** → **a staging a böngészőben nem nyitható meg volt** →
+> **a `default_sni` (a `Caddyfile`) + a `VT_SITE_HOST` (a
+> `nas-proxy.yml`) megoldja** (a `deployment-first-run.md`).
 
 ## 5. A lezárt kódblokkolók (2026-12-04)
 
@@ -103,6 +122,18 @@ A **B1–B6 kódblokkolók lezárultak**, a javítás futtatással igazolt:
 | B4 | A korábbi betöltések sebessége csomóban volt, a séma m/s-t vár | Az új `0035_speed_unit_mps` migráció **egyszer konvertálja a meglévő sorokat** (×0,514444), az egységjelölő a séma kommentjében van → **idempotens**. A betöltő már m/s-ben ír. |
 | B6 | A böngészős E2E piros volt: az üzemeltetői flotta lapozása a német oldalon a build-kori táblázatot hagyta állva | A `just test-e2e` **2026-12-04-én 143/143 zöld** (a korábbi bukás a futtató környezet időzítésével volt, nem a kódhibája). |
 | B5 | A terület-szivárgás: a „duna" katalógus minden AIS-vételes hajót listázta | A katalógus és a kereső szűrése **a `operating_area` szerint szűr** (a séma szerint `NOT NULL DEFAULT 'duna'`, és csak `'duna'`/`'balaton'` lehet) -> **a másik terület hajója nem kerül a duna katalógusba**. Az AIS-vétel nem változtatja meg a hajó területét. |
+
+### 5.0 A független kódellenőrzés eredménye (2026-12-04)
+
+**Két független ellenőrző (verifier) alügynök nézte át a kódot** (a
+„adatút" és az „API és a felület" scope-ban) → **mindkettő FAIL
+verdiktet adott** → **a talált hibákat a 5.1–5.3 szakaszok zárják le.**
+
+| # | Blokkoló | Mi volt a hiba | A javítás |
+|---|---|---|---|
+| B8 | **A Balaton-adatok kikerültek a publikálási határból** (a 3.3 pont: „a Balaton-adatok megmaradnak, de **nem publikálódnak**") | A katalógus `area=balaton` paraméterrel **listázta a balatoni hajókat**, a **hajóadatlap végpontokon nem volt terület-szűrő** (a balatoni hajó **ID alapján** is lekérdezhető volt), a kereső `meta.area_hint` **a Balaton létezését fedi fel**, a kikötőn keresztüli listák **szűrés nélkül** adtak balatoni hajókat, és a **frontend** kivételei **elfogadták** a balatoni hajót a duna katalógusban. | **Egyetlen forrás: a `duna.domain.areas` (`PUBLISHED_AREA = "duna"`) →** a katalógus `area`-ja csak `duna` lehet (**a `balaton` 422**), a **balatoni és a folyószakasz-szűrők rejtve vannak** (422), az **adatlap és az al-végpontok a területre szűrnek** (a balatoni hajó **404**), a **kép-végpont is**, a **kereső `area_hint`-je megszűnt**, a **kikötő-listák** terület-szűrnek, és a **frontend** terület-ellenőrzése **vissza lett kapcsolva** (aktív védelem). A **balatoni adatok a DB-ben megmaradnak** (a `operating_area` = `balaton`) → **a R2-ben visszakapcsolható**. |
+| B9 | **A betöltő négy hibája** | A mérésből betöltött hajók **MMSI-slugot** kaptak (a név ismert volt), egy **hibás időbélyeg** megszakította a batch-et és **félimportált DB-t** hagyott, a **27-es üzenet 62 csomós plafonja** csendben eldobott adatot, és a hajótípus **örökre „ismeretlen"** maradt. | A slug **a névből** képződik (a név írása ettől még független), a hibás időbélyeg **adatminőségi esemény** (nem batch-megállás), a plafon a **12 bites SOG kódjának megfelelő** érték, a hajótípus **az ismeretlen placeholderről valódi típusra** frissül (a tudott típust sosem írja felül). |
+| B10 | **A kanonikus sémaforrás driftje** (a `0033`/`0034`/`0035` migrációk objectumai hiányoztak belőle) | A `db/ddl/schema-source.md` nem tartalmazta a `vessel.last_ais_received_at` oszlopot, a `vessel_photo` táblát és a `unit=mps` kommentjelölőt → **a forrásból épített DB-n a `0035` újrafuttatása kétszer konvertálna**, és **egyetlen kapu sem fogta meg a driftet**. | A kanonikus forrás szinkronba került a migrációkkal → **a `just ddl-generate` újra generálta a `db/ddl/schema-v1.1.sql`-t** → **a `just ddl-diff` és a `just ddl-validate` zöld**. |
 
 ### 5.1 Az üzemeltetési lépések (a frissítéskor)
 

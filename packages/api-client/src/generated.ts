@@ -829,7 +829,9 @@ export interface paths {
          *     `Data[T]` burkoló a `03` §5.5 szerint** (a `Page[T]` csak
          *     listához való).
          *
-         *     **A `404`, ha nincs ilyen hajó.**
+         *     **A `404`, ha nincs ilyen hajó** → **vagy ha a hajó nem a
+         *     publikált területen van** (a `duna.domain.areas`) → **a balatoni
+         *     hajó adatlapja ID alapján sem kérdezhető le.**
          */
         get: operations["get_vessel_endpoint_api_v1_vessels__id__get"];
         put?: never;
@@ -1011,28 +1013,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * AreaHint
-         * @description A terület-hint (a `bori` reviewer H-2 findingje).
-         *
-         *     **A `not-found-in-area` hibakód KIKERÜLT** (a terület-szivárgás
-         *     tiltása, a `release-terv` 3.5) → **az üres eredmény a `meta`-ban
-         *     egy `area_hint`-et ad** → **a felhasználó tudja, hogy területet
-         *     kell váltania, de NEM tudja meg, melyik hajóról van szó** (a
-         *     darabszám szándékosan nincs).
-         */
-        AreaHint: {
-            /**
-             * Has Matches
-             * @description van-e talalat a masik teruleten (a darabszam nelkul)
-             */
-            has_matches: boolean;
-            /**
-             * Other Area
-             * @description a masik terulet: 'duna' | 'balaton'
-             */
-            other_area: string;
-        };
         /** ArticleCategory */
         ArticleCategory: {
             /** Code */
@@ -1622,8 +1602,6 @@ export interface components {
          * @description A lapozás metaadatai.
          */
         PageMeta: {
-            /** @description a kereso eredmenye: a masik teruleten van-e talalat (a `bori` H-2 findingje — a darabszam nelkul, hogy ne legyen terulet-szivargas) */
-            area_hint?: components["schemas"]["AreaHint"] | null;
             /**
              * Has More
              * @description van-e a következő oldal
@@ -4892,7 +4870,7 @@ export interface operations {
                 /** @description a keresoszove */
                 q: string;
                 /** @description a terulet */
-                area: "duna" | "balaton";
+                area: "duna";
                 /** @description a nyelv kódja */
                 lang?: string;
                 limit?: number;
@@ -4960,7 +4938,7 @@ export interface operations {
         parameters: {
             query: {
                 /** @description a terulet */
-                area: "duna" | "balaton";
+                area: "duna";
                 /** @description a nyelv kódja */
                 lang?: string;
                 /** @description a kereso */
@@ -4969,16 +4947,6 @@ export interface operations {
                 operator?: number | null;
                 status?: string | null;
                 verification?: string | null;
-                section?: number | null;
-                basin?: number | null;
-                home_section?: number | null;
-                home_basin?: number | null;
-                min_passengers?: number | null;
-                max_passengers?: number | null;
-                has_enclosed_deck?: boolean | null;
-                has_toilet?: boolean | null;
-                has_restaurant?: boolean | null;
-                has_reported_accessibility?: boolean | null;
                 moving?: boolean | null;
                 sort?: "name" | "type" | "operator" | "length" | "updated_at";
                 order?: "asc" | "desc";

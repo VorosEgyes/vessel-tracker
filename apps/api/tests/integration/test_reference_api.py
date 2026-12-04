@@ -196,3 +196,68 @@ async def test_public_role_can_read_grouped_port_operators():
                 await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+async def test_a_balatoni_hajo_nem_szivarog_a_kikoton_keresztul():
+    """**A KIKOTO-HAJO ES A KIKOTO-UZEMELTETO LISTA IS TERULET-SZUR**
+    (a `funkcio-leiras` §1: a balatoni adatok nem publikalodnak) ->
+    **a balatoni hajo a kikoton keresztul sem listazható**.
+    """
+    engine = create_async_engine(os.environ["DATABASE_URL"])
+    try:
+        async with engine.connect() as connection:
+            transaction = await connection.begin()
+            try:
+                async with async_sessionmaker(bind=connection)() as session:
+                    port_id = (
+                        await session.execute(
+                            sa.text("""
+                                INSERT INTO port (code, port_type, waterway_id, country_code)
+                                VALUES (:code, 'public_port',
+                                        (SELECT id FROM waterway WHERE code = 'DUNA'), 'HU')
+                                RETURNING id
+                            """),
+                            {"code": f"AREA-{uuid4().hex}"},
+                        )
+                    ).scalar_one()
+                    operator_id = (
+                        await session.execute(
+                            sa.text("""
+                                INSERT INTO operator (legal_name, country_code)
+                                VALUES ('Area operator', 'HU') RETURNING id
+                            """)
+                        )
+                    ).scalar_one()
+                    vessel_id = await session.scalar(
+                        sa.text("""
+                            INSERT INTO vessel
+                                (slug, vessel_type_code, flag_country_code, operator_id,
+                                 home_port_id, destination_port_id, operating_area)
+                            VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'HU',
+                                    :operator, :port, :port, 'balaton')
+                            RETURNING id
+                        """),
+                        {"slug": f"area-{uuid4().hex}", "operator": operator_id, "port": port_id},
+                    )
+                    await session.execute(
+                        sa.text("""
+                            INSERT INTO vessel_i18n (vessel_id, lang, name)
+                            VALUES (:id, 'hu', 'BALATONI HAJO')
+                        """),
+                        {"id": vessel_id},
+                    )
+                    await session.execute(sa.text("SET LOCAL ROLE public_api"))
+                    vessels = await list_port_vessels(session, port_id, "hu", 1, 50)
+                    assert vessels is not None
+                    vessel_items, vessel_total, _ = vessels
+                    assert vessel_total == 0
+                    assert vessel_items == []
+                    operators = await list_port_operators(session, port_id, "hu", 1, 50)
+                    assert operators is not None
+                    operator_items, operator_total, _ = operators
+                    assert operator_total == 0
+                    assert operator_items == []
+            finally:
+                await transaction.rollback()
+    finally:
+        await engine.dispose()

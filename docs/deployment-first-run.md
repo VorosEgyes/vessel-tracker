@@ -278,7 +278,18 @@ export API_PORT=8001          # az API (a hoszton, a 127.0.0.1-en)
 export WEB_PORT=8082          # a web (a hálózaton)
 export PROXY_PORT=8443        # a Caddy (a hálózaton)
 export VT_SITE_ADDRESS="https://192.168.0.207:8443"
+export VT_SITE_HOST="192.168.0.207"   # **a hostnev (a port nélkül)**
 ```
+
+> **A `VT_SITE_HOST` KÖTELEZŐ a NAS-próbához** → **a böngésző
+> IP-címre nem küld SNI-t** (a RFC 6066 szerint az SNI névsor nem
+> lehet IP-cím) → **a Caddy SNI nélkül nem tud tanúsítványt
+> választani** → **a TLS kézfogás „internal error"-ral elbukik** →
+> **a `default_sni` (a `Caddyfile`) a `VT_SITE_HOST` nevet használja a
+> kliens által nem küldött SNI helyett** → **a staging a böngészőben
+> megnyílik**. **A hostnévvel (`https://artemis:8443`) az SNI
+> működik magától** → **ekkor a `VT_SITE_HOST` a domainrész**.
+> **A `VT_SITE_HOST` és a `VT_SITE_ADDRESS` host-része együtt tartandó.**
 
 **A `LOGIN_ORIGINS` és a `CORS_ORIGINS`** → **a `VT_SITE_ADDRESS` ugyanaz**
 → **a `.env`-ben** (`0600 root:root`).

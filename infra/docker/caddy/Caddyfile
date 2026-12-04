@@ -8,6 +8,23 @@
 {
 	admin off
 	auto_https disable_redirects
+	# **A `default_sni` KELL, ha a site address IP-CIM** ->
+	# **a bongeszo IP-cimre NEM kuld SNI-t** (a RFC 6066 szerint
+	# az SNI nevsor nem lehet IP-cim) -> **a Caddy SNI nelkül nem
+	# tud tanusitvanyt valasztani** -> **a TLS kezdes "internal
+	# error"-ral elbukik** -> **a staging a bongeszoben nem
+	# nyithato meg**. A `default_sni` a kliens altal nem kuldott
+	# SNI helyett ezt a nevet hasznalja -> **a sajt CA tanusitvany
+	# kijelolese mukodik**.
+	#
+	# **A `VT_SITE_HOST` a hostnev (a port nelkul)** -> **a
+	# `VT_SITE_ADDRESS` (= `https://<host>:<port>`) a teljes URL**
+	# -> **a kettot a kezeben tartjak szinkronban** (a
+	# `deployment-first-run.md`).
+	#
+	# **A productionben a domain a `VT_SITE_ADDRESS`-ben** ->
+	# **a `default_sni` nem latszik** (a bongeszo kuldi az SNI-t).
+	default_sni {$VT_SITE_HOST}
 }
 
 {$VT_SITE_ADDRESS} {
