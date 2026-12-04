@@ -7,7 +7,7 @@ generátor és a mérési betöltő a referenciaadat-seedet is innen olvassa.
 **A séma a teljes adatbázis-sémát tartalmazza** — a Balaton- és a
 folyószakasz-táblákkal együtt. Ezek kivétele a termékhatókörből
 adatbázis-migráció nélkül nem lehetséges; a hatókör szabályai:
-[funkcio-leiras.md](../docs/funkcio-leiras.md).
+[funkcio-leiras.md](../../docs/funkcio-leiras.md).
 
 **Ha módosítod:** a SQL blokkokat szerkeszd, majd futtasd a `just ddl-generate`
 parancsot (a `db/ddl/schema-v1.1.sql` frissül), és ellenőrizd a `just ddl-diff`
