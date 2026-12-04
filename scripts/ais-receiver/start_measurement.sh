@@ -132,8 +132,8 @@ log "4/5 — a systemd unit"
 sudo tee /etc/systemd/system/ais-receiver.service > /dev/null <<EOF
 [Unit]
 Description=AIS-vevo (${SITE_CODE}) — vessel-tracker R1-0 MERES
-After=network-online.target
-Wants=network-online.target
+After=network-online.target ais-pull.service
+Wants=network-online.target ais-pull.service
 # a systemd a [Unit] szakaszban fogadja ezeket (a [Service]-ben
 # figyelmeztetve eldobja) — a prof finding alapjan javitva
 StartLimitIntervalSec=300
@@ -189,12 +189,110 @@ Nice=-5
 # SOHA nem futna -> a lehuzas a service indulasa UTAN megy.
 # Az ExecStartPost nem blokkolja a service-t (a "-" prefix: a hiba
 # nem allitja le a unitot).
-ExecStartPost=-/usr/local/bin/ais-pull-after-boot.sh
+#
+# --- A 2026-12-04-i JAVITAS: a lehuzas NEM mehet minden ujraindulaskor ---
+#
+# A "Restart=always" + "ExecStartPost" kombinacio CRASH-LOOP-ot
+# hozott létre: a vevo elhalt -> a systemd ujrainditotta -> minden
+# ujrainditas egy ujabb ~700 MB-os lehuzast inditott a NAS-on.
+# A NAS-on 2026-12-04 reggel 16 db serult fajl halmozodott a /tmp-ben
+# (9,6 GB, a tmpfs 99%-on) — a NAS tmpfs-e megtelt, es onnantol a
+# LEHUZASOK MAGUK IS SERULTEK (a NAS-on is "malformed" volt a DB).
+#
+# A javitas:
+#   1. a lehuzas a unit INDULASAKOR egyszer fut (a "RemainAfterExit"
+#      nem kell, mert a "Type=simple" -> a systemd a fo processzre
+#      vigyaz; a lehuzas a "ConditionPathExists"-guarddal fut)
+#   2. a crash-loop NEM indit lehuzast -> a "ExecStartPost" helyett
+#      egy KULON, "Once=yes"-es unit, amit a "ais-pull-after-boot.sh"
+#      script maga indit (a systemd unit "WantedBy" -> a boot utan
+#      egy SCRIPT-vektor, nem a service minden restartja)
+#
+# A gyakorlatban: a lehuzast a service indulasa utan EGYSZER kell
+# futtatni, nem minden ujraindulaskor. A systemd erre nem ad direkt
+# mechanizmust -> a "ConditionPathExists" guard + a "RemainAfterExit"
+# egy masik unitban a jo megoldas.
+#
+# A MEGOLDAS: a lehuzas a kulon "ais-pull.service" unitben van,
+# "Type=oneshot" + "RemainAfterExit=yes" -> a boot utan egyszer fut,
+# es a service ujraindulasa NEM inditja ujra. A "ais-receiver.service"
+# pedig a "Wants=ais-pull.service"-rel tarsul.
+#
+# A unit lent (a "ais-pull.service"):
+#
+#   [Unit]
+#   Description=AIS-adat lehuzasa a NAS-ra (boot utani egy futas)
+#   After=network-online.target ais-receiver.service
+#   Wants=network-online.target
+#   ConditionPathExists=/usr/local/bin/ais-pull-after-boot.sh
+#
+#   [Service]
+#   Type=oneshot
+#   RemainAfterExit=yes
+#   ExecStart=/usr/local/bin/ais-pull-after-boot.sh
+#
+#   [Install]
+#   WantedBy=multi-user.target
+#
+# A "ais-receiver.service"-ben:
+#
+#   Wants=ais-pull.service
+#   After=ais-pull.service
+#
+# Igy a service ujraindulasa (crash-loop) NEM okoz uj lehuzast.
+# A "Wants=" csak az INDULASKOR aktiválja az "ais-pull.service"-t,
+# a kesonbbi ujraindulas nem.
+
+# A crash-loop védelem: a StartLimitBurst a [Unit]-ben van (fent),
+# de a "Restart=always" miatt a service MINDIG ujraindul -> a burst
+# 5 perc alatt 5x -> a systemd feladja a service-t. Ez a FELADAT
+# a 2026-12-04-ig nem mukodott, mert a burst a lehuzas miatt
+# nem volt a hiba: a vevo normalisan futott, csak a lehuzas ismetlodott.
+#
+# A "Restart=on-failure" (nem "always") a helyes: a vevo normalis
+# kilepese (SIGTERM a leallitas miatt) nem inditja ujra, de a CRASH
+# (nem-zero exit) igen.
+Restart=on-failure
+RestartSec=30
+SupplementaryGroups=plugdev
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# ---------------------------------------------------------------------
+# A KULON "ais-pull.service" unit (a 2026-12-04-i javitas)
+#
+# A lehuzas a service MINDEN ujraindulasakor futott (ExecStartPost)
+# -> crash-loop es 16 serult fajl a NAS /tmp-jeben. A lehuzas most
+# egy onallo, "Type=oneshot" + "RemainAfterExit=yes" unitben van:
+# a boot utan EGYSZER fut, es a service ujraindulasa NEM inditja ujra.
+#
+# A "RemainAfterExit=yes" miatt a unit "active (exited)" allapotban
+# marad -> a "Wants=" a MASODIK service-indulaskor nem aktiválja ujra
+# (a systemd a mar aktiv unitet nem inditja el ujra).
+sudo tee /etc/systemd/system/ais-pull.service > /dev/null <<EOF
+[Unit]
+Description=AIS-adat lehuzasa a NAS-ra (boot utani EGY futas)
+After=network-online.target ais-receiver.service
+Wants=network-online.target
+# ha nincs lehuzo script, a unit nem indul (a "Condition" skip)
+ConditionPathExists=/usr/local/bin/ais-pull-after-boot.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# a script a "miklos" userrel fut (a kulcsa a sajt home-jaban van)
+User=${USER_NAME}
+ExecStart=/usr/local/bin/ais-pull-after-boot.sh
 
 [Install]
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload
+sudo systemctl enable ais-pull.service >/dev/null 2>&1 || true
+log "    a kulon ais-pull.service unit letolthve (a lehuzas a boot utan egyszer fut)"
 
 # ---------------------------------------------------------------------
 log "5/5 — a heti lemezhuzas"
