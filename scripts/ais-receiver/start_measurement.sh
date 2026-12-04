@@ -199,20 +199,6 @@ Nice=-5
 # (9,6 GB, a tmpfs 99%-on) — a NAS tmpfs-e megtelt, es onnantol a
 # LEHUZASOK MAGUK IS SERULTEK (a NAS-on is "malformed" volt a DB).
 #
-# A javitas:
-#   1. a lehuzas a unit INDULASAKOR egyszer fut (a "RemainAfterExit"
-#      nem kell, mert a "Type=simple" -> a systemd a fo processzre
-#      vigyaz; a lehuzas a "ConditionPathExists"-guarddal fut)
-#   2. a crash-loop NEM indit lehuzast -> a "ExecStartPost" helyett
-#      egy KULON, "Once=yes"-es unit, amit a "ais-pull-after-boot.sh"
-#      script maga indit (a systemd unit "WantedBy" -> a boot utan
-#      egy SCRIPT-vektor, nem a service minden restartja)
-#
-# A gyakorlatban: a lehuzast a service indulasa utan EGYSZER kell
-# futtatni, nem minden ujraindulaskor. A systemd erre nem ad direkt
-# mechanizmust -> a "ConditionPathExists" guard + a "RemainAfterExit"
-# egy masik unitban a jo megoldas.
-#
 # A MEGOLDAS: a lehuzas a kulon "ais-pull.service" unitben van,
 # "Type=oneshot" + "RemainAfterExit=yes" -> a boot utan egyszer fut,
 # es a service ujraindulasa NEM inditja ujra. A "ais-receiver.service"
@@ -242,16 +228,11 @@ Nice=-5
 # Igy a service ujraindulasa (crash-loop) NEM okoz uj lehuzast.
 # A "Wants=" csak az INDULASKOR aktiválja az "ais-pull.service"-t,
 # a kesonbbi ujraindulas nem.
-
-# A crash-loop védelem: a StartLimitBurst a [Unit]-ben van (fent),
-# de a "Restart=always" miatt a service MINDIG ujraindul -> a burst
-# 5 perc alatt 5x -> a systemd feladja a service-t. Ez a FELADAT
-# a 2026-12-04-ig nem mukodott, mert a burst a lehuzas miatt
-# nem volt a hiba: a vevo normalisan futott, csak a lehuzas ismetlodott.
 #
-# A "Restart=on-failure" (nem "always") a helyes: a vevo normalis
-# kilepese (SIGTERM a leallitas miatt) nem inditja ujra, de a CRASH
-# (nem-zero exit) igen.
+# A crash-loop védelem: a "Restart=on-failure" (nem "always") a helyes:
+# a vevo normalis kilepese (SIGTERM a leallitas miatt) nem inditja ujra,
+# de a CRASH (nem-zero exit) igen. A "Restart=always" minden normalis
+# leallast is ujrainditana.
 Restart=on-failure
 RestartSec=30
 SupplementaryGroups=plugdev
