@@ -932,6 +932,32 @@ afterAll(async () => {
   if (output) await rm(output, { recursive: true, force: true });
 });
 
+/** **A belső linkek perjel-ellenőrzése** -> **a perjel nelkuli URL-re a
+ *  web kontener nginx-e 301-et ad** -> **a default absolute redirect a
+ *  `http://<host>/...` URL-t allitja be, A PORT NELKUL** -> **a
+ *  Dockerben a kontener a 80-on hallgat, a Caddy proxy viszont a
+ *  9443-on** -> **a link a 80-as portra ugrik es nem nyithato meg**
+ *  -> **MINDEN belső linknek a zaro perjeles utvonalra kell
+ *  mutatnia** (a `try_files` a `$uri/` direktoryumot is nezi ->
+ *  **a perjeles URL redirect nelkul kiszolgal**). */
+async function expectTrailingSlashedLinks(dir: string): Promise<void> {
+  const files = (await readdir(dir, { recursive: true })).filter((name) =>
+    name.endsWith(".html"),
+  );
+  const offenders: string[] = [];
+  expect(files.length).toBeGreaterThan(0);
+  for (const name of files) {
+    const html = await readFile(join(dir, name), "utf8");
+    for (const match of html.matchAll(/href="(\/[^"#?]*)"/g)) {
+      const href = match[1]!;
+      if (href === "/" || href.startsWith("/_astro/")) continue;
+      if (href.includes(".")) continue;
+      if (!href.endsWith("/")) offenders.push(`${name} -> ${href}`);
+    }
+  }
+  expect(offenders).toEqual([]);
+}
+
 it("keeps arbitrary type codes in safe, distinct, bounded route segments", () => {
   const slugs = ["", ".", "..", "a/b", " a/b ", "a".repeat(1000)].map(
     vesselTypeSlug,
@@ -1837,6 +1863,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     exec("./node_modules/.bin/astro", buildArgs, { env }),
   ).rejects.toThrow("Invalid source confidence");
   invalidConfidence = false;
+  await expectTrailingSlashedLinks(output);
   inconsistentSection = true;
   await expect(
     exec("./node_modules/.bin/astro", buildArgs, { env }),
@@ -1865,6 +1892,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       exec("./node_modules/.bin/astro", buildArgs, { env }),
     ).rejects.toThrow();
   }
+
   failEndpoint = "";
   await expect(
     exec("./node_modules/.bin/astro", buildArgs, {
@@ -1872,32 +1900,6 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     }),
   ).rejects.toThrow();
 }, 240_000);
-
-it("keeps every internal link trailing-slashed so a redirect cannot drop the port", async () => {
-  // **A PERJEL NELKULI URL-re a web kontener nginx-e 301-et ad** ->
-  // **a default absolute redirect a `http://<host>/...` URL-t allitja
-  // be, A PORT NELKUL** -> **a Dockerben a kontener a 80-on hallgat,
-  // a Caddy proxy viszont a 9443-on** -> **a link a 80-as portra
-  // ugrik es nem nyithato meg** -> **MINDEN belső linknek a zaro
-  // perjeles utvonalra kell mutatnia** (a `try_files` a `$uri/`
-  // direktoryumot is nezi -> **a perjeles URL redirect nelkul
-  // kiszolgal**).
-  const files = (await readdir(output, { recursive: true })).filter((name) =>
-    name.endsWith(".html"),
-  );
-  const offenders: string[] = [];
-  expect(files.length).toBeGreaterThan(0);
-  for (const name of files) {
-    const html = await readFile(join(output, name), "utf8");
-    for (const match of html.matchAll(/href="(\/[^"#?]*)"/g)) {
-      const href = match[1]!;
-      if (href === "/" || href.startsWith("/_astro/")) continue;
-      if (href.includes(".")) continue;
-      if (!href.endsWith("/")) offenders.push(`${name} -> ${href}`);
-    }
-  }
-  expect(offenders).toEqual([]);
-}, 60_000);
 
 it("renders all three empty lock lists without broken detail links", async () => {
   emptyLocks = true;
