@@ -19,10 +19,16 @@ export function catalogReturnPath(
 ): string {
   const input = new URLSearchParams(search);
   const area = areas.find((item) => item === input.get("catalog_area"));
-  if (!area) return `/${lang}/${defaultArea}/hajok`;
+  // **A ZARO PERJEL KOTELO** -> **a perjel nelkuli URL-re az nginx 301-et
+  // ad**, es a 301 **elhagyja a portot** (`http://<host>/...` ->
+  // a 80-as port) -> **a Dockerben a web kontener a 80-on hallgat,
+  // a proxy viszont a 9443-on** -> **a nyelvalto a 80-as portra
+  // ugrik es nem nyithato meg** -> **a link MINDIG a perjeles
+  // utvonalra mutasson** (a perjeles URL nem redirectel).
+  if (!area) return `/${lang}/${defaultArea}/hajok/`;
   const context = catalogContext(area, input.get("catalog_query") ?? "");
   const query = context.get("catalog_query");
-  return `/${lang}/${area}/hajok${query ? `?${query}` : ""}`;
+  return `/${lang}/${area}/hajok/${query ? `?${query}` : ""}`;
 }
 
 export function vesselPathWithCatalog(

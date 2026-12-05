@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -1282,7 +1282,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         `${vessel.name.replace("<ship>", "&lt;ship&gt;")} ${language}`,
       );
       expect(html).toContain(
-        `href="/${language}/${vessel.operating_area}/hajok"`,
+        `href="/${language}/${vessel.operating_area}/hajok/"`,
       );
       expect(html).toContain('data-detail-lang="');
       expect(html).toContain('<script type="module"');
@@ -1872,6 +1872,32 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     }),
   ).rejects.toThrow();
 }, 240_000);
+
+it("keeps every internal link trailing-slashed so a redirect cannot drop the port", async () => {
+  // **A PERJEL NELKULI URL-re a web kontener nginx-e 301-et ad** ->
+  // **a default absolute redirect a `http://<host>/...` URL-t allitja
+  // be, A PORT NELKUL** -> **a Dockerben a kontener a 80-on hallgat,
+  // a Caddy proxy viszont a 9443-on** -> **a link a 80-as portra
+  // ugrik es nem nyithato meg** -> **MINDEN belső linknek a zaro
+  // perjeles utvonalra kell mutatnia** (a `try_files` a `$uri/`
+  // direktoryumot is nezi -> **a perjeles URL redirect nelkul
+  // kiszolgal**).
+  const files = (await readdir(output, { recursive: true })).filter((name) =>
+    name.endsWith(".html"),
+  );
+  const offenders: string[] = [];
+  expect(files.length).toBeGreaterThan(0);
+  for (const name of files) {
+    const html = await readFile(join(output, name), "utf8");
+    for (const match of html.matchAll(/href="(\/[^"#?]*)"/g)) {
+      const href = match[1]!;
+      if (href === "/" || href.startsWith("/_astro/")) continue;
+      if (href.includes(".")) continue;
+      if (!href.endsWith("/")) offenders.push(`${name} -> ${href}`);
+    }
+  }
+  expect(offenders).toEqual([]);
+}, 60_000);
 
 it("renders all three empty lock lists without broken detail links", async () => {
   emptyLocks = true;

@@ -88,10 +88,10 @@ describe("catalogue", () => {
     );
     const context = detailUrl.slice(detailUrl.indexOf("?"));
     expect(catalogReturnPath("hu", "duna", context)).toBe(
-      "/hu/balaton/hajok?q=A%26B&sort=length&order=desc&status=active&verification=name_only&type=cargo&operator=7&page=3",
+      "/hu/balaton/hajok/?q=A%26B&sort=length&order=desc&status=active&verification=name_only&type=cargo&operator=7&page=3",
     );
     expect(catalogReturnPath("de", "duna", context)).toMatch(
-      /^\/de\/balaton\/hajok\?/,
+      /^\/de\/balaton\/hajok\/\?/,
     );
     expect(
       catalogReturnPath(
@@ -99,15 +99,15 @@ describe("catalogue", () => {
         "duna",
         "?catalog_area=//evil.test&catalog_query=q%3Dtest",
       ),
-    ).toBe("/hu/duna/hajok");
-    expect(catalogReturnPath("hu", "duna", "")).toBe("/hu/duna/hajok");
+    ).toBe("/hu/duna/hajok/");
+    expect(catalogReturnPath("hu", "duna", "")).toBe("/hu/duna/hajok/");
     expect(catalogContext("duna", "").toString()).toBe("catalog_area=duna");
     const escaped = new URLSearchParams({
       catalog_area: "duna",
       catalog_query: "q=//evil.test%26page%3D2&redirect=https://evil.test",
     });
     expect(catalogReturnPath("en", "balaton", `?${escaped}`)).toBe(
-      "/en/duna/hajok?q=%2F%2Fevil.test%26page%3D2",
+      "/en/duna/hajok/?q=%2F%2Fevil.test%26page%3D2",
     );
   });
 
@@ -148,7 +148,7 @@ describe("catalogue", () => {
     const context = catalogContext("duna", params.toString());
     expect(context.get("catalog_query")).toBeNull();
     expect(catalogReturnPath("hu", "duna", context.toString())).toBe(
-      "/hu/duna/hajok",
+      "/hu/duna/hajok/",
     );
   });
 

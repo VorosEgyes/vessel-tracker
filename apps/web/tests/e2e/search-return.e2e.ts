@@ -154,7 +154,7 @@ test("invalid search contexts fall back to catalogue navigation", async ({
     );
     await expect(page.locator(".back-link")).toHaveAttribute(
       "href",
-      "/hu/duna/hajok",
+      "/hu/duna/hajok/",
     );
   }
   await page.goto("/hu/duna/hajok/?q=87654321");
@@ -164,12 +164,12 @@ test("invalid search contexts fall back to catalogue navigation", async ({
   );
   await expect(page.locator(".back-link")).toHaveAttribute(
     "href",
-    /\/hu\/duna\/hajok\?q=87654321/,
+    /\/hu\/duna\/hajok\/\?q=87654321/,
   );
   await page.locator(".languages").getByRole("link", { name: "EN" }).click();
   await expect(page.locator(".back-link")).toHaveAttribute(
     "href",
-    /\/en\/duna\/hajok\?q=87654321/,
+    /\/en\/duna\/hajok\/\?q=87654321/,
   );
 });
 
@@ -194,7 +194,7 @@ test("the static catalogue still opens a detail with a catalogue back link", asy
     );
     await expect(visitor.locator(".back-link")).toHaveAttribute(
       "href",
-      "/hu/duna/hajok",
+      "/hu/duna/hajok/",
     );
   } finally {
     await context.close();

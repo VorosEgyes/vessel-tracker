@@ -74,7 +74,7 @@ const alternatePaths = Object.fromEntries(
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href={`/${lang}/duna/hajok`}
+      <a class="brand" href={`/${lang}/duna/hajok/`}
         >VESSEL <span>TRACKER</span></a
       >
       <SearchBar {lang} {area} />
@@ -82,7 +82,7 @@ const alternatePaths = Object.fromEntries(
         {
           languages.map((language) => (
             <a
-              href={`/${language}/${area}/hajok`}
+              href={`/${language}/${area}/hajok/`}
               lang={language}
               aria-current={language === lang ? "page" : undefined}
             >
