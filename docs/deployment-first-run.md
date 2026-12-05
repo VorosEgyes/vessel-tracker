@@ -597,6 +597,7 @@ staginges próba nincs igazolva.
 | **`a 8000. port foglalt`** | egy másik preview/API fut | **a `--api-port 8001`** (a `preview.py` ezt világosan jelzi) |
 | **a build üres katalógust éget be** | a `build_frontend.py` a `DATABASE_URL` nélkül a **saját pgserverét** indítja | **a `DATABASE_URL` legyen exportálva** a build előtt |
 | `a staging kornyezet nincs beallitva -> a deploy kihagyva` | a `STAGING_HOST` vagy a `DEPLOY_SSH_KEY` hiányzik | **a GitHub beállításai** → **a deploy kihagyása nem hiba** |
+| **a nyelvvalto/visszalepes a 80-as portra ugrik (az oldal nem nyithato meg)** | **a belső link perjel nelküli volt** -> **az nginx 301-et ad** -> **a default absolute redirect a `http://<host>/...` URL-t allitja be, A PORT NELKUL** -> **a Dockerben a web kontener a 80-on hallgat, a Caddy proxy viszont a 9443-on** -> **a browser a 80-as portra kerul, ahol nincs proxy** | **minden belső link záró perjeles** (a `catalog-navigation.ts` + a sablonok) **ÉS** `absolute_redirect off;` a `infra/docker/nginx/default.conf`-ban -> **a 301 relatív -> a host ÉS a port megmarad** -> **a `build.test.ts` regressziós tesztje minden belső linkre ellenőrzi a perjelt** |
 
 ---
 

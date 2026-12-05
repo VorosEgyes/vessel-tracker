@@ -200,8 +200,30 @@ A `d0a9477` commit **a NAS stagingen fut** (`ghcr.io/vorosegyes/vessel-tracker-*
 
 > **A böngésző figyelmeztet a nem ismert CA miatt** (a Caddy saját CA-ja) ->
 > **a keszoleget el kell fogadni**, vagy a CA-t a bizalmi láncba kell
-> telepíteni (`security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db <a CA .crt>`) ->
-> **a productionben a domainhez tartozó valódi tanúsítvány ezt nem kérdézi**.
+> telepíteni (`security add-trusted-cert -r trustRoot -k ~/Library/Keychains/login.keychain-db <a CA .crt>`) ->> **a productionben a domainhez tartozó valódi tanúsítvány ezt nem kérdézi**.
+
+### 5.3 A port elvesztése a perjel nélküli linkektől (2026-12-05)
+
+A staging **böngészős ellenőrzése** a R1 után **egy új hibát** talált: **a
+magyar és az angol nyelvváltó nem működött** -> a böngésző a **80-as
+portra** ugrott (ott nincs proxy) -> **az oldal nem nyílt meg**.
+
+**A gyökérok:** a belső linkek egy része **perjel nélküli** volt
+(`/en/duna/hajok`) -> **a Dockerben futó nginx 301-et ad** rá -> **a
+default absolute redirect a `http://<host>/...` URL-t állítja be, A PORT
+NÉLKÜL** -> **a web konténer a 80-on hallgat, a Caddy proxy a 9443-on**
+-> **a port elvész**. A lokális E2E ezt **nem fogta**, mert a preview-szerver
+megtartja a portot.
+
+| A javítás | Hol |
+|---|---|
+| **Minden belső link záró perjeles** (a nyelvváltó, a logó, a visszalépés) | a `catalog-navigation.ts`, a `hajok.astro`, a `hajos/[slug].astro` |
+| **`absolute_redirect off;`** -> a 301 **relatív** -> a host **és** a port megmarad | az `infra/docker/nginx/default.conf` (másodlagos védelem minden kézzel beírt URL-re) |
+| **Regressziós teszt**: minden belső linknek záró perjelesnek kell lennie, különben a build elbukik | az `apps/web/tests/build.test.ts` |
+
+> **A `0a66831` commit** a stagingen fut -> a böngészős ellenőrzés: **a DE ->
+> HU -> EN nyelvváltás és a hajóadatlap visszalépése is működik** (a
+> `https://192.168.0.207:9443` címen, a CA figyelmeztetés nélkül).
 
 ## 6. Az „R1 kész" egy mondatban
 
