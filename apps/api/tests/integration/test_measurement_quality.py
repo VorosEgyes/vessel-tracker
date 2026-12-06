@@ -1407,8 +1407,13 @@ def test_class_a_observations_keep_latest_valid_report_and_are_idempotent(
                 (5, mmsi, 27, "\n".join(pyais.encode_msg(long_range)), "2040-01-08 00:00:00"),
             ],
         )
-        loader._load_position_observations(db, source, None)
-        loader._load_position_observations(db, source, None)
+        # **A megfigyelések a gyűjtőbe mennek** (a `0036` utána a
+        # `vessel_data_origin` a tranzakció végén, egy batch upserttel
+        # frissül) -> **a flush a hívás után**.
+        pending: dict = {}
+        loader._load_position_observations(db, source, pending, None)
+        loader._load_position_observations(db, source, pending, None)
+        loader._flush_pending_origins(db, pending)
 
     observations = db.execute(
         sa.text("""
@@ -1548,36 +1553,29 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
                         WHERE entity_type = 'ais_message' AND entity_id = 2
                     """)
                 ).all()
+                # **A legutolsó pozíció a `vessel` során** (a `0036`
+                # migráció utána nincs `position` előzménytábla) ->
+                # **egy sor** (nem a pozíciók listája).
                 positions = conn.execute(
                     sa.text("""
-                        SELECT ts, msg_type, sog_mps, cog_deg, heading_deg, lat_e7, lon_e7,
-                               source_kind
-                        FROM position WHERE vessel_id = :id ORDER BY ts
+                        SELECT last_position_ts, last_sog_mps, last_cog_deg,
+                               last_heading_deg, last_lat_e7, last_lon_e7
+                        FROM vessel WHERE id = :id
                     """),
                     {"id": vessel.id},
                 ).all()
                 return vessel, identifiers, events, positions
 
+        # **A legutolsó pozíció** (a `0036` utána a `vessel` során) ->
+        # **a két megfigyelésből a frissebb marad** (a `2040-02-05`).
         expected_positions = [
             (
-                datetime(2040, 1, 5, 1, tzinfo=UTC),
-                1,
-                Decimal("0.77"),
-                Decimal("30.00"),
-                Decimal("40.00"),
-                475000000,
-                190000000,
-                "ais",
-            ),
-            (
                 datetime(2040, 2, 5, 1, tzinfo=UTC),
-                1,
                 Decimal("1.29"),
                 Decimal("60.00"),
                 Decimal("70.00"),
                 480000000,
                 200000000,
-                "ais",
             ),
         ]
         # **a hibás időbélyeg (a 4. üzenet) nem buktatja el a
@@ -1658,11 +1656,17 @@ def test_positions_stream_and_replay_transactionally(
     engine = TransactionalEngine()
     schema = f"replay_test_{uuid4().hex}"
     db.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    # **A legutolsó pozíció a `vessel` során** (a `0036` utána nincs
+    # `position` előzménytábla és nincs partíció) -> **a `vessel` a
+    # `last_*` mezőkkel**.
     db.exec_driver_sql(
-        f'CREATE TABLE "{schema}".position '
-        "(LIKE public.position INCLUDING ALL) PARTITION BY RANGE (ts)"
+        f'CREATE TABLE "{schema}".vessel ('
+        "id bigint PRIMARY KEY, mmsi bigint, "
+        "last_position_ts timestamptz, last_lat_e7 integer, last_lon_e7 integer, "
+        "last_sog_mps numeric(5,2), last_cog_deg numeric(5,2), "
+        "last_heading_deg numeric(5,2), last_geom text, "
+        "last_ais_received_at timestamptz)"
     )
-    db.exec_driver_sql(f'CREATE TABLE "{schema}".vessel (id bigint PRIMARY KEY, mmsi bigint)')
     db.exec_driver_sql(f'SET LOCAL search_path TO "{schema}", public')
     mmsi = 100_000_000 + uuid4().int % 800_000_000
     database = tmp_path / "measurement.db"
@@ -1712,16 +1716,7 @@ def test_positions_stream_and_replay_transactionally(
     def streaming_connect(*args, **kwargs):
         return connect(*args, factory=StreamingConnection, **kwargs)
 
-    months_seen: list[list[str]] = []
-    ensure_partitions = partitions.ensure_partitions
-
-    def capture_partitions(conn, table, months):
-        assert table == "position"
-        months_seen.append(months)
-        return ensure_partitions(conn, table, months, schema=schema)
-
     monkeypatch.setattr(sqlite3, "connect", streaming_connect)
-    monkeypatch.setattr(partitions, "ensure_partitions", capture_partitions)
     vessel_id = 1
     db.execute(
         sa.text("INSERT INTO vessel (id, mmsi) VALUES (:id, :mmsi)"),
@@ -1733,43 +1728,56 @@ def test_positions_stream_and_replay_transactionally(
 
     assert loader.load_positions(engine, database) == 6
     assert loader.load_positions(engine, database) == 6
-    assert months_seen == [
-        ["203912", "204001", "204002", "204003", "204004"],
-        ["203912", "204001", "204002", "204003", "204004"],
-    ]
+    # **A legutolsó pozíció** (a frissebb `ts`-vel) -> **a `vessel`
+    # során** -> **egy érték** (a `position` előzmény helyett).
     rows = db.execute(
         sa.text("""
-                    SELECT msg_type, sog_mps, cog_deg, heading_deg, lat_e7, lon_e7
-                    FROM position WHERE vessel_id = :id ORDER BY ts
+                    SELECT last_position_ts, last_sog_mps, last_cog_deg,
+                           last_heading_deg, last_lat_e7, last_lon_e7
+                    FROM vessel WHERE id = :id
                 """),
         {"id": vessel_id},
     ).all()
+    # **A LEGFRISSEBB pozíció** -> **a `2040-03-08` (a 9. üzenet, a
+    # `type=1`) a legfrissebb** -> **a sebessége üres** (a `type=1`
+    # üzenetben nincs SOG) -> **a `cog`/`heading` nulla**.
     assert rows == [
-        (1, Decimal("0.51"), 30, 40, 475000000, 190000000),
-        (3, Decimal("30.87"), None, None, 480000000, 200000000),
-        (18, None, 0, 0, 480000000, 200000000),
-        # **a 27-es üzenet SOG-ja 12 bites** -> **a 62 csomó érvényes**
-        (27, Decimal("31.90"), 0, 0, 480000000, 200000000),
-        (1, None, 0, 0, 480000000, 200000000),
+        (
+            datetime(2040, 3, 8, 0, tzinfo=UTC),
+            None,
+            Decimal("0.00"),
+            Decimal("0.00"),
+            480000000,
+            200000000,
+        ),
     ]
-    db.execute(sa.text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
+    db.execute(
+        sa.text(
+            "UPDATE vessel SET last_position_ts = NULL, last_sog_mps = NULL, "
+            "last_cog_deg = NULL, last_heading_deg = NULL, "
+            "last_lat_e7 = NULL, last_lon_e7 = NULL WHERE id = :id"
+        ),
+        {"id": vessel_id},
+    )
 
     with connect(database) as source:
         source.execute("UPDATE ais_message SET received_at = 'invalid' WHERE id = 4")
     # **a hibás időbélyeg nem buktatja el a batch-et** -> **a sor
     # kimarad, az esemény rögzül, a többi betöltődik**
     assert loader.load_positions(engine, database) == 6
-    assert len(months_seen) == 3
-    assert months_seen[2] == ["204001", "204002", "204003", "204004"]
     assert db.execute(
         sa.text("""
             SELECT entity_id, detail FROM data_quality_event
             WHERE entity_type = 'ais_message' AND entity_id = 4 AND resolved_at IS NULL
         """)
     ).all() == [(4, "invalid AIS reception timestamp")]
+    # **a legutolsó pozíció megvan** (a hibás üzenet kimaradt, a többi betöltődött)
     assert (
-        db.scalar(sa.text("SELECT count(*) FROM position WHERE vessel_id = :id"), {"id": vessel_id})
-        == 5
+        db.scalar(
+            sa.text("SELECT count(*) FROM vessel WHERE id = :id AND last_position_ts IS NOT NULL"),
+            {"id": vessel_id},
+        )
+        == 1
     )
 
     with connect(database) as source:
@@ -1779,20 +1787,16 @@ def test_positions_stream_and_replay_transactionally(
         loader.load_positions(engine, database)
     engine.fail_after_insert = False
     # **a meghiúsult betöltés nem hagyott új pozíciót** (a korábbi
-    # betöltés sorai megmaradtak)
-    assert (
-        db.scalar(sa.text("SELECT count(*) FROM position WHERE vessel_id = :id"), {"id": vessel_id})
-        == 5
-    )
-    assert (
-        db.scalar(sa.text("SELECT to_regclass(:name)"), {"name": f"{schema}.position_p20400501"})
-        is None
-    )
+    # betöltés sora megmaradt) -> **a `vessel` `last_position_ts`-e a
+    # korábbi érték** -> **a `2040-05-05` (a legfrissebb) NEM került be**.
+    assert db.scalar(
+        sa.text("SELECT last_position_ts FROM vessel WHERE id = :id"),
+        {"id": vessel_id},
+    ) == datetime(2040, 3, 8, 0, tzinfo=UTC)
 
     with connect(database) as source:
         source.execute("DELETE FROM ais_message")
     assert loader.load_positions(engine, database) == 0
-    assert len(months_seen) == 4
 
 
 def measurement_db(tmp_path: Path, messages: list[tuple[int, int, str, str]]) -> Path:
@@ -1994,11 +1998,16 @@ def test_a_malformed_position_timestamp_or_a_text_value_skips_the_row(
     """
     schema = f"row_test_{uuid4().hex}"
     db.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    # **A legutolsó pozíció a `vessel` során** (a `0036` utána nincs
+    # `position` előzménytábla) -> **a `vessel` a `last_*` mezőkkel**.
     db.exec_driver_sql(
-        f'CREATE TABLE "{schema}".position '
-        "(LIKE public.position INCLUDING ALL) PARTITION BY RANGE (ts)"
+        f'CREATE TABLE "{schema}".vessel ('
+        "id bigint PRIMARY KEY, mmsi bigint, "
+        "last_position_ts timestamptz, last_lat_e7 integer, last_lon_e7 integer, "
+        "last_sog_mps numeric(5,2), last_cog_deg numeric(5,2), "
+        "last_heading_deg numeric(5,2), last_geom text, "
+        "last_ais_received_at timestamptz)"
     )
-    db.exec_driver_sql(f'CREATE TABLE "{schema}".vessel (id bigint PRIMARY KEY, mmsi bigint)')
     db.exec_driver_sql(f'SET LOCAL search_path TO "{schema}", public')
 
     class Engine:
@@ -2055,13 +2064,25 @@ def test_a_malformed_position_timestamp_or_a_text_value_skips_the_row(
             WHERE entity_type = 'ais_message' AND entity_id = 2 AND resolved_at IS NULL
         """)
     ).all() == [(2, "invalid AIS reception timestamp")]
+    # **A legutolsó pozíció** (a frissebb `ts`-vel) -> **a `vessel` során**.
     rows = db.execute(
         sa.text("""
-            SELECT msg_type, sog_mps, lat_e7, lon_e7 FROM position WHERE vessel_id = 1 ORDER BY ts
+            SELECT last_position_ts, last_sog_mps, last_lat_e7, last_lon_e7
+            FROM vessel WHERE id = 1
         """)
     ).all()
+    # **A legfrissebb pozíció** -> **a `2040-01-07` (a `type=18`, a
+    # Class B) a legfrissebb** -> **a sebessége üres** (a Class B
+    # statikus üzenetben nincs SOG).
+    # **A legfrissebb pozíció** -> **a `type=27` (a hosszú hatótávú
+    # üzenet) a legfrissebb** -> **a 12 bites SOG-ja érvényes**
+    # (**a 62 csomó**) -> **a sebesség m/s-ben** (a `1852/3600` arány).
     assert rows == [
-        (1, Decimal("0.51"), 475000000, 190000000),
-        # **a 27-es üzenet 12 bites SOG-ja** -> **a 62 csomó érvényes**
-        (27, Decimal("31.90"), 480000000, 200000000),
+        (
+            datetime(2040, 1, 7, 0, tzinfo=UTC),
+            # **a 27-es üzenet 12 bites SOG-ja** -> **a 62 csomó érvényes**
+            Decimal("31.90"),
+            480000000,
+            200000000,
+        ),
     ]

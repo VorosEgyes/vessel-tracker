@@ -70,12 +70,20 @@ async def test_detail_exposes_latest_position_values_and_source(client: TestClie
             """),
             {"slug": slug},
         )
+        # **A LEGUTALSÓ POZÍCIÓ** (a `0036` migráció utána a `position`
+        # előzménytábla nem létezik -> **a `vessel.last_*` mezői**).
+        # **A régebbi pozíció nem írhatja felül az újat** -> **a
+        # `WHERE last_position_ts < ...` feltétel** (a betöltő szabálya).
         await conn.execute(
             text("""
-                INSERT INTO position (vessel_id, ts, lat_e7, lon_e7, sog_mps, cog_deg,
-                                      heading_deg, source_kind)
-                VALUES (:id, now() - interval '1 hour', 100000000, 200000000, 5, 100, 110, 'manual'),
-                       (:id, now(), 475000000, 190000000, 0, NULL, 90, 'ais')
+                UPDATE vessel
+                   SET last_position_ts = now(),
+                       last_lat_e7 = 475000000,
+                       last_lon_e7 = 190000000,
+                       last_sog_mps = 0,
+                       last_cog_deg = NULL,
+                       last_heading_deg = 90
+                 WHERE id = :id
             """),
             {"id": vessel_id},
         )
@@ -392,18 +400,11 @@ def test_catalog_moving_filter_uses_fresh_active_positive_speed(client: TestClie
                     ),
                     {"status": status, "age": age, "id": vessel_id},
                 )
-                conn.execute(text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
+                # **A legutolsó pozíció a `vessel` során** (a `0036` utána
+                # nincs `position` előzménytábla) -> **a `last_sog_mps`
+                # a sebesség** -> **a `moving` szűrő ezt használja**.
                 conn.execute(
-                    text(
-                        "INSERT INTO position (vessel_id, ts, sog_mps) "
-                        "VALUES (:id, now() - interval '1 hour', 1)"
-                    ),
-                    {"id": vessel_id},
-                )
-                conn.execute(
-                    text(
-                        "INSERT INTO position (vessel_id, ts, sog_mps) VALUES (:id, now(), :speed)"
-                    ),
+                    text("UPDATE vessel SET last_sog_mps = :speed WHERE id = :id"),
                     {"id": vessel_id, "speed": speed},
                 )
             for moving in (True, False):
@@ -416,16 +417,19 @@ def test_catalog_moving_filter_uses_fresh_active_positive_speed(client: TestClie
                     moving == expected
                 )
         with engine.begin() as conn:
+            # **a pozíció régebbi, mint a 24 óra** -> **nem mozgó**
             conn.execute(
                 text("UPDATE vessel SET last_position_ts = now() WHERE id = :id"), {"id": vessel_id}
             )
-            conn.execute(text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
             conn.execute(
                 text(
-                    "INSERT INTO position (vessel_id, ts, sog_mps) "
-                    "VALUES (:id, now() - interval '25 hours', 1)"
+                    "UPDATE vessel SET last_position_ts = now() - interval '25 hours' "
+                    "WHERE id = :id"
                 ),
                 {"id": vessel_id},
+            )
+            conn.execute(
+                text("UPDATE vessel SET last_sog_mps = 1 WHERE id = :id"), {"id": vessel_id}
             )
         for moving in (True, False):
             response = client.get(
@@ -434,7 +438,10 @@ def test_catalog_moving_filter_uses_fresh_active_positive_speed(client: TestClie
             assert response.status_code == 200
             assert (vessel_id in [item["id"] for item in response.json()["data"]]) is not moving
         with engine.begin() as conn:
-            conn.execute(text("DELETE FROM position WHERE vessel_id = :id"), {"id": vessel_id})
+            # **nincs pozíció** -> **a `last_sog_mps` NULL** -> **nem mozgó**
+            conn.execute(
+                text("UPDATE vessel SET last_sog_mps = NULL WHERE id = :id"), {"id": vessel_id}
+            )
         for moving in (True, False):
             response = client.get(
                 "/api/v1/vessels", params={"area": "duna", "q": slug[-32:], "moving": moving}
@@ -1474,10 +1481,12 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                         ),
                         {"id": seeded_vessel},
                     )
+                    # **A folyo-km a `vessel.last_river_km` mezoben** (a
+                    # `0036` utan a `position` elozmenytabla nem ltezik).
                     await session.execute(
                         text(
-                            "INSERT INTO position (vessel_id, ts, river_km)"
-                            " VALUES (:id, now(), 1642)"
+                            "UPDATE vessel SET last_river_km = 1642, "
+                            "last_position_ts = now() WHERE id = :id"
                         ),
                         {"id": seeded_vessel},
                     )
@@ -1502,10 +1511,17 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                         """),
                         {"id": section_id, "blank": "\t\u00a0"},
                     )
+                    # **A folyo-szakasz a `vessel.home_river_section_id`
+                    # mezoben** (a `0036` utan a `position` elozmenytabla
+                    # nem ltezik) -> **a `vessel_last_position` nezet a
+                    # `home_river_section_id`-t adja**.
                     await session.execute(
                         text("""
-                            INSERT INTO position (vessel_id, ts, river_km, river_section_id)
-                            VALUES (:id, now() + interval '1 second', 1642, :section)
+                            UPDATE vessel
+                               SET last_river_km = 1642,
+                                   home_river_section_id = :section,
+                                   last_position_ts = now() + interval '1 second'
+                             WHERE id = :id
                         """),
                         {"id": seeded_vessel, "section": section_id},
                     )

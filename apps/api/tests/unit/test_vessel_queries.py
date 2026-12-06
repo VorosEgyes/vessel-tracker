@@ -25,6 +25,8 @@ def session():
             operating_area TEXT, status TEXT, verification_level TEXT, operator_id INTEGER,
             home_port_id INTEGER, destination_port_id INTEGER, home_river_section_id INTEGER, home_basin_id INTEGER,
             last_position_ts TEXT, last_ais_received_at TEXT,
+            last_lat_e7 INTEGER, last_lon_e7 INTEGER, last_sog_mps NUMERIC,
+            last_cog_deg NUMERIC, last_heading_deg NUMERIC, last_river_km NUMERIC,
             flag_country_code TEXT, length_m NUMERIC, updated_at TEXT,
             mmsi INTEGER, eni TEXT, imo TEXT, callsign TEXT, build_year INTEGER,
             beam_m NUMERIC, draught_max_m NUMERIC, draught_reference TEXT,
@@ -48,14 +50,23 @@ def session():
         """CREATE TABLE vessel_verification (
             vessel_id INTEGER, computed_verification_level TEXT, is_stale BOOLEAN
         )""",
-        """CREATE TABLE vessel_last_position (
-            vessel_id INTEGER, ts TEXT, river_km NUMERIC, river_section_id INTEGER, basin_id INTEGER,
-            sog_mps NUMERIC
-        )""",
-        """CREATE TABLE position (
-            vessel_id INTEGER, ts TEXT, lat_e7 INTEGER, lon_e7 INTEGER,
-            sog_mps NUMERIC, cog_deg NUMERIC, heading_deg NUMERIC, source_kind TEXT
-        )""",
+        # **A `vessel_last_position` NÉZET** (a `0036` migráció utána a
+        # `vessel` soraira mutat -> **a `position` előzménytábla nem
+        # létezik**) -> **a nézet a `vessel` `last_*` mezőiből olvas**.
+        """CREATE VIEW vessel_last_position AS
+            SELECT id AS vessel_id,
+                   last_position_ts AS ts,
+                   last_lat_e7 AS lat_e7,
+                   last_lon_e7 AS lon_e7,
+                   last_sog_mps AS sog_mps,
+                   last_cog_deg AS cog_deg,
+                   last_heading_deg AS heading_deg,
+                   last_river_km AS river_km,
+                   home_river_section_id AS river_section_id,
+                   home_basin_id AS basin_id,
+                   'ais' AS source_kind
+              FROM vessel
+        """,
         """CREATE TABLE vessel_photo (
             vessel_id INTEGER, source TEXT, rights TEXT, updated_at TEXT
         )""",
@@ -89,7 +100,10 @@ def session():
         """INSERT INTO vessel_verification VALUES
             (1, 'name_only', 0), (2, 'name_only', 0), (3, 'name_only', 0)""",
         "INSERT INTO country VALUES ('HU', 'Magyarország')",
-        "INSERT INTO vessel_last_position VALUES (1, '2026-01-01 12:00:00', 1642, 5, NULL, 0)",
+        # **a legutolsó pozíció a `vessel` során** (a `0036` után)
+        "UPDATE vessel SET last_position_ts = '2026-01-01 12:00:00', "
+        "last_river_km = 1642, home_river_section_id = 5, last_sog_mps = 0 "
+        "WHERE id = 1",
         "INSERT INTO river_section VALUES (5, 6)",
         "INSERT INTO river_section_i18n VALUES (5, 'hu', 'Szob–Budapest')",
         "INSERT INTO waterway_i18n VALUES (6, 'hu', 'Duna'), (6, 'en', 'Danube')",
@@ -679,7 +693,7 @@ async def test_detail_language_fallback_and_location(session):
 @pytest.mark.asyncio
 async def test_location_parts_report_each_language_and_missing_translation(session):
     await session.execute(text("INSERT INTO basin VALUES (7, 6)"))
-    await session.execute(text("UPDATE vessel_last_position SET basin_id = 7 WHERE vessel_id = 1"))
+    await session.execute(text("UPDATE vessel SET home_basin_id = 7 WHERE id = 1"))
     await session.execute(
         text("INSERT INTO river_section_i18n VALUES (5, 'de', :blank)"), {"blank": "\t\u00a0"}
     )

@@ -106,17 +106,28 @@ async def check(conn: asyncpg.Connection) -> list[str]:
     # --- A5: a poziciofedettseg (a 20% hatar) ---
     # **A `vessel_last_position` nezet oszlopa `ts`** (a `02` §5.1) ->
     # **nem `last_position_ts`** -> **a `ts` a frissessegi hatar**.
-    r = await conn.fetchrow("""
-        SELECT count(*) FILTER (
-                   WHERE ts IS NULL OR ts < now() - interval '1 hour'
-               ) AS stale,
-               count(*) AS total
+    #
+    # **A HATAR A FRISSITESI GYAKORISAGHOZ IGAZODIK** (a
+    # `STALE_POSITION_INTERVAL` env var) -> **a napi CSV-lehuzas mellett
+    # az 1 oras hatar MINDIG stale-et jelezne** (a poziciok atlagosan
+    # 12 orasak) -> **a watchdog orankent hibaallapotban lenne** ->
+    # **az alapertelmezes 1 nap** (a napi lehuzas) -> **az R2-ben (az
+    # elo MQTT) 1 perc** -> **a `STALE_RECEIVER_INTERVAL` mintaja**.
+    stale_position_interval = os.environ.get("STALE_POSITION_INTERVAL", "1 day")
+    r = await conn.fetchrow(
+        """
+        SELECT max(ts) AS newest,
+               count(*) AS total,
+               (max(ts) IS NULL
+                  OR max(ts) < now() - $1::text::interval) AS stale
         FROM vessel_last_position
-    """)
-    if r["total"] > 0 and 100 * r["stale"] / r["total"] > THRESHOLDS["position_stale_pct"]:
+        """,
+        stale_position_interval,
+    )
+    if r["total"] > 0 and r["stale"]:
         problems.append(
-            f"A pozíciófedettség {100 * r['stale'] / r['total']:.0f}% "
-            f"stale (a határ {THRESHOLDS['position_stale_pct']}%) (A5)"
+            f"A pozíciófrissítés elmaradt (a legfrissebb pozíció: "
+            f"{r['newest']}, a határ: {stale_position_interval}) (A5)"
         )
 
     # --- A6: egy particio > 5 GB ---

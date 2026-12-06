@@ -142,6 +142,12 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             operator_name(filters.lang, return_language=True).label("operator_language"),
             Vessel.operating_area,
             Vessel.status,
+            # **A LEGUTALSÓ POZÍCIÓ** (a `0036` migráció utána a
+            # `vessel` táblán van -> **a katalóguslista meg tudja
+            # mutatni**) -> **a `vessel_list_item` ezeket a sor
+            # mezőiből olvassa**.
+            Vessel.last_position_ts,
+            Vessel.last_ais_received_at,
             # **AZ EGYEDI LABEL LÉNYEGES:** a `Vessel.verification_level`
             # (a TÁROLT érték) és a nézet oszlopa ugyanaz a nevű lenne
             # -> **a `row.verification_level` a TÁROLT értéket adná**
@@ -324,6 +330,13 @@ def vessel_list_item(row: Row[Any], lang: str) -> VesselListItem:
         status=row.status,
         verification_level=row.computed_verification_level,
         verification_source="stored_stale" if row.is_stale else "computed",
+        # **A LEGUTALSÓ POZÍCIÓ** (a `0036` migráció utána a
+        # `vessel` táblán van -> **a `Vessel.last_position_ts` a
+        # `vessel` sorából jön**) -> **a katalóguslista végre meg tudja
+        # mutatni** -> **eddig a séma mezője mindig `None` volt, mert a
+        # `vessel_list_item` nem töltötte**).
+        last_position_ts=row.last_position_ts,
+        last_ais_received_at=row.last_ais_received_at,
     )
 
 

@@ -2,7 +2,126 @@
 
 A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változásnaplója.
 
-## [UNRELEASED] — 2026-12-04
+## [UNRELEASED] — 2026-12-06
+
+### Megváltozott (changed)
+
+- **A pozíció előzménytábla megszűnt** (a `0036_drop_position_history`
+  migráció). A katalógusnak a hajók **legutolsó** pozíciója kell, nem a
+  mozgásuk története: a hatókörben nincs térkép és nincs útvonaltervezés,
+  és minden `position`-t használó lekérdezés a legújabb sort kérte (a
+  `vessel_last_position` nézet, a `moving` szűrő, a hajóadatlap).
+  A legutolsó állapot most a **`vessel` táblán** van (a `last_position_ts`,
+  a `last_lat_e7`, a `last_lon_e7`, a `last_sog_mps`, a `last_cog_deg`,
+  a `last_heading_deg`, a `last_nav_status`, a `last_geom`).
+  - **a három költség, amit a megtartás okozott:** a tábla 1 488 831 sor
+    volt, havonta ~27 millió sorral nőtt → **a VPS lemezmérete kiadási
+    blokkoló lett**; a `PRIMARY KEY (vessel_id, ts)` **elhajította a
+    második vevő másodpercenkénti jelentését** → az átfedő telephelyek
+    adatot veszítettek; a `DISTINCT ON` nézet minden katalógus-lekérdezést
+    egy partíción át húzott.
+  - **a `vessel_last_position` nézet** a `vessel` soraira mutat → **a
+    `DISTINCT ON` megszűnik** → a hajóadatlap és a `moving` szűrő is
+    gyorsabb.
+- **A napi adatút a CSV-ra váltott** (`scripts/ais-receiver/ais-fetch-state.sh`).
+  A heti 762 MB-os nyers SQLite-lehúzás helyett a vevő **`ais_state`
+  táblájának CSV-exportja** megy át (~65 KB, ~600 sor) → **a lehúzás
+  0,45 másodperc** (a ~4 perc helyett). A vevő (az AIS-catcher) **már
+  most is előállítja** a hajónkénti összesített állapotot → **nincs
+  saját kód a Pi-n**.
+  - a fogadó (`nas_receive_ais.sh`) **mindkét formátumot kezeli**
+    (a `command=` korlátozás egy kulcsra marad) → a formátumot a
+    befolyt adatból dönti el;
+  - az új betöltő: **`scripts/dev/load_state.py`** (a CSV → a PostgreSQL).
+  - a **heti nyers SQLite-út megmarad** (a `load_measurement.py`) → a
+    hajók **neveit**, az **ENI/IMO** azonosítókat és a **hajótípusokat**
+    ez adja (a CSV-ből a valódi IMO nem jöhet).
+  - a cron gyakorisága: heti (`17 4 * * 1`) → **naponta** (`17 4 * * *`).
+
+### Javítva (fixed)
+
+- **A betöltő N+1 lekérdezései** (a `scripts/dev/load_measurement.py`).
+  A statikus és a pozíciós megfigyelések **minden AIS-üzenetre** külön
+  `SELECT id FROM vessel WHERE mmsi = :mmsi` lekérdezést futtattak →
+  **a betöltés 30+ perc alatt nem fejeződött be** (igazolt a NAS-on, a
+  valós mérési adattal). Most: egy lekérdezés a hajókhoz (`_vessel_id_map`)
+  → **a betöltés ~7 perc**.
+- **A `vessel_data_origin` írása minden üzenetre** → most egy gyűjtő
+  dictbe kerül, és a tranzakció végén **egy batch upsert** megy (51 000
+  DB-művelet helyett 6405 sor).
+- **A pozíció-megfigyelések 1 492 000 sort rendeztek Pythonban**
+  (egy `create_function` a rendezési kulcsra) → most **a legfrissebb
+  dekódolható üzenet** nyer családonként → **a dekódolás a ~1700
+  legfrissebb üzenetre korlátozódik**.
+- **A `latest_ids` a `MAX(id)` szerint választott** → **a beérkezési
+  sorrend nem azonos a vételi idővel** → **a hibás utolsó üzenet
+  „nyelhette el" a jó adatot** → most a **legfrissebb dekódolható**
+  üzenet nyer.
+- **A gyűjtő modul-szintű volt** → egy másik betöltés adatai is
+  beleíródtak → **`ForeignKeyViolation`** → most a `load_measurement`
+  **lokális változója**.
+- **A `vessel.id` `GENERATED ALWAYS AS IDENTITY`** → az `INSERT INTO
+  vessel (id, ...)` elbukott → a pozíció-upsert most **`UPDATE ... FROM`**.
+- **A `ST_MakePoint` a PostGIS nélküli környezetben elbukott** → a pont
+  most **WKT szövegen** kerül a DB-be (a `geometry` oszlop elfogadja, a
+  `text` oszlop eltárolja) → **a betöltés PostGIS nélkül is fut**.
+- **A napi betöltő nem töltötte a pontot** (`scripts/dev/load_state.py`) →
+  a `vessel.last_geom` üres maradt. A pont most **külön `UPDATE`-ben**
+  kerül be: a `geometry` oszlop (PostGIS mellett) a `ST_GeomFromText`-tel,
+  a `text` oszlop (PostGIS nélkül) a nyers WKT-vel fogadja → **a `CASE`
+  ágai (`text` vs `geometry`) nem egyeztethetők** → **a `pg_typeof` egy
+  lekérdezésben, a betöltés elején** dönt a kettő között. A
+  `frissebb nyer` feltétel a pontra is érvényes.
+- **A `0036` migráció `downgrade()`-je** a `position` táblát `geometry`
+  típussal hozta létre → **PostGIS nélkül elbukott** → most a `0001`
+  mintája szerint **feltételesen `text`** → **a visszafordítás minden
+  környezetben fut**. A `downgrade` a nézetet **a `last_geom` törlése
+  előtt** dobja el (a nézet nem hivatkozhat nem létező oszlopra).
+
+- **A watchdog A5 checke a pozíciófrissítés működését figyeli**
+  (`infra/watchdog/watchdog.py`) -> **a hajok stale-aránya helyett a
+  LEGFRISSEBB pozíciót** nézi -> **a napi CSV-lehúzás mellett a hajok
+  74%-a 1 napnál régebbi állapotban van** (nem mozog) -> **a százalék nem
+  hiba volt, hanem a valóság** -> **a watchdog MINDIG hibaállapotban
+  volt** (igazolt: "100% stale" a `0036` migráció után is). A küszöb a
+  `STALE_POSITION_INTERVAL` env-var (alapértelmezés: **1 nap** -> a napi
+  lehúzás gyakorisága; az R2-ben az élő MQTT-nél 1 perc).
+- **A napi betöltő `job_run` bejegyzést ír** (`scripts/dev/load_state.py`)
+  -> **a watchdog A10 checke ("24 óra alatt nem futott egyetlen job_run
+  sem") megszűnik** -> **a napi betöltés a rendszer egyetlen rendszeres
+  munkája** -> **a futása a `job_run` táblában rögzül**.
+
+- **A `0036` migráció `vessel_last_position` nézete hiányos volt** ->
+  a séma-forrásban bővítettük (a `lat_e7`, a `lon_e7`, a `cog_deg`, a
+  `heading_deg`, a `nav_status`), de **a migráció Python-fájljában a
+  `LAST_POSITION_VIEW` a régi, rövidebb definíció volt** -> **a DB-be a
+  hiányos nézet került** -> **a hajóadatlap 500-as hibát adott**
+  (`column "source_kind" does not exist` a `vessel_detail_repo.py`-ban).
+  **A `just ddl-validate` ezt NEM fogta meg** (a `schema-source.md`-t
+  validálja, nem a migrációt) -> **a migráció nézete most egyezik a
+  séma-forrással**.
+- **A katalóguslista nem mutatta a legutolsó pozíciót** ->
+  a `vessel_list_item` nem töltötte a `last_position_ts`-t (a séma
+  mezője mindig `None` volt) -> **a `0036` utána a `vessel` táblán van**
+  -> **a select és a leképezés is kitölti**.
+
+### Új (added)
+
+- **`scripts/dev/load_state.py`** — a napi betöltő (a hajóállapot CSV →
+  a `vessel` tábla): a hajóvéglegesítés, a legutolsó pozíció (a
+  **frissebb nyer**), a név/hívójel/ENI/IMO azonosítók. A sebesség a
+  vevő **knotban** érkezik → **m/s-re konvertálva** (a `1852/3600` arány,
+  a `0035` migrációval azonos).
+- **`scripts/ais-receiver/ais-fetch-state.sh`** — a napi lehúzás (a CSV
+  export + az átvitel).
+- **`scripts/ci/run_models_check.py`** — a `models-check` futtatása egy
+  ideiglenes `pgserver`-rel (a `run_integration.py` mintája).
+- **`docs/adatbetoltes-utmutato.md`** — az adatátvitel öt lépcsője (v2.0,
+  a napi CSV-úttal).
+- **`docs/pozicio-modell-terv.md`** — a pozíciómodellek átállása és a
+  mögötte álló indoklás.
+
+## [2026-12-04] — a crash-loop és a sérült fájlok javítása
 
 ### Javítva (fixed)
 

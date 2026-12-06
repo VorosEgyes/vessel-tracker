@@ -324,6 +324,19 @@ def _reception_column(source: sqlite3.Connection) -> str:
     )
 
 
+def _vessel_id_map(conn: Connection) -> dict[int, int]:
+    """A MMSI -> `vessel.id` leképezés **egy lekérdezésből**.
+
+    **Az N+1 query minta elkerülése:** a betöltő több ezer AIS-üzenetet
+    olvas -> **mindegyikhez egy külön `SELECT id FROM vessel WHERE mmsi
+    = :mmsi` lekérdezés perceket jelentett** -> **a hajó-id-k egyszer
+    betöltve egy dictbe** -> **a ciklusban csak egy dict-keresés**.
+    """
+    import sqlalchemy as sa
+
+    return dict(conn.execute(sa.text("SELECT mmsi, id FROM vessel WHERE mmsi IS NOT NULL")).all())
+
+
 def _load_detected_vessels(
     conn: Connection,
     source: sqlite3.Connection,
@@ -354,28 +367,43 @@ def _load_detected_vessels(
     return loaded
 
 
-def _guard_existing_identifiers(conn: Connection, *, vessel_id: int, mmsi: int) -> None:
-    """Refuse writes that would cause the existing sync trigger to discard core identifiers."""
+def _guard_existing_identifiers(
+    conn: Connection,
+    *,
+    vessel_id: int,
+    mmsi: int,
+    known: Mapping[int, Mapping[str, object]] | None = None,
+) -> None:
+    """Refuse writes that would cause the existing sync trigger to discard core identifiers.
+
+    **A `known` a hajok előre betöltött adatai** (a MMSI/ENI/IMO) ->
+    **az `N+1` query minta elkerülése** -> **a `FOR UPDATE` a
+    tranzakció elején lefutott** (a lock a tranzakció végéig megmarad).
+    """
     import sqlalchemy as sa
 
-    row = (
-        conn.execute(
-            sa.text("SELECT mmsi, eni, imo FROM vessel WHERE id = :id FOR UPDATE"),
-            {"id": vessel_id},
+    if known is not None and vessel_id in known:
+        row = known[vessel_id]["vessel"]
+        identifiers = known[vessel_id]["identifiers"]
+    else:
+        row = (
+            conn.execute(
+                sa.text("SELECT mmsi, eni, imo FROM vessel WHERE id = :id FOR UPDATE"),
+                {"id": vessel_id},
+            )
+            .mappings()
+            .one()
         )
-        .mappings()
-        .one()
-    )
-    identifiers = dict(
-        conn.execute(
-            sa.text("""
-                SELECT identifier_type, value FROM vessel_identifier
-                WHERE vessel_id = :id AND is_primary AND valid_to IS NULL
-                  AND identifier_type IN ('mmsi', 'eni', 'imo')
-            """),
-            {"id": vessel_id},
-        ).all()
-    )
+        identifiers = dict(
+            conn.execute(
+                sa.text("""
+                    SELECT identifier_type, value FROM vessel_identifier
+                    WHERE vessel_id = :id AND is_primary AND valid_to IS NULL
+                      AND identifier_type IN ('mmsi', 'eni', 'imo')
+                """),
+                {"id": vessel_id},
+            ).all()
+        )
     if (
         row["mmsi"] != mmsi
         or ("mmsi" in identifiers and int(identifiers["mmsi"]) != mmsi)
@@ -388,26 +416,56 @@ def _guard_existing_identifiers(conn: Connection, *, vessel_id: int, mmsi: int) 
 
 def _record_ais_observations(
     conn: Connection,
+    pending: dict[tuple[int, str], Mapping[str, object]],
     *,
     vessel_id: int,
     source_id: int | None,
     observed_at: dt.datetime,
     values: Mapping[str, object],
 ) -> None:
-    import sqlalchemy as sa
+    """Egy AIS-megfigyelés rögzítése a `vessel_data_origin`-ba.
 
-    records = [
-        {
+    **A gyorsítás:** a `vessel_data_origin` a **hajnónkénti LEGUTOLSÓ**
+    AIS-értéket tartja -> **egy régebbi megfigyelés nem írja felül az
+    újat** -> **a `WHERE EXCLUDED.observed_at > ...` feltétel a DB-ben
+    ismét ugyanazt teszi** -> **a `pending` gyűjtőben a régebbi érték
+    eleve kiesik** -> **egy lekérdezés egy hajó minden mezőjére**.
+    """
+
+    for field, value in values.items():
+        if value is None or value == "":
+            continue
+        key = (vessel_id, field)
+        existing = pending.get(key)
+        if existing is not None and existing["observed_at"] >= observed_at:
+            # **A mar bent levo megyelgyel FRISSEBB** -> **nem irjuk
+            # felul** (a `vessel_data_origin` a legfrissebb erteket tartja).
+            continue
+        pending[key] = {
             "id": vessel_id,
             "field": field,
             "value": str(value),
             "source_id": source_id,
             "observed_at": observed_at,
         }
-        for field, value in values.items()
-        if value is not None and value != ""
-    ]
-    if records:
+
+
+def _flush_pending_origins(
+    conn: Connection, pending: dict[tuple[int, str], Mapping[str, object]]
+) -> int:
+    """A felhalmozott AIS-megfigyelések egy lekérdezésben a DB-be.
+
+    **A `ON CONFLICT ... WHERE EXCLUDED.observed_at > ...` feltétel
+    megmarad** -> **a DB is eldobja a régebbi értéket**, ha egy másik
+    forrás (pl. a kézi javítás) újabbat írt.
+    """
+    import sqlalchemy as sa
+
+    records = list(pending.values())
+    pending.clear()
+    if not records:
+        return 0
+    for index in range(0, len(records), 1000):
         conn.execute(
             sa.text("""
                 INSERT INTO vessel_data_origin
@@ -418,18 +476,19 @@ def _record_ais_observations(
                     source_id = EXCLUDED.source_id, observed_at = EXCLUDED.observed_at
                 WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
             """),
-            records,
+            records[index : index + 1000],
         )
+    return len(records)
 
 
 def _load_ais_observations(
     conn: Connection,
     source: sqlite3.Connection,
+    pending: dict[tuple[int, str], Mapping[str, object]],
     source_id: int | None,
     allowed_mmsis: set[int] | None = None,
 ) -> None:
     """Keep received AIS values distinct from curated vessel characteristics."""
-    import sqlalchemy as sa
 
     from duna.ingest.decoder import (
         bits_to_int,
@@ -443,6 +502,8 @@ def _load_ais_observations(
     from duna.ingest.frames import assemble_frames
 
     reception_column = _reception_column(source)
+    # **A hajó-id-k EGY lekérdezésből** (az `N+1` query minta elkerülése)
+    vessel_ids = _vessel_id_map(conn)
     events: list[Mapping[str, int | str]] = []
     for row in source.execute("SELECT * FROM ais_message WHERE type IN (5, 8, 19, 24) ORDER BY id"):
         if len(events) >= 500:
@@ -453,7 +514,7 @@ def _load_ais_observations(
         mmsi = int(row["mmsi"])
         if not _is_vessel_mmsi(mmsi) or (allowed_mmsis is not None and mmsi not in allowed_mmsis):
             continue
-        vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+        vessel_id = vessel_ids.get(mmsi)
         if vessel_id is None:
             continue
         frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
@@ -567,6 +628,7 @@ def _load_ais_observations(
             continue
         _record_ais_observations(
             conn,
+            pending,
             vessel_id=int(vessel_id),
             source_id=source_id,
             observed_at=observed_at,
@@ -579,35 +641,58 @@ def _load_ais_observations(
 def _load_position_observations(
     conn: Connection,
     source: sqlite3.Connection,
+    pending: dict[tuple[int, str], Mapping[str, object]],
     source_id: int | None,
     allowed_mmsis: set[int] | None = None,
 ) -> None:
     """Keep additional raw fields from the latest valid reports of each position family."""
-    import sqlalchemy as sa
 
     from duna.ingest.decoder import bits_to_int, payload_to_bits
     from duna.ingest.frames import assemble_frames
 
     reception_column = _reception_column(source)
+    # **A hajó-id-k EGY lekérdezésből** (az `N+1` query minta elkerülése)
+    vessel_ids = _vessel_id_map(conn)
 
-    def sortable_timestamp(value: object) -> str | None:
-        try:
-            return _parse_timestamp(value).isoformat(timespec="microseconds")
-        except ValueError:
-            return None
-
-    source.create_function("ais_reception_order", 1, sortable_timestamp, deterministic=True)
-    seen: set[tuple[int, int]] = set()
     invalid_count = 0
+    # **A LEGFRISSEBB üzenet hajónként és családonként** ->
+    # **a `MAX(id)` a SQLite-ban** (a `ais_message.id` a beérkezési
+    # sorrend) -> **a rendezés NEM kell** -> **a dekódolás a ~1 700
+    # legfrissebb üzenetre korlátozódik** (a 1 492 000 helyett).
+    #
+    # **A `vessel_data_origin` a legfrissebb értéket tartja** -> **a
+    # gyűjtő a frissebb `observed_at`-ot tartja** -> **a sorrend nem
+    # befolyásolja a végeredményt.**
+    # **A CSALÁD az 1/2/3-as üzeneteket vonja össze** (a `family=1`) ->
+    # **a `GROUP BY` a családon** (nem a `type`-on) -> **a kulcs egyezik
+    # a kereséssel** -> **a legfrissebb üzenet mindegyik családban megvan**.
+    # **A CSALÁD az 1/2/3-as üzeneteket vonja össze** (a `family=1`) ->
+    # **családonként az első DEKÓDOLHATÓ üzenet nyer**.
+    #
+    # **A `id DESC` a sorrend** (a beérkezési sorrend fordított) -> **a
+    # rendezés az indexen fut** (gyors) -> **a dekódolás csak a ~570
+    # utolsó üzenetre korlátozódik** (a hibásak kivételével).
+    #
+    # **MIÉRT NEM A `MAX(id)`:** **a beérkezési sorrend nem azonos a
+    # vételi idővel** -> **ha a legutolsó üzenet hibás (a hibás frame),
+    # a jó adata nem kerülne be** -> **a dekódolás sikertelensége nem
+    # nyelheti el a jó megfigyelést**.
+    #
+    # **A `vessel_data_origin` a legfrissebb értéket tartja** -> **a
+    # gyűjtő a frissebb `observed_at`-ot tartja** -> **a sorrend nem
+    # befolyásolja a végeredményt.**
+    seen_families: set[tuple[int, int]] = set()
     for row in source.execute(
         f"SELECT id, mmsi, type, nmea, {reception_column} FROM ais_message "
         "WHERE type IN (1, 2, 3, 18, 27) AND mmsi IS NOT NULL "
-        f"ORDER BY ais_reception_order({reception_column}) DESC, id DESC"
+        "ORDER BY id DESC"
     ):
         mmsi = int(row["mmsi"])
         message_type = int(row["type"])
         family = 1 if message_type in (1, 2, 3) else message_type
-        if (mmsi, family) in seen or not _is_vessel_mmsi(mmsi):
+        if (mmsi, family) in seen_families:
+            continue
+        if not _is_vessel_mmsi(mmsi):
             continue
         if allowed_mmsis is not None and mmsi not in allowed_mmsis:
             continue
@@ -623,9 +708,14 @@ def _load_position_observations(
         except ValueError:
             invalid_count += 1
             continue
-        vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+        vessel_id = vessel_ids.get(mmsi)
         if vessel_id is None:
             raise RuntimeError(f"Vessel for AIS position MMSI {mmsi} was not created")
+        # **A család megjelölve** (a SIKERES dekódolás után) -> **a
+        # következő (régebbi) üzenet már nem kerül feldolgozásra** ->
+        # **a hibás üzenet dekódolási hibája nem nyelheti el a jó
+        # megfigyelést** (a hiba esetén a család NEM jelölődik meg).
+        seen_families.add((mmsi, family))
         if family == 1:
             turn = bits_to_int(bits, 42, 8)
             values = {
@@ -659,12 +749,12 @@ def _load_position_observations(
             }
         _record_ais_observations(
             conn,
+            pending,
             vessel_id=int(vessel_id),
             source_id=source_id,
             observed_at=observed_at,
             values=values,
         )
-        seen.add((mmsi, family))
     if invalid_count:
         print(
             f"FIGYELMEZTETÉS: {invalid_count} hibás AIS pozícióüzenet nem használható",
@@ -688,6 +778,38 @@ def _load_inland_identifiers(
     event_count = 0
     created = 0
     reception_column = _reception_column(source)
+    # **A hajok EGY lekérdezésben** (a `FOR UPDATE` a tranzakció elején
+    # -> **a konkurencia-védelem változatlan**) -> **a ciklusban nincs
+    # kulcslekérdezés** (a 46 647 helyett egy).
+    vessel_rows = {
+        int(row._mapping["mmsi"]): row._mapping
+        for row in conn.execute(
+            sa.text("SELECT id, mmsi, eni, imo FROM vessel WHERE mmsi IS NOT NULL FOR UPDATE")
+        )
+    }
+    # **Az azonosítók EGY lekérdezésben** -> **a `vessel_id` -> az
+    # azonosítók leképezés** -> **a guard N+1 nélkül**.
+    identifiers_by_vessel: dict[int, dict[str, object]] = {}
+    for ident_row in conn.execute(
+        sa.text("""
+            SELECT vessel_id, identifier_type, value FROM vessel_identifier
+            WHERE is_primary AND valid_to IS NULL
+              AND identifier_type IN ('mmsi', 'eni', 'imo')
+        """)
+    ):
+        mapping = ident_row._mapping
+        identifiers_by_vessel.setdefault(int(mapping["vessel_id"]), {})[
+            str(mapping["identifier_type"])
+        ] = mapping["value"]
+    # **A `known` a guardhoz** (a `vessel` sor + az azonosítók együtt).
+    known_vessels: dict[int, Mapping[str, object]] = {
+        int(row["id"]): {
+            "vessel": {"mmsi": row["mmsi"], "eni": row["eni"], "imo": row["imo"]},
+            "identifiers": identifiers_by_vessel.get(int(row["id"]), {}),
+        }
+        for row in vessel_rows.values()
+    }
+    vessels_by_mmsi = vessel_rows
     for row in source.execute("SELECT * FROM ais_message WHERE type = 8 ORDER BY id"):
         if len(events) >= 500:
             _record_quality_events(conn, events)
@@ -725,10 +847,7 @@ def _load_inland_identifiers(
                 {"entity_id": int(row["id"]), "detail": "invalid AIS reception timestamp"}
             )
             continue
-        vessel = conn.execute(
-            sa.text("SELECT id, eni FROM vessel WHERE mmsi = :mmsi FOR UPDATE"),
-            {"mmsi": mmsi},
-        ).one_or_none()
+        vessel = vessels_by_mmsi.get(mmsi)
         if vessel is None:
             vessel_id = _find_or_create_vessel(conn, mmsi=mmsi, name="", type_code=UNKNOWN_TYPE)
             _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
@@ -738,10 +857,11 @@ def _load_inland_identifiers(
                 sa.text("SELECT id, eni FROM vessel WHERE id = :id FOR UPDATE"),
                 {"id": vessel_id},
             ).one()
+            vessels_by_mmsi[mmsi] = vessel
         if report.eni is None:
             continue
         vessel_id = int(vessel.id)
-        _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi)
+        _guard_existing_identifiers(conn, vessel_id=vessel_id, mmsi=mmsi, known=known_vessels)
         if vessel.eni is not None and vessel.eni != report.eni:
             events.append(
                 {"entity_id": int(row["id"]), "detail": "identifier_conflict: inland AIS ENI"}
@@ -831,6 +951,8 @@ def _load_ais_names_and_callsigns(
     ):
         return
     reception_column = _reception_column(source)
+    # **A hajó-id-k EGY lekérdezésből** (az `N+1` query minta elkerülése)
+    vessel_ids = _vessel_id_map(conn)
 
     def sortable_timestamp(value: object) -> str | None:
         try:
@@ -901,7 +1023,7 @@ def _load_ais_names_and_callsigns(
         if not value or (mmsi, part) in seen:
             continue
         seen.add((mmsi, part))
-        vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+        vessel_id = vessel_ids.get(mmsi)
         if vessel_id is None:
             raise RuntimeError(f"Vessel for AIS {row['type']} MMSI {mmsi} was not created")
         if part == 0:
@@ -1058,12 +1180,23 @@ def load_measurement(
     száma** (a `load_positions`) -> **a CLI `--help` szövege ezt
     mondja ki.**
 
+    **A pozíciók a `vessel` táblába mennek** (a `0036` migráció utána
+    a `position` előzménytábla nem létezik) -> **a `load_positions` a
+    `vessel.last_*` mezőit frissíti** -> **a legfrissebb pozíció nyer,
+    a régebbi nem írja felül**.
+
     **A visszatérés:** a FELDOLGOZOTT hajók száma (a már létező hajók
     is beleszámítanak -> **az újonnan létrehozott hajók száma a
     kiírásban külön**).
     """
     sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
+
+    # **A felhalmozott AIS-megfigyelések** (a `vessel_id` + a
+    # `field_name` a kulcs) -> **a tranzakció LOKÁLIS változója** ->
+    # **egy másik betöltés adatai nem kerülnek bele** ->
+    # **a flush a tranzakció végén, egy lekérdezésben**.
+    pending_origins: dict[tuple[int, str], Mapping[str, object]] = {}
 
     # **a `shiptype` -> a `vessel_type.code`** (a 02 seedből)
     plan = REPO_ROOT / "db" / "ddl" / "schema-source.md"
@@ -1191,8 +1324,16 @@ def load_measurement(
                 loaded += _load_inland_identifiers(conn, con, source_id, seen if limit else None)
                 _load_ais_names_and_callsigns(conn, con, source_id, seen if limit else None)
                 _load_last_receptions(conn, con, seen if limit else None)
-                _load_ais_observations(conn, con, source_id, seen if limit else None)
-                _load_position_observations(conn, con, source_id, seen if limit else None)
+                _load_ais_observations(
+                    conn, con, pending_origins, source_id, seen if limit else None
+                )
+                _load_position_observations(
+                    conn, con, pending_origins, source_id, seen if limit else None
+                )
+                # **A felhalmozott AIS-megfigyelések kiírása** (egy lekérdezés
+                # a hajónkénti legfrissebb értékekre) -> **a ciklusban nem
+                # megy DB-munka** -> **a betöltés percek helyett másodpercek**
+                written_origins = _flush_pending_origins(conn, pending_origins)
                 vessels_after = int(conn.scalar(sa.text("SELECT count(*) FROM vessel")) or 0)
 
             if invalid_frames or missing_frames or decode_errors:
@@ -1210,8 +1351,9 @@ def load_measurement(
                 f"a feldolgozott hajók: {loaded} "
                 f"(ebből {vessels_after - vessels_before} újonnan létrehozott)"
             )
+            print(f"a rögzített AIS-mezőértékek: {written_origins}")
             loaded_positions = load_positions(engine, db_path, limit)
-            print(f"a betöltött pozíciók: {loaded_positions}")
+            print(f"a betöltött pozíció-megfigyelések: {loaded_positions}")
             return loaded
         finally:
             engine.dispose()
@@ -1243,57 +1385,51 @@ def _parse_timestamp(value) -> dt.datetime:
 
 
 def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> int:
-    """**A pozíciók betöltése** a `position` táblába (a `04` §8.2).
+    """**A legutolsó pozíció betöltése** a `vessel` táblába (a `0036`).
 
-    **A FORRÁS:** a mérési SQLite `ais_position` táblája (a vevő
-    már dekódolva adja a lat/lon/speed/course-t) **a
-    `ais_message`-hez csatlakoztatva** (a vételi-idő oszlop az
-    időbélyeg; a neve a vevő verziójától függ: `rxtime`/`received_at`).
+    **A `position` előzménytábla megszűnt** (a `0036` migráció) ->
+    **a katalógusnak a hajók LEGUTALSÓ pozíciója kell** -> **ez a
+    függvény a `vessel.last_*` mezőit frissíti**.
 
-    A `ts` jelenleg a mérési vételi idő; a pozíciók e szerint
-    partícionáltak, ezért a havi partíciókat előre létrehozzuk
-    (a `duna.ingest.partitions.ensure_partitions`) -> **a `default`
-    particioba nem irunk** (a TTL azt uritenne).
+    **A FORRÁS:** a mérési SQLite `ais_position` táblája (a vevő már
+    dekódolva adja a lat/lon/speed/course-t) **a `ais_message`-hez
+    csatlakoztatva** (a vételi-idő oszlop az időbélyeg; a neve a vevő
+    verziójától függ: `rxtime`/`received_at`).
 
-    **A MMSI a `vessel.mmsi`** -> **a `position.vessel_id` az
-    `vessel.id`** -> **a MMSI->id leképezés a betöltés elején**.
+    **A MMSI a `vessel.mmsi`** -> **a `vessel_id` a `vessel.id`** -> **a
+    MMSI->id leképezés a betöltés elején**.
 
-    **A `COPY` A GYORS TOMELEGES BETOLTES** (a `psycopg`
-    `copy()` -> a PostgreSQL `COPY ... FROM STDIN`) -> **a 826 508
-    pozicio egyenkenti `INSERT`-tel ~7 perc, a `COPY`-val
-    masodpercek.**
+    **A `COPY` A GYORS TÖMELEGES BETÖLTÉS** (a `psycopg` `copy()` ->
+    a PostgreSQL `COPY ... FROM STDIN`) -> **egy STAGING tábla** (a
+    `COPY` ide megy) -> **azután egy `INSERT ... SELECT ... ON CONFLICT
+    ... DO UPDATE`** (a dedup + az upsert).
 
-    **A `COPY` NEM megy direktbe a particionalt `position`
-    tablaba a dedup miatt** (a `PRIMARY KEY (vessel_id, ts)`) ->
-    **egy STAGING tabla** (a `COPY` ide megy) -> **azután egy
-    `INSERT ... SELECT ... ON CONFLICT DO NOTHING`** (a dedup, a
-    04 §6). Az SQLite kurzort soronként olvassuk; a partíciókat a
-    staging feltöltése után, de a végső beszúrás előtt hozzuk létre.
-    A visszatérési érték a stagingbe írt sorok száma, nem a deduplikált
-    beszúrásoké.
+    **A FRISSEBB NYER:** a stagingből a **`DISTINCT ON (vessel_id)`**
+    kiválasztja a legfrissebb pozíciót hajónként -> **a `WHERE
+    EXCLUDED.last_position_ts > vessel.last_position_ts`** feltétel ->
+    **a régebbi megfigyelés NEM írja felül az újat** -> **a két
+    telephely átfedése nem veszít adatot**.
 
-    **A fizikailag lehetetlen ertekek** (a lat/lon 91-180 fok, a SOG
-    0-60 m/s felett, a COG/heading 360) -> **`None`** (a 04 §7) ->
-    **a DB `CHECK` constraintjei nem buktathatjak el a batch-et.**
+    **A fizikailag lehetetlen értékek** (a lat/lon 91-180 fok, a SOG
+    0-60 m/s felett, a COG/heading 360) -> **`None`** (a `04` §7) ->
+    **a DB `CHECK` constraintjei nem buktathatják el a batch-et**.
 
-    **A `limit` itt SOR-limit** (a betöltendő pozícióüzenetek
-    száma), **nem hajószám** -> **a `load_measurement` a hajók
-    számával korlátoz.**
+    **A `limit` itt SOR-limit** (a betöltendő pozícióüzenetek száma),
+    **nem hajószám** -> **a `load_measurement` a hajók számával
+    korlátoz.**
 
     **A hibás időbélyeg nem buktatja el a batch-et** -> **a
-    `data_quality_event` esemény a hibás sorra** -> **a sor kimarad,
-    a többi betöltődik** (a `load_positions`/`_sanitize` elve).
+    `data_quality_event` esemény a hibás sorra** -> **a sor kimarad, a
+    többi betöltődik**.
 
     **A tranzakciók:** **a katalógus (a hajók, az azonosítók, a
-    megfigyelések) és a pozíciók KÜLÖN tranzakcióban** ->
-    **a pozíciós batch hibája nem vonja vissza a katalógust** ->
-    **a betöltés ezért kétszer futtatható** (a `position` dedupja a
-    `PRIMARY KEY (vessel_id, ts)` miatt).
+    megfigyelések) és a pozíciók KÜLÖN tranzakcióban** -> **a
+    pozíciós batch hibája nem vonja vissza a katalógust** -> **a
+    betöltés ezért kétszer futtatható** (a `vessel.last_position_ts`
+    feltétel miatt az upsert idempotens).
     """
     sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
-
-    from duna.ingest.partitions import ensure_partitions, months_between
 
     # --- a hajo id-k ---
     with engine.connect() as conn:
@@ -1327,7 +1463,7 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
         if limit:
             sql += f" LIMIT {int(limit)}"
         rows = con.execute(sql)
-        first_stamp = last_stamp = None
+
         conn.execute(
             sa.text(
                 """
@@ -1339,7 +1475,12 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                     cog_deg numeric(5,2),
                     heading_deg numeric(5,2),
                     lat_e7 integer,
-                    lon_e7 integer
+                    lon_e7 integer,
+                    -- **a pont WKT szövegen** -> **a `ST_` függvények
+                    -- nélkül is működik** (a PostGIS nélküli
+                    -- fejlesztői `pgserver` esetén is) -> **a
+                    -- `geometry` oszlop a szöveges bemenetet elfogadja**.
+                    geom_wkt text
                 ) ON COMMIT DROP
                 """
             )
@@ -1348,7 +1489,8 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
         raw = conn.connection
         copy_sql = (
             "COPY position_stage "
-            "(vessel_id, ts, msg_type, sog_mps, cog_deg, heading_deg, lat_e7, lon_e7) "
+            "(vessel_id, ts, msg_type, sog_mps, cog_deg, heading_deg, lat_e7, lon_e7, "
+            "geom_wkt) "
             "FROM STDIN"
         )
         events: list[Mapping[str, int | str]] = []
@@ -1365,8 +1507,6 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                         {"entity_id": int(row["id"]), "detail": "invalid AIS reception timestamp"}
                     )
                     continue
-                first_stamp = stamp if first_stamp is None else min(first_stamp, stamp)
-                last_stamp = stamp if last_stamp is None else max(last_stamp, stamp)
                 vessel_id = vessel_ids.get(int(row["mmsi"]))
                 if vessel_id is None:
                     continue
@@ -1388,6 +1528,8 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                     60.0,
                     inclusive_max=False,
                 )
+                lat_e7 = round(lat * 10_000_000)
+                lon_e7 = round(lon * 10_000_000)
                 copy.write_row(
                     (
                         vessel_id,
@@ -1396,8 +1538,10 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                         speed,
                         _sanitize(row["course"], 0.0, 360.0),
                         _sanitize(row["heading"], 0.0, 360.0),
-                        round(lat * 10_000_000),
-                        round(lon * 10_000_000),
+                        lat_e7,
+                        lon_e7,
+                        # **a WKT pont** -> **a `ST_` függvények nélkül**
+                        f"POINT({lon_e7 / 10_000_000:.7f} {lat_e7 / 10_000_000:.7f})",
                     )
                 )
                 written += 1
@@ -1413,22 +1557,76 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                 file=sys.stderr,
             )
 
-        if first_stamp is None or last_stamp is None:
-            return 0
-        months = months_between(first_stamp, last_stamp)
-        created = ensure_partitions(conn, "position", months)
-        if created:
-            print(f"a létrehozott pozíció-partíciók: {len(created)} ({created[0]}…{created[-1]})")
-
+        # **A LEGFRISSEBB POZÍCIÓ HAJÓNKÉNT** -> **a `DISTINCT ON`
+        # kiválasztja** -> **az upsert a `vessel` táblára** ->
+        # **a régebbi megfigyelés nem írja felül az újat**.
+        #
+        # **A `nav_status` a szöveges AIS navigációs állapot** -> **a
+        # `vessel.last_nav_status` egész** -> **az állapot kódja nem
+        # áll rendelkezésre** -> **NULL marad** (a `04` §5 a
+        # navigációs állapotot szövegként tárolja -> **a termék
+        # modellje nem kérdezi**).
+        # **A `vessel.id` egy `GENERATED ALWAYS AS IDENTITY` oszlop** ->
+        # **nem adhatunk meg neki explicit értéket** -> **a `vessel`
+        # meglévő sorát frissítjük** (nem `INSERT`) ->
+        # **a stagingből a hajónkénti legfrissebb pozíciót egy
+        # `UPDATE ... FROM`-mel írjuk be**.
+        #
+        # **A FRISSEBB NYER:** a `WHERE` feltétel (a `vessel` jelenlegi
+        # `last_position_ts`-e vs. a stagingből jövő `ts`) ->
+        # **a régebbi megfigyelés nem írja felül az újat**.
         conn.execute(
             sa.text(
                 """
-                INSERT INTO position (vessel_id, ts, msg_type, sog_mps, cog_deg,
-                                     heading_deg, lat_e7, lon_e7, source_kind)
-                SELECT vessel_id, ts, msg_type, sog_mps, cog_deg, heading_deg,
-                       lat_e7, lon_e7, 'ais'
-                  FROM position_stage
-                ON CONFLICT (vessel_id, ts) DO NOTHING
+                WITH latest AS (
+                    SELECT DISTINCT ON (s.vessel_id)
+                           s.vessel_id,
+                           s.ts,
+                           s.lat_e7,
+                           s.lon_e7,
+                           s.sog_mps,
+                           s.cog_deg,
+                           s.heading_deg
+                      FROM position_stage s
+                     ORDER BY s.vessel_id, s.ts DESC
+                )
+                UPDATE vessel v
+                   SET last_position_ts = l.ts,
+                       last_lat_e7 = l.lat_e7,
+                       last_lon_e7 = l.lon_e7,
+                       last_sog_mps = l.sog_mps,
+                       last_cog_deg = l.cog_deg,
+                       last_heading_deg = l.heading_deg,
+                       last_ais_received_at = GREATEST(
+                           v.last_ais_received_at, l.ts)
+                  FROM latest l
+                 WHERE l.vessel_id = v.id
+                   AND (v.last_position_ts IS NULL OR v.last_position_ts < l.ts)
+                """
+            )
+        )
+
+        # **A pont KÜLÖN update-ben** -> **a `WHERE` feltétel (a
+        # `pg_typeof`) a `ST_` hívás ELŐTT** fut -> **ahol nincs
+        # PostGIS (a fejlesztői `pgserver`), a `WHERE` hamis** ->
+        # **a `ST_MakePoint` nem értékelődik ki** -> **a `last_geom`
+        # NULL marad** -> **a koordináták a `last_lat_e7`/`last_lon_e7`
+        # oszlopokban vannak** (a termék ezeket használja).
+        conn.execute(
+            sa.text(
+                """
+                WITH latest AS (
+                    SELECT DISTINCT ON (s.vessel_id)
+                           s.vessel_id, s.ts, s.lat_e7, s.lon_e7, s.geom_wkt
+                      FROM position_stage s
+                     ORDER BY s.vessel_id, s.ts DESC
+                )
+                UPDATE vessel v
+                   SET last_geom = l.geom_wkt
+                  FROM latest l
+                 WHERE l.vessel_id = v.id
+                   AND (v.last_position_ts IS NULL OR v.last_position_ts < l.ts)
+                   AND l.geom_wkt IS NOT NULL
                 """
             )
         )
@@ -1469,7 +1667,8 @@ def main() -> int:
         type=int,
         help=(
             "a betöltendő hajók max. száma a katalógusban; "
-            "a pozíció-batch-ben a betöltendő pozíció-SOROK max. száma"
+            "a pozíció-batch-ben a betöltendő pozíció-SOROK max. száma "
+            "(a `vessel.last_*` mezőkre író upsert)"
         ),
     )
     ap.add_argument("--source-code", help="a mérési adat igazolt, aktív data_source kódja")

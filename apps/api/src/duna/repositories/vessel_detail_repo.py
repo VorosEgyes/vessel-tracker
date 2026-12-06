@@ -16,7 +16,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Literal, cast
 
-from sqlalchemy import column, func, select, table, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 
@@ -39,18 +39,6 @@ from duna.repositories.expressions import (
 from duna.repositories.vessel_sub_repo import list_data_origins, list_ownership
 from duna.schemas.common import Data, ObjectMeta, TranslationFallback
 from duna.schemas.vessel import LocationPart, VesselDetail, VesselPhotoInfo
-
-POSITION = table(
-    "position",
-    column("vessel_id"),
-    column("ts"),
-    column("lat_e7"),
-    column("lon_e7"),
-    column("sog_mps"),
-    column("cog_deg"),
-    column("heading_deg"),
-    column("source_kind"),
-)
 
 
 def _decimal_to_str(value: Decimal | None) -> str | None:
@@ -127,12 +115,12 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             VESSEL_LAST_POSITION.c.river_km.label("last_river_km"),
             VESSEL_LAST_POSITION.c.river_section_id.label("river_section_id"),
             VESSEL_LAST_POSITION.c.basin_id.label("basin_id"),
-            POSITION.c.lat_e7,
-            POSITION.c.lon_e7,
-            POSITION.c.sog_mps,
-            POSITION.c.cog_deg,
-            POSITION.c.heading_deg,
-            POSITION.c.source_kind.label("position_source_kind"),
+            VESSEL_LAST_POSITION.c.lat_e7,
+            VESSEL_LAST_POSITION.c.lon_e7,
+            VESSEL_LAST_POSITION.c.sog_mps,
+            VESSEL_LAST_POSITION.c.cog_deg,
+            VESSEL_LAST_POSITION.c.heading_deg,
+            VESSEL_LAST_POSITION.c.source_kind.label("position_source_kind"),
         )
         .outerjoin(Country, Country.code == Vessel.flag_country_code)
         .outerjoin(Operator, Operator.id == Vessel.operator_id)
@@ -144,11 +132,6 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
         .outerjoin(
             VESSEL_LAST_POSITION,
             VESSEL_LAST_POSITION.c.vessel_id == Vessel.id,
-        )
-        .outerjoin(
-            POSITION,
-            (POSITION.c.vessel_id == VESSEL_LAST_POSITION.c.vessel_id)
-            & (POSITION.c.ts == VESSEL_LAST_POSITION.c.ts),
         )
         .where(
             (Vessel.id == vessel_id) & (Vessel.operating_area == PUBLISHED_AREA),

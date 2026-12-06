@@ -6,6 +6,11 @@ partícióba nem írunk** (a TTL azt üríti).
 
 **A `position` a `ts` szerint partícionált** -> **a partíció neve
 `position_pYYYYMMDD`** (a `02` §8.1 konvenciója).
+
+**A `0036` migráció utána a `position` előzménytábla nem létezik** ->
+**a `vessel` tábla hordozza a legutolsó pozíciót** -> **a partíciós
+teszt egy másik partícionált táblán fut** -> **az `ais_message_raw`**
+(a `pg_cron` retention jobja is azt kezeli).
 """
 
 import os
@@ -37,13 +42,13 @@ def conn():
 
 def test_a_particio_letrejon(conn):
     """**A havi partíció létrejön** -> **a nézetben a helyes határ.**"""
-    created = ensure_partitions(conn, "position", ["202612"])
-    assert "position_p20261201" in created
+    created = ensure_partitions(conn, "ais_message_raw", ["202612"])
+    assert "ais_message_raw_p20261201" in created
 
     rows = conn.execute(
         sa.text(
             "SELECT pg_get_expr(c.relpartbound, c.oid) AS bound "
-            "FROM pg_class c WHERE c.relname = 'position_p20261201'"
+            "FROM pg_class c WHERE c.relname = 'ais_message_raw_p20261201'"
         )
     ).all()
     assert rows
@@ -53,16 +58,16 @@ def test_a_particio_letrejon(conn):
 def test_a_mar_letezo_particio_nem_ujul_kul(conn):
     """**A már létező partíció** -> **nem hozzuk újra** (a `CREATE
     TABLE` elbukna a „already exists" hibával)."""
-    ensure_partitions(conn, "position", ["202612"])
-    created = ensure_partitions(conn, "position", ["202612"])
-    assert "position_p20261201" not in created
+    ensure_partitions(conn, "ais_message_raw", ["202612"])
+    created = ensure_partitions(conn, "ais_message_raw", ["202612"])
+    assert "ais_message_raw_p20261201" not in created
 
 
 def test_a_pozicio_bekerul_a_particioba(conn):
     """**A pozíció a konkrét havi partícióba kerül** (nem a
     `default`-ba) -> **a TTL nem törli.**"""
 
-    ensure_partitions(conn, "position", ["202612"])
+    ensure_partitions(conn, "ais_message_raw", ["202612"])
 
     vessel_id = conn.execute(
         sa.text(
@@ -82,22 +87,23 @@ def test_a_pozicio_bekerul_a_particioba(conn):
 
     conn.execute(
         sa.text(
-            "INSERT INTO position (vessel_id, ts, msg_type, lat_e7, lon_e7) "
-            "VALUES (:vessel_id, '2026-12-15 12:00:00+00', 3, 475525050, 190686700) "
-            "ON CONFLICT (vessel_id, ts) DO NOTHING"
+            "INSERT INTO ais_message_raw "
+            "(vessel_id, received_at, msg_type, raw_nmea, msg_hash) "
+            "VALUES (:vessel_id, '2026-12-15 12:00:00+00', 3, '!AIVDM,1,1,,A,13aG', :msg_hash) "
+            "ON CONFLICT DO NOTHING"
         ),
-        {"vessel_id": vessel_id},
+        {"vessel_id": vessel_id, "msg_hash": b"particio-teszt-hash"},
     )
 
     where = conn.execute(
         sa.text(
-            "SELECT tableoid::regclass::text AS part FROM position "
-            "WHERE vessel_id = :vessel_id AND ts = '2026-12-15 12:00:00+00'"
+            "SELECT tableoid::regclass::text AS part FROM ais_message_raw "
+            "WHERE vessel_id = :vessel_id AND received_at = '2026-12-15 12:00:00+00'"
         ),
         {"vessel_id": vessel_id},
     ).first()
     assert where
-    assert "position_p20261201" in where.part
+    assert "ais_message_raw_p20261201" in where.part
 
 
 @pytest.fixture

@@ -77,6 +77,13 @@ opt-int kapcsolót igényel.
 
 ## 5. A mérés betöltése
 
+**A teljes adatút** (a Pi-től a termékadatbázisig, mind az öt lépcsővel):
+**[adatbetoltes-utmutato.md](../adatbetoltes-utmutato.md)**.
+
+**A pozíciómodellek terve** (a `position` előzménytábla megszüntetése,
+a legutolsó pozíció a `vessel` táblán):
+**[pozicio-modell-terv.md](../pozicio-modell-terv.md)**.
+
 ```bash
 # 1. a migráció (a `0035` a csomóban tárolt sebességeket m/s-re váltja)
 docker compose run --rm api alembic upgrade head

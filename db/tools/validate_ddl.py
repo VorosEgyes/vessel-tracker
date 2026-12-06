@@ -322,7 +322,7 @@ def smoke_test() -> None:
 
     - a partial unique index-ek mukodnek (a README B) szerint)
     - a CHECK constraint-ek mukodnek (a draught_reference pl.)
-    - az ingest upsert mukodik a position tablan
+    - az ingest upsert mukodik a vessel tablan (a legutolso pozicio)
     - a partitionk letrejonnek es a drop_expired_partitions torli oket
     """
     print()
@@ -595,26 +595,61 @@ UPDATE vessel SET draught_reference = 'MLWS' WHERE id = 1;
     expect_sql_error(r, "23514")
     print("  a draught_reference CHECK: OK")
 
-    # az upsert a position tablan
+    # **az ingest upsert a `vessel` tablan** (a `0036` migracio utan a
+    # legutolso pozicio a hajon van -> **a `position` tabla nem ltezik**)
+    #
+    # **A frissebb nyer:** a regebbi megfigyeles NEM irhatja felul az
+    # ujabbat -> **ez a multi-node helyes viselkedése** (a ket
+    # telephely atfedese nem veszit adatot).
+    #
+    # **AZ AZONOS `ts` NEM IRJA FELUL** (a bent levo marad) -> **a
+    # determinisztikus eredmeny** (a `position` upsert `ON CONFLICT
+    # DO UPDATE` volt -> ott az utolso nyer -> **a viselkeles megvaltozott**,
+    # de a gyakorlatban a `ts` millisecondes es kulonbozo -> **az
+    # utkozes a gyakorlatban nem fordul elo**).
     r = psql(
         stdin_text="""
-INSERT INTO position (vessel_id, ts, geom, sog_mps, source_kind)
-    VALUES (1, '2026-11-15 10:00:00+00', 'POINT(19.04 47.50)', 8.2, 'ais')
-ON CONFLICT (vessel_id, ts) DO UPDATE
-    SET sog_mps = EXCLUDED.sog_mps, ingested_at = now();
-INSERT INTO position (vessel_id, ts, geom, sog_mps, source_kind)
-    VALUES (1, '2026-11-15 10:00:00+00', 'POINT(19.04 47.50)', 9.9, 'ais')
-ON CONFLICT (vessel_id, ts) DO UPDATE
-    SET sog_mps = EXCLUDED.sog_mps, ingested_at = now();
+UPDATE vessel SET
+    last_position_ts = '2026-11-15 10:00:00+00',
+    last_sog_mps = 8.2,
+    last_geom = 'POINT(19.04 47.50)'
+WHERE id = 1 AND (last_position_ts IS NULL OR last_position_ts < '2026-11-15 10:00:00+00');
+UPDATE vessel SET
+    last_position_ts = '2026-11-15 11:00:00+00',
+    last_sog_mps = 9.9
+WHERE id = 1 AND (last_position_ts IS NULL OR last_position_ts < '2026-11-15 11:00:00+00');
 """
     )
     if r.returncode != 0:
         raise RuntimeError(f"HIBA az upsertnel: {r.stderr[-500:]}")
     else:
-        rows = psql_tuples("SELECT sog_mps = 9.9 FROM position WHERE vessel_id=1;")
+        rows = psql_tuples("SELECT last_sog_mps = 9.9 FROM vessel WHERE id=1;")
         if rows != ["t"]:
-            raise RuntimeError(f"HIBA: a position upsert hibas eredmenyt adott: {rows}")
-        print("  a position upsert: OK (sog_mps=9.9 -> az utolso nyer)")
+            raise RuntimeError(f"HIBA: a vessel upsert hibas eredmenyt adott: {rows}")
+        print("  a vessel upsert: OK (a frissebb pozicio nyer: sog_mps=9.9)")
+
+    # **a regebbi megfigyeles NEM irhatja felul az ujabbat**
+    r = psql(
+        stdin_text="""
+UPDATE vessel SET
+    last_position_ts = '2026-11-15 09:00:00+00',
+    last_sog_mps = 1.1
+WHERE id = 1 AND (last_position_ts IS NULL OR last_position_ts < '2026-11-15 09:00:00+00');
+"""
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"HIBA a stale upsertnel: {r.stderr[-500:]}")
+    else:
+        rows = psql_tuples("SELECT last_sog_mps = 9.9 FROM vessel WHERE id=1;")
+        if rows != ["t"]:
+            raise RuntimeError(f"HIBA: a stale megfigyeles felulirta az ujabb poziciot: {rows}")
+        print("  a stale upsert: OK (a regebbi pozicio nem irta felul az ujabbat)")
+
+    # **a `vessel_last_position` nezet a `vessel` soraira mutat**
+    rows = psql_tuples("SELECT vessel_id, ts FROM vessel_last_position WHERE vessel_id = 1;")
+    if not rows or "2026-11-15" not in rows[0]:
+        raise RuntimeError(f"HIBA: a vessel_last_position nezet nem a vessel adatait adja: {rows}")
+    print("  a vessel_last_position nezet: OK (a vessel sorara mutat)")
 
     # a particiok letrejonnek es a TTL funkcio torli a regeket
     r = psql(

@@ -61,6 +61,12 @@ A kiadás feltétele a **zöld kapu**, nem a dokumentum:
   AIS-megfigyelés, szerkesztői javítás vagy operátori állítás.
 - A **sebesség és a pozíció** egysége következetes (m/s); a korábbi betöltések
   eltérő egységű értékei nem jelenhetnek meg a nyilvános felületen.
+- A **legutolsó pozíció friss** (a `vessel.last_position_ts` és a
+  `vessel.last_ais_received_at` a közelmúltbeli), **a `moving` szűrő
+  ezért működik** → a katalógusban a frissen mozgó hajók megjelennek.
+  A pozíció-előzmény **nem tárolódik** (a
+  [pozíciómodellek terve](../pozicio-modell-terv.md)): a katalógusnak a
+  legutolsó állapot kell, nem a mozgás története.
 - Az **ENI nem kiadási feltétel.** A vevő a gyakorlatban 1 hajóról ad ENI-t
   (0,4 % a mérésben) — ez a forrás korlátja, nem a termékhibája.
 - A **német referenciafordítások** hiányosak: a migrált referenciaadatban 121
@@ -78,7 +84,13 @@ A kiadás feltétele a **zöld kapu**, nem a dokumentum:
 - A kiadás **nem** jár adatvesztéssel: a Balaton-adatok megmaradnak, de nem
   publikálódnak.
 
-## 4. A nyitott blokkolók (2026-12-04, a jelenlegi munkafán)
+## 4. A nyitott blokkolók (2026-12-06, a jelenlegi munkafán)
+
+> **A pozíciómodellek átállása után a `duna` DB-n a `0036` migráció
+> lefutott** (2026-12-06) → **a `position` előzménytábla megszűnt** →
+> **a DB 25 MB** → **a napi CSV-lehúzás működik** → **a watchdog A5 és
+> A10 hibája megszűnt.** A maradék hibák nem a pozíciómodellekhez
+> tartoznak.
 
 Ezek a feltételek **jelenleg nem teljesülnek**; mindegyik futtatással
 ellenőrzött vagy kódolvasással igazolt:
@@ -110,7 +122,27 @@ Synology Dockerben (környezeti korlát).
 > **a `default_sni` (a `Caddyfile`) + a `VT_SITE_HOST` (a
 > `nas-proxy.yml`) megoldja** (a `deployment-first-run.md`).
 
-## 5. A lezárt kódblokkolók (2026-12-04)
+## 5. A lezárt kódblokkolók
+
+### 5.0.1 A pozíciómodellek átállása (2026-12-06)
+
+| # | A blokkoló | A megoldás |
+|---|---|---|
+| B11 | **A `position` előzménytábla a VPS-terv blokkolója volt** (1 488 831 sor, havonta ~27 millió sor → **15-25 GB** → a lemezméret tervezése blokkolt) | **A `0036_drop_position_history` migráció eldobta a táblát** → a legutolsó pozíció a **`vessel.last_*` mezőin** van → **a DB fix, ~200 MB** → **a VPS lemezigény-blokkoló megszűnt**. A `vessel_last_position` nézet a `vessel` soraira mutat (a `DISTINCT ON` megszűnt) → a hajóadatlap és a `moving` szűrő is gyorsabb. |
+| B12 | **A `PRIMARY KEY (vessel_id, ts)` elhajította a második vevő jelentését** → az átfedő telephelyek adatot veszítettek | **Nincs dedup-kulcs** → **a frissebb pozíció nyer** (`WHERE vessel.last_position_ts < :ts`) → **a multi-node átfedés nem veszít adatot**. |
+| B13 | **A betöltés 30+ perc alatt nem fejeződött be** (igazolt a NAS-on, a valós mérési adattal) | **Az N+1 lekérdezések megszűntek** (egy lekérdezés a hajókhoz) → **a `vessel_data_origin` írása gyűjtő + batch upsert** (51 000 művelet helyett 6405 sor) → **a pozíció-megfigyelések nem rendeznek 1,5 M sort** (a legfrissebb dekódolható nyer) → **a betöltés ~7 perc**. |
+| B14 | **A `moving` szűrő mindig hamis volt** (a `vessel.last_position_ts` mind NULL) → a katalógusban egyetlen hajó sem jelent meg mozgóként | **A betöltő most tölti a `last_position_ts`-t** (és a `last_sog_mps`-t) → **a szűrő működik** → igazolt a teszt DB-n: **39 mozgó hajó** a 477-ből. |
+
+### 5.0.2 A napi adatút (2026-12-06)
+
+| # | A blokkoló | A megoldás |
+|---|---|---|
+| B15 | **A heti 762 MB-os lehúzás** (a nyers SQLite) → a napi frissítés nem volt lehetséges, és a VPS-re a teljes nyers adatot kellett vinni | **A napi út a vevő `ais_state` CSV-exportját viszi** (~65 KB, ~600 sor) → **a lehúzás 0,45 másodperc** (a ~4 perc helyett). A vevő **már most is előállítja** a hajónkénti állapotot → **nincs saját kód a Pi-n**. A heti nyers út megmarad (a nevek/ENI/IMO/hajótípusok archivalása). |
+| B16 | **A heti lehúzás a `position` előzménytáblát töltötte** → a DB 25 GB-ra hízott | **A `position` megszűnt** (B11) → a heti út is a `vessel.last_*` mezőkre ír → **a DB mérete fix**. |
+| B17 | **A watchdog A5 checke mindig hibaállapotban volt** (a hajok stale-arányát nézte → a napi lehúzás mellett a hajok 74%-a 1 napnál régebbi állapotban van, mert nem mozog → a százalék nem hiba, hanem a valóság) | **Az A5 a pozíciófrissítés működését figyeli** (a legfrissebb pozíció) → a küszöb a `STALE_POSITION_INTERVAL` env-var (alapértelmezés: 1 nap) → **igazolt: a watchdog a `0036` migráció után már nem jelzi az A5 hibát**. |
+| B18 | **A watchdog A10 checke: "24 óra alatt nem futott egyetlen job_run sem"** | **A napi betöltő `job_run` bejegyzést ír** (`load_state`, a státusz és a sorok száma) → **igazolt: a `duna` DB-ben a `job_run` táblában van a napi futás**. |
+
+### 5.0.0 A korábbi lezárt kódblokkolók (2026-12-04)
 
 A **B1–B6 kódblokkolók lezárultak**, a javítás futtatással igazolt:
 

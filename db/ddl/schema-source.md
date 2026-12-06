@@ -786,103 +786,56 @@ CREATE INDEX convoy_member_vessel_idx ON convoy_member (vessel_id);
 ```
 
 ```sql
-CREATE TABLE position (
-    vessel_id       bigint NOT NULL REFERENCES vessel(id) ON DELETE CASCADE,
-    ts              timestamptz NOT NULL,
-    -- az uzenet teljes azonositoja: az AIS `type` mezője (1-27) +
-    -- a DAC/FID. A FI 10 a 6-os/8-as `msg_type` (a DAC 200, FID 10),
-    -- a Class B a 21-es (a DAC 200, FID 21) → a `msg_type` ONMAGABAN
-    -- nem eleg: a `msg_subtype` külonboztesti a belvízi FI 10-et a
-    -- 8-as szabalyos uzenettől (a 04-es terv C-3 findingje).
-    msg_type        smallint,
-    msg_subtype     smallint,
-    geom            geometry(Point,4326),
-    sog_mps         numeric(5,2),
-    cog_deg         numeric(5,2),
-    heading_deg     numeric(5,2),
-    nav_status      text
-                    -- a szoveges AIS navigacios allapot (a 04-es terv
-                    -- szerint a Pydantic-modell `Optional[str]`):
-                    -- 'under way using engine', 'at anchor',
-                    -- 'not under command', 'restricted manoeuvrability',
-                    -- 'constrained by her draught', 'moored',
-                    -- 'aground', 'engaged in fishing',
-                    -- 'under way sailing', 'reserved (HSC)',
-                    -- 'reserved (WIG)', 'power-driven vessel towing astern',
-                    -- 'power-driven vessel pushing ahead',
-                    -- 'power-driven vessel towing alongside',
-                    -- 'reserved for future amendment of navigational status
-                    -- for ships carrying DG, HS, or MP, or IMO hazard or
-                    -- pollutant category C, high speed craft',
-                    -- 'power-driven vessel towing astern',
-                    -- 'undefined'
-                    CHECK (nav_status IS NULL OR nav_status IN (
-                      'under way using engine', 'at anchor',
-                      'not under command', 'restricted manoeuvrability',
-                      'constrained by her draught', 'moored',
-                      'aground', 'engaged in fishing',
-                      'under way sailing', 'reserved (HSC)',
-                      'reserved (WIG)',
-                      'power-driven vessel towing astern',
-                      'power-driven vessel pushing ahead',
-                      'power-driven vessel towing alongside',
-                      'reserved for future amendment of navigational status',
-                      'undefined')),
-    rot_deg         numeric(5,2),
-    ais_accuracy_m  numeric(6,1),
-    lat_e7          integer,
-    lon_e7          integer,
-    river_km        numeric(8,3),        -- a **pozíció** üzenet fairway
-                                    -- hectometre mezőjéből (a 04-es
-                                    -- terv §4.5 pontosítja: a FI 10 a
-                                    -- STATIKUS üzenet, a river_km a
-                                    -- szokásos pozíció kiterjesztése)
-    river_section_id bigint REFERENCES river_section(id),
-    basin_id        bigint REFERENCES basin(id),
-    shoreline_km    numeric(8,3),        -- a Balaton partkm-je
-    source_id       bigint REFERENCES data_source(id),
-    source_kind     text NOT NULL DEFAULT 'ais'
-                    CHECK (source_kind IN ('ais','derived','manual')),
-    ingested_at     timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (vessel_id, ts),
-    -- **Az ertektartomany-ellenorizesek** (P1-23): a hajo mozgas
-    -- adatai fizikai hatarok kozt vannak. A hibas AIS-uzenet
-    -- (a decoder csukaszolas, a hibas NMEA) nem szabad beirni.
-    CONSTRAINT position_sog_check CHECK (sog_mps IS NULL OR sog_mps BETWEEN 0 AND 60),
-    CONSTRAINT position_cog_check CHECK (cog_deg IS NULL OR cog_deg >= 0 AND cog_deg < 360),
-    CONSTRAINT position_heading_check CHECK (heading_deg IS NULL OR heading_deg >= 0 AND heading_deg < 360),
-    CONSTRAINT position_lat_check CHECK (lat_e7 IS NULL OR lat_e7 BETWEEN -900000000 AND 900000000),
-    CONSTRAINT position_lon_check CHECK (lon_e7 IS NULL OR lon_e7 BETWEEN -1800000000 AND 1800000000),
-    CONSTRAINT position_river_km_check CHECK (river_km IS NULL OR river_km >= 0),
-    CONSTRAINT position_shoreline_km_check CHECK (shoreline_km IS NULL OR shoreline_km >= 0)
-) PARTITION BY RANGE (ts);
+-- **A pozíció-előzmény megszűnt** (a `0036` migráció).
+--
+-- Az R1 katalógusnak a hajók **LEGUTALSÓ** pozíciója kell, nem a
+-- mozgásuk története: a hatókörben nincs térkép és nincs útvonal-
+-- tervezés, és minden `position`-t használó lekérdezés a legújabb
+-- sort kéri (a `vessel_last_position` nézet, a `moving` szűrő, a
+-- hajóadatlap).
+--
+-- A három költség, amit a megtartás okozott:
+--   1. a tábla 1 488 831 sor volt, havonta ~27 millió sorral nőtt ->
+--      **a VPS lemezmérete kiadási blokkoló lett**;
+--   2. a `PRIMARY KEY (vessel_id, ts)` **elhajította a második vevő
+--      másodpercenkénti jelentését** -> az átfedő telephelyek adatot
+--      veszítettek;
+--   3. a `DISTINCT ON` nézet minden katalógus-lekérdezést egy
+--      partíción át húzott.
+--
+-- A legutolsó állapot a **`vessel` táblára** kerül (a `last_*` mezők).
+-- A vevő (az AIS-catcher) **már most is előállítja** ezt az állapotot
+-- (az `ais_state` táblája) -> az ingest hajónként egy sort ír, nem
+-- millió pozíciósort.
+--
+-- Az upsert a **frissebb** megfigyelést tartja meg: egy régebbi
+-- jelentés nem írja felül az újabbat.
+--
+-- **A migráció NEM fordítható vissza a sorokkal**: a `downgrade` az
+-- üres `position` táblát állítja vissza -> **a történethez a mentés
+-- visszaállítása kell.**
 ```
 
 ```sql
--- **A sebesseg egysegjeloloje a kommentben** (a `0035` migracio)
--- -> **a migracio idempotens**: ha a kommentben mar van az
--- `unit=mps` jelolo, a konvertalas nem fut ujra.
--- **A kanonikus forrasban is ugyanez a komment kell** -> **kulonben
--- a forrasbol epitett adatbazisben a migracio MASODSZOR is
--- atvaltana a csomo -> m/s erteket.**
-COMMENT ON COLUMN public.position.sog_mps IS 'speed over ground; unit=mps; the values imported before migration 0035 were stored in knots and were converted by that migration';
+-- **A `position` egységjelölője megszűnt** (a `0036` migráció) ->
+-- **a tábla eldobva** -> a `sog_mps` most a `vessel.last_sog_mps`
+-- **és az is m/s-ben van** (a `0035` konverziója után) ->
+-- **a `0035` migráció a `position`-ön futott -> **az új betöltő
+-- **m/s-ben ír** (a `1852/3600` arány) -> **nincs konverzió a
+-- **`vessel` mezőin**.
 ```
 
 ```sql
--- a havi particiok (a 0008_partitions.sql migracio)
-CREATE TABLE position_p20261101 PARTITION OF position
-    FOR VALUES FROM ('2026-11-01') TO ('2026-12-01');
--- ... a további honapok, a belepo fuggveny generálja
-
--- a DEFAULT particio: ha a heti drop_expired_partitions utan egy
--- ujonnan beallt honapnak meg nincs particioja, az INSERT ne bukjon el
-CREATE TABLE position_default PARTITION OF position DEFAULT;
+-- **A `position` partíciók megszűntek** (a `0036` migráció) ->
+-- **a tábla és a partíciók együtt dobjuk el** -> **a `vessel`
+-- **táblán egy sor van hajónként** -> **nincs partíció, nincs
+-- **TTL, nincs `drop_expired_partitions` hívás.**
 ```
 
 ```sql
--- a default particio szuresen belul
-DELETE FROM position_default
-WHERE ts < now() - interval '90 days';
+-- **A `position_default` törlés megszűnt** (a `0036` migráció) ->
+-- **a `position` tábla és a partíciói együtt dobjuk el** ->
+-- **a szűrésnek nincs mit törölnie.**
 ```
 
 ```sql
@@ -1032,54 +985,7 @@ SELECT
 FROM vessel v;
 ```
 
-```sql
--- A legfrissebb pozíció hajonkent (a README 3.3/C szerint)
-CREATE VIEW vessel_last_position AS
-SELECT DISTINCT ON (vessel_id)
-       vessel_id,
-       ts,
-       geom,
-       sog_mps,
-       river_km,
-       river_section_id,
-       basin_id,
-       shoreline_km,
-       source_kind,          -- 'derived' a barkaknál (a 01-es terv §5.5)
-       now() - ts AS age
-FROM position
-ORDER BY vessel_id, ts DESC;
 
--- A kikoto es a hajok kapcsolata (a F-CNT-07 szerint: "a kikotoadatlap
--- megmutatja, mely hajok erintik")
---
--- A funkcioleiras 6.1 szerint az "erintett kikotok" forrasa az
--- "AIS - cel UN/LOCODE" -> a hajo `destination_port_id`-je a cel
--- kikotore mutat. A nezeten keresztul a kikotoadatlap megkeresi:
---   - a celallomas alapjan (a `destination_port_id`)
---   - a hazai kikotonek alapjan (a `home_port_id`)
---
--- Az R1-ben a funkcioleiras szerint a kikotoadatlap "uzemeltetoket"
--- mutat (a hajok neve helyett) -> a nezet a `vessel.operator_id`-t
--- is adja.
-CREATE VIEW port_vessel AS
-SELECT p.id                AS port_id,
-       p.code              AS port_code,
-       p.unlocode          AS port_unlocode,
-       p.port_type,
-       v.id                AS vessel_id,
-       v.slug              AS vessel_slug,
-       v.sort_name         AS vessel_name,   -- a hivatalos latin nev (a 02 §5.3)
-       v.operator_id,
-       'destination'::text AS relation
-FROM port p
-JOIN vessel v ON v.destination_port_id = p.id
-UNION ALL
-SELECT p.id, p.code, p.unlocode, p.port_type,
-       v.id, v.slug, v.sort_name, v.operator_id,
-       'home'::text
-FROM port p
-JOIN vessel v ON v.home_port_id = p.id;
-```
 
 ```sql
 ALTER TABLE vessel ADD COLUMN last_position_ts timestamptz;
@@ -1104,7 +1010,67 @@ CREATE INDEX vessel_area_home_section_idx
 CREATE INDEX vessel_area_home_basin_idx
     ON vessel (operating_area, home_basin_id)
     WHERE home_basin_id IS NOT NULL;
+
+-- **A legutolsó pozíció a `vessel` táblán** (a `0036` migráció).
+--
+-- A `position` előzménytábla helyett a hajó maga hordozza a legfrissebb
+-- állapotát -> **egy sor hajónként, nem millió pozíciósor**.
+--
+-- A `last_position_ts` a **pozíció** frissessége, a
+-- `last_ais_received_at` a **vétel** frissessége (a `0033` migráció óta
+-- van) -> **külön mezők, mert a hajó pozíciója régebbi lehet, mint a
+-- legutóbbi üzenete**.
+--
+-- A `last_geom` a PostGIS pont (a térképes kereséshez) -> **a
+-- `CREATE EXTENSION postgis` a `0001` migrációban már megtörtént**.
+ALTER TABLE vessel ADD COLUMN last_lat_e7       integer;
+ALTER TABLE vessel ADD COLUMN last_lon_e7       integer;
+ALTER TABLE vessel ADD COLUMN last_sog_mps     numeric(5,2);
+ALTER TABLE vessel ADD COLUMN last_cog_deg     numeric(5,2);
+ALTER TABLE vessel ADD COLUMN last_heading_deg numeric(5,2);
+ALTER TABLE vessel ADD COLUMN last_nav_status  integer;
+ALTER TABLE vessel ADD COLUMN last_geom        geometry(Point,4326);
+
+-- **A fizikai határok ellenőrzése** (a `position` CHECK-jeinek
+-- megfelelően) -> **a hibás AIS-üzenet ne kerülhessen be**.
+ALTER TABLE vessel ADD CONSTRAINT vessel_last_sog_check
+    CHECK (last_sog_mps IS NULL OR last_sog_mps BETWEEN 0 AND 60);
+ALTER TABLE vessel ADD CONSTRAINT vessel_last_cog_check
+    CHECK (last_cog_deg IS NULL OR last_cog_deg >= 0 AND last_cog_deg < 360);
+ALTER TABLE vessel ADD CONSTRAINT vessel_last_heading_check
+    CHECK (last_heading_deg IS NULL OR last_heading_deg >= 0 AND last_heading_deg < 360);
+ALTER TABLE vessel ADD CONSTRAINT vessel_last_lat_check
+    CHECK (last_lat_e7 IS NULL OR last_lat_e7 BETWEEN -900000000 AND 900000000);
+ALTER TABLE vessel ADD CONSTRAINT vessel_last_lon_check
+    CHECK (last_lon_e7 IS NULL OR last_lon_e7 BETWEEN -1800000000 AND 1800000000);
 ```
+
+```sql
+-- **A legfrissebb pozíció hajónként** (a `0036` migráció utána a
+-- `vessel` soraira mutat -> **a `DISTINCT ON` megszűnik** -> a
+-- katalógus-lekérdezések gyorsabbak).
+--
+-- A `river_km` a folyó-km (a `last_river_km`) -> **az R1-ben NULL**
+-- (a folyó-km nem R1) -> **a szűrő NULL-ra nem esik**.
+CREATE VIEW vessel_last_position AS
+SELECT id AS vessel_id,
+       last_position_ts AS ts,
+       last_geom AS geom,
+       last_sog_mps AS sog_mps,
+       last_river_km AS river_km,
+       home_river_section_id AS river_section_id,
+       home_basin_id AS basin_id,
+       NULL::numeric AS shoreline_km,
+       'ais'::text AS source_kind,
+       now() - last_position_ts AS age,
+       last_lat_e7 AS lat_e7,
+       last_lon_e7 AS lon_e7,
+       last_cog_deg AS cog_deg,
+       last_heading_deg AS heading_deg,
+       last_nav_status AS nav_status
+FROM vessel;
+```
+
 
 ```sql
 -- A kulcs nyelvenkenti szovege + a publikalasi munkafolyamat
@@ -1916,14 +1882,9 @@ SELECT cron.schedule('drop-raw-partitions', '17 3 * * 1',
 SELECT cron.schedule('drop-water-level-partitions', '23 3 * * 1',
   $$SELECT drop_expired_partitions('water_level', 90)$$);
 
--- A POSITION (a hajok poziciok) 90 napos TTL-je
--- **A blackboard X-3 findingje (a 05-09-es swarm review-bol):** a
--- `position` a legnagyobb particionalt tabla (~27 millio sor/hó a
--- meresbol, a 09 §8.1) → **a 90 napos TTL-nek is kell cron-job**,
--- kulonben a particiok **korlatanul gyarodnak** (a 02 §8.2 szerint
--- ez a legnagyobb tarhelyigeny).
-SELECT cron.schedule('drop-position-partitions', '27 3 * * 1',
-  $$SELECT drop_expired_partitions('position', 90)$$);
+-- **A `position` partíció-tisztítás megszűnt** (a `0036` migráció) ->
+-- **a hajók pozíció-előzménye a `vessel` táblán van** (egy sor hajónként)
+-- -> **nincs partíció, nincs TTL, nincs cron-job.**
 ```
 
 ```sql
@@ -2525,7 +2486,10 @@ GRANT SELECT ON vessel_verification, vessel_last_position,
 
 -- A `position` a `vessel_last_position` nézet alaptáblája — a nézet
 -- olvasása a `position` SELECT-jogát is igényli.
-GRANT SELECT ON position TO public_api;
+-- **A `position` eldobása után** (a `0036` migráció) a
+-- `vessel_last_position` nézet a `vessel` táblára mutat -> **a
+-- `public_api` a `vessel` SELECT-jogát a `vessel` GRANT-ból kapja**
+-- -> **a `position` SELECT-jog megszűnt.**
 
 -- **A hajofenykep** (a `0034` migracio) -> **a publikus API a kepet
 -- olvashatja, de a `uploaded_by`-t nem** (az a feltolto belepett
@@ -2569,7 +2533,7 @@ REVOKE DELETE ON audit_log FROM admin;
 -- trigger a `vessel`/`vessel_i18n`/`port`/… módosításakor az
 -- `audit_log`-ba ír — ha az `etl` nem tud oda írni, az ingest
 -- MINDEN írása elbukik (a trigger hibája megszakítja a statementet).
-GRANT SELECT, INSERT, UPDATE ON ais_message_raw, position, vessel,
+GRANT SELECT, INSERT, UPDATE ON ais_message_raw, vessel,
     vessel_data_origin, vessel_identifier, job_run, data_quality_event,
     ais_gap, water_level TO etl;
 GRANT INSERT ON audit_log TO etl;
@@ -2585,7 +2549,7 @@ GRANT SELECT, UPDATE ON app_user TO app_user_role;
 -- Az **`api_client`** (R5, a B2B API): a szűk kimenetre való
 -- olvasás. **R1-ben nincs B2B API**, de a szerep a semát
 -- elhelyezi (a gronzas az R5-ben lesz konkrét).
-GRANT SELECT ON vessel, vessel_i18n, port, port_i18n, position
+GRANT SELECT ON vessel, vessel_i18n, port, port_i18n
     TO api_client;
 
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO editor, admin, etl;

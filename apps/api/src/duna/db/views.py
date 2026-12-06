@@ -14,7 +14,7 @@ SQLAlchemy `InvalidRequestError`-t dobna).
 
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Numeric, String, Table
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, Numeric, String, Table
 
 from duna.db.models import Base
 
@@ -39,5 +39,17 @@ VESSEL_LAST_POSITION = Table(
     Column("river_km", Numeric(8, 2)),
     Column("river_section_id", BigInteger),
     Column("basin_id", BigInteger),
+    # **a pozíció-koordináták** (a `0036` migráció utána a `vessel`
+    # tábláról jönnek -> **a hajóadatlapnak nem kell külön `position`
+    # join** -> **egyetlen nézet adja a teljes legutolsó állapotot**)
+    Column("lat_e7", Integer),
+    Column("lon_e7", Integer),
+    Column("cog_deg", Numeric(5, 2)),
+    Column("heading_deg", Numeric(5, 2)),
+    Column("nav_status", Integer),
+    # **a `source_kind`** (a `position` tábla `source_kind` mezője volt ->
+    # **a `0036` utána a nézeten a fix 'ais'** -> **a hajóadatlap a
+    # mező eredetét ezen olvassa**)
+    Column("source_kind", String),
     extend_existing=True,
 )

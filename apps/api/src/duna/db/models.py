@@ -208,6 +208,21 @@ class Vessel(Base):
     last_ais_received_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # **A legutalsó pozíció a `vessel` táblán** (a `0036` migráció).
+    #
+    # **A `position` előzménytábla megszűnt** → a hajó maga hordozza a
+    # legfrissebb állapotát → **egy sor hajónként**.
+    #
+    # **A `last_geom` (a PostGIS pont) NINCS itt** → a `models-check` a
+    # `Base.metadata`-t hasonlítja a DB-vel → **a geometria nem ORM
+    # oszlop** (a `position.geom` sem az volt) → **a koordinátát a
+    # `vessel_last_position` nézet adja** (a `db/views.py`).
+    last_lat_e7: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_lon_e7: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_sog_mps: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    last_cog_deg: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    last_heading_deg: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    last_nav_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
     destination: Mapped[str | None] = mapped_column(String, nullable=True)
     destination_port_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("port.id"), nullable=True

@@ -275,7 +275,7 @@ log "5/5 — a heti lemezhuzas"
 #
 # A script maga a NAS-on van (nem innen masoljuk) — a helye:
 #   NAS: /usr/local/bin/nas-receive-ais.sh
-#   Pi:  /usr/local/bin/ais-fetch-weekly.sh
+#   Pi:  /usr/local/bin/ais-fetch-state.sh (a napi CSV)
 #
 # A Pi oldali kulcs: ~/.ssh/ais_pull_key (a NAS authorized_keys-en
 # a command= korlatozassal).
@@ -293,17 +293,43 @@ fi
 # NEM MUKODIK -> a heti lehuzas SOHA nem futott. A helyes hely a
 # felhasznalo sajat CRONTABJA (a crontab -l ezt mutatja).
 #
+# A 2026-12-06-i valtas: a heti nyers SQLite-lehuzas (-> a heti
+# archivalas) a NAPI `ais_state` CSV-lehuzasra cserelt -> a
+# `position` elozmenytabla megszunt (a `0036` migracio).
+#
 # A cron csak BIZTONSAGI hatos: a Fo lehuzas a boot UTAN megy (a
 # systemd ExecStartPost) -> a Pi este ki, reggel 8-kor indul ->
 # a fix 04:17-es cron soha nem futna.
-( crontab -l 2>/dev/null | grep -v 'ais-fetch-weekly.sh' ; \
-  echo "17 4 * * 1 DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-weekly.sh" \
+# **A 2026-12-06-i valtas:** a napi CSV-lehuzas (a `position`
+# elozmenytabla megszunt -> a katalogusnak a legutolso pozicio kell) ->
+# **a gyakorisag: NAPONTA** (a cronban a `state` lehuzas).
+# **A ket lehuzas:**
+#
+# - a **napi CSV** (`17 4 * * *`) -> a katalogus FRISS pozicioja
+#   (a `position` elozmenytabla megszunt -> a legutolso pozicio kell);
+# - a **heti nyers SQLite** (`23 4 * * 1`) -> a heti ARCHIVALUM
+#   (a hajok nevei, az ENI/IMO azonositok, a hajotipusok) ->
+#   **a `load_measurement.py` hetente feldolgozza**.
+#
+# **A heti a napi UTAN hat perccel** -> **a `ais-data/` mappaban
+# mindketto megvan** (a napi a friss allapot, a heti az archivum) ->
+# **a heti nem torli a napi allapotot** (a fogadó a sajat STAMP-jevel
+# nevez).
+(crontab -l 2>/dev/null | grep -v 'ais-fetch-weekly.sh' | grep -v 'ais-fetch-state.sh' ; \
+  echo "17 4 * * * DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-state.sh" ; \
+  echo "23 4 * * 1 DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-weekly.sh" \
 ) | crontab -
 
-if crontab -l 2>/dev/null | grep -q 'ais-fetch-weekly.sh'; then
-    log "    a heti biztonsagi lehuzas a crontabba kerult"
+if crontab -l 2>/dev/null | grep -q 'ais-fetch-state.sh'; then
+    log "    a napi hajoallapot-lehuzas a crontabba kerult"
 else
-    warn "    HIBA: a heti lehuzas nem kerult a crontabba!"
+    warn "    HIBA: a napi hajoallapot-lehuzas nem kerult a crontabba!"
+fi
+
+if crontab -l 2>/dev/null | grep -q 'ais-fetch-weekly.sh'; then
+    log "    a heti archivalis lehuzas a crontabba kerult"
+else
+    warn "    HIBA: a heti archivalis lehuzas nem kerult a crontabba!"
 fi
 
 # --- a boot UTANI lehuzas (a KULON "ais-pull.service" unit) ---
@@ -343,7 +369,7 @@ done
 
 {
     echo "--- $(date '+%F %T') a boot utani lehuzas indul ---"
-    /usr/local/bin/ais-fetch-weekly.sh
+    /usr/local/bin/ais-fetch-state.sh
     echo "--- $(date '+%F %T') a boot utani lehuzas vege (a stausz: $?) ---"
 } >> "$LOG" 2>&1 || true
 
@@ -397,5 +423,6 @@ echo "  sudo journalctl -u ais-receiver -f"
 echo
 echo "A 30 NAPOS MERES ELINDULT: $(date '+%Y-%m-%d %H:%M')"
 echo "A lemezhuzas: a BOOT UTAN (a systemd ExecStartPost) -> ${NAS_TARGET}:${NAS_PATH}"
-echo "  a heti biztonsagi lehuzas: a crontabban, hetfon 04:17-kor"
+echo "  a napi hajoallapot-lehuzas: a crontabban, mindennap 04:17-kor"
+echo "  a heti archivalis lehuzas: a crontabban, hetfon 04:23-kor"
 echo "  a log: /home/${USER_NAME}/.ais-pull.log"
