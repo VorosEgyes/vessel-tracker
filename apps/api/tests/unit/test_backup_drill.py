@@ -71,7 +71,54 @@ def test_wal_archive_command_works_repeatedly(tmp_path, environment):
     assert (archive / "segment1").read_text() == "wal"
 
 
+# **A `docker` MOCK** -> **a `compose exec` a KONTENERBELI shell
+# scriptet futtatja** (a mock PATH-on a `pg_basebackup`/`pg_dump`
+# mockokkal) -> **a `compose cp` a szukseges fajlokat letrehozza a
+# cel konytarban** -> **a hivasok naplozva vannak** (`DOCKER_LOG`).
+DOCKER_MOCK = """#!/usr/bin/env python3
+import os, pathlib, subprocess, sys
+
+argv = sys.argv[1:]
+with open(os.environ["DOCKER_LOG"], "a") as fh:
+    fh.write("\\t".join(argv) + "\\n")
+
+if "exec" in argv:
+    rest = argv[argv.index("exec") + 1:]
+    env_vars = {}
+    while rest and rest[0] in ("-T", "-e", "--interactive", "--tty"):
+        if rest[0] == "-e":
+            key, _, value = rest[1].partition("=")
+            env_vars[key] = value
+            rest = rest[2:]
+        else:
+            rest = rest[1:]
+    if len(rest) >= 4 and rest[0] == "postgres" and rest[1] == "sh" and rest[2] == "-c":
+        env = dict(os.environ)
+        env.update(env_vars)
+        sys.exit(subprocess.run(["sh", "-c", rest[3]], env=env).returncode)
+    sys.exit(0)
+
+if "cp" in argv:
+    target = pathlib.Path(argv[argv.index("cp") + 2])
+    target.mkdir(parents=True, exist_ok=True)
+    for name in ("base.tar.gz", "pg_wal.tar.gz", "backup_manifest"):
+        (target / name).write_bytes(b"mock")
+    sys.exit(0)
+
+sys.exit(0)
+"""
+
+
 def test_basebackup_receives_single_data_directory(tmp_path):
+    """**A `pg_basebackup` A DB IMAGE SAJAT KLIENSEVEL, A KONTENERBEN
+    fut** (a NAS DSM kliens 11.11-es volt -> "incompatible server
+    version") -> **a `-D` a KONTENERbeli konytar** -> **a hostra
+    masolas a `compose cp`-vel** -> **a cel a `BACKUP_DIR/full-<STAMP>`**.
+
+    **A `pg_basebackup` EGYETLEN data directory-t kap** (a `--pgdata`
+    tiltilos) -> **a kesz `full-<STAMP>` konytar egyertelmuleg
+    ellenorizheto** -> **a label is a STAMP-ot hordozza**.
+    """
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "backup-args.json"
@@ -85,13 +132,19 @@ def test_basebackup_receives_single_data_directory(tmp_path):
         command = bin_dir / name
         command.write_text("#!/bin/sh\nexit 0\n")
         command.chmod(0o755)
+    docker_log = tmp_path / "docker-calls.log"
+    docker = bin_dir / "docker"
+    docker.write_text(DOCKER_MOCK)
+    docker.chmod(0o755)
     env_file = tmp_path / "env"
-    env_file.write_text("")
+    # **A `DATABASE_URL` a fajlbol kell** (a script a fajlbol olvas).
+    env_file.write_text("DATABASE_URL=postgresql://localhost/duna\n")
     env = os.environ | {
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "BACKUP_LOG": str(log),
         "BACKUP_DIR": str(tmp_path / "backups"),
         "DUNA_ENV_FILE": str(env_file),
+        "DOCKER_LOG": str(docker_log),
         "DATABASE_URL": "postgresql://localhost/duna",
     }
     result = subprocess.run(
@@ -102,11 +155,27 @@ def test_basebackup_receives_single_data_directory(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
     args = json.loads(log.read_text())
     assert "--pgdata" not in args
     assert args.count("-D") == 1
-    assert args[args.index("-D") + 1].startswith(env["BACKUP_DIR"] + "/full-")
-    assert any(arg.startswith("--label=full-") for arg in args)
+    container_dir = args[args.index("-D") + 1]
+    assert container_dir.startswith("/tmp/duna-backup-")
+
+    label = next(arg for arg in args if arg.startswith("--label=full-"))
+    stamp = container_dir.removeprefix("/tmp/duna-backup-")
+    assert label == f"--label=full-{stamp}"
+
+    # **A HOSTI CEL** -> **a `compose cp` a `BACKUP_DIR/full-<STAMP>`-
+    # be masol** (a kesz mentes a hoston van) -> **a fajlok megvannak**.
+    calls = docker_log.read_text().splitlines()
+    copies = [call.split("\t") for call in calls if "\tcp\t" in call]
+    assert copies, f"a compose cp nem futott: {calls}"
+    source, destination = copies[0][copies[0].index("cp") + 1], copies[0][copies[0].index("cp") + 2]
+    assert source == f"postgres:{container_dir}/."
+    assert destination == str(tmp_path / "backups" / f"full-{stamp}")
+    for name in ("base.tar.gz", "pg_wal.tar.gz", "backup_manifest"):
+        assert (tmp_path / "backups" / f"full-{stamp}" / name).is_file()
 
 
 def test_deploy_rejects_unwritable_wal_before_stopping_api(tmp_path):
