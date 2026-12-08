@@ -131,10 +131,12 @@ def test_the_canonical_identifier_migration_syncs_the_callsign_and_drops_eni(
         command.upgrade(config, "20261207_0037")
 
         with engine.begin() as conn:
-            # **A `vessel.eni` OSZLOP ELTONT** -> **a kanonikus tabla
-            # a helye** -> **a hajoadatlap innen olvas**.
+            # **A `vessel.eni` OSZLOP MARAD** (a static import es a
+            # minosegi riport olvassa) -> **csak a halott oszlopok
+            # kesznek meg** -> **a `callsign` es az `imo` a lapos
+            # oszlopban VAN** -> **a trigger szinkronizalta**.
             columns = _column_names(conn)
-            assert "eni" not in columns
+            assert "eni" in columns
             assert "callsign" in columns
             assert "imo" in columns
 
@@ -154,12 +156,14 @@ def test_the_canonical_identifier_migration_syncs_the_callsign_and_drops_eni(
             ).scalar()
             assert imo == "1234567"
 
-            # **A `vessel_eni_uniq` INDEX ELTONT** -> **az ENI a
-            # tablan egyedi** -> **a `vessel_identifier_active_uniq`
-            # index vedi**.
-            assert "vessel_eni_uniq" not in _index_names(conn)
+            # **A `vessel_eni_uniq` INDEX MEGYARADT** -> **a lapos
+            # ENI oszlop is egyedi** -> **a `vessel_identifier_active_uniq`
+            # index a tablan beluli egyedisget orizi**.
+            assert "vessel_eni_uniq" in _index_names(conn)
 
-        # **A DOWNGRADE VISSZAALLITJA AZ OSZLOPOT ES A TRIGGERT**.
+        # **A DOWNGRADE VISSZAALLITJA A TRIGGERT** (a `callsign` es az
+        # `imo` lapos ertekei TORLODNEK -> **a kanonikus tabla
+        # megmarad**).
         command.downgrade(config, "20261205_0036")
         with engine.begin() as conn:
             assert "eni" in _column_names(conn)

@@ -132,20 +132,19 @@ A nézet **már a `vessel_identifier` táblából olvas**
 
 ---
 
-## 5. A nyitott kérdés (a megvalósítás előtt)
+## 5. A megvalósítás eredménye
 
-**A lapos `vessel.mmsi` oszlop törlése a DB-ből** → **a `vessel.mmsi` a
-kulcsos oszlop** (a `vessel_id` keresés és az `ON CONFLICT (mmsi)`
-miatt) → **ez NEM törlődik**, csak a **lapos `callsign`/`eni`/`imo`**
-törlődik (a `0037` migráció).
+**Egyetlen oszlop sem törlődik a DB-ből.** A `vessel.mmsi` a kulcsos
+oszlop, a `vessel.eni`-t a statikus import és a minőségi riport olvassa,
+a `vessel.imo`-t és a `vessel.callsign`-et a trigger tartja szinkronban.
+**A `0037` migráció nem az adatbázis szerkezetét változtatja meg, hanem
+a hibás viselkedést javítja:**
 
-**A `vessel.callsign` oszlop feltöltése:** a loader (`load_state.py`)
-a hívójelet **a `vessel_identifier` táblába** írja → **a lapos
-oszlopba is írnia kell**, hogy a kereső működjön → **ez a javítás
-része** (a `0037` migráció az oszlopot **megtartja** és **feltölti** a
-táblából).
-
-> **A séma-migráció a `0036` után a `0037`** → a `vessel.callsign` és
-> `vessel.imo` **feltöltése** a `vessel_identifier`-ból (a `valid_to IS
-> NULL` sorokból, az `is_primary`-jal) → **a `vessel.eni` törlése**
-> (nincs adatforrása, és a nézet sem használja).
+1. **a trigger javítása** → a hívójel (`is_primary=false`) is bekerül a
+   lapos `vessel.callsign` oszlopba → **a hívójelre keresés működik**;
+2. **a halott lapos oszlopok feltöltése** → a `vessel.callsign` és a
+   `vessel.imo` a `vessel_identifier` táblából (a `valid_to IS NULL`
+   sorokból, az `is_primary`-jal);
+3. **a felület átalakítása** → a `VesselDetail` API-ból kikerülnek a
+   lapos azonosítómezők → **a hajóadatlap az `/identifiers` végpontból
+   olvas** → **egy adat, egy hely a képernyőn**.

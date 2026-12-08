@@ -187,7 +187,9 @@ class Vessel(Base):
     # **A LAZOS AZONOSITO OSZLOPOK** (a `0037` migracio utan) ->
     # **a kanonikus masolat a `vessel_identifier` tablaban van**
     # -> **a `callsign` es az `imo` a tablabol VAN FELTOLTVE**
-    # -> **a `vessel.eni` oszlop TÖRÖLVE** (nincs adatforrasa).
+    # -> **a `vessel.eni` oszlop IS MARAD** (a static import es a
+    # minosegi riport olvassa) -> **a trigger szinkronizalja**.
+    eni: Mapped[str | None] = mapped_column(CHAR(8), nullable=True)
     imo: Mapped[str | None] = mapped_column(CHAR(7), nullable=True)
     callsign: Mapped[str | None] = mapped_column(String, nullable=True)
     slug: Mapped[str] = mapped_column(String, unique=True)

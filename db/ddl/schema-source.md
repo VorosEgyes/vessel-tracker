@@ -453,6 +453,7 @@ CREATE TABLE vessel (
     -- ezert NEM `UNIQUE` constraint, hanem partial unique index
     -- (lásd §5.2) — a `UNIQUE` a NULL-okon nem mukodne.
     mmsi                    integer,
+    eni                     char(8),
     imo                     char(7),
     callsign                text,
     -- A URL-bari azonosito (F-CAT-07: /{lang}/hajos/{slug}).
@@ -540,12 +541,14 @@ CREATE TABLE vessel (
 
 ```sql
 CREATE UNIQUE INDEX vessel_mmsi_uniq ON vessel (mmsi) WHERE mmsi IS NOT NULL;
+CREATE UNIQUE INDEX vessel_eni_uniq  ON vessel (eni)  WHERE eni  IS NOT NULL;
 CREATE UNIQUE INDEX vessel_imo_uniq  ON vessel (imo)  WHERE imo  IS NOT NULL;
 
--- **A `vessel_eni_uniq` INDEX TOROLVE** (a `0037` migracio utan) ->
--- **a `vessel.eni` oszlop NEM LEPTEG** -> **az ENI a
--- `vessel_identifier` tablaban van** (a `vessel_identifier_active_uniq`
--- index vedi) -> **az ENI egyedi a tablan belul**.
+-- **A `vessel_eni_uniq` INDEX MEGYARAD** (a `0037` migracio utan) ->
+-- **a `vessel.eni` oszlop is MARAD** (a static import es a minosegi
+-- riport olvassa) -> **az ENI egyedi a lapos oszlopon is** ->
+-- **a `vessel_identifier_active_uniq` index a tablan beluli
+-- egyedisget orizi**.
 
 -- **A katalóguslista indexei** (H-4: a F-CAT-02 rendezhető lista,
 -- a F-CAT-08 szűrők, a F-CAT-14 a bizonyossági szint). A tipikus
@@ -1803,10 +1806,11 @@ BEGIN
     END IF;
 
     UPDATE vessel v
-    SET mmsi = src.mmsi, imo = src.imo, callsign = src.callsign
+    SET mmsi = src.mmsi, eni = src.eni, imo = src.imo, callsign = src.callsign
     FROM (
         SELECT
             max(value) FILTER (WHERE identifier_type = 'mmsi')::int AS mmsi,
+            max(value) FILTER (WHERE identifier_type = 'eni')    AS eni,
             max(value) FILTER (WHERE identifier_type = 'imo')    AS imo,
             -- **A HIVOJEL** -> **nem primer** -> **a legutolobi
             -- aktiv (nem zart) hivojel** -> **a `DISTINCT ON` a
@@ -1843,6 +1847,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
     SELECT
         max(value) FILTER (WHERE identifier_type = 'mmsi')::int,
+        max(value) FILTER (WHERE identifier_type = 'eni'),
         max(value) FILTER (WHERE identifier_type = 'imo'),
         (SELECT value FROM (
             SELECT value FROM vessel_identifier
@@ -1851,7 +1856,7 @@ BEGIN
                AND valid_to IS NULL
              ORDER BY id DESC LIMIT 1
          ) latest)
-    INTO NEW.mmsi, NEW.imo, NEW.callsign
+    INTO NEW.mmsi, NEW.eni, NEW.imo, NEW.callsign
     FROM vessel_identifier
     WHERE vessel_id = NEW.id
       AND valid_to IS NULL
@@ -2219,8 +2224,8 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
               draught_reference, draught_reference_text, sort_name,
-              slug, status, mmsi, imo, callsign),
-      -- **a `mmsi`/`imo`/`callsign` a `vessel_identifier` kanonikus
+              slug, status, mmsi, eni, imo, callsign),
+      -- **a `mmsi`/`eni`/`imo`/`callsign` a `vessel_identifier` kanonikus
       -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
       -- **a triggerhoz kell a jog**, de az erteket a trigger irja felul.
       -- **A `vessel.eni` OSZLOP NEM LEPTEG** (a `0037` utan) -> **a
@@ -2230,7 +2235,7 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
               draught_reference, draught_reference_text,
-              mmsi, imo, callsign, sort_name)
+              mmsi, eni, imo, callsign, sort_name)
     ON vessel TO vt_vessel_editor;
 GRANT SELECT (vessel_id, identifier_type, value, valid_to, is_primary)
     ON vessel_identifier TO vt_vessel_editor;
@@ -2341,15 +2346,15 @@ GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handle
 -- a `vessel_identifier` tablan van** (a `vt_vessel_import` az INSERT
 -- jogot már megkapja) -> **a `mmsi`, az `imo` es a `callsign` a
 -- trigger miatt kell** -> **ezekre is kell a jog.**
-GRANT SELECT (id, slug, sort_name, vessel_type_code, operating_area,
+GRANT SELECT (id, eni, slug, sort_name, vessel_type_code, operating_area,
               operator_id, length_m, beam_m, draught_max_m),
-      INSERT (slug, sort_name, vessel_type_code, operating_area,
+      INSERT (eni, slug, sort_name, vessel_type_code, operating_area,
               operator_id, status, verification_level,
               length_m, beam_m, draught_max_m),
       -- **a `sync_vessel_identifiers` trigger a vessel azonositoit
       -- szinkronizalja** -> **ezekre is kell a jog.**
       UPDATE (sort_name, operator_id, length_m, beam_m, draught_max_m,
-              mmsi, imo, callsign)
+              mmsi, eni, imo, callsign)
     ON vessel TO vt_vessel_import;
 GRANT SELECT (vessel_id, lang, name, description),
       INSERT (vessel_id, lang, name, description),

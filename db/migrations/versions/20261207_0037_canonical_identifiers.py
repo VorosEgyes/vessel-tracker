@@ -23,19 +23,24 @@ catalog filter (``Vessel.imo == raw`` / ``Vessel.eni == raw``).
 
 This migration makes the table canonical:
 
+- the synchronisation trigger is **fixed**: it now writes the callsign
+  into the flat ``vessel.callsign`` column as well. The trigger only
+  read the **primary** rows and a callsign is never primary, so the
+  flat column stayed empty for all 477 vessels while the table held a
+  callsign for 171. **Searching by callsign never found a vessel** and
+  the vessel detail page showed an empty identifier panel;
 - ``vessel.callsign`` and ``vessel.imo`` are **filled from the table**
-  (the active row, the primary one) so the columns stop lying;
-- ``vessel.eni`` is **dropped** — no source feeds it and the
-  ``vessel_verification`` view already reads the table;
-- ``vessel.mmsi`` **stays** — it is the key column (the vessel lookup and
-  the ``ON CONFLICT (mmsi)`` upsert depend on it).
+  (the active row, the primary one) so the columns stop lying.
 
-The **values are kept**: the identifiers stay in ``vessel_identifier``
-(they are the canonical copy), the flat columns become a cache of them.
+The ``vessel.eni`` column **stays**: the static importer
+(``load_measurement.py``) and the quality report read it, and the
+trigger keeps it in sync with the table. Only the **surface** changed:
+the vessel detail page no longer reads the flat columns (the API
+dropped them), so **one value has one place on the screen**.
 
-This migration is **reversible**: the downgrade restores the ``eni``
-column and clears the cached ``callsign`` and ``imo`` values (the table
-still holds every identifier, so nothing is lost).
+This migration is **reversible**: the downgrade restores the original
+trigger functions and clears the cached ``callsign`` and ``imo``
+values (the table still holds every identifier, so nothing is lost).
 """
 
 import sqlalchemy as sa
@@ -104,10 +109,11 @@ BEGIN
     END IF;
 
     UPDATE vessel v
-    SET mmsi = src.mmsi, imo = src.imo, callsign = src.callsign
+    SET mmsi = src.mmsi, eni = src.eni, imo = src.imo, callsign = src.callsign
     FROM (
         SELECT
             max(value) FILTER (WHERE identifier_type = 'mmsi')::int AS mmsi,
+            max(value) FILTER (WHERE identifier_type = 'eni')    AS eni,
             max(value) FILTER (WHERE identifier_type = 'imo')    AS imo,
             (SELECT value FROM (
                 SELECT value FROM vessel_identifier
@@ -137,6 +143,7 @@ LANGUAGE plpgsql AS $$
 BEGIN
     SELECT
         max(value) FILTER (WHERE identifier_type = 'mmsi')::int,
+        max(value) FILTER (WHERE identifier_type = 'eni'),
         max(value) FILTER (WHERE identifier_type = 'imo'),
         (SELECT value FROM (
             SELECT value FROM vessel_identifier
@@ -145,7 +152,7 @@ BEGIN
                AND valid_to IS NULL
              ORDER BY id DESC LIMIT 1
          ) latest)
-    INTO NEW.mmsi, NEW.imo, NEW.callsign
+    INTO NEW.mmsi, NEW.eni, NEW.imo, NEW.callsign
     FROM vessel_identifier
     WHERE vessel_id = NEW.id
       AND valid_to IS NULL
@@ -246,36 +253,18 @@ def upgrade() -> None:
     if _column_exists("vessel", "imo"):
         op.execute(FILL_FLAT_IMO)
 
-    # **2. a `vessel.eni` oszlop TOROLESE** -> **nincs adatforrasa**
-    #    (0 / 477 kitoltve) -> **a `vessel_verification` nezet MAR a
-    #    `vessel_identifier` tablabol olvas** -> **a bizonyossagi
-    #    szamitas nem serul** -> **a hajoadatlap az `/identifiers`
-    #    vegpont listajabol olvas** -> **egy adat, egy hely**.
-    #
-    # **A `vessel_eni_uniq` INDEXET IS** -> **a `DROP COLUMN` a
-    #    PostgreSQL-ben automatikusan eldobja az oszlopra epulo
-    #    indexet** -> **a `DROP INDEX IF EXISTS` a kulonleges
-    #    index nevet is kezeli** (a `0037` elotti egyedi index).
-    if _column_exists("vessel", "eni"):
-        op.execute("ALTER TABLE vessel DROP COLUMN IF EXISTS eni")
-    op.execute("DROP INDEX IF EXISTS vessel_eni_uniq")
+    # **A `vessel.eni` OSZLOP MARAD** -> **a static import (a
+    #    `load_measurement.py`) es a minosegi riport olvassa** ->
+    # **a trigger a kanonikus tablabol szinkronizalja** ->
+    # **a feluleten valtozott (a reszletes adatlap nem a lapos
+    # oszlopokat olvassa)** -> **egy adat, egy hely a képernyon**.
 
 
 def downgrade() -> None:
-    # **a `vessel.eni` oszlop VISSZA** -> **a `vessel_identifier`
-    #    tablaban megvan minden ENI** -> **az oszlop ures marad**
-    #    (a `0037` elotti allapot) -> **a hivojel es az IMO lapos
-    #    ertekei TORLODNEK** -> **az adat a tablaban megmarad**.
-    #
-    # **A `vessel_eni_uniq` INDEX VISSZA** (a `0037` elotti allapot).
-    if not _column_exists("vessel", "eni"):
-        op.execute("ALTER TABLE vessel ADD COLUMN eni char(8)")
-    op.execute(
-        """
-        CREATE UNIQUE INDEX IF NOT EXISTS vessel_eni_uniq
-            ON vessel (eni) WHERE eni IS NOT NULL
-        """
-    )
+    # **A `vessel.eni` OSZLOP NEM TORT LE** -> **csak a trigger es a
+    #    lapos `callsign`/`imo` ertekek allnak vissza** ->
+    # **a hivojel es az IMO lapos ertekei TORLODNEK** ->
+    # **az adat a `vessel_identifier` tablaban megmarad**.
     op.execute("UPDATE vessel SET callsign = NULL, imo = NULL")
 
     # **A TRIGGER FUGGVENYEK VISSZA** (a `0037` elotti valtozat) ->

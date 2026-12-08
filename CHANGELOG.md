@@ -26,10 +26,10 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   - **a `vessel_identifier` tábla a kanonikus** → a `VesselDetail`
     API-ból **kikerülnek** a lapos `mmsi`/`eni`/`imo`/`callsign`
     mezők → **a hajóadatlap az `/identifiers` végpontból olvas** →
-    **egy adat, egy hely**.
-  - **a `vessel.eni` oszlop és a `vessel_eni_uniq` index törölve**
-    (nincs adatforrása; a `vessel_verification` nézet már a táblából
-    olvas).
+    **egy adat, egy hely a képernyőn**.
+  - **a `vessel.eni` oszlop MARAD** (a statikus import és a minőségi
+    riport olvassa) → **csak a felület változott**, az adatbázis
+    struktúrája nem.
   - **a kereső és a katalógus-szűrő a táblából olvas** → **a
     hívójelre keresés most működik** (eddig soha nem talált).
 - **A hajóadatlap paneljei rendbe álltak**:
