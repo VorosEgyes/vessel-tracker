@@ -1270,8 +1270,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         `<link rel="alternate" hreflang="x-default" href="https://vessel.example/${vessel.available_languages[0]}/hajos/${vessel.slug}/">`,
       );
       expect(html).toContain('<script type="application/ld+json">');
+      // **A KANONIKUS AZONOSITO PANEL** (a 2026-12-07-i
+      // hajoadatlap-egyszerusites) -> **a kulon "Azonositok" panel
+      // KIESIK** -> **a hivojel, az ENI, az IMO, az MMSI itt van** ->
+      // **egy adat, egy hely**.
       const identifiersPanel = html.match(
-        /<section class="detail-panel">\s*<h2>(?:Azonosítók|Identifiers|Kennungen)<\/h2>([\s\S]*?)<\/section>/,
+        /<section class="detail-panel">\s*<h2>(?:Nyilvántartott azonosítók|Recorded identifiers|Erfasste Kennungen)<\/h2>([\s\S]*?)<\/section>/,
       )?.[1];
       expect(identifiersPanel).toBeDefined();
       if (vessel.id === 4) {
@@ -1294,9 +1298,20 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(identifiersPanel).toContain(expected.date2000);
         expect(identifiersPanel).not.toContain(expected.open);
       } else {
-        expect(identifiersPanel).not.toContain("&lt;registry&gt;");
+        // **A 3-AS HAJO AZONOSITO LISTAJA URES** (a mock ures listat
+        // ad) -> **a panel a "Nincs adat" jelzest mutatja** ->
+        // **nincs benne lajstromszam** -> **a 4-es es az 5-os hajon
+        // viszont VAN** (a listaban) -> **a `not.toContain` csak a
+        // 3-asra ervenyes**.
         if (vessel.id === 3) {
-          expect(identifiersPanel).toContain(expected.registry);
+          expect(identifiersPanel).not.toContain("&lt;registry&gt;");
+          // **A NEMZETI LAJSTROMSZAM A NYILVANTARTOTT AZONOSITOK
+          // LISTABAN VAN** (a 2026-12-07-i hajoadatlap-egyszerusites:
+          // **a kulon "Azonositok" panel KIESIK** -> **a nemzeti
+          // lajstromszam a kanonikus lista resze** -> **a kulon
+          // "Nemzeti lajstromszam" blokk megszunt**) ->
+          // **a hajonak nincs azonositoja** (a mock ures listat ad)
+          // -> **a panel a "Nincs adat" jelzest mutatja**.
           expect(identifiersPanel).toContain(expected.missing);
         }
       }
@@ -1413,17 +1428,30 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(etaCell).not.toContain("field-origins");
       }
       if (vessel.id === 1) {
+        // **A BEVEZETO BLOKK FORRSAI A "TOVABBI MEZOK FORRSAI"
+        // BLOKKBAN VANNAK** (a 2026-12-07-i hajoadatlap-egyszerusites:
+        // **a forras-figyelmeztetesek a CIM alatt NEM jelennek meg** ->
+        // **a "További hajoadatok" alatt vannak**) ->
+        // **a teszt a bevezető blokk helyett ott ellenőriz**.
         const intro = html.match(
           /<section class="intro">([\s\S]*?)<\/section>/,
         )?.[1];
+        // **a bevezető blokk TISZTA** -> **nincs benne a forras-jelzes**
+        expect(intro).not.toContain("field-origins");
+        const otherSources = html.match(
+          /<h2>[^<]*<\/h2>\s*<ul class="field-origins"([\s\S]*?)<\/ul>/,
+        )?.[1] ?? "";
+        // **A "TOVABBI MEZOK FORRSAI" BLOKK A MEZONEVEKET MUTATJA**
+        // (a `FieldOrigins` a `showField`-del a mező nevét írja ki) ->
+        // **a label helyett a mezőnev az azonosító**.
         for (const [label, field] of [
           [expected.areaSource, "operating_area"],
           [expected.typeSource, "vessel_type_code"],
           [expected.statusSource, "status"],
           [expected.certificationSource, "is_passenger_certified"],
         ]) {
-          expect(intro).toContain(label);
-          expect(intro).toContain(`&lt;${field} source&gt;`);
+          expect(otherSources).toContain(`&lt;${field} source&gt;`);
+          expect(otherSources).toContain(field);
         }
         for (const [label, sourceLabel, field] of [
           [expected.homePort, expected.homePortSource, "home_port_id"],

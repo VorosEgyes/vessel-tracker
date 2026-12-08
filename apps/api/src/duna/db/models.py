@@ -184,7 +184,10 @@ class Vessel(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     mmsi: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    eni: Mapped[str | None] = mapped_column(CHAR(8), nullable=True)
+    # **A LAZOS AZONOSITO OSZLOPOK** (a `0037` migracio utan) ->
+    # **a kanonikus masolat a `vessel_identifier` tablaban van**
+    # -> **a `callsign` es az `imo` a tablabol VAN FELTOLTVE**
+    # -> **a `vessel.eni` oszlop TÖRÖLVE** (nincs adatforrasa).
     imo: Mapped[str | None] = mapped_column(CHAR(7), nullable=True)
     callsign: Mapped[str | None] = mapped_column(String, nullable=True)
     slug: Mapped[str] = mapped_column(String, unique=True)

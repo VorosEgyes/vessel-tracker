@@ -7,7 +7,7 @@
 -- **A forrás módosításakor a `just ddl-generate` futtatása kötelező**,
 -- különben a `git diff --exit-code` elbukik a CI-ban.
 
--- a táblák: 71 | az indexek: 66
+-- a táblák: 71 | az indexek: 65
 
 CREATE TABLE language (
     code        char(2) PRIMARY KEY,          -- 'hu', 'de', 'en'
@@ -426,7 +426,6 @@ CREATE TABLE vessel (
     -- ezert NEM `UNIQUE` constraint, hanem partial unique index
     -- (lásd §5.2) — a `UNIQUE` a NULL-okon nem mukodne.
     mmsi                    integer,
-    eni                     char(8),
     imo                     char(7),
     callsign                text,
     -- A URL-bari azonosito (F-CAT-07: /{lang}/hajos/{slug}).
@@ -512,8 +511,12 @@ CREATE TABLE vessel (
 );
 ;
 CREATE UNIQUE INDEX vessel_mmsi_uniq ON vessel (mmsi) WHERE mmsi IS NOT NULL;
-CREATE UNIQUE INDEX vessel_eni_uniq  ON vessel (eni)  WHERE eni  IS NOT NULL;
 CREATE UNIQUE INDEX vessel_imo_uniq  ON vessel (imo)  WHERE imo  IS NOT NULL;
+
+-- **A `vessel_eni_uniq` INDEX TOROLVE** (a `0037` migracio utan) ->
+-- **a `vessel.eni` oszlop NEM LEPTEG** -> **az ENI a
+-- `vessel_identifier` tablaban van** (a `vessel_identifier_active_uniq`
+-- index vedi) -> **az ENI egyedi a tablan belul**.
 
 -- **A katalóguslista indexei** (H-4: a F-CAT-02 rendezhető lista,
 -- a F-CAT-08 szűrők, a F-CAT-14 a bizonyossági szint). A tipikus
@@ -1692,7 +1695,19 @@ $$;
 ;
 -- **A `sync_vessel_identifiers`** (a `vessel_identifier` AFTER trigger
 -- hívja): UPDATE-el a `vessel` sort — a `vessel` azonosító oszlopait
--- az aktív primer azonosítókra állítva.
+-- az aktív azonosítókra állítva.
+--
+-- **A MMSI, AZ ENI, AZ IMO A PRIMER SOROKROL** (`is_primary`) ->
+-- **egy hajon egy primer azonosito van** -> **a `max(value)` a
+-- kozuluk valo erteket adja**.
+--
+-- **A HIVOJEL NEM PRIMER** (a `callsign` `is_primary=false`) ->
+-- **a hivojel a NEM ZART sorok kozul a legutolobi** ->
+-- **a `valid_to IS NULL` es a legnagyobb `id` a legutolobi** ->
+-- **a `0037` migracio elott a hivojel NEM JUTOTT a lapos oszlopba**
+-- -> **a lapos `vessel.callsign` HALOTT volt** (0 / 477) ->
+-- **a hajoadatlap azonosito panelje ures volt, es a hivojelre
+-- kereses soha nem talalt**.
 CREATE OR REPLACE FUNCTION sync_vessel_identifiers() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE
@@ -1705,12 +1720,22 @@ BEGIN
     END IF;
 
     UPDATE vessel v
-    SET mmsi = src.mmsi, eni = src.eni, imo = src.imo
+    SET mmsi = src.mmsi, imo = src.imo, callsign = src.callsign
     FROM (
         SELECT
             max(value) FILTER (WHERE identifier_type = 'mmsi')::int AS mmsi,
-            max(value) FILTER (WHERE identifier_type = 'eni')    AS eni,
-            max(value) FILTER (WHERE identifier_type = 'imo')    AS imo
+            max(value) FILTER (WHERE identifier_type = 'imo')    AS imo,
+            -- **A HIVOJEL** -> **nem primer** -> **a legutolobi
+            -- aktiv (nem zart) hivojel** -> **a `DISTINCT ON` a
+            -- `id` szerint** -> **a legfrissebb nyer** (a
+            -- `observed_at` nem a `vessel_identifier` oszlopa).
+            (SELECT value FROM (
+                SELECT value FROM vessel_identifier
+                 WHERE vessel_id = v_vessel_id
+                   AND identifier_type = 'callsign'
+                   AND valid_to IS NULL
+                 ORDER BY id DESC LIMIT 1
+             ) latest) AS callsign
         FROM vessel_identifier
         WHERE vessel_id = v_vessel_id
           AND valid_to IS NULL
@@ -1725,14 +1750,25 @@ $$;
 -- **A `sync_vessel_from_identifiers`** (a `vessel` BEFORE UPDATE
 -- trigger hívja): a NEW-be betölti az aktuális értékeket — így a
 -- `vessel` UPDATE no-op, és a lánc nem rekursál.
+--
+-- **A HIVOJEL IS** (a `0037` javitas) -> **a lapos `vessel.callsign`
+-- oszlop a kanonikus tabla aktualis hivojele** -> **a BEFORE
+-- trigger a NEW-be irja** -> **a loadernek nem kell a lapos
+-- oszlopot kezelnie** (a DB garantalja a konzisztenciat).
 CREATE OR REPLACE FUNCTION sync_vessel_from_identifiers() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
     SELECT
         max(value) FILTER (WHERE identifier_type = 'mmsi')::int,
-        max(value) FILTER (WHERE identifier_type = 'eni'),
-        max(value) FILTER (WHERE identifier_type = 'imo')
-    INTO NEW.mmsi, NEW.eni, NEW.imo
+        max(value) FILTER (WHERE identifier_type = 'imo'),
+        (SELECT value FROM (
+            SELECT value FROM vessel_identifier
+             WHERE vessel_id = NEW.id
+               AND identifier_type = 'callsign'
+               AND valid_to IS NULL
+             ORDER BY id DESC LIMIT 1
+         ) latest)
+    INTO NEW.mmsi, NEW.imo, NEW.callsign
     FROM vessel_identifier
     WHERE vessel_id = NEW.id
       AND valid_to IS NULL
@@ -2093,16 +2129,18 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
               draught_reference, draught_reference_text, sort_name,
-              slug, status, mmsi, eni, imo),
-      -- **a `mmsi`/`eni`/`imo` a `vessel_identifier` kanonikus
+              slug, status, mmsi, imo, callsign),
+      -- **a `mmsi`/`imo`/`callsign` a `vessel_identifier` kanonikus
       -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
       -- **a triggerhoz kell a jog**, de az erteket a trigger irja felul.
+      -- **A `vessel.eni` OSZLOP NEM LEPTEG** (a `0037` utan) -> **a
+      -- GRANT nem hivatkozhat ra**.
       UPDATE (length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
               power_kw, teu, passenger_capacity, build_year,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
               draught_reference, draught_reference_text,
-              mmsi, eni, imo, sort_name)
+              mmsi, imo, callsign, sort_name)
     ON vessel TO vt_vessel_editor;
 GRANT SELECT (vessel_id, identifier_type, value, valid_to, is_primary)
     ON vessel_identifier TO vt_vessel_editor;
@@ -2208,15 +2246,20 @@ GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handle
 -- **A CSV import** (a F-ADM-07) -> **kulon szerep** -> **a hajokat,
 -- az azonositokat, az eredeteket es az auditot irhatja** -> **a
 -- referenciak (a hajotipus, az uzemetleto) csak olvashato.**
-GRANT SELECT (id, eni, slug, sort_name, vessel_type_code, operating_area,
+-- **A `vessel.eni` OSZLOP NEM LEPTEG** (a `0037` migracio utan) ->
+-- **a GRANT nem hivatkozhat ra** (a PostgreSQL elbukna) -> **az ENI
+-- a `vessel_identifier` tablan van** (a `vt_vessel_import` az INSERT
+-- jogot már megkapja) -> **a `mmsi`, az `imo` es a `callsign` a
+-- trigger miatt kell** -> **ezekre is kell a jog.**
+GRANT SELECT (id, slug, sort_name, vessel_type_code, operating_area,
               operator_id, length_m, beam_m, draught_max_m),
-      INSERT (eni, slug, sort_name, vessel_type_code, operating_area,
+      INSERT (slug, sort_name, vessel_type_code, operating_area,
               operator_id, status, verification_level,
               length_m, beam_m, draught_max_m),
       -- **a `sync_vessel_identifiers` trigger a vessel azonositoit
       -- szinkronizalja** -> **ezekre is kell a jog.**
       UPDATE (sort_name, operator_id, length_m, beam_m, draught_max_m,
-              mmsi, eni, imo)
+              mmsi, imo, callsign)
     ON vessel TO vt_vessel_import;
 GRANT SELECT (vessel_id, lang, name, description),
       INSERT (vessel_id, lang, name, description),

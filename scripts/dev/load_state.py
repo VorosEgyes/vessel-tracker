@@ -358,6 +358,13 @@ def load_state(
                         ),
                         {"id": vessel_id, "value": callsign, "source_id": source_id},
                     )
+                    # **A LAPOS `vessel.callsign` OSZLOPOT A TRIGGER TOLTI**
+                    # (a `trg_vessel_sync_identifiers` AFTER trigger ->
+                    # **a `sync_vessel_identifiers` a legutolobi aktiv
+                    # hivojelet irja a lapos oszlopba**) -> **a loadernek
+                    # NEM KELL a lapos oszlopot kezelnie** -> **a DB
+                    # garantalja a konzisztenciat** -> **a hivojelre
+                    # kereses es a hajoadatlap azonositoja is helyes**.
                 if imo:
                     # **az IMO az azonosítók között** (a
                     # `vessel_verification` nézet `ais_identified` ága a
@@ -374,6 +381,9 @@ def load_state(
                         ),
                         {"id": vessel_id, "value": imo, "source_id": source_id},
                     )
+                    # **A LAPOS `vessel.imo` OSZLOPOT A TRIGGER TOLTI**
+                    # (az IMO `is_primary=true`) -> **a loadernek nem
+                    # kell a lapos oszlopot kezelnie**.
 
                 # --- a legutolsó pozíció ---
                 # **a vevő a knotban adja a sebességet** -> **m/s-re

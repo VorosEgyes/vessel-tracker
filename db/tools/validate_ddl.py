@@ -342,8 +342,8 @@ INSERT INTO port (code, port_type, waterway_id, country_code, river_km)
     FROM waterway w WHERE w.code='DUNA';
 INSERT INTO port_i18n (port_id, lang, name)
     SELECT p.id, 'hu', 'Budapest' FROM port p WHERE p.code='PT-0147';
-INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_country_code, length_m, draught_max_m)
-    VALUES (244660000, '12345678', 'test-hajo',
+INSERT INTO vessel (mmsi, slug, vessel_type_code, operating_area, flag_country_code, length_m, draught_max_m)
+    VALUES (244660000, 'test-hajo',
             (SELECT code FROM vessel_type WHERE ais_type_code=8444 LIMIT 1),
             'duna','HU', 110.0, 6.20);
 INSERT INTO vessel_i18n (vessel_id, lang, name)
@@ -369,11 +369,20 @@ INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, or
         raise RuntimeError(f"HIBA a seednel: {r.stderr[-800:]}")
     print("  a referencia seed: OK")
 
-    # a masodik hajo (kulon ENI-vel) — a duplikalt ENI teszt kulon all
+    # **A MASODIK HAJO (kulon ENI-vel)** — **a `0037` utan az ENI a
+    # `vessel_identifier` tablaban van** (nem a lapos oszlopban) ->
+    # **a masodik hajo az azonositoja is a tablan megy** ->
+    # **a harmadik hajo ugyanezzel az ENI-vel utkozik**.
     r = psql(
         stdin_text="""
-INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_country_code)
-    VALUES (244660001, '11111111', 'test-hajo-2', 'ERI_8444','duna','HU');
+INSERT INTO vessel (mmsi, slug, vessel_type_code, operating_area, flag_country_code)
+    VALUES (244660001, 'test-hajo-2', 'ERI_8444','duna','HU');
+INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, origin)
+    SELECT v.id, 'mmsi', '244660001', true, 'ais' FROM vessel v
+     WHERE v.slug = 'test-hajo-2';
+INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, origin)
+    SELECT v.id, 'eni', '11111111', true, 'ais' FROM vessel v
+     WHERE v.slug = 'test-hajo-2';
 """
     )
     if r.returncode != 0:
@@ -381,15 +390,33 @@ INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_coun
     else:
         print("  a masodik hajo beszurva: OK")
 
-    # a partial unique index: a harmadik hajo ugyanazzal az ENI-vel elbukik
+    # **A HARMADIK HAJO** (a slug-ja kell a duplikalt ENI teszthez)
     r = psql(
         stdin_text="""
-INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_country_code)
-    VALUES (244660002, '11111111', 'test-hajo-3', 'ERI_8444','duna','HU');
+INSERT INTO vessel (mmsi, slug, vessel_type_code, operating_area, flag_country_code)
+    VALUES (244660002, 'test-hajo-3', 'ERI_8444','duna','HU');
+"""
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"HIBA: a harmadik hajo beszurasa: {r.stderr[-800:]}")
+    else:
+        print("  a harmadik hajo beszurva: OK")
+
+    # **A DUPLIKALT ENI** (a `0037` utan) -> **az ENI a
+    # `vessel_identifier` tablaban van** -> **a
+    # `vessel_identifier_active_uniq` indexen a masodik aktiv ENI
+    # elbukik** -> **a kanonikus forras az egyedisget orizi**.
+    # **A `vessel_id` a slug-bol jon** (nem hardcode-olt) -> **a
+    # `GENERATED ALWAYS AS IDENTITY` miatt nem szabad feltetelezni**.
+    r = psql(
+        stdin_text="""
+INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, origin)
+    SELECT v.id, 'eni', '11111111', true, 'ais' FROM vessel v
+     WHERE v.slug = 'test-hajo-3';
 """
     )
     expect_sql_error(r, "23505")
-    print("  a partial unique index (ENI): OK ->", r.stderr.strip().splitlines()[-1][:70])
+    print("  a partial unique index (ENI a tablan): OK ->", r.stderr.strip().splitlines()[-1][:70])
 
     # A MEZONKENYI KONFLIKTUS tarolhato (C-1): ket forras, egy mező
     r = psql(
@@ -432,9 +459,9 @@ INSERT INTO vessel_data_origin (vessel_id, field_name, origin, value_snapshot, i
     # AIS-eredetu -> `ais_partial`, nem `unverified`).
     r = psql(
         stdin_text="""
-INSERT INTO vessel (mmsi, eni, slug, sort_name, vessel_type_code,
+INSERT INTO vessel (mmsi, slug, sort_name, vessel_type_code,
                     operating_area, flag_country_code)
-VALUES (999999991, '99999991', 'fust-unverified', '',
+VALUES (999999991, 'fust-unverified', '',
         (SELECT code FROM vessel_type LIMIT 1), 'duna',
         (SELECT code FROM country LIMIT 1))
 RETURNING id;
@@ -465,41 +492,53 @@ RETURNING id;
     else:
         raise RuntimeError(f"HIBA: a fustteszt-hajo letrehozasa nem sikerult: {r.stderr[-800:]}")
 
-    # az AZONOSITO-SZINKRON (M-5) ket iranyban:
+    # **AZ AZONOSITO-SZINKRON (M-5) ket iranyban:**
     #   vessel -> vessel_identifier (a BEFORE UPDATE trigger)
     #   vessel_identifier -> vessel (az AFTER trigger)
-    # A seed utan a vessel.eni-t a trigger hozta letre a
-    # vessel_identifier-bol, igy a vessel.eni == 87654321.
-    out = psql(sql="SELECT eni FROM vessel WHERE id=1;")
+    #
+    # **A `0037` UTAN A HIVOJEL IS A LAPOS OSZLOPBA KERUL** ->
+    # **a trigger a `is_primary=false` hivojelet is beirja** ->
+    # **a lapos `vessel.callsign` oszlop HALOTT volt** ->
+    # **a hajoadatlap azonosito panelje ures volt, es a hivojelre
+    # kereses soha nem talalt**.
+    r = psql(
+        stdin_text="""
+INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, origin)
+    VALUES (1, 'callsign', 'CALL_1', false, 'ais');
+"""
+    )
+    if r.returncode != 0:
+        raise RuntimeError(f"HIBA: a hivojel INSERT: {r.stderr[-800:]}")
+    out = psql(sql="SELECT callsign FROM vessel WHERE id=1;")
     val = ""
     for ln in out.stdout.strip().splitlines():
         s = ln.strip()
         if s and s != "(1 row)" and not s.startswith("-"):
             val = s
-    if val != "87654321":
-        raise RuntimeError(f"HIBA: az azonosito-szinkron (a seed utan): {val!r}")
-    print(f"  az azonosito-szinkron (a seed utan): OK -> vessel.eni = {val!r}")
+    if val != "CALL_1":
+        raise RuntimeError(f"HIBA: a hivojel-szinkron (a trigger hatasa): {val!r}")
+    print(f"  a hivojel-szinkron (a trigger hatasa): OK -> vessel.callsign = {val!r}")
 
     # A vessel_identifier -> vessel irany: az UPDATE a vessel_identifier-en
     # a BEFORE UPDATE triggeren keresztul a vessel oszlopaira kerul
     r = psql(
         stdin_text="""
-UPDATE vessel_identifier SET value = '33333333'
-WHERE vessel_id = 1 AND identifier_type = 'eni' AND valid_to IS NULL;
+UPDATE vessel_identifier SET value = 'CALL_2'
+WHERE vessel_id = 1 AND identifier_type = 'callsign' AND valid_to IS NULL;
 """
     )
     if r.returncode != 0:
         raise RuntimeError(f"HIBA: a vessel_identifier UPDATE: {r.stderr[-800:]}")
     else:
-        out = psql(sql="SELECT eni FROM vessel WHERE id=1;")
+        out = psql(sql="SELECT callsign FROM vessel WHERE id=1;")
         vv = ""
         for ln in out.stdout.strip().splitlines():
             s = ln.strip()
             if s and s != "(1 row)" and not s.startswith("-"):
                 vv = s
-        if vv != "33333333":
-            raise RuntimeError(f"HIBA: az azonosito-szinkron (a trigger hatasa): {vv!r}")
-        print(f"  az azonosito-szinkron (a trigger hatasa): OK -> vessel.eni = {vv!r}")
+        if vv != "CALL_2":
+            raise RuntimeError(f"HIBA: a hivojel-szinkron (a trigger hatasa): {vv!r}")
+        print(f"  a hivojel-szinkron (az UPDATE utan): OK -> vessel.callsign = {vv!r}")
 
     # A ROLE-VEDelem (V-N-7 / P1-13): a szerkeszto nem emelheti
     # magat adminna
@@ -579,8 +618,8 @@ INSERT INTO feedback (category, body, status, handled_at)
     # a slug egyediseg (a mély link, F-CAT-07)
     r = psql(
         stdin_text="""
-INSERT INTO vessel (mmsi, eni, slug, vessel_type_code, operating_area, flag_country_code)
-    VALUES (244660002, '99991111', 'test-hajo', 'ERI_8444','duna','HU');
+INSERT INTO vessel (mmsi, slug, vessel_type_code, operating_area, flag_country_code)
+    VALUES (244660002, 'test-hajo', 'ERI_8444','duna','HU');
 """
     )
     expect_sql_error(r, "23505")

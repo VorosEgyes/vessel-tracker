@@ -3366,17 +3366,6 @@
             ],
             "title": "Build Year"
           },
-          "callsign": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Callsign"
-          },
           "deadweight_t": {
             "anyOf": [
               {
@@ -3475,17 +3464,6 @@
             ],
             "description": "a merülés referenciájának nyilvántartott szövege",
             "title": "Draught Reference Text"
-          },
-          "eni": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Eni"
           },
           "flag_country_code": {
             "anyOf": [
@@ -3597,17 +3575,6 @@
           "id": {
             "title": "Id",
             "type": "integer"
-          },
-          "imo": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Imo"
           },
           "is_passenger_certified": {
             "default": false,
@@ -3765,17 +3732,6 @@
             ],
             "description": "pl. „Duna, 1642–1635 km, Szob–Budapest szakasz\"; None, ha nincs pozícióadat (a F-DET-16 jelölése)",
             "title": "Location Text"
-          },
-          "mmsi": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mmsi"
           },
           "name": {
             "title": "Name",

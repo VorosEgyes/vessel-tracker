@@ -67,12 +67,22 @@ ellenőrzött adatok értéke megmarad.
 
 | Elv | Jelentés |
 |---|---|
-| **Az utolsó vétel és az utolsó pozíció külön idő** | A hajót láttuk, de a pozíciója lehet régi is. A kettő nem ugyanaz. |
+| **Az utolsó pozíció az egyetlen idő** | A pozíció ideje a hajót láttuk utolsó alkalommal; a nyers AIS-vétel microfontja nem tárolt. |
+| **Egy adat, egy hely** | Az azonosítók (a hívójel, az ENI, az IMO, az MMSI) a `vessel_identifier` táblában élnek, és **egy** helyen jelennek meg: a „Nyilvántartott azonosítók" listában. |
 | **A mező eredete megőrződik** | Minden ismert mezőhöz tartozik, hogy honnan és mikor származik (AIS-megfigyelés, szerkesztői javítás, operátori állítás). |
 | **Az AIS nem írja felül a szerkesztői adatot** | Ha a szerkesztő ellenőrizte az adatot, az AIS-arrival érkező érték nem cseréli le csendben; az eltérés látható. |
 | **A régebbi vagy üres adat nem írja felül az újabbat** | Csak az újabb, érvényes megfigyelés győzhet. |
 | **A különböző üzenetek kiegészítik egymást** | Az 5-ös, a pozíció-, a 19-es és a 24-es üzenet más-más mezőt hordoz; ezek összegyűjtve adják az adatlapot. |
+| **A nyers AIS-mérés a háttérben** | A tárolt érték a kanonikus; ha a nyers AIS-mérés eltér, a műszaki blokk külön jelöli. |
 | **A kézi adatok opcionálisak** | Üzemeltető, építési év, befogadóképesség, leírás: ha nincs, nem akadály. |
+
+**A blokkok:** a pozíció (a hely, a koordináták, a sebesség, az irány), a
+műszaki adatok, az üzemeltető és az út — majd a „További hajóadatok" alatt a
+nyilvántartott azonosítók, az engedélyek, a hajtörténet, a nyers AIS-mérések és
+a források.
+
+> **A részletes hájóadatlap-szerkezet:**
+> [hajóadatlap-terv](hajoadatlap-terv.md)
 
 ## 5. A szerkesztő
 

@@ -3,12 +3,12 @@
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
 
-from duna.db.models import Vessel
+from duna.db.models import Vessel, VesselIdentifier
 from duna.domain.text import (
     literal_search_matches,
     normalize_literal_search_text,
@@ -17,6 +17,30 @@ from duna.domain.text import (
 from duna.repositories.expressions import active_identifier_match, vessel_name
 from duna.repositories.vessel_repo import VesselFilters, build_vessel_query, vessel_list_item
 from duna.schemas.vessel import VesselListItem
+
+
+def _callsign_match(raw: str) -> ColumnElement[bool]:
+    """**A HIVOJEL RESZLEGES EGYEZESE** (a 2026-12-07-i
+    hajoadatlap-egyszerusites) -> **a hivojel a `vessel_identifier`
+    tablaban van** -> **a lapos `vessel.callsign` oszlop HALOTT
+    volt** (egyik loader sem irta) -> **a `icontains` NULL-on SOHA
+    nem talalt** -> **a hivojelre keresés nem mukodott**.
+
+    **A `EXISTS` alforma** -> **a `vessel_identifier_active_uniq` indexet
+    hasznalja** (nem egy JOIN-t a `Vessel`-hez) -> **a keresés a
+    `Vessel` halo sugaraban marad** (a korábbi `Vessel.callsign`
+    oszlopra nem kell index).
+    """
+    return exists(
+        select(VesselIdentifier.id)
+        .where(
+            VesselIdentifier.vessel_id == Vessel.id,
+            VesselIdentifier.valid_to.is_(None),
+            VesselIdentifier.identifier_type == "callsign",
+            VesselIdentifier.value.icontains(raw, autoescape=True),
+        )
+        .correlate(Vessel)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +60,14 @@ def _name_match(raw: str, lang: str) -> ColumnElement[bool]:
     name = vessel_name(lang)
     conditions: list[ColumnElement[bool]] = [
         name.icontains(raw, autoescape=True),
-        Vessel.callsign.icontains(raw, autoescape=True),
+        # **A HIVOJEL A `vessel_identifier` TABLABAN VAN** (a 2026-12-07-i
+        # hajoadatlap-egyszerusites) -> **a lapos `vessel.callsign`
+        # oszlop HALOTT volt** (egyik loader sem irta) -> **a
+        # `icontains` NULL-on SOHA nem talalt** -> **a hivojelre
+        # keresés nem mukodott** -> **most a tablabol jon** ->
+        # **a `vessel_identifier_active_uniq` indexet hasznalja**.
+        active_identifier_match(raw),
+        _callsign_match(raw),
     ]
     if normalized:
         conditions.extend(
@@ -53,17 +84,34 @@ async def _literal_matches(
 ) -> list[VesselListItem]:
     name = func.coalesce(vessel_name(params.lang), Vessel.sort_name)
     symbols = set(raw) & {"%", "_"}
+    # **A HIVOJEL A `vessel_identifier` TABLABAN VAN** (a 2026-12-07-i
+    # hajoadatlap-egyszerusites) -> **a lapos `vessel.callsign` oszlop
+    # HALOTT volt** (egyik loader sem irta) -> **a jokeres egyezes
+    # (a `%`/`_`) is a lapos oszlopon futott** -> **a hivojelre
+    # keresés nem mukodott** -> **a hivojel most alkquestion jon**
+    # -> **a `vessel_identifier_active_uniq` indexet hasznalja**.
+    callsign = (
+        select(VesselIdentifier.value)
+        .where(
+            VesselIdentifier.vessel_id == Vessel.id,
+            VesselIdentifier.valid_to.is_(None),
+            VesselIdentifier.identifier_type == "callsign",
+        )
+        .limit(1)
+        .correlate(Vessel)
+        .scalar_subquery()
+    )
     stmt = (
         _base_select(params)
         .add_columns(
             name.label("search_name"),
-            Vessel.callsign.label("search_callsign"),
+            callsign.label("search_callsign"),
             Vessel.sort_name.label("search_sort_name"),
         )
         .where(
             or_(
                 and_(*(name.contains(symbol, autoescape=True) for symbol in symbols)),
-                and_(*(Vessel.callsign.contains(symbol, autoescape=True) for symbol in symbols)),
+                and_(*(callsign.contains(symbol, autoescape=True) for symbol in symbols)),
             )
         )
         .order_by(Vessel.sort_name, Vessel.id)

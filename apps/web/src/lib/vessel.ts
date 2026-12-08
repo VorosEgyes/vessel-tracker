@@ -50,6 +50,15 @@ export const vesselMessages = {
     positionSources: { ais: "AIS", derived: "Származtatott", manual: "Kézi" },
     receptionTime: "Utolsó AIS-vétel ideje",
     receptionTitle: "AIS-vétel",
+    positionTitle: "Utolsó ismert helyzet",
+    introSources: "A bevezető adatok forrásai",
+    introSourcesNote:
+      "A hajó neve, típusa, állapota és területe; honnan és mikor származnak.",
+    aisMeasurements: "Nyers AIS-mérések",
+    aisMeasurementNote:
+      "A vevő nyers üzeneteiből származó adatok. A műszaki blokk a tárolt értéket mutatja; az eltérést külön jelöljük.",
+    aisMeasurement: "AIS szerint",
+    unitMeter: "m",
     observations: "AIS által jelentett adatok",
     observationNote:
       "A belvízi méretek a kötelékre, a merülés az aktuális állapotra vonatkozhat. Az ETA egyes részei külön vételből származhatnak, az év nem ismert.",
@@ -168,6 +177,15 @@ export const vesselMessages = {
     positionSources: { ais: "AIS", derived: "Derived", manual: "Manual" },
     receptionTime: "Last AIS reception time",
     receptionTitle: "AIS reception",
+    positionTitle: "Last known position",
+    introSources: "Sources of the introduction data",
+    introSourcesNote:
+      "The vessel's name, type, status and area; where they come from and when.",
+    aisMeasurements: "Raw AIS measurements",
+    aisMeasurementNote:
+      "Data derived from the receiver's raw messages. The technical block shows the stored value; differences are marked separately.",
+    aisMeasurement: "According to AIS",
+    unitMeter: "m",
     observations: "AIS-reported data",
     observationNote:
       "Inland dimensions can describe a convoy; draught is current, not maximum. ETA components may come from different receptions; the year is unknown.",
@@ -286,6 +304,15 @@ export const vesselMessages = {
     positionSources: { ais: "AIS", derived: "Abgeleitet", manual: "Manuell" },
     receptionTime: "Zeit des letzten AIS-Empfangs",
     receptionTitle: "AIS-Empfang",
+    positionTitle: "Letzte bekannte Position",
+    introSources: "Quellen der Einleitungsdaten",
+    introSourcesNote:
+      "Name, Typ, Status und Gebiet des Schiffes; woher sie stammen und wann.",
+    aisMeasurements: "Roh-AIS-Messungen",
+    aisMeasurementNote:
+      "Daten aus den Rohmeldungen des Empfängers. Der technische Block zeigt den gespeicherten Wert; Abweichungen sind gekennzeichnet.",
+    aisMeasurement: "Laut AIS",
+    unitMeter: "m",
     observations: "AIS-Meldungen",
     observationNote:
       "Binnenmaße können einen Verband beschreiben; der Tiefgang ist aktuell, nicht maximal. ETA-Teile können aus verschiedenen Meldungen stammen; das Jahr ist unbekannt.",

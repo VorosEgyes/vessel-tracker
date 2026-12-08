@@ -128,10 +128,16 @@ class VesselDetail(BaseModel):
     name: str
     slug: str
     photo: VesselPhotoInfo | None = None
-    mmsi: int | None = None
-    eni: str | None = None
-    imo: str | None = None
-    callsign: str | None = None
+    # **A LAPOS AZONOSITOK KIKERULTEK** (a 2026-12-07-i hajoadatlap-
+    # egyszerusites) -> **a `vessel_identifier` tabla a KANONIKUS**
+    # -> **a hajoadatlap az `/identifiers` vegpont listajabol olvas**
+    # -> **egy adat, egy hely** (a hivojel, az ENI, az IMO, az MMSI) ->
+    # **a `vessel_verification` nezet MAR a tablabol olvas** ->
+    # **a bizonyossagi szamitas nem serul**.
+    #
+    # **A `mmsi` a KULCSOS oszlop** (a `vessel` tablan) -> **az a
+    # `VesselListItem`-ban MEGMARAD** (a katalogus azonosito oszlopa) ->
+    # **a reszletes adatlapban nem kell** (a lista adja).
     verification_level: str = Field(
         description=(
             "a bizonyossági badge — a SZÁMÍTOTT érték "

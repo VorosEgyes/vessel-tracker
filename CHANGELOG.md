@@ -2,6 +2,49 @@
 
 A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változásnaplója.
 
+## [UNRELEASED] — 2026-12-07
+
+### Megváltozott (changed)
+
+- **A hajóadatlap egyszerűsült: a duplikált adatok megszűntek**
+  (`0037_canonical_identifiers` migráció). A staging DB (477 hajó)
+  **igazolta a duplikációt**:
+  - a lapos `vessel.callsign` **0 / 477** kitöltve, miközben a
+    `vessel_identifier` táblában **171** hívójel van;
+  - a lapos `vessel.eni` **0 / 477** kitöltve;
+  - a lapos `vessel.imo` és `vessel.mmsi` **duplikálta** a táblát
+    (**0 eltérés**);
+  - a `last_ais_received_at` és a `last_position_ts` **477/477 egyforma**
+    (0 mp különbség) → **két sor, egy adat**;
+  - a `location_parts` üres volt, pedig a koordináták megvannak.
+  - **a gyökérok:** a szinkronizáló trigger **csak az `is_primary=true`
+    sorokat** vette → **a hívójel (`is_primary=false`) soha nem
+    jutott a lapos oszlopba** → **a lapos oszlop halott volt**.
+  - **a javítás:** a trigger most **a hívójelet is beírja** → **a DB
+    garantálja a konzisztenciát** → **a loadernek nem kell a lapos
+    oszlopokat kezelnie**.
+  - **a `vessel_identifier` tábla a kanonikus** → a `VesselDetail`
+    API-ból **kikerülnek** a lapos `mmsi`/`eni`/`imo`/`callsign`
+    mezők → **a hajóadatlap az `/identifiers` végpontból olvas** →
+    **egy adat, egy hely**.
+  - **a `vessel.eni` oszlop és a `vessel_eni_uniq` index törölve**
+    (nincs adatforrása; a `vessel_verification` nézet már a táblából
+    olvas).
+  - **a kereső és a katalógus-szűrő a táblából olvas** → **a
+    hívójelre keresés most működik** (eddig soha nem talált).
+- **A hajóadatlap paneljei rendbe álltak**:
+  - **a „Szerosítók" és az „Utolsó ismert hely" panel KIESIK** → **egy
+    pozícióblokk** (a pozíció ideje, a hely, a koordináták, a sebesség,
+    az irány);
+  - **a „Műszaki adatok" egy blokk** → **a tárolt érték a kanonikus**,
+    **a nyers AIS-mérés eltérésként jelölődik**;
+  - **a nyers AIS-mérések** (az `ais.5.*`, `ais.19.*`, `ais.24.*`) a
+    „További hajóadatok" alá kerülnek → **nem tűnnek el**;
+  - **a forrás-figyelmeztetések** a bevezető blokkból a „További"
+    alá kerülnek → **a cím alatt már nincs öt „az adat aktuális
+    eredete nincs megadva" sor**.
+  - **a hatás:** a h2 blokkok 11 → 5, a dt sorok 37 → ~22.
+
 ## [UNRELEASED] — 2026-12-06
 
 ### Megváltozott (changed)

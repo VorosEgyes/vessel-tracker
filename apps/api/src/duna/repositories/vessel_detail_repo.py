@@ -63,10 +63,13 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             Vessel.id,
             Vessel.slug,
             vessel_display_name(lang).label("name"),
-            Vessel.mmsi,
-            Vessel.eni,
-            Vessel.imo,
-            Vessel.callsign,
+            # **A LAPOS AZONOSITOK NEM JONNEK A RESZLETES ADATLAPBA**
+            # (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a
+            # `vessel_identifier` tabla a KANONIKUS** -> **a hivojel,
+            # az ENI, az IMO, az MMSI az `/identifiers` vegpont
+            # listajaban van** -> **egy adat, egy hely** -> **a
+            # `vessel_verification` nezet MAR a tablabol olvas** ->
+            # **a bizonyossagi szamitas nem serul**.
             Vessel.status,
             Vessel.operating_area,
             Vessel.updated_at,
@@ -252,10 +255,6 @@ async def get_vessel_detail(
         else None,
         name=row.name,
         slug=row.slug,
-        mmsi=row.mmsi,
-        eni=row.eni,
-        imo=row.imo,
-        callsign=row.callsign,
         verification_level=row.computed_verification_level,
         verification_source="stored_stale" if row.is_stale else "computed",
         status=row.status,

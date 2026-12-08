@@ -39,6 +39,25 @@ async function load() {
         `Vessel ${id} request failed: HTTP ${result.response.status}`,
       );
     const vessel = result.data.data;
+    // **A LAPOS AZONOSITO MEZOK NEM JONNEK A RESZLETES ADATLAPBA**
+    // (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a
+    // `vessel_identifier` tabla a KANONIKUS** -> **a hivojel, az
+    // ENI, az IMO, az MMSI innen jon** -> **egy adat, egy hely**.
+    const identifierResult = await client.GET(
+      "/api/v1/vessels/{id}/identifiers",
+      { params: { path: { id } } },
+    );
+    if (!identifierResult.response.ok || !identifierResult.data)
+      throw new Error(
+        `Vessel ${id} identifiers request failed: HTTP ${identifierResult.response.status}`,
+      );
+    const identifiers = identifierResult.data.data;
+    const identifierValue = (type: string) =>
+      identifiers.find(
+        (item) =>
+          item.identifier_type === type &&
+          (item.valid_to == null || item.valid_to === ""),
+      )?.value ?? null;
     if (vessel.id !== id) throw new Error("Invalid vessel response");
     const t = messages[lang!];
     const labels = vesselMessages[lang!];
@@ -47,14 +66,10 @@ async function load() {
     const list = document.createElement("dl");
     const rows: [string, string | number | null | undefined][] = [
       [t.type, vessel.vessel_type_name],
-      ["MMSI", vessel.mmsi],
-      ["ENI", vessel.eni],
-      ["IMO", vessel.imo],
-      [labels.callsign, vessel.callsign],
-      [
-        labels.receptionTime,
-        formatTimestamp(vessel.last_ais_received_at ?? null, lang!),
-      ],
+      ["MMSI", identifierValue("mmsi")],
+      ["ENI", identifierValue("eni")],
+      ["IMO", identifierValue("imo")],
+      [labels.callsign, identifierValue("callsign")],
       [
         labels.positionTime,
         formatTimestamp(vessel.last_position_ts ?? null, lang!),

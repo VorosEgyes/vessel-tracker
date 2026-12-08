@@ -231,10 +231,14 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         # kornyezetben ekezet-fuggetlen keresest ad**.
         raw = filters.q.strip()
         normalized_q = normalize_search_text(raw)
+        # **A LAPOS `Vessel.eni`/`Vessel.imo` OSZLOPOK HALOTT VOLTAK**
+        # (a 2026-12-07-i hajoadatlap-egyszerusites) -> **egyik loader
+        # sem irta oket** -> **a szures SOHA nem talalt** -> **most a
+        # `vessel_identifier` tabla a KANONIKUS** -> **az
+        # `active_identifier_match` (az `EXISTS` a tablan) fedi le
+        # az ENI-t, az IMO-t, az MMSI-t és a hivojelt**.
         exact = [
             active_identifier_match(raw),
-            Vessel.eni == raw,
-            Vessel.imo == raw,
         ]
         if "%" in raw or "_" in raw:
             exact_match = or_(*exact)

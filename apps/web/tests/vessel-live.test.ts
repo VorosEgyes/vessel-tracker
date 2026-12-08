@@ -6,9 +6,8 @@ afterEach(() => {
   vi.resetModules();
 });
 
-it("refreshes the last reception and position and allows retry after a failure", async () => {
+it("refreshes the last position and allows retry after a failure", async () => {
   const root = { dataset: { vesselId: "7", detailLang: "hu", apiBase: "" } };
-  const reception = { textContent: "snapshot reception" };
   const position = { textContent: "snapshot position" };
   const positionData = { replaceChildren: vi.fn(), append: vi.fn() };
   const location = {
@@ -38,7 +37,6 @@ it("refreshes the last reception and position and allows retry after a failure",
     },
   };
   const nodes: Record<string, object> = {
-    "[data-ais-reception]": reception,
     "[data-ais-position]": position,
     "[data-ais-position-data]": positionData,
     "[data-ais-status]": status,
@@ -67,8 +65,8 @@ it("refreshes the last reception and position and allows retry after a failure",
       Response.json({
         data: {
           id: 7,
-          last_ais_received_at: "2026-11-30T13:00:00Z",
-          last_position_ts: "2026-11-30T12:00:00Z",
+          last_ais_received_at: "2026-11-30T12:00:00Z",
+          last_position_ts: "2026-11-30T13:00:00Z",
           last_position_lat_e7: 475000000,
           last_position_lon_e7: 190000000,
           last_position_sog_mps: "0.00",
@@ -113,12 +111,14 @@ it("refreshes the last reception and position and allows retry after a failure",
   await import("../src/scripts/vessel-live");
   await vi.waitFor(() => expect(retry.hidden).toBe(false));
   expect(status.hidden).toBe(false);
-  expect(reception.textContent).toBe("snapshot reception");
+  expect(position.textContent).toBe("snapshot position");
 
   retryClick();
   await vi.waitFor(() => expect(status.hidden).toBe(true));
-  expect(reception.textContent).toContain("13:00");
-  expect(position.textContent).toContain("12:00");
+  // **A POZICIO IDEJE AZ EGYETLEN IDO** (a 2026-12-07-i
+  // hajoadatlap-egyszerusites) -> **a "13:00" a pozicio ideje** ->
+  // **a "12:00" a snapshot pozicio ideje**.
+  expect(position.textContent).toContain("13:00");
   expect(positionData.append).toHaveBeenCalledWith(
     expect.objectContaining({ textContent: "Szélesség" }),
     expect.objectContaining({ textContent: "47.5000000" }),
@@ -176,7 +176,6 @@ it("refreshes location and preserves translation notices even when the position 
   const root = { dataset: { vesselId: "7", detailLang: "hu", apiBase: "" } };
   const status = { hidden: false };
   const panelNodes: Record<string, object> = {
-    "[data-ais-reception]": {},
     "[data-ais-position]": { textContent: "2026-11-30T12:00:00Z" },
     "[data-ais-position-data]": { replaceChildren: vi.fn(), append: vi.fn() },
     "[data-ais-status]": status,

@@ -162,27 +162,14 @@ const number = (item: string | number | null | undefined, unit = "") =>
   item == null || item === ""
     ? t.missing
     : `${formatVesselNumber(item, lang)}${unit}`;
-const nationalRegistrations = identifiers.filter(
-  (identifier) => identifier.identifier_type === "national_reg_no",
-);
+// **A NEMZETI LAJSTROMSZAM A NYILVANTARTOTT AZONOSITOK LISTABAN
+// VAN** (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a kulon
+// "Azonositok" panel KIESIK** -> **egy adat, egy hely** -> **a hivojel,
+// az ENI, az IMO, az MMSI a "Nyilvantrott azonositok" listaban van**
+// (a MMSI elol, `is_primary`) -> **a kulon blokk (a Balatonon) is
+// megszunt** -> **a nemzeti lajstromszam a listaban jelenik meg** ->
+// **a tipus cimke (a `identifierTypeLabel`) hordozza**.
 const fields = [
-  {
-    title: detail.identifiers,
-    items:
-      area === "balaton"
-        ? [
-            ["callsign", detail.callsign, value(vessel.callsign)],
-            ["eni", "ENI", value(vessel.eni)],
-            ["mmsi", "MMSI", value(vessel.mmsi)],
-            ["imo", "IMO", value(vessel.imo)],
-          ]
-        : [
-            ["eni", "ENI", value(vessel.eni)],
-            ["mmsi", "MMSI", value(vessel.mmsi)],
-            ["imo", "IMO", value(vessel.imo)],
-            ["callsign", detail.callsign, value(vessel.callsign)],
-          ],
-  },
   {
     title: detail.technical,
     items: [
@@ -271,20 +258,18 @@ const fields = [
       ],
     ],
   },
-  {
-    title: detail.location,
-    items: [["location_text", detail.location, value(vessel.location_text)]],
-  },
 ];
 const displayedFields = new Set([
-  "name",
+  // **A BEVEZETO BLOKK FORRSAI** (a `name`, a `vessel_type_code`, a
+  // `status`, az `operating_area`, az `is_passenger_certified`) ->
+  // **a 2026-12-07-i hajoadatlap-egyszerusites: a forras-
+  // figyelmeztetesek a CIM alatt NEM jelennek meg** -> **a
+  // "További hajoadatok" -> "További mezők forrásai" blokkban
+  // vannak** -> **ezért NEM a `displayedFields`-ben** ->
+  // **a `otherOrigins` szuroje kiengedi oket**.
   "operator_id",
-  "vessel_type_code",
   "home_port_id",
   "destination_port_id",
-  "operating_area",
-  "status",
-  "is_passenger_certified",
   ...(vessel.draught_max_m != null
     ? [
         "draught_reference",
@@ -294,7 +279,7 @@ const displayedFields = new Set([
   ...fields.flatMap((group) =>
     group.items
       .map(([key]) => key)
-      .filter((key) => key !== null && key !== "location_text"),
+      .filter((key) => key !== null),
   ),
 ]);
 const origins = vessel.origins ?? [];
@@ -316,10 +301,52 @@ const recordedValues: Record<string, boolean> = {
   destination: !!vessel.destination?.trim(),
   destination_eta: vessel.destination_eta != null,
 };
+// **A NAYIS AIS-MERESEK** (az `ais.5.*`, az `ais.19.*`, az
+// `ais.24.*`) -> **a kanonikus muszaki ertek mellett jelennek meg**
+// (a C) döntes) -> **a `vessel.length_m` a kanonikus** -> **ha a
+// nyers AIS-meres ELTER, a blokk jelzi** -> **egy blokk, ket ertek,
+// az elteres jelolesevel** -> **nem ket helyen ugyanaz a me-ret**.
+const aisMeasurementOrigins = origins.filter((origin) =>
+  origin.field_name.startsWith("ais."),
+);
+// **a nyers AIS-meres erteke a megfelelo muszaki mezonek** ->
+// **a `ais.5.length_m` -> a `length_m` mezo** -> **a kulcs az
+// `ais.<uzenet>.<mezo>` alakja** -> **a harmadik elem a mezo neve**.
+const AIS_MEASUREMENT_FIELD: Record<string, string> = {
+  "ais.5.length_m": "length_m",
+  "ais.5.beam_m": "beam_m",
+  "ais.5.draught_m": "draught_max_m",
+};
+const aisMeasurementByField = new Map<string, string>();
+for (const origin of aisMeasurementOrigins) {
+  const field = AIS_MEASUREMENT_FIELD[origin.field_name];
+  if (!field) continue;
+  const value = origin.value_snapshot?.trim();
+  if (!value || aisMeasurementByField.has(field)) continue;
+  aisMeasurementByField.set(field, value);
+}
+// **AZ ELTERES** -> **a kanonikus ertek es a nyers AIS-meres** ->
+// **a szamok a decimalis STRING formaban jonnek** (a `Decimal` ->
+// `str()`) -> **a normalizalt forma a pontot es a nullat is
+// kezeli** -> **a "12.50" es a "12.5" ugyanaz** -> **a `Number`
+// osszehasonlitas** -> **a kerekites nem hizelkedik elteresnek**.
+const normalizedNumber = (value: string | null | undefined) =>
+  value == null || value.trim() === ""
+    ? null
+    : (Number(value.trim().replace(",", ".")) || 0);
+const measurementDiffers = (
+  field: string,
+  canonical: string | null | undefined,
+) => {
+  const measured = aisMeasurementByField.get(field);
+  if (measured == null || canonical == null) return false;
+  return normalizedNumber(measured) !== normalizedNumber(canonical);
+};
 const otherOrigins = origins.filter(
   (origin) =>
     !displayedFields.has(origin.field_name) &&
-    !origin.field_name.startsWith("ais."),
+    !origin.field_name.startsWith("ais.") &&
+    origin.field_name !== "location_text",
 );
 const canonical = new URL(Astro.url.pathname, site).href;
 const alternateUrls = Object.fromEntries(
@@ -335,17 +362,20 @@ const vesselJsonLd = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "Vehicle",
   name: vessel.name,
-  identifier: [
-    vessel.eni
-      ? { "@type": "PropertyValue", name: "ENI", value: vessel.eni }
-      : null,
-    vessel.imo
-      ? { "@type": "PropertyValue", name: "IMO", value: vessel.imo }
-      : null,
-    vessel.mmsi
-      ? { "@type": "PropertyValue", name: "MMSI", value: String(vessel.mmsi) }
-      : null,
-  ].filter(Boolean),
+  // **A LAPOS AZONOSITO MEZOK HELYETT A `vessel_identifier` LISTA**
+  // (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a kanonikus
+  // forras** -> **egy adat, egy hely** -> **a strukturált adat a
+  // valos azonositokat tartalmazza**.
+  identifier: identifiers
+    .filter(
+      (identifier) =>
+        identifier.valid_to == null || identifier.valid_to === "",
+    )
+    .map((identifier) => ({
+      "@type": "PropertyValue",
+      name: identifierTypeLabel(identifier.identifier_type, lang),
+      value: identifier.value,
+    })),
   url: canonical,
 }).replace(/</g, "\\u003c");
 ---
@@ -409,20 +439,7 @@ const vesselJsonLd = JSON.stringify({
       <a class="back-link" href={`/${lang}/duna/hajok/`}>← {detail.back}</a>
       <section class="intro">
         <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
-        <FieldOrigins
-          origins={origins.filter(
-            (origin) => origin.field_name === "operating_area",
-          )}
-          label={detail.areaSources}
-          showMissing
-          {lang}
-        />
         <h1>{vessel.name}</h1>
-        <FieldOrigins
-          origins={origins.filter((origin) => origin.field_name === "name")}
-          showMissing={!!vessel.name?.trim()}
-          {lang}
-        />
         <p>
           <span lang={translations.vessel_type_name?.used ?? undefined}>
             {
@@ -437,20 +454,6 @@ const vesselJsonLd = JSON.stringify({
             translatedValue(lang, vessel.status)
           }
         </p>
-        <FieldOrigins
-          origins={origins.filter(
-            (origin) => origin.field_name === "vessel_type_code",
-          )}
-          label={detail.typeCodeSources}
-          showMissing={!!vessel.vessel_type_code?.trim()}
-          {lang}
-        />
-        <FieldOrigins
-          origins={origins.filter((origin) => origin.field_name === "status")}
-          label={detail.statusSources}
-          showMissing={!!vessel.status?.trim()}
-          {lang}
-        />
         <p>
           {detail.role}: {
             vessel.is_self_propelled
@@ -462,14 +465,6 @@ const vesselJsonLd = JSON.stringify({
               : detail.notPassengerCertified
           }
         </p>
-        <FieldOrigins
-          origins={origins.filter(
-            (origin) => origin.field_name === "is_passenger_certified",
-          )}
-          label={detail.certificationSources}
-          showMissing={vessel.is_passenger_certified != null}
-          {lang}
-        />
         <p>
           {t.verification}: {translatedValue(lang, vessel.verification_level)}
           {
@@ -501,42 +496,45 @@ const vesselJsonLd = JSON.stringify({
         </figcaption>
       </figure>
       <div class="detail-grid">
-        <section class="detail-panel">
-          <h2>{detail.observations}</h2>
-          <p>{detail.observationNote}</p>
-          <dl data-ais-observations>
-            {
-              origins
-                .filter((origin) => origin.field_name.startsWith("ais."))
-                .map((origin) => (
-                  <>
-                    <dt>{aisObservationLabel(origin.field_name, lang)}</dt>
-                    <dd>{aisObservationValue(origin, lang)}</dd>
-                  </>
-                ))
-            }
-          </dl>
-        </section>
         <section class="detail-panel" id="live-ais">
-          <h2>{detail.receptionTitle}</h2>
+          <h2>{detail.positionTitle}</h2>
           <dl>
-            <dt>{detail.receptionTime}</dt>
-            <dd data-ais-reception>
-              {formatTimestamp(vessel.last_ais_received_at ?? null, lang)}
-            </dd>
             <dt>{detail.positionTime}</dt>
             <dd data-ais-position>
               {formatTimestamp(vessel.last_position_ts, lang)}
+            </dd>
+            <dt>{detail.location}</dt>
+            <dd>
+              <span data-ais-location>
+                {
+                  vessel.location_parts.length
+                    ? vessel.location_parts.map((part, index) => (
+                        <>
+                          {index > 0 && ", "}
+                          <span
+                            lang={part.translation?.used ?? undefined}
+                          >
+                            {part.kind === "river_km" && part.text != null
+                              ? formatRiverKilometer(part.text, lang)
+                              : value(part.text)}
+                          </span>
+                          <TranslationNotice
+                            info={part.translation ?? undefined}
+                            {lang}
+                          />
+                        </>
+                      ))
+                    : value(vessel.location_text)
+                }
+              </span>
             </dd>
           </dl>
           <dl data-ais-position-data>
             {
               positionRows(vessel, lang).map(([label, value]) => (
                 <>
-                  <>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
                 </>
               ))
             }
@@ -551,66 +549,15 @@ const vesselJsonLd = JSON.stringify({
           fields.map((group, index) => (
             <section class="detail-panel">
               <h2>{group.title}</h2>
-              {index === 1 && area === "balaton" && (
+              {index === 0 && area === "balaton" && (
                 <p>{t.accessibilityNote}</p>
               )}
               <dl>
-                {index === 0 && area === "balaton" && (
-                  <div>
-                    <dt>{detail.national_reg_no}</dt>
-                    <dd>
-                      {nationalRegistrations.length ? (
-                        <ul>
-                          {nationalRegistrations.map((identifier) => (
-                            <li>
-                              {identifier.value} ({detail.validFrom}:{" "}
-                              {formatVesselDate(identifier.valid_from, lang)};{" "}
-                              {detail.validTo}:{" "}
-                              {identifier.valid_to
-                                ? formatVesselDate(identifier.valid_to, lang)
-                                : detail.notClosed}
-                              ; {detail.origin}:{" "}
-                              {originLabel(identifier.origin, lang)};{" "}
-                              {detail.source}: {value(identifier.source_name)}
-                              {identifier.source_code &&
-                                ` (${identifier.source_code})`}
-                              )
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        t.missing
-                      )}
-                    </dd>
-                  </div>
-                )}
                 {group.items.map(([key, label, text]) => (
                   <div>
                     <dt>{label}</dt>
                     <dd>
-                      {key === "location_text" ? (
-                        <span data-ais-location>
-                          {vessel.location_parts.length
-                            ? vessel.location_parts.map((part, index) => (
-                                <>
-                                  {index > 0 && ", "}
-                                  <span
-                                    lang={part.translation?.used ?? undefined}
-                                  >
-                                    {part.kind === "river_km" &&
-                                    part.text != null
-                                      ? formatRiverKilometer(part.text, lang)
-                                      : value(part.text)}
-                                  </span>
-                                  <TranslationNotice
-                                    info={part.translation ?? undefined}
-                                    {lang}
-                                  />
-                                </>
-                              ))
-                            : text}
-                        </span>
-                      ) : key && portLinks[key] ? (
+                      {key && portLinks[key] ? (
                         <a
                           href={portLinks[key].href}
                           hreflang={portLinks[key].language}
@@ -636,10 +583,10 @@ const vesselJsonLd = JSON.stringify({
                           {text}
                         </span>
                       )}
-                      {key && key !== "location_text" && (
+                      {key && (
                         <TranslationNotice info={translations[key]} {lang} />
                       )}
-                      {key && key !== "location_text" && (
+                      {key && (
                         <FieldOrigins
                           origins={origins.filter(
                             (origin) => origin.field_name === key,
@@ -679,12 +626,28 @@ const vesselJsonLd = JSON.stringify({
                           {lang}
                         />
                       )}
-                      {(key === "length_m" || key === "beam_m") &&
-                        origins.some(
-                          (origin) =>
-                            origin.field_name === key &&
-                            origin.origin === "ais",
-                        ) && <p>{detail.aisDimensionWarning}</p>}
+                      {key &&
+                        AIS_MEASUREMENT_FIELD[
+                          `ais.5.${key === "draught_max_m" ? "draught_m" : key}`
+                        ] && (
+                          <p>
+                            {detail.aisDimensionWarning}
+                            {measurementDiffers(
+                              key,
+                              key === "length_m"
+                                ? vessel.length_m
+                                : key === "beam_m"
+                                  ? vessel.beam_m
+                                  : vessel.draught_max_m,
+                            ) && (
+                              <>
+                                {" "}· {detail.aisMeasurement}:{" "}
+                                {aisMeasurementByField.get(key)}{" "}
+                                {detail.unitMeter}
+                              </>
+                            )}
+                          </p>
+                        )}
                       {key === "draught_max_m" &&
                         vessel.draught_max_m != null && (
                           <>
@@ -896,6 +859,20 @@ const vesselJsonLd = JSON.stringify({
               }
             </section>
             <section class="detail-panel">
+              <h2>{detail.aisMeasurements}</h2>
+              <p>{detail.aisMeasurementNote}</p>
+              <dl data-ais-observations>
+                {
+                  aisMeasurementOrigins.map((origin) => (
+                    <>
+                      <dt>{aisObservationLabel(origin.field_name, lang)}</dt>
+                      <dd>{aisObservationValue(origin, lang)}</dd>
+                    </>
+                  ))
+                }
+              </dl>
+            </section>
+            <section class="detail-panel">
               <h2>{detail.otherSources}</h2>
               {
                 otherOrigins.length ? (
@@ -904,6 +881,29 @@ const vesselJsonLd = JSON.stringify({
                   <p>{t.missing}</p>
                 )
               }
+            </section>
+            <section class="detail-panel">
+              <h2>{detail.introSources}</h2>
+              <p>{detail.introSourcesNote}</p>
+              <FieldOrigins
+                origins={origins.filter(
+                  (origin) =>
+                    origin.field_name === "operating_area" ||
+                    origin.field_name === "vessel_type_code" ||
+                    origin.field_name === "status" ||
+                    origin.field_name === "is_passenger_certified",
+                )}
+                label={detail.areaSources}
+                showMissing
+                {lang}
+              />
+              <FieldOrigins
+                origins={origins.filter(
+                  (origin) => origin.field_name === "name",
+                )}
+                showMissing={!!vessel.name?.trim()}
+                {lang}
+              />
             </section>
           </div>
         </details>

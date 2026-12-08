@@ -28,7 +28,7 @@ def session():
             last_lat_e7 INTEGER, last_lon_e7 INTEGER, last_sog_mps NUMERIC,
             last_cog_deg NUMERIC, last_heading_deg NUMERIC, last_river_km NUMERIC,
             flag_country_code TEXT, length_m NUMERIC, updated_at TEXT,
-            mmsi INTEGER, eni TEXT, imo TEXT, callsign TEXT, build_year INTEGER,
+            mmsi INTEGER, imo TEXT, callsign TEXT, build_year INTEGER,
             beam_m NUMERIC, draught_max_m NUMERIC, draught_reference TEXT,
             draught_reference_text TEXT, gross_tonnage NUMERIC,
             deadweight_t NUMERIC, power_kw INTEGER, teu INTEGER, passenger_capacity INTEGER,
@@ -222,15 +222,21 @@ async def test_catalog_and_search_distinguish_operator_translation_from_no_opera
 
 @pytest.mark.asyncio
 async def test_catalog_searches_exact_identifiers_with_other_filters(session):
-    await session.execute(
-        text("UPDATE vessel SET eni = '99999999', mmsi = 243123456, imo = '7654321' WHERE id = 1")
-    )
+    # **A LAPOS `vessel.eni`/`vessel.mmsi`/`vessel.imo` OSZLOPOK
+    # HALOTT VOLTAK** (a 2026-12-07-i hajoadatlap-egyszerusites) ->
+    # **egyik loader sem irta oket** -> **a `vessel_identifier` tabla a
+    # KANONIKUS** -> **a szures innen olvas** -> **a lapos oszlopokon
+    # allo ertek NEM SZAMIT** (a teszt ezt igazolja).
+    await session.execute(text("UPDATE vessel SET mmsi = 243123456, imo = '7654321' WHERE id = 1"))
     await session.execute(
         text("""
             INSERT INTO vessel_identifier VALUES
                 (5, 1, 'national_reg_no', 'BOAT-1', 0, NULL),
                 (6, 1, 'callsign', 'BOAT-1', 0, NULL),
-                (7, 1, 'callsign', 'EXPIRED', 0, '2020-01-01')
+                (7, 1, 'callsign', 'EXPIRED', 0, '2020-01-01'),
+                (8, 1, 'eni', '99999999', 0, NULL),
+                (9, 1, 'mmsi', '243123456', 0, NULL),
+                (10, 1, 'imo', '7654321', 0, NULL)
         """)
     )
     for query in ("243000001", "BOAT-1", "99999999", "243123456", "7654321"):
@@ -289,16 +295,23 @@ async def test_global_search_treats_wildcards_as_literal(session):
         assert items == []
     await session.execute(text("UPDATE vessel_i18n SET name = 'Hajó 50%_A' WHERE vessel_id = 1"))
     await session.execute(text("UPDATE vessel SET sort_name = 'hajo 50  a' WHERE id = 1"))
-    await session.execute(text("UPDATE vessel SET callsign = 'CALL_1' WHERE id = 2"))
+    # **A HIVOJEL A `vessel_identifier` TABLABAN VAN** (a 2026-12-07-i
+    # hajoadatlap-egyszerusites) -> **a lapos `vessel.callsign` oszlop
+    # HALOTT volt** -> **a jokeres egyezes is a lapos oszlopon futott**
+    # -> **a hivojelre keresés nem mukodott** -> **most a tablabol jon**.
+    await session.execute(text("DELETE FROM vessel_identifier WHERE vessel_id = 2"))
+    await session.execute(
+        text("INSERT INTO vessel_identifier VALUES (20, 2, 'callsign', 'CALL_1', 0, NULL)")
+    )
     await session.execute(text("UPDATE vessel_i18n SET name = 'Lake 50%_A' WHERE vessel_id = 3"))
     items, _, _ = await search(session, SearchParams(area="duna", q="%🚢"))
     assert items == []
     items, _, _ = await search(session, SearchParams(area="duna", q="%\u0301"))
     assert items == []
-    await session.execute(text("UPDATE vessel SET callsign = 'A%' WHERE id = 2"))
+    await session.execute(text("UPDATE vessel_identifier SET value = 'A%' WHERE vessel_id = 2"))
     items, _, _ = await search(session, SearchParams(area="duna", q="A\u0338%"))
     assert items == []
-    await session.execute(text("UPDATE vessel SET callsign = 'CALL_1' WHERE id = 2"))
+    await session.execute(text("UPDATE vessel_identifier SET value = 'CALL_1' WHERE vessel_id = 2"))
     for query, expected in (("50%", 1), ("%_A", 1), ("hajo 50%", 1), ("CALL_", 2)):
         items, _, _ = await search(session, SearchParams(area="duna", q=query))
         assert [item.id for item in items] == [expected]

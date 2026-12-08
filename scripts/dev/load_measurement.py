@@ -249,6 +249,10 @@ def _write_static_vessel(
             """),
             {"callsign": callsign, "vessel_id": vessel_id, "source_id": source_id},
         )
+        # **A LAPOS `vessel.callsign` OSZLOPOT A TRIGGER TOLTI**
+        # (a `trg_vessel_sync_identifiers` AFTER trigger) -> **a
+        # loadernek nem kell a lapos oszlopot kezelnie** -> **a DB
+        # garantalja a konzisztenciat**.
 
 
 def _ensure_mmsi_identifier(

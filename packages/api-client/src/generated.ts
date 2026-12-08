@@ -2147,8 +2147,6 @@ export interface components {
             beam_m?: string | null;
             /** Build Year */
             build_year?: number | null;
-            /** Callsign */
-            callsign?: string | null;
             /** Deadweight T */
             deadweight_t?: string | null;
             /**
@@ -2180,8 +2178,6 @@ export interface components {
              * @description a merülés referenciájának nyilvántartott szövege
              */
             draught_reference_text?: string | null;
-            /** Eni */
-            eni?: string | null;
             /**
              * Flag Country Code
              * @description a hajó lobogójának kétbetűs országkódja
@@ -2226,8 +2222,6 @@ export interface components {
             home_port_name?: string | null;
             /** Id */
             id: number;
-            /** Imo */
-            imo?: string | null;
             /**
              * Is Passenger Certified
              * @default false
@@ -2298,8 +2292,6 @@ export interface components {
              * @description pl. „Duna, 1642–1635 km, Szob–Budapest szakasz"; None, ha nincs pozícióadat (a F-DET-16 jelölése)
              */
             location_text?: string | null;
-            /** Mmsi */
-            mmsi?: number | null;
             /** Name */
             name: string;
             /** Operating Area */

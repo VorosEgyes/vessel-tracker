@@ -10,7 +10,6 @@ import { renderAisObservations } from "../lib/ais-observations";
 
 const root = document.querySelector<HTMLElement>("[data-vessel-id]");
 const panel = document.querySelector<HTMLElement>("#live-ais");
-const reception = panel?.querySelector<HTMLElement>("[data-ais-reception]");
 const position = panel?.querySelector<HTMLElement>("[data-ais-position]");
 const positionData = panel?.querySelector<HTMLElement>(
   "[data-ais-position-data]",
@@ -28,7 +27,6 @@ const observations = document.querySelector<HTMLElement>(
 if (
   !root ||
   !panel ||
-  !reception ||
   !position ||
   !positionData ||
   !location ||
@@ -64,10 +62,6 @@ async function refresh() {
         `AIS detail request failed: HTTP ${result.response.status}`,
       );
     const vessel = result.data.data;
-    const receptionText = formatTimestamp(
-      vessel.last_ais_received_at ?? null,
-      lang,
-    );
     const positionText = formatTimestamp(vessel.last_position_ts ?? null, lang);
     location!.replaceChildren();
     if (vessel.location_parts.length) {
@@ -96,7 +90,6 @@ async function refresh() {
     } else {
       location!.textContent = vessel.location_text ?? messages[lang].missing;
     }
-    reception!.textContent = receptionText;
     position!.textContent = positionText;
     renderPositionRows(positionData!, vessel, lang);
     renderAisObservations(observations!, vessel.origins ?? [], lang);
