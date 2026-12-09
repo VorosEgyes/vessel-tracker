@@ -108,8 +108,11 @@ test("an unbuilt vessel opens its current API detail", async ({ page }) => {
   await page.locator("#results .vessel-name a").first().click();
   await expect(page).toHaveURL(/\/hu\/hajoadatlap\/\?id=\d+$/);
   await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
+  // **A CIM AZONOS A STATIKUS ADATLAPAL** (a 2026-12-07-i
+  // hajoadatlap-egyszerusites) -> **a "Nyers AIS-meresek"** ->
+  // **egy szoveg, ket helyen**.
   await expect(page.locator("[data-detail]")).toContainText(
-    "AIS által jelentett adatok",
+    "Nyers AIS-mérések",
   );
 });
 

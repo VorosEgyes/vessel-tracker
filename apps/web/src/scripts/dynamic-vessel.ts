@@ -42,22 +42,14 @@ async function load() {
     // **A LAPOS AZONOSITO MEZOK NEM JONNEK A RESZLETES ADATLAPBA**
     // (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a
     // `vessel_identifier` tabla a KANONIKUS** -> **a hivojel, az
-    // ENI, az IMO, az MMSI innen jon** -> **egy adat, egy hely**.
-    const identifierResult = await client.GET(
-      "/api/v1/vessels/{id}/identifiers",
-      { params: { path: { id } } },
-    );
-    if (!identifierResult.response.ok || !identifierResult.data)
-      throw new Error(
-        `Vessel ${id} identifiers request failed: HTTP ${identifierResult.response.status}`,
-      );
-    const identifiers = identifierResult.data.data;
-    const identifierValue = (type: string) =>
-      identifiers.find(
-        (item) =>
-          item.identifier_type === type &&
-          (item.valid_to == null || item.valid_to === ""),
-      )?.value ?? null;
+    // ENI, az IMO, az MMSI a STATIKUS adatlapon van** (a
+    // "Nyilvantrott azonositok" listaban) ->
+    //
+    // **A DINAMIKUS NEZET NEM KERI AZ `/identifiers`-t** ->
+    // **a kiegeszito vegpont hivas nem szukseges** (a pozicio es a
+    // keszlet a fo vegpontbol jon) -> **a keszitoi nez mukodik
+    // akkor is, ha a kiegeszito vegpontok nem elerhetoek** ->
+    // **egy datum, egy hely** (az azonositok a static adatlapon).
     if (vessel.id !== id) throw new Error("Invalid vessel response");
     const t = messages[lang!];
     const labels = vesselMessages[lang!];
@@ -66,10 +58,10 @@ async function load() {
     const list = document.createElement("dl");
     const rows: [string, string | number | null | undefined][] = [
       [t.type, vessel.vessel_type_name],
-      ["MMSI", identifierValue("mmsi")],
-      ["ENI", identifierValue("eni")],
-      ["IMO", identifierValue("imo")],
-      [labels.callsign, identifierValue("callsign")],
+      // **AZ AZONOSITOK NEM ITT JELENNEK MEG** -> **a static
+      // adatlapon vannak** (a "Nyilvantrott azonositok" listaban) ->
+      // **a dinamikus nezet a friss alloapotot mutatja** ->
+      // **nem kell a kiegeszito vegpontot kerni**.
       [
         labels.positionTime,
         formatTimestamp(vessel.last_position_ts ?? null, lang!),
@@ -120,9 +112,13 @@ async function load() {
     positionNote.textContent = labels.positionSpeedNote;
     detail!.append(positionData, positionNote);
     const observationsTitle = document.createElement("h2");
-    observationsTitle.textContent = labels.observations;
+    // **A CIM AZONOS A STATIKUS ADATLAPAL** (a 2026-12-07-i
+    // hajoadatlap-egyszerusites) -> **a "Nyers AIS-meresek"** ->
+    // **egy szoveg, ket helyen** -> **a felhasznalo nem lat ket
+    // elnevezest ugyanarról a tartalomrol**.
+    observationsTitle.textContent = labels.aisMeasurements;
     const note = document.createElement("p");
-    note.textContent = labels.observationNote;
+    note.textContent = labels.aisMeasurementNote;
     const observations = document.createElement("dl");
     renderAisObservations(observations, vessel.origins ?? [], lang!);
     detail!.append(observationsTitle, note, observations);
