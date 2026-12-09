@@ -2466,6 +2466,16 @@ GRANT SELECT ON vessel_verification, vessel_last_position,
     vessel_data_origin_current, vessel_data_origin_conflicts
     TO public_api;
 
+-- **A `vessel_identifier` SELECT JOGA A `public_api`-nek** (a `0037`
+-- migracio utan) -> **a hajoadatlap MOST a `/identifiers` vegpontbol
+-- olvas** (a `VesselDetail` API-bol kikerult a lapos
+-- `mmsi`/`eni`/`imo`/`callsign`) -> **a `vessel_identifier` a `0001`
+-- fagyasztott pillanatkep UTAN jott** (a `0022`/`0029` migracioban)
+-- -> **a `GRANT SELECT ON TABLES` (a `0001`-ben) nem fedi le** ->
+-- **a `public_api` nem latta a tablat** -> **a `/identifiers` vegpont
+-- 403-at adott** -> **a dinamikus hajoadatlap nem toltodott be**.
+GRANT SELECT ON vessel_identifier TO public_api;
+
 -- A `position` a `vessel_last_position` nézet alaptáblája — a nézet
 -- olvasása a `position` SELECT-jogát is igényli.
 -- **A `position` eldobása után** (a `0036` migráció) a

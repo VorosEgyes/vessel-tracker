@@ -276,6 +276,20 @@ def upgrade() -> None:
         """
     )
 
+    # **A `public_api` JOGA A `vessel_identifier`-re** -> **a hajoadatlap
+    # MOST a `/identifiers` vegpontbol olvas** (a `VesselDetail` API-bol
+    # kikerult a lapos `mmsi`/`eni`/`imo`/`callsign`) -> **a `vessel_identifier`
+    # a `0001` fagyasztott pillanatkep UTAN jott** (a `0022`/`0029`
+    # migracioban) -> **a `GRANT SELECT ON TABLES` (a `0001`-ben) nem
+    # fedi le** -> **a `public_api` nem latta a tablat** ->
+    # **a `/identifiers` vegpont 403-at adott** -> **a dinamikus
+    # hajoadatlap nem toltodott be**.
+    op.execute(
+        """
+        GRANT SELECT ON vessel_identifier TO public_api
+        """
+    )
+
     # **1. a lapos oszlopok FELTOLTEse** (a `vessel_identifier`
     #    tablabol) -> **a halott oszlopok nem hazdnak tovabb**.
     if _column_exists("vessel", "callsign"):
@@ -310,6 +324,7 @@ def downgrade() -> None:
     op.execute("REVOKE UPDATE (callsign) ON vessel FROM vt_vessel_import")
     op.execute("REVOKE SELECT (id) ON vessel_identifier FROM vt_vessel_editor")
     op.execute("REVOKE SELECT (id) ON vessel_identifier FROM vt_vessel_import")
+    op.execute("REVOKE SELECT ON vessel_identifier FROM public_api")
 
     # **A TRIGGER FUGGVENYEK VISSZA** (a `0037` elotti valtozat) ->
     # **a `NEW.eni` is a NEW-be kerul** -> **a lapos `vessel.eni`
