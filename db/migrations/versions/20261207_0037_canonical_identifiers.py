@@ -297,6 +297,20 @@ def downgrade() -> None:
     # **az adat a `vessel_identifier` tablaban megmarad**.
     op.execute("UPDATE vessel SET callsign = NULL, imo = NULL")
 
+    # **A JOGOK VISSZAVONASA** -> **a `0022`/`0029` szerepkor-
+    #    ellenorzo trigger (a `vt_vessel_editor must be a restricted,
+    #    unprivileged NOLOGIN role`) a szerepkor jogosultsagait
+    #    ellenorzi** -> **a `0037` uj jogai (a `callsign` UPDATE, az
+    #    `id` SELECT) a szerepkor "privilegizalt" allapotot hoznak
+    #    letre** -> **a `downgrade` UTAN a `0022` ujra fut (a
+    #    `upgrade`/`downgrade` ciklusban)** -> **a `DO` blokk elbukik**
+    #    -> **a migracios tesztek hibaval zaroenek** ->
+    # **a jogokat VISSZA kell vonni** -> **a `0037` elotti allapot**.
+    op.execute("REVOKE UPDATE (callsign) ON vessel FROM vt_vessel_editor")
+    op.execute("REVOKE UPDATE (callsign) ON vessel FROM vt_vessel_import")
+    op.execute("REVOKE SELECT (id) ON vessel_identifier FROM vt_vessel_editor")
+    op.execute("REVOKE SELECT (id) ON vessel_identifier FROM vt_vessel_import")
+
     # **A TRIGGER FUGGVENYEK VISSZA** (a `0037` elotti valtozat) ->
     # **a `NEW.eni` is a NEW-be kerul** -> **a lapos `vessel.eni`
     # oszlop is a kanonikus tablabol szinkronizálódik** ->
