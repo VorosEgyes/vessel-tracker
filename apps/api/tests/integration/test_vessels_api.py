@@ -1409,8 +1409,16 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                         session, SearchParams(area="duna", q="%%", lang="hu")
                     )
                     assert not found
+                    # **A HIVOJEL A KANONIKUS `vessel_identifier` TABLABAN
+                    # VAN** (a 2026-12-07-i hajoadatlap-egyszerusites) ->
+                    # **a BEFORE trigger a lapos oszlopot felulirja** ->
+                    # **a teszt a tablat irja** -> **a hivojelre
+                    # kereses mukodik**.
                     await session.execute(
-                        text("UPDATE vessel SET callsign = 'TEST_%' WHERE id = :id"),
+                        text(
+                            "UPDATE vessel_identifier SET value = 'TEST_%'"
+                            " WHERE vessel_id = :id AND identifier_type = 'callsign'"
+                        ),
                         {"id": seeded_vessel},
                     )
                     found, _, _ = await search(
