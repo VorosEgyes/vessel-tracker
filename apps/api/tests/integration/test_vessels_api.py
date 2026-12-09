@@ -1414,10 +1414,20 @@ async def test_catalog_search_and_detail_regressions_postgresql(seeded_vessel: i
                     # **a BEFORE trigger a lapos oszlopot felulirja** ->
                     # **a teszt a tablat irja** -> **a hivojelre
                     # kereses mukodik**.
+                    #
+                    # **AZ INSERT (nem az UPDATE)** -> **a teszt-hajo
+                    # fajloan nincs `callsign` sora** (a fixture a lapos
+                    # `vessel.eni`-t tolti) -> **az UPDATE nem talalt
+                    # volna semmit** -> **a hivojel nem kerult volna a
+                    # tablaba** -> **a keresés nem talalt volna** ->
+                    # **az `ON CONFLICT DO NOTHING` miatt a teszt
+                    # idempotens**.
                     await session.execute(
                         text(
-                            "UPDATE vessel_identifier SET value = 'TEST_%'"
-                            " WHERE vessel_id = :id AND identifier_type = 'callsign'"
+                            "INSERT INTO vessel_identifier"
+                            " (vessel_id, identifier_type, value, is_primary, origin)"
+                            " VALUES (:id, 'callsign', 'TEST_%', false, 'official')"
+                            " ON CONFLICT DO NOTHING"
                         ),
                         {"id": seeded_vessel},
                     )
