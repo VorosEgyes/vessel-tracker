@@ -1438,9 +1438,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         )?.[1];
         // **a bevezető blokk TISZTA** -> **nincs benne a forras-jelzes**
         expect(intro).not.toContain("field-origins");
-        const otherSources = html.match(
-          /<h2>[^<]*<\/h2>\s*<ul class="field-origins"([\s\S]*?)<\/ul>/,
-        )?.[1] ?? "";
+        const otherSources =
+          html.match(
+            /<h2>[^<]*<\/h2>\s*<ul class="field-origins"([\s\S]*?)<\/ul>/,
+          )?.[1] ?? "";
         // **A "TOVABBI MEZOK FORRSAI" BLOKK A MEZONEVEKET MUTATJA**
         // (a `FieldOrigins` a `showField`-del a mező nevét írja ki) ->
         // **a label helyett a mezőnev az azonosító**.

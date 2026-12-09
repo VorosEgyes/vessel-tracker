@@ -246,6 +246,36 @@ def upgrade() -> None:
     op.execute(SYNC_VESSEL_IDENTIFIERS)
     op.execute(SYNC_VESSEL_FROM_IDENTIFIERS)
 
+    # **0.b. A JOGOK** -> **a javított BEFORE trigger a
+    #    `vessel_identifier`-bol olvas** (a kanonikus tabla) ->
+    # **a `SELECT`-nek a `vessel_id`, az `identifier_type`, a `value`,
+    #    a `valid_to`, az `is_primary` ES AZ `id` oszlop kell** ->
+    # **a `0022`/`0029` migraciok nem adtak `id` oszlopjogot** ->
+    # **a trigger nem tudott olvasni** -> **a BEFORE trigger elbukott**
+    # -> **a szerkesztoi javitas 503-as valasz** ->
+    # **a `callsign` UPDATE jog (a trigger ezt irja) es az `id`
+    #    SELECT jog (a trigger ezt olvassa) kell**.
+    op.execute(
+        """
+        GRANT UPDATE (callsign) ON vessel TO vt_vessel_editor
+        """
+    )
+    op.execute(
+        """
+        GRANT UPDATE (callsign) ON vessel TO vt_vessel_import
+        """
+    )
+    op.execute(
+        """
+        GRANT SELECT (id) ON vessel_identifier TO vt_vessel_editor
+        """
+    )
+    op.execute(
+        """
+        GRANT SELECT (id) ON vessel_identifier TO vt_vessel_import
+        """
+    )
+
     # **1. a lapos oszlopok FELTOLTEse** (a `vessel_identifier`
     #    tablabol) -> **a halott oszlopok nem hazdnak tovabb**.
     if _column_exists("vessel", "callsign"):

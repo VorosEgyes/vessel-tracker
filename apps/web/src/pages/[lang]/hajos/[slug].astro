@@ -277,9 +277,7 @@ const displayedFields = new Set([
       ]
     : []),
   ...fields.flatMap((group) =>
-    group.items
-      .map(([key]) => key)
-      .filter((key) => key !== null),
+    group.items.map(([key]) => key).filter((key) => key !== null),
   ),
 ]);
 const origins = vessel.origins ?? [];
@@ -333,7 +331,7 @@ for (const origin of aisMeasurementOrigins) {
 const normalizedNumber = (value: string | null | undefined) =>
   value == null || value.trim() === ""
     ? null
-    : (Number(value.trim().replace(",", ".")) || 0);
+    : Number(value.trim().replace(",", ".")) || 0;
 const measurementDiffers = (
   field: string,
   canonical: string | null | undefined,
@@ -368,8 +366,7 @@ const vesselJsonLd = JSON.stringify({
   // valos azonositokat tartalmazza**.
   identifier: identifiers
     .filter(
-      (identifier) =>
-        identifier.valid_to == null || identifier.valid_to === "",
+      (identifier) => identifier.valid_to == null || identifier.valid_to === "",
     )
     .map((identifier) => ({
       "@type": "PropertyValue",
@@ -511,9 +508,7 @@ const vesselJsonLd = JSON.stringify({
                     ? vessel.location_parts.map((part, index) => (
                         <>
                           {index > 0 && ", "}
-                          <span
-                            lang={part.translation?.used ?? undefined}
-                          >
+                          <span lang={part.translation?.used ?? undefined}>
                             {part.kind === "river_km" && part.text != null
                               ? formatRiverKilometer(part.text, lang)
                               : value(part.text)}
@@ -641,7 +636,8 @@ const vesselJsonLd = JSON.stringify({
                                   : vessel.draught_max_m,
                             ) && (
                               <>
-                                {" "}· {detail.aisMeasurement}:{" "}
+                                {" "}
+                                · {detail.aisMeasurement}:{" "}
                                 {aisMeasurementByField.get(key)}{" "}
                                 {detail.unitMeter}
                               </>

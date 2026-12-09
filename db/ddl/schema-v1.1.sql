@@ -2147,8 +2147,20 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
               draught_reference, draught_reference_text,
               mmsi, eni, imo, callsign, sort_name)
     ON vessel TO vt_vessel_editor;
+-- **A `callsign` UPDATE JOG** (a `0037` migracio utan) -> **a javított
+-- BEFORE trigger a `NEW.callsign`-t is betolti** (a kanonikus tabla
+-- aktiv hivojele) -> **a `0022` migracio csak a `mmsi`, az `eni`, az
+-- `imo` oszlopot adott** -> **a trigger nem tudta beirni a hivojelt**
+-- -> **a BEFORE trigger elbukott** -> **a szerkesztoi javitas 503-as
+-- valasz** -> **a jogot a `0037` adja meg**.
 GRANT SELECT (vessel_id, identifier_type, value, valid_to, is_primary)
     ON vessel_identifier TO vt_vessel_editor;
+-- **AZ `id` OSZLOP SELECT JOGA** (a `0037` migracio utan) -> **a
+-- javított BEFORE trigger a `vessel_identifier` aktiv hivojeleit a
+-- `id` szerint rendezve olvassa** (`ORDER BY id DESC`) -> **a `0022`
+-- migracio nem adott `id` oszlopjogot** -> **a trigger nem tudott
+-- olvasni** -> **a BEFORE trigger elbukott** -> **a szerkesztoi javitas
+-- 503-as valasz** -> **a jogot a `0037` adja meg**.
 -- **A fordulhato mezok** (a `vessel_i18n`) -> **a `sort_name` a magyar
 -- nevebol frissul** -> **a `vessel` `sort_name` oszlopja is kell.**
 GRANT SELECT (vessel_id, lang, name, description),
@@ -2266,6 +2278,12 @@ GRANT SELECT (id, eni, slug, sort_name, vessel_type_code, operating_area,
       UPDATE (sort_name, operator_id, length_m, beam_m, draught_max_m,
               mmsi, eni, imo, callsign)
     ON vessel TO vt_vessel_import;
+-- **A `callsign` UPDATE JOG** (a `0037` migracio utan) -> **a javított
+-- BEFORE trigger a `NEW.callsign`-t is betolti** -> **a `0029`
+-- migracio csak a `mmsi`, az `eni`, az `imo` oszlopot adott** ->
+-- **a trigger nem tudta beirni a hivojelt** -> **a BEFORE trigger
+-- elbukott** -> **a CSV import 503-as valasz** -> **a jogot a `0037`
+-- adja meg**.
 GRANT SELECT (vessel_id, lang, name, description),
       INSERT (vessel_id, lang, name, description),
       UPDATE (name, description)
@@ -2273,6 +2291,12 @@ GRANT SELECT (vessel_id, lang, name, description),
 GRANT SELECT (vessel_id, identifier_type, value, is_primary, valid_to),
       INSERT (vessel_id, identifier_type, value, is_primary, origin)
     ON vessel_identifier TO vt_vessel_import;
+-- **AZ `id` OSZLOP SELECT JOGA** (a `0037` migracio utan) -> **a
+-- javított BEFORE trigger a `vessel_identifier` aktiv hivojeleit a
+-- `id` szerint rendezve olvassa** -> **a `0029` migracio nem adott
+-- `id` oszlopjogot** -> **a trigger nem tudott olvasni** -> **a BEFORE
+-- trigger elbukott** -> **a CSV import 503-as valasz** -> **a jogot a
+-- `0037` adja meg**.
 GRANT SELECT (vessel_id, field_name, origin, value_snapshot, observed_at,
               confidence, is_current),
       INSERT (vessel_id, field_name, origin, value_snapshot, observed_at,
