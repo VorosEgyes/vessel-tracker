@@ -114,7 +114,24 @@ külön:
 - A **Balaton-adatok** megmaradnak az adatbázisban, de nem publikálódnak; a
   hozzájuk tartozó felületek elrejtve vannak.
 
-## 7. A dokumentáció szabálya
+## 7. A munkafa és a NAS-on lévő checkout
+
+**A NAS-on a `/opt/duna` checkout NEM a friss kód** (a hálózaton nem
+frissül automatikusan) → **a fejlesztés a Macen (`/Users/modmj/dev/
+vessel-tracker`) történik** → **a NAS-i checkoutot közvetlenül a
+deploy előtt kell frissíteni** (`git fetch` + `git merge --ff-only
+origin/main`).
+
+**A `git` a NAS-i checkoutban nem a forrás:** a GitHub API-n át commitol
+a `scripts/ci/`-ben lévő segéd → **a commit előtt a fájloknak a
+commit-forrásban kell lenniük** → **a Mac repóból a NAS-i checkoutba
+kell másolni őket** → **a fordított irányban a javítások elvesznek.**
+
+**A `phase*.sh`, a `nas-env.sh` és a `build-images.sh` a NAS-i
+checkoutban untracked segédscript-ek** (nem a repóban) → **a `git
+checkout`/`reset` nem törli őket**, de a `git status` mutatja őket.
+
+## 8. A dokumentáció szabálya
 
 - A repóban a **jelenlegi** állapot van: a hatókör, a kiadási feltételek, a
   vevő, az adatút, a telepítés.
