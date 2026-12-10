@@ -32,6 +32,21 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
     struktúrája nem.
   - **a kereső és a katalógus-szűrő a táblából olvas** → **a
     hívójelre keresés most működik** (eddig soha nem talált).
+- **A katalógus a nevetelen hajókat a lista VÉGÉRE teszi**:
+  a rendezés a `sort_name` oszlopra számított → **a nevetelen
+  hajók `sort_name`-je üres string** → **az üres string az ABC elején
+  van** → **a katalógus 50 eleme mind „MMSI xxxxx" nevet mutatott**
+  (az igazi nevek a 2-3. oldalra kerültek).
+  - **a rendezés kulcsa most a „van neve?" flag** → **a nevetelen
+    hajók (a „MMSI xxxxx" fallback) a nevszerinti sorrend UTÁN
+    kerülnek** → **a lista elején az igazi nevek vannak**;
+  - **a rendezés a megjelenített névre számít** (a
+    `vessel_display_name` fallbackje) → **a nevetelen hajók az
+    MMSI-jük szerint sorrendben vannak**;
+  - **az adatbázis változatlan és jó**: a staging DB (477 hajó)
+    **176-nak van igazi neve**, **301-nek nincs** (az AIS-üzenetükben
+    nem volt név → valós AIS-adat), a **121 „VIRTUAL…” sor** (a vevő
+    hibajelentései) a loader szűrője helyesen kizárta.
 - **A hajóadatlap paneljei rendbe álltak**:
   - **a „Szerosítók" és az „Utolsó ismert hely" panel KIESIK** → **egy
     pozícióblokk** (a pozíció ideje, a hely, a koordináták, a sebesség,

@@ -88,6 +88,17 @@ A nézet **már a `vessel_identifier` táblából olvas**
 > vesznek el** → **a „További hajóadatok" alatt maradnak**, ahol
 > minden egyéb forrás-metaadat is van.
 
+### 2.4. A katalógus rendezése
+
+**A nevetelen hajók a lista elején jelentek meg** → **a rendezés a
+`sort_name` oszlopra számított** → **a nevetelen hajók `sort_name`-je
+üres string** → **az üres string az ABC elején van** → **a katalógus
+50 eleme mind „MMSI xxxxx" nevet mutatott**.
+
+**A javítás:** a rendezés kulcsa **előbb a „van neve?" flag** → **a
+nevetelen hajók a nevszerinti sorrend UTÁN kerülnek** → **a lista
+elején az igazi nevek vannak**.
+
 ### 2.3. A pozíció (a B) döntés: a pozíció ideje)
 
 - **Az „AIS-vétel ideje" sor KIESIK** → **a pozíció ideje az egyetlen
