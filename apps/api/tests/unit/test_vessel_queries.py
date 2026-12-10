@@ -441,9 +441,7 @@ async def test_the_catalogue_orders_the_named_vessels_first(session):
     # **A 2. HAJO NEVTELEN** (a `vessel_i18n` torolve, a `sort_name`
     # uresre) -> **a megjelenitett neve a "MMSI " + mmsi fallback**.
     await session.execute(text("DELETE FROM vessel_i18n WHERE vessel_id = 2"))
-    await session.execute(
-        text("UPDATE vessel SET sort_name = '', mmsi = 243000002 WHERE id = 2")
-    )
+    await session.execute(text("UPDATE vessel SET sort_name = '', mmsi = 243000002 WHERE id = 2"))
     # **A 3. HAJO A BALATON TERULETEN VAN** -> **nem a duna
     # katalogusban** -> **egy negyedik, dunai hajot kell** ->
     # **a MMSI-je nagyobb (a fallback szerint a 2. UTAN van)**.
@@ -456,9 +454,7 @@ async def test_the_catalogue_orders_the_named_vessels_first(session):
             " 'HU', 0, '2026-01-01 12:00:00', 243000004)"
         )
     )
-    await session.execute(
-        text("INSERT INTO vessel_verification VALUES (4, 'name_only', 0)")
-    )
+    await session.execute(text("INSERT INTO vessel_verification VALUES (4, 'name_only', 0)"))
 
     items, _, _ = await list_vessels(session, VesselFilters(area="duna", lang="hu"))
 
