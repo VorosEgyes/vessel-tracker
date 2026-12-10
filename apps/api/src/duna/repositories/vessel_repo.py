@@ -20,10 +20,11 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import Any, cast
 
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, case, exists, func, or_, select
 from sqlalchemy.engine import Row
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Select
+from sqlalchemy.sql.elements import ColumnElement
 
 from duna.db.models import (
     Port,
@@ -288,14 +289,35 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             stmt = stmt.where(or_(*matches))
 
     # **a rendezés** (a F-CAT-02: a hajónév az alapértelmezett)
-    order_col = {
-        "name": func.coalesce(name, Vessel.sort_name),
-        "type": type_name,
-        "operator": operator,
-        "length": Vessel.length_m,
-        "updated_at": Vessel.updated_at,
-    }.get(filters.sort, Vessel.sort_name)
+    #
+    # **A NEVETELEN HAJOK A LISTA ELEJEN JOTTEN** -> **a `sort_name`
+    # ures string** -> **az ures string az ABC elejen van** ->
+    # **a katalogus 50 eleme mind "MMSI xxxxx" nevet mutatott** ->
+    # **a rendezésnek a MEGJELENITETT NEVRE kell szamitnia** ->
+    # **a `vessel_display_name` fallbackje (a "MMSI " + mmsi)** ->
+    # **a nevetelen hajok az MMSI-juk szerinti sorrendbe kerulnek**
+    # (a nevszerinti sorrend vege) -> **a lista elejen az igazi nevek
+    # vannak**.
+    # **A NEVETELEN HAJOK A LISTA VEGEEN** -> **a rendezes kulcsa
+    # elobb a "van neve?" flag** -> **a nevetelen hajok (a "MMSI xxxxx"
+    # fallback) a nevszerinti sorrend UTAN kerulnek** -> **a lista
+    # elejen az igazi nevek vannak**.
+    has_name = case(
+        (vessel_name(filters.lang).is_not(None), 0),
+        else_=1,
+    )
+    order_col = cast(
+        ColumnElement[Any],
+        {
+            "name": vessel_display_name(filters.lang),
+            "type": type_name,
+            "operator": operator,
+            "length": Vessel.length_m,
+            "updated_at": Vessel.updated_at,
+        }.get(filters.sort, Vessel.sort_name),
+    )
     stmt = stmt.order_by(
+        has_name.asc(),
         order_col.desc() if filters.order == "desc" else order_col.asc(),
         Vessel.id.asc(),
     )
