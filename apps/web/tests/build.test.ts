@@ -1712,7 +1712,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         join(output, `${lang}/${area}/hajok/index.html`),
         "utf8",
       );
-      expect(catalog).toContain(`href="/${lang}/zsilipek/"`);
+      // **A GYORSLINKEK MEGSZUNTENEK A KATALOGUS OLDALROL** (a
+      // 2026-12-08-i keres) -> **a katalogus oldalrol a zsilipek oldal
+      // NEM elerheto egy kattintassal** -> **a zsilip lista oldalon van**.
+      expect(catalog).not.toContain(`href="/${lang}/zsilipek/"`);
     }
     const list = await readFile(
       join(output, `${lang}/zsilipek/index.html`),

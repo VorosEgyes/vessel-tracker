@@ -135,8 +135,9 @@ test("language navigation remains usable without JavaScript", async ({
 test("published articles use live localized content and safe Markdown", async ({
   page,
 }) => {
-  await page.goto("/hu/duna/hajok/");
-  await page.getByRole("link", { name: "Cikkek", exact: true }).click();
+  // **A GYORSLINKEK MEGSZUNTENEK A KATALOGUS OLDALROL** (a
+  // 2026-12-08-i keres) -> **a cikkek oldalra direkt megyunk**.
+  await page.goto("/hu/cikkek/");
   await expect(page.locator("#articles-results")).toContainText(
     "Browser article",
   );
@@ -567,8 +568,9 @@ test("the Balaton area is not published by the public API", async ({
 test("vessel type pages lead to an exact catalogue filter", async ({
   page,
 }) => {
-  await page.goto("/hu/duna/hajok/");
-  await page.getByRole("link", { name: "Hajótípusok", exact: true }).click();
+  // **A GYORSLINKEK MEGSZUNTENEK A KATALOGUS OLDALROL** -> **a
+  // hajotipusok oldalra direkt megyunk**.
+  await page.goto("/hu/hajotipusok/");
   await page.locator("main li a").first().click();
   const code = await page.locator("main dl dd").first().textContent();
   expect(code).toBeTruthy();
@@ -617,8 +619,9 @@ test("vessel detail links to the matching translated vessel type", async ({
 });
 
 test("operator directory links to the Danube catalogue", async ({ page }) => {
-  await page.goto("/hu/duna/hajok/");
-  await page.getByRole("link", { name: "Üzemeltetők", exact: true }).click();
+  // **A GYORSLINKEK MEGSZUNTENEK A KATALOGUS OLDALROL** -> **az
+  // uzemeltetok oldalra direkt megyunk**.
+  await page.goto("/hu/uzemeltetok/");
   const operator = page
     .locator("main > section > ul > li")
     .filter({ hasText: "Browser test operator" });
@@ -683,8 +686,9 @@ test("vessel operator links to the filtered catalogue", async ({ page }) => {
 test("river section pages lead to the unfiltered catalogue", async ({
   page,
 }) => {
-  await page.goto("/hu/duna/hajok/");
-  await page.getByRole("link", { name: "Dunai folyószakaszok" }).click();
+  // **A GYORSLINKEK MEGSZUNTENEK A KATALOGUS OLDALROL** -> **a
+  // folyoszakaszok oldalra direkt megyunk**.
+  await page.goto("/hu/szakaszok/");
   await page.getByRole("link", { name: "Budapest - Csepel" }).click();
   await expect(page.locator("h1")).toHaveText("Budapest - Csepel");
   await expect(page.locator("main")).toContainText(

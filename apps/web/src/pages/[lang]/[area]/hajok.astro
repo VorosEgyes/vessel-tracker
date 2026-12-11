@@ -102,31 +102,6 @@ const alternatePaths = Object.fromEntries(
         <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
         <h1>{t.title}</h1>
         <p>{t.subtitle}</p>
-        <ul class="quick-links">
-          <li>
-            <a href={`/${lang}/cikkek/`}>{articleMessages[lang].title}</a>
-          </li>
-          <li>
-            <a href={`/${lang}/hajotipusok/`}
-              >{vesselTypeMessages[lang].title}</a
-            >
-          </li>
-          <li>
-            <a href={`/${lang}/uzemeltetok/`}>{operatorMessages[lang].title}</a>
-          </li>
-          <li>
-            <a href={`/${lang}/zsilipek/`}>{lockMessages[lang].listTitle}</a>
-          </li>
-          {
-            area === "duna" && (
-              <li>
-                <a href={`/${lang}/szakaszok/`}>
-                  {sectionMessages[lang].title}
-                </a>
-              </li>
-            )
-          }
-        </ul>
       </section>
       <section class="catalog-panel" aria-label={t.title}>
         <form id="filters" class="filters" action="">

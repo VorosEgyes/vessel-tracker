@@ -91,19 +91,6 @@ main {
 .intro ul {
   overflow-wrap: anywhere;
 }
-/* **A GYORSLINKEK** -> **a katalogus bevezeto blokkjanak oldalsora**
-   (a cikkek, a hajotipusok, az uzemeltetok, a zsilipek, a folyoszakaszok)
-   -> **egy SOR, a nyelvi valtas es a fenti navigacio mintajara** ->
-   **a `list-style: none` a pontokat is elrejti** (a `.area-tabs` es a
-   `.languages` is flex-sor) */
-.quick-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 1.4rem;
-  list-style: none;
-  margin: 1.25rem 0 0;
-  padding: 0;
-}
 .quick-links a {
   color: #16564f;
   font-weight: 600;
