@@ -107,15 +107,27 @@ ellenőrzött vagy kódolvasással igazolt:
 > **A staging LAN-címen van** → **a GitHub-hosted runner nem éri el**
 > → **a web image buildje a NAS-on fut** (a
 > `deployment-first-run.md` 5. lépése: a `build_web_image.py` a
-> `--build-api-base-url` címén, vagyis a közvetlen API-n hív).
+> `--build-api-base-url` címén, vagyis a közvetlen API-n hív) →
+> **ez a productionben nem releváns** (ott a domain elérhető).
 >
-> **A `Build` workflow web-jobja a SAJAT halózatán dolgozik**
-> (2026-12-07): **a jobban van egy PostgreSQL service** → **a
-> migráció** → **a seed** (egy hajó, a `scripts/ci/
-> seed_build_catalogue.py`) → **a `uvicorn` a `localhost`-on** →
-> **a `--build-api-base-url` erre mutat** → **a static build a
-> buildbeli API-t hívja** → **a LAN-cimre nincs szukseg** →
-> **a web image a GitHub-hosted runneren is epul**.
+> **A `Build` WORKFLOW VISZONT MOST MÁR ZÖLD (2026-12-11):** a web
+> jobnak **saját PostgreSQL service-e és saját API-ja van** (a
+> `scripts/ci/seed_build_catalogue.py` seedeli) → **a statikus build
+> a runneren belül fut** → **a LAN-címre nincs szükség**.
+>
+> **A STAGING WEB IMAGE-ET VISZONT TOVÁBB IS A NAS-ON KELL ÉPÍTENI:**
+> a GitHub build a **seedelt** DB-t használja (**1 hajó**) → **a
+> statikus HTML csak 1 hajót tartalmazna** → **a staging web image
+> a valódi DB-vel (477 hajó) a NAS-on épül** (a `phase3.sh` 1. lépése)
+> → **a `docker compose up -d --no-deps --force-recreate web`**
+> indítja újra (a `pull` nélkül, hogy a helyi image maradjon).
+>
+> **A NAS-I GHCR-TOKEN ÉRVÉNYTELEN (2026-12-11):** a `docker push`
+> a NAS-on → `unauthorized` → **a staging image nem kerül vissza a
+> registrybe** → **a `staging-<sha>` tagot a `nas-env.sh` `IMAGE_TAG`
+> örökli** → **a következő NAS-i build ugyanazt a tagot használja**
+> (a `deploy.sh` a registrybeli image-t húzná, ami a régi) →
+> **a registry-push a GHCR token megújítása után pótolandó**.
 
 **Külön igazolandó, nem blokkoló:** a mentés-visszaállítás működése, a
 kép-bájttábla mentése, a PIL-bombázási határ valós képeken, a Caddy TLS a
