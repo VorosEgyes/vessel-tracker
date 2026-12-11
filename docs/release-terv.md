@@ -107,10 +107,15 @@ ellenőrzött vagy kódolvasással igazolt:
 > **A staging LAN-címen van** → **a GitHub-hosted runner nem éri el**
 > → **a web image buildje a NAS-on fut** (a
 > `deployment-first-run.md` 5. lépése: a `build_web_image.py` a
-> `--build-api-base-url` címén, vagyis a közvetlen API-n hív) →
-> **a `Build` workflow web-jobja LAN-címes közegben nem tud
-> statikus oldalakat generálni** → **ez a productionben nem
-> releváns** (ott a domain elérhető).
+> `--build-api-base-url` címén, vagyis a közvetlen API-n hív).
+>
+> **A `Build` workflow web-jobja a SAJAT halózatán dolgozik**
+> (2026-12-07): **a jobban van egy PostgreSQL service** → **a
+> migráció** → **a seed** (egy hajó, a `scripts/ci/
+> seed_build_catalogue.py`) → **a `uvicorn` a `localhost`-on** →
+> **a `--build-api-base-url` erre mutat** → **a static build a
+> buildbeli API-t hívja** → **a LAN-cimre nincs szukseg** →
+> **a web image a GitHub-hosted runneren is epul**.
 
 **Külön igazolandó, nem blokkoló:** a mentés-visszaállítás működése, a
 kép-bájttábla mentése, a PIL-bombázási határ valós képeken, a Caddy TLS a

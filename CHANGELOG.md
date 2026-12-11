@@ -6,6 +6,15 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Megváltozott (changed)
 
+- **A `Build` workflow web-jobja a SAJAT hálózatán dolgozik** (a
+  LAN-cím miatti bukás megszűnt): a jobban van egy **PostgreSQL
+  service** → **a migráció** → **a seed** (egy hajó, az új
+  `scripts/ci/seed_build_catalogue.py`) → **a `uvicorn` a
+  `localhost`-on** → **a `--build-api-base-url` erre mutat** → **a
+  static build a buildbeli API-t hívja** → **a web image a
+  GitHub-hosted runneren is épül** (a NAS-on építése megmarad
+  ellenzőnek).
+
 - **A hajóadatlap egyszerűsült: a duplikált adatok megszűntek**
   (`0037_canonical_identifiers` migráció). A staging DB (477 hajó)
   **igazolta a duplikációt**:
