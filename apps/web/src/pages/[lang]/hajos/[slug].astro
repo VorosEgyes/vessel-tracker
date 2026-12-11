@@ -308,6 +308,21 @@ const AIS_MEASUREMENT_FIELD: Record<string, string> = {
   "ais.5.beam_m": "beam_m",
   "ais.5.draught_m": "draught_max_m",
 };
+// **A KONVOJMERET-FELIRAT MEGJELENESENEK FELTETELE** ->
+// **a méretmezok (a hossz, a szelesseg, a merules) AIS-bol
+// szarazhatnak** -> **ha van ilyen mező a panelben, a felirat
+// megjelenik a panel elejen** (egyszer) -> **nem a `origins`
+// elofordulas szamara huzodik**, mert a **nyers AIS-meres a
+// kanonikus ertek mellett jelenik meg** (a panel belsejeben).
+const hasAisDimensionField = fields.some((group) =>
+  group.items.some(
+    ([key]) =>
+      key !== null &&
+      AIS_MEASUREMENT_FIELD[
+        `ais.5.${key === "draught_max_m" ? "draught_m" : key}`
+      ] !== undefined,
+  ),
+);
 const aisMeasurementByField = new Map<string, string>();
 for (const origin of aisMeasurementOrigins) {
   const field = AIS_MEASUREMENT_FIELD[origin.field_name];
@@ -537,7 +552,7 @@ const vesselJsonLd = JSON.stringify({
               {index === 0 && area === "balaton" && (
                 <p>{t.accessibilityNote}</p>
               )}
-              {index === 0 && aisMeasurementOrigins.length > 0 && (
+              {index === 0 && hasAisDimensionField && (
                 <p>{detail.aisDimensionWarning}</p>
               )}
               <dl>
