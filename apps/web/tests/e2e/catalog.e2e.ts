@@ -1708,11 +1708,15 @@ test("vessel home port links to the available translated detail", async ({
     .locator(".detail-panel a")
     .filter({ hasText: "Duna port BROWSER-PORT-1" })
     .first();
+  // **A CELKIKOTO NEM JELENIK MEG A HAJOADATLAPON** (a
+  // 2026-12-08-i keres) -> **a kikoto link a HAJOADATLAPON csak
+  // egyszer van** (a honos kikoto) -> **a celkikoto masodik link
+  // megszunt**.
   await expect(
     page
       .locator(".detail-panel a")
       .filter({ hasText: "Duna port BROWSER-PORT-1" }),
-  ).toHaveCount(2);
+  ).toHaveCount(1);
   await expect(link).toHaveAttribute("href", /^\/hu\/kikotok\/p-\d+\/$/);
   await expect(link).toHaveAttribute("hreflang", "hu");
   await link.click();
