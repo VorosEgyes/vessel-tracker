@@ -327,13 +327,6 @@ td {
 .stale {
   color: #a26b18;
 }
-.print-button {
-  margin: 0.5rem 0 1rem;
-  background: #176f60;
-  border-color: #176f60;
-  color: white;
-  font-weight: 700;
-}
 .feedback-form,
 #correction-form {
   display: grid;
@@ -398,59 +391,6 @@ td {
 #feedback,
 #empty {
   color: #765b24;
-}
-@media print {
-  @page {
-    margin: 16mm;
-  }
-  :root,
-  body {
-    background: white;
-    color: black;
-  }
-  .site-header,
-  .back-link,
-  .print-button,
-  .feedback-panel {
-    display: none !important;
-  }
-  main {
-    max-width: none;
-    margin: 0;
-    padding: 0;
-  }
-  .detail-grid {
-    display: block;
-    margin-top: 1rem;
-  }
-  .detail-panel {
-    margin: 0 0 1rem;
-    padding: 0.75rem 0;
-    border-bottom: 1px solid #999;
-    box-shadow: none;
-    break-inside: avoid;
-  }
-  .detail-panel h2,
-  .detail-panel h3,
-  .detail-panel dt,
-  .detail-panel dd,
-  .field-origins,
-  .field-origins > li {
-    color: black;
-  }
-  .field-origins > li {
-    background: white;
-    border-color: #777;
-    break-inside: avoid;
-  }
-  .translation-notice,
-  .stale {
-    color: #333;
-  }
-  a {
-    color: black;
-    text-decoration: none;
-  }
 }
 @media (max-width: 600px) {
   .catalog-panel {

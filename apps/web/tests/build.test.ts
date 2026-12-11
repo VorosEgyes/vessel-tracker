@@ -746,6 +746,19 @@ const server = createServer((request, response) => {
                   value_snapshot: "85.50",
                   confidence: invalidConfidence ? 1.5 : 0,
                 },
+                // **A NYERS AIS-MERES** (a `ais.5.length_m` alak ->
+                // **a loader igy irja be** (a `load_measurement.py`)
+                // -> **a "konvojmeret" felirat a MERETEK alatt
+                // jelenik meg** (a technikai panel elejen) ->
+                // **a fixture is ezt tartalmazza**.
+                {
+                  field_name: "ais.5.length_m",
+                  origin: "ais",
+                  is_current: true,
+                  observed_at: "2026-01-01T12:00:00Z",
+                  value_snapshot: "85.50",
+                  confidence: 0,
+                },
                 {
                   field_name: "length_m",
                   origin: "operator_claimed",
@@ -1410,23 +1423,23 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       } else {
         expect(operatorCell).not.toContain(expected.operatorSources);
       }
-      const etaCell = html.match(
-        new RegExp(`<dt>${expected.eta}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
-      )?.[1];
-      expect(etaCell).toBeDefined();
-      if (vessel.id === 1) {
-        expect(etaCell).toContain("&lt;eta ais&gt;");
-        expect(etaCell).toContain("&lt;eta editor&gt;");
-        expect(etaCell!.match(/UTC/g)).toHaveLength(3);
-        expect(html.slice(html.indexOf(expected.other))).not.toContain(
-          "&lt;eta ais&gt;",
-        );
-      } else if (vessel.id === 2) {
-        expect(etaCell).toContain(expected.missing);
-        expect(etaCell).toContain("&lt;missing eta source&gt;");
-      } else {
-        expect(etaCell).not.toContain("field-origins");
+      // **A CELALLOMAS / CELKIKOTO / VARHATO ERKEZES NEM JELENIK MEG A
+      // HAJOADATLAPON** (a 2026-12-08-i keres: ezek az adatok nem
+      // kellenek a nyilvanos adatlapon) -> **a teszt azt ellenorzi,
+      // hogy a cel-ertekek SEM a panelben, SEM a forras-blokkban
+      // nem jelennek meg**.
+      for (const label of [
+        expected.eta,
+        expected.destinationPort,
+        "Free-text destination",
+      ]) {
+        expect(html).not.toContain(`<dt>${label}</dt>`);
       }
+      // **a hajo kozvetlen kozvetlen az "Uzemelteto" panel -> **a
+      // celallomas/celkikoto/ETA nem lehet a panelekben sem.
+      expect(html).not.toContain("&lt;eta ais&gt;");
+      expect(html).not.toContain("&lt;eta editor&gt;");
+      expect(html).not.toContain("&lt;missing eta source&gt;");
       if (vessel.id === 1) {
         // **A BEVEZETO BLOKK FORRSAI A "TOVABBI MEZOK FORRSAI"
         // BLOKKBAN VANNAK** (a 2026-12-07-i hajoadatlap-egyszerusites:
@@ -1454,13 +1467,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           expect(otherSources).toContain(`&lt;${field} source&gt;`);
           expect(otherSources).toContain(field);
         }
+        // **A CELKIKOTO NEM JELENIK MEG A HAJOADATLAPON** -> **a
+        // celkikoto-kapcsolat forrasai sem a panelben vannak** ->
+        // **a teszt a honos kikoto es a lobogo forrasait ellenorzi**.
         for (const [label, sourceLabel, field] of [
           [expected.homePort, expected.homePortSource, "home_port_id"],
-          [
-            expected.destinationPort,
-            expected.destinationPortSource,
-            "destination_port_id",
-          ],
           [expected.flag, null, "flag_country_code"],
         ]) {
           const cell = html.match(
@@ -1484,10 +1495,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         vessel.id === 2 ? "Legacy flag" : expected.flagCountry,
       );
       if (vessel.id === 1) expect(html).toContain(expected.germanCountry);
-      expect(html).toContain(
-        '<button class="print-button" type="button" data-print>',
-      );
-      expect(html).toContain(expected.print);
+      // **A NYOMTATAS NINCS A HAJOADATLAPON** (a 2026-12-08-i keres:
+      // a nyomtatasi lehetoseget nem kell) -> **a gomb es a
+      // `@media print` CSS sem lehet a buildben**.
+      expect(html).not.toContain("data-print");
+      expect(html).not.toContain(expected.print);
       expect(html).toContain('id="correction-form"');
       expect(html).toContain('name="body"');
       expect(html).toContain('maxlength="2000"');
@@ -1502,11 +1514,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
             "utf8",
           )
         : html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
-      expect(printStyles).toContain("@media print");
-      expect(printStyles).toContain(
-        ".site-header,.back-link,.print-button,.feedback-panel{display:none!important}",
-      );
-      expect(printStyles).toContain("break-inside:avoid");
+      expect(printStyles).not.toContain("@media print");
+      expect(printStyles).not.toContain("print-button");
       expect(html).toContain(
         `${expected.role}: ${vessel.id === 3 ? expected.notSelfPropelled : expected.selfPropelled} · ${expected.notPassengerCertified}`,
       );
@@ -1600,7 +1609,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           originItems.find((item) => item.includes("&lt;fleet&gt;")),
         ).not.toContain(expected.missingSource);
         expect(lengthCell).toContain(expected.confidence);
-        expect(lengthCell).toContain(expected.aisDimensionWarning);
+        // **A KONVOJMERET-FELIRAT A MUSZAKI PANEL ELEJEN VAN**
+        // (egyszer, a panel cime alatt) -> **a Hossz mez cellaja
+        // alatt NEM ismetlodik** -> **a teszt a panelt ellenorzi**.
+        expect(lengthCell).not.toContain(expected.aisDimensionWarning);
         expect(lengthCell).toMatch(/<meter [^>]*value="0"/);
         expect(lengthCell).toMatch(/<meter [^>]*value="1"/);
         expect(lengthCell).not.toContain("&lt;unmapped&gt;");
@@ -1610,6 +1622,17 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(otherSection).not.toContain(conflictHint);
         expect(otherSection).toContain(expected.missing);
         expect(otherSection).not.toContain("<meter");
+        // **A KONVOJMERET-FELIRAT A MUSZAKI PANEL ELEJEN VAN**
+        // (egyszer, a panel cime utan) -> **a nyelvfuggetlen
+        // ellenorzes: a felirat a Hossz mezo cellaja ELOTT van**
+        // (a cella a `<dl>`-ben van, a felirat a `<dl>` elott).
+        const warningIndex = html.indexOf(expected.aisDimensionWarning);
+        expect(warningIndex).toBeGreaterThan(-1);
+        const lengthCellIndex = html.indexOf(lengthCell!);
+        expect(warningIndex).toBeLessThan(lengthCellIndex);
+        // **a felirat EGYSZER jelenik meg** -> **a HTML-ben csak egy
+        // elofordulas lehet**.
+        expect(html.split(expected.aisDimensionWarning).length - 1).toBe(1);
         expect(html).toContain(expected.registry);
         if (vessel.id !== 5) expect(html).toContain(expected.open);
         expect(html).toContain("&lt;registry&gt;");
@@ -1643,7 +1666,9 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(vesselWithPort).toMatch(
     /href="\/hu\/kikotok\/p-31\/" hreflang="hu">\s*<span lang="hu">Kikötő<\/span>\s*<\/a>/,
   );
-  expect(vesselWithPort).toContain("Free-text destination");
+  // **A CELALLOMAS NEM JELENIK MEG A HAJOADATLAPON** (a
+  // 2026-12-08-i keres) -> **a szabad szoveges celallomas sem**.
+  expect(vesselWithPort).not.toContain("Free-text destination");
   expect(vesselWithPort).not.toContain('href="/hu/kikotok/p-32/"');
   const vesselWithoutPortPage = await readFile(
     join(output, "hu/hajos/duna-two/index.html"),
@@ -1656,18 +1681,14 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     "A merülési referencia forrásai: Az adat aktuális eredete nincs megadva.",
   );
   expect(vesselWithoutPortPage).not.toContain('href="/hu/kikotok/p-33/"');
-  const destinationPortCell = vesselWithoutPortPage.match(
-    /<dt>Célkikötő<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
-  )?.[1];
-  expect(destinationPortCell).toContain("Nincs adat");
-  expect(destinationPortCell).toContain(
+  // **A CELALLOMAS / CELKIKOTO NEM JELENIK MEG A HAJOADATLAPON**
+  // (a 2026-12-08-i keres) -> **a teszt azt ellenorzi, hogy a
+  // megfelelo <dt> CIMEK HIANYOZNAK**.
+  expect(vesselWithoutPortPage).not.toContain("<dt>Célkikötő</dt>");
+  expect(vesselWithoutPortPage).not.toContain("<dt>Célállomás</dt>");
+  expect(vesselWithoutPortPage).not.toContain(
     "A célkikötő kapcsolatának forrásai: Az adat aktuális eredete nincs megadva.",
   );
-  const destinationCell = vesselWithoutPortPage.match(
-    /<dt>Célállomás<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
-  )?.[1];
-  expect(destinationCell).toContain("Free-text destination");
-  expect(destinationCell).toContain("Az adat aktuális eredete nincs megadva.");
   const noOperatorCell = vesselWithoutPortPage.match(
     /<dt>Üzemeltető<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
   )?.[1];

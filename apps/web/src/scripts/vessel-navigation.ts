@@ -6,27 +6,8 @@ import { setupVesselCorrection } from "./vessel-correction";
 
 const root = document.querySelector<HTMLElement>("[data-detail-lang]");
 const back = document.querySelector<HTMLAnchorElement>(".back-link");
-const print = document.querySelector<HTMLButtonElement>("[data-print]");
-if (!root || !back || !print)
+if (!root || !back)
   throw new Error("Vessel page is missing navigation elements");
-
-print.addEventListener("click", () => window.print());
-const additionalDetails = root.querySelector<HTMLDetailsElement>(
-  ".additional-details",
-);
-let restoreClosedDetails = false;
-window.addEventListener("beforeprint", () => {
-  if (additionalDetails && !additionalDetails.open) {
-    restoreClosedDetails = true;
-    additionalDetails.open = true;
-  }
-});
-window.addEventListener("afterprint", () => {
-  if (additionalDetails && restoreClosedDetails) {
-    additionalDetails.open = false;
-    restoreClosedDetails = false;
-  }
-});
 
 const lang = languages.find((item) => item === root.dataset.detailLang);
 const area = areas.find((item) => item === root.dataset.detailArea);

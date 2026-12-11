@@ -6,6 +6,24 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Megváltozott (changed)
 
+- **A hajóadatlap egyszerűsült: nincs nyomtatás, nincs kép-feltöltés,
+  nincs céladat** (a 2026-12-08-i kérés):
+  - **a nyomtatás gomb és a `@media print` CSS megszűnt** (a gomb,
+    a `window.print()` hívás, a `beforeprint`/`afterprint` logika és
+    a nyomtatási stílusok is);
+  - **a Célállomás, a Célkikötő és a Várható érkezés kikerült az
+    adatlapról** (a statikus és a dinamikus nézetből egyaránt) →
+    **a forrásaik sem jelennek meg a „További mezők forrásai"
+    blokkban**;
+  - **a képfeltöltés a nyilvános adatlapon nem volt** (a feltöltés a
+    szerkesztő alatt van) → **nem kellett eltávolítani**, csak a
+    meglévő kép megjelenítése maradt.
+- **Az „AIS-forrású méret konvojméretet is jelenthet." felirat a
+  technikai panel elejére került, egyszer** → **eddig minden méretmező
+  (Hossz, Szélesség, Merülés) alatt ismétlődött** → **a felirat a
+  méretekhez tartozik, de nem kell háromszor**.
+
+
 - **A katalógus oldalon nincsenek többé a gyorslinkek** (a „Fedezd fel a
   vízi utak hajóit" blokk: Cikkek, Hajótípusok, Üzemeltetők, Zsilipek,
   Dunai folyószakaszok) → **a katalógus oldal a hajók listája után

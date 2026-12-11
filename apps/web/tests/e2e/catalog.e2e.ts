@@ -836,10 +836,10 @@ test("additional vessel records are collapsed but remain accessible", async ({
   await expect(
     details.getByRole("heading", { name: "Engedélyek", includeHidden: true }),
   ).toBeHidden();
-  await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
-  await expect(details).toHaveAttribute("open", "");
-  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-  await expect(details).not.toHaveAttribute("open");
+  // **A NYOMTATAS NINCS A HAJOADATLAPON** -> **nincs `beforeprint`
+  // nyomtatasi kinyitas** -> **a reszletek nyitasa a summary
+  // kattintasra mukodik** (a `details` tovabbra is osszecsukott
+  // allapotban van az oldal betolteskor).
   await details.locator("summary").click();
   await expect(
     details.getByRole("heading", { name: "Engedélyek" }),
@@ -860,12 +860,14 @@ test("the detail shows the actual draught reference and AIS dimension warning", 
   await expect(technical).toContainText(
     "Az AIS-forrású méret konvojméretet is jelenthet.",
   );
-  const eta = page
-    .locator("dt", { hasText: "Várható érkezés" })
-    .locator("+ dd");
-  await expect(eta).toContainText("2026");
-  await expect(eta).toContainText("10:30");
-  await expect(eta).toContainText("UTC");
+  // **A VARHATO ERKEZES NEM JELENIK MEG A HAJOADATLAPON** (a
+  // 2026-12-08-i keres) -> **a "Várható érkezés" cimke sehol sem
+  // lehet a nyilvanos adatlapon**.
+  await expect(page.locator("dt", { hasText: "Várható érkezés" })).toHaveCount(
+    0,
+  );
+  await expect(page.locator("dt", { hasText: "Célállomás" })).toHaveCount(0);
+  await expect(page.locator("dt", { hasText: "Célkikötő" })).toHaveCount(0);
   await page.goto("/de/hajos/browser-test-vessel/");
   await page.locator(".additional-details summary").click();
   await expect(

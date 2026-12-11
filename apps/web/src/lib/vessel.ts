@@ -70,7 +70,6 @@ export const vesselMessages = {
     technical: "Műszaki adatok",
     power: "Teljesítmény",
     recordUpdated: "Hajó törzsadatának módosítása",
-    print: "Adatlap nyomtatása / mentése PDF-ként",
     correction: "Javító észrevétel",
     correctionHelp:
       "Írd le röviden, melyik adat hiányzik vagy pontatlan. Ne adj meg személyes vagy bizalmas adatot.",
@@ -104,7 +103,6 @@ export const vesselMessages = {
     operatorRelationshipSources: "Az üzemeltetőkapcsolat forrásai",
     typeCodeSources: "A hajótípuskód forrásai",
     homePortRelationshipSources: "A honos kikötő kapcsolatának forrásai",
-    destinationPortRelationshipSources: "A célkikötő kapcsolatának forrásai",
     areaSources: "A vízterület forrásai",
     statusSources: "Az állapot forrásai",
     certificationSources: "A személyhajó-engedély forrásai",
@@ -113,12 +111,9 @@ export const vesselMessages = {
     operatorCountry: "Üzemeltető országa",
     homePort: "Honos kikötő",
     flag: "Lobogó",
-    destination: "Célállomás",
-    destinationPort: "Célkikötő",
     portLocks: "A kapcsolódó kikötők zsilipei",
     portLocksNotice:
       "A kikötői kapcsolat nem bizonyítja, hogy a hajó áthalad a zsilipen.",
-    eta: "Várható érkezés",
     history: "Hajótörténet",
     formerNames: "Korábbi nevek",
     aliasTypes: {
@@ -196,7 +191,6 @@ export const vesselMessages = {
     technical: "Technical details",
     power: "Power",
     recordUpdated: "Vessel record updated",
-    print: "Print / save as PDF",
     correction: "Suggest a correction",
     correctionHelp:
       "Briefly describe which information is missing or inaccurate. Do not include personal or confidential information.",
@@ -230,8 +224,6 @@ export const vesselMessages = {
     operatorRelationshipSources: "Sources for the operator relationship",
     typeCodeSources: "Sources for the vessel type code",
     homePortRelationshipSources: "Sources for the home port relationship",
-    destinationPortRelationshipSources:
-      "Sources for the destination port relationship",
     areaSources: "Sources for the waterway area",
     statusSources: "Sources for the status",
     certificationSources: "Sources for passenger certification",
@@ -240,12 +232,9 @@ export const vesselMessages = {
     operatorCountry: "Operator country",
     homePort: "Home port",
     flag: "Flag",
-    destination: "Destination",
-    destinationPort: "Destination port",
     portLocks: "Locks at associated ports",
     portLocksNotice:
       "The port association does not establish that the vessel passes through a lock.",
-    eta: "Estimated arrival",
     history: "Vessel history",
     formerNames: "Former names",
     aliasTypes: {
@@ -324,7 +313,6 @@ export const vesselMessages = {
     technical: "Technische Daten",
     power: "Leistung",
     recordUpdated: "Schiffsstammdaten aktualisiert",
-    print: "Datenblatt drucken / als PDF speichern",
     correction: "Korrektur vorschlagen",
     correctionHelp:
       "Beschreiben Sie kurz, welche Angabe fehlt oder falsch ist. Geben Sie keine persönlichen oder vertraulichen Daten an.",
@@ -361,7 +349,6 @@ export const vesselMessages = {
     operatorRelationshipSources: "Quellen der Betreiberzuordnung",
     typeCodeSources: "Quellen des Schiffstypcodes",
     homePortRelationshipSources: "Quellen der Heimathafenzuordnung",
-    destinationPortRelationshipSources: "Quellen der Zielhafenzuordnung",
     areaSources: "Quellen des Fahrtgebiets",
     statusSources: "Quellen des Status",
     certificationSources: "Quellen der Fahrgastzulassung",
@@ -370,12 +357,9 @@ export const vesselMessages = {
     operatorCountry: "Land des Betreibers",
     homePort: "Heimathafen",
     flag: "Flagge",
-    destination: "Fahrtziel",
-    destinationPort: "Zielhafen",
     portLocks: "Schleusen an zugeordneten Häfen",
     portLocksNotice:
       "Die Hafenzuordnung belegt keine Durchfahrt des Schiffes durch eine Schleuse.",
-    eta: "Voraussichtliche Ankunft",
     history: "Schiffsgeschichte",
     formerNames: "Frühere Namen",
     aliasTypes: {

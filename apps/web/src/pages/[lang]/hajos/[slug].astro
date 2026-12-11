@@ -245,17 +245,6 @@ const fields = [
           ? formatCountry(vessel.flag_country_code, lang)
           : value(vessel.flag_country_name),
       ],
-      ["destination", detail.destination, value(vessel.destination)],
-      [
-        "destination_port_name",
-        detail.destinationPort,
-        value(vessel.destination_port_name),
-      ],
-      [
-        "destination_eta",
-        detail.eta,
-        formatTimestamp(vessel.destination_eta, lang),
-      ],
     ],
   },
 ];
@@ -269,7 +258,13 @@ const displayedFields = new Set([
   // **a `otherOrigins` szuroje kiengedi oket**.
   "operator_id",
   "home_port_id",
+  // **A CELALLOMAS / CELKIKOTO / VARHATO ERKEZES NEM JELENIK MEG A
+  // HAJOADATLAPON** (a 2026-12-08-i keres) -> **a forrasaik sem a
+  // "További mezok forrasai" blokkban** -> **a `displayedFields`
+  // szuroje kihagyja oket**.
   "destination_port_id",
+  "destination_eta",
+  "destination",
   ...(vessel.draught_max_m != null
     ? [
         "draught_reference",
@@ -296,8 +291,6 @@ const recordedValues: Record<string, boolean> = {
   has_reported_accessibility: vessel.has_reported_accessibility != null,
   build_year: vessel.build_year != null,
   flag_country_code: vessel.flag_country_code != null,
-  destination: !!vessel.destination?.trim(),
-  destination_eta: vessel.destination_eta != null,
 };
 // **A NAYIS AIS-MERESEK** (az `ais.5.*`, az `ais.19.*`, az
 // `ais.24.*`) -> **a kanonikus muszaki ertek mellett jelennek meg**
@@ -430,9 +423,6 @@ const vesselJsonLd = JSON.stringify({
       data-vessel-id={vessel.id}
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
     >
-      <button class="print-button" type="button" data-print>
-        {detail.print}
-      </button>
       <a class="back-link" href={`/${lang}/duna/hajok/`}>← {detail.back}</a>
       <section class="intro">
         <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
@@ -547,6 +537,9 @@ const vesselJsonLd = JSON.stringify({
               {index === 0 && area === "balaton" && (
                 <p>{t.accessibilityNote}</p>
               )}
+              {index === 0 && aisMeasurementOrigins.length > 0 && (
+                <p>{detail.aisDimensionWarning}</p>
+              )}
               <dl>
                 {group.items.map(([key, label, text]) => (
                   <div>
@@ -610,38 +603,21 @@ const vesselJsonLd = JSON.stringify({
                           {lang}
                         />
                       )}
-                      {key === "destination_port_name" && (
-                        <FieldOrigins
-                          origins={origins.filter(
-                            (origin) =>
-                              origin.field_name === "destination_port_id",
-                          )}
-                          label={detail.destinationPortRelationshipSources}
-                          showMissing={vessel.destination_port_id != null}
-                          {lang}
-                        />
-                      )}
                       {key &&
                         AIS_MEASUREMENT_FIELD[
                           `ais.5.${key === "draught_max_m" ? "draught_m" : key}`
-                        ] && (
+                        ] &&
+                        measurementDiffers(
+                          key,
+                          key === "length_m"
+                            ? vessel.length_m
+                            : key === "beam_m"
+                              ? vessel.beam_m
+                              : vessel.draught_max_m,
+                        ) && (
                           <p>
-                            {detail.aisDimensionWarning}
-                            {measurementDiffers(
-                              key,
-                              key === "length_m"
-                                ? vessel.length_m
-                                : key === "beam_m"
-                                  ? vessel.beam_m
-                                  : vessel.draught_max_m,
-                            ) && (
-                              <>
-                                {" "}
-                                · {detail.aisMeasurement}:{" "}
-                                {aisMeasurementByField.get(key)}{" "}
-                                {detail.unitMeter}
-                              </>
-                            )}
+                            · {detail.aisMeasurement}:{" "}
+                            {aisMeasurementByField.get(key)} {detail.unitMeter}
                           </p>
                         )}
                       {key === "draught_max_m" &&

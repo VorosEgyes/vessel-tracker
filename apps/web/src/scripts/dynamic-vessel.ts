@@ -74,13 +74,6 @@ async function load() {
       [labels.grossTonnage, vessel.gross_tonnage],
       [labels.deadweight, vessel.deadweight_t],
       [labels.power, vessel.power_kw],
-      [labels.destination, vessel.destination],
-      [
-        labels.eta,
-        vessel.destination_eta
-          ? formatTimestamp(vessel.destination_eta, lang!)
-          : null,
-      ],
       [t.operator, vessel.operator_name],
       [labels.flag, vessel.flag_country_name],
     ];
