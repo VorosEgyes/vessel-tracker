@@ -204,7 +204,15 @@ def test_image_build_rejects_missing_or_unsafe_api(monkeypatch, api):
 )
 def test_workflow_publishes_separate_environment_tags(tmp_path, ref, target):
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
-    match = re.search(r"      - name: a web image buildje\n        run: \|\n(.*)", workflow, re.S)
+    # **A CSAK A BUILD PARANCS** (a lepesek egyeb resze - a build API
+    # leallitasa - nem a buildhoz tartozik) -> **a szelet a `run: |`
+    # blokk elejetol a következo lepesig** (a `docker push` a blokk
+    # vege).
+    match = re.search(
+        r"      - name: a web image buildje\n        run: \|\n(.*?)(?=\n      - name:)",
+        workflow,
+        re.S,
+    )
     assert match
     script = textwrap.dedent(match.group(1))
     bindir = tmp_path / "bin"
@@ -223,17 +231,56 @@ def test_workflow_publishes_separate_environment_tags(tmp_path, ref, target):
         "IMAGE_PREFIX": "example",
         "GITHUB_REF": ref,
         "GITHUB_SHA": "a" * 40,
+        # **A BUILD OLDALI API-CIM** (a workflow a SAJAT halozatanaban
+        # dolgozik -> **a buildbeli API a localhoston**) -> **a
+        # `--build-api-base-url` erre mutat** -> **a static build a
+        # buildbeli API-t hívja** -> **a LAN-cimre nincs szukseg**.
+        "BUILD_API_URL": "http://127.0.0.1:8099",
     }
     result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert f"vessel-tracker-web:{target}-{'a' * 40}" in log.read_text()
     assert f"vessel-tracker-web:{target}-latest" in log.read_text()
+    # **A BUILD A SAJAT API-JAT HIVJA** -> **a build oldali cim a
+    # `--build-api-base-url` argumentum** -> **a public cim (a
+    # bongeszooldali) kulon marad**.
+    calls = log.read_text()
+    assert "--build-api-base-url http://127.0.0.1:8099" in calls
+    assert "--public-api-base-url https://api.example" in calls
+
+
+def test_the_workflow_builds_the_web_image_on_its_own_database():
+    """**A web image a GitHub-hosted runneren is epul** -> **a jobnak
+    a SAJAT PostgreSQL-je kell** -> **a migracio** -> **a seed** ->
+    **a buildbeli API** -> **a `--build-api-base-url` erre mutat**.
+
+    **A LAN-cimre NEM kell** -> **a runner a GitHub halozatan van, a
+    staging a te LAN-on** -> **a korábbi "connection refused" megszunt**.
+    """
+    workflow = (ROOT / ".github/workflows/build.yml").read_text()
+    # **A SAJAT DB** -> **a PostgreSQL service a jobban**
+    assert "duna_build" in workflow
+    assert "ghcr.io/baosystems/postgis:16-3.4" in workflow
+    # **A MIGRACIO** -> **a sajat DB-be**
+    assert "just db-migrate" in workflow
+    # **A SEED** (a static buildnek nem lehet ures katalogusa)
+    assert "seed_build_catalogue.py" in workflow
+    # **A BUILD API A LOCALHOSTON** -> **a `--build-api-base-url` erre
+    # mutat** -> **a static build a buildbeli API-t hívja**
+    assert "--build-api-base-url" in workflow
+    assert "BUILD_API_URL" in workflow
+    # **A SEED SCRIPT MEGLIK** (a script a repoban van)
+    assert (ROOT / "scripts/ci/seed_build_catalogue.py").exists()
 
 
 def test_workflow_does_not_publish_when_api_is_unconfigured(tmp_path):
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
     script = textwrap.dedent(
-        workflow.split("      - name: a web image buildje\n        run: |\n")[1]
+        re.search(
+            r"      - name: a web image buildje\n        run: \|\n(.*?)(?=\n      - name:)",
+            workflow,
+            re.S,
+        ).group(1)
     )
     result = subprocess.run(
         ["bash", "-c", script],
