@@ -1,0 +1,117 @@
+"""A napi betöltő a CSV statikus AIS-mezőiből nyers AIS-eredetet képez."""
+
+import datetime as dt
+import importlib.util
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[4] / "scripts/dev/load_state.py"
+spec = importlib.util.spec_from_file_location("load_state", SCRIPT)
+assert spec is not None and spec.loader is not None
+loader = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(loader)
+
+
+def test_a_full_static_row_maps_to_the_raw_ais_fields() -> None:
+    """**A nevek a heti betöltő 5-ös ágával egyeznek** (a hajóadatlap
+    „Nyers AIS-mérések" blokkja ezekre a kulcsokra számít)."""
+    values = loader._ais_static_origins(
+        {
+            "shipname": " TEST VESSEL ",
+            "callsign": "HG1234",
+            "shiptype": "70",
+            "to_bow": "10",
+            "to_stern": "15",
+            "to_port": "3",
+            "to_starboard": "4",
+            "destination": "BUDAPEST",
+        }
+    )
+    assert values == {
+        "ais.5.name": "TEST VESSEL",
+        "ais.5.callsign": "HG1234",
+        "ais.5.ship_type": "70",
+        "ais.5.to_bow_m": "10",
+        "ais.5.to_stern_m": "15",
+        "ais.5.to_port_m": "3",
+        "ais.5.to_starboard_m": "4",
+        "ais.5.length_m": "25.0",
+        "ais.5.beam_m": "7.0",
+        "ais.5.destination": "BUDAPEST",
+    }
+
+
+def test_zero_dimensions_keep_the_raw_values_but_not_the_derived_size() -> None:
+    """**A nyers 0 megmarad** (a heti betöltő is írja), **a számított
+    hossz/szélesség 0 összegnél nincs** (a dekóder `length_m`/`beam_m`
+    tulajdonságával azonosan)."""
+    values = loader._ais_static_origins(
+        {
+            "shipname": "",
+            "callsign": "",
+            "shiptype": "",
+            "to_bow": "0",
+            "to_stern": "0",
+            "to_port": "0",
+            "to_starboard": "0",
+            "destination": "",
+        }
+    )
+    assert values == {
+        "ais.5.to_bow_m": "0",
+        "ais.5.to_stern_m": "0",
+        "ais.5.to_port_m": "0",
+        "ais.5.to_starboard_m": "0",
+    }
+
+
+def test_the_unreliable_csv_fields_are_never_written() -> None:
+    """**A CSV IMO-ja nem a valódi IMO**, a `draught` egysége nem igazolt
+    -> egyik sem kerülhet az eredettáblába (a heti út a hiteles forrás)."""
+    assert loader._ais_static_origins({"imo": "1234567", "draught": "4.5"}) == {}
+    assert loader._ais_static_origins({"shipname": "ONLY NAME"}) == {"ais.5.name": "ONLY NAME"}
+
+
+def test_the_canonical_dimensions_come_from_the_hull_measurements() -> None:
+    """**A kanonikus hossz/szélesség a hajótest mérete** (a `to_bow` +
+    a `to_stern`, a `to_port` + a `to_starboard`) -> **a heti dekóder
+    `length_m`/`beam_m` tulajdonságával azonosan** (0 összegnél nincs
+    érték, a hiányzó méret nem 0)."""
+    assert loader._ais_dimensions(
+        {"to_bow": "10", "to_stern": "15", "to_port": "3", "to_starboard": "4"}
+    ) == {"length_m": 25.0, "beam_m": 7.0}
+    assert (
+        loader._ais_dimensions(
+            {"to_bow": "0", "to_stern": "0", "to_port": "0", "to_starboard": "0"}
+        )
+        == {}
+    )
+    assert loader._ais_dimensions({"to_bow": "10"}) == {}
+
+
+def test_the_dimension_records_keep_the_newest_observation_and_skip_impossible_values() -> None:
+    """**A frissebb megfigyelés nyer** (a `vessel_data_origin` mintája) ->
+    **a határon túli érték kimarad** (a vevő hibás adata nem buktatja el
+    a betöltést)."""
+    records: dict = {}
+    older = dt.datetime(2026, 12, 1, 10, tzinfo=dt.UTC)
+    newer = dt.datetime(2026, 12, 1, 12, tzinfo=dt.UTC)
+    loader._record_dimensions(
+        records, vessel_id=7, observed_at=older, dimensions={"length_m": 25.0}
+    )
+    loader._record_dimensions(
+        records, vessel_id=7, observed_at=newer, dimensions={"length_m": 30.0}
+    )
+    loader._record_dimensions(
+        records, vessel_id=7, observed_at=older, dimensions={"length_m": 99.0}
+    )
+    loader._record_dimensions(
+        records, vessel_id=7, observed_at=newer, dimensions={"beam_m": 12345.0}
+    )
+    assert records == {
+        (7, "length_m"): {
+            "id": 7,
+            "column": "length_m",
+            "value": "30.0",
+            "observed_at": newer,
+        }
+    }

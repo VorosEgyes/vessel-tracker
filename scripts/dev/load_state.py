@@ -15,7 +15,16 @@ dekódolás** -> **a betöltés másodpercek alatt kész**.
    a tartalék);
 2. **a legutolsó pozíció** (a `vessel.last_*` mezők) — **a frissebb nyer**
    (a `WHERE vessel.last_position_ts < :ts` feltétel);
-3. **a hajó statikus adatai** (a `vessel_data_origin`).
+3. **a hajó statikus adatai** (a `vessel_data_origin`) — a CSV-ből
+   kinyerhető nyers AIS-mezők `ais.5.*` néven (a `load_measurement.py`
+   mintája), **a frissebb nyer** (`WHERE EXCLUDED.observed_at > ...`).
+
+> **A kanonikus `vessel.length_m` / `beam_m` CSAK a még üres oszlopot
+> tölti** (a `WHERE ... IS NULL`) -> **a meglévő értéket nem írja felül**
+> (a szerkesztői javítás és a CSV import elsőbbséget kap); a nyers AIS
+> érték az eredettáblába is kerül (a heti betöltővel azonosan).
+> **A `draught` NEM kerül be** — a vevő `ais_state.draught` egysége a
+> repóban nem igazolt (a heti dekóder méterben számol a nyers bitekből).
 
 **A SEBESSÉG:** **a vevő a knotban adja** -> **a `1852/3600` arány**
 (ugyanaz, mint a `0035` migrációban és a `load_measurement.py`-ben).
@@ -50,6 +59,12 @@ NON_VESSEL_MMSI_PREFIXES = ("00", "99", "111", "970", "972", "974")
 
 # **a hajótípus nélküli hajók** (a `02` seed placeholderje)
 UNKNOWN_TYPE = "ERI_8000"
+
+# **a kanonikus méretoszlopok felső határa** (a `vessel` DDL:
+# `length_m numeric(6,2)`, `beam_m numeric(5,2)`) -> **a vevő hibás
+# adata nem buktatja el a betöltést** (a `numeric` túlcsordulás SQL-hiba
+# lenne) -> **a határon túli érték kimarad**.
+CANONICAL_DIMENSION_MAX = {"length_m": 9999.99, "beam_m": 999.99}
 
 # **a CSV oszlopnevei** (a vevő `ais_state` táblája) -> **a fejlécek
 # alapján** (nem a sorrend alapján) -> **a vevő egy új oszlopa nem
@@ -123,6 +138,157 @@ def to_int(value: str | None) -> int | None:
         return int(number) if number is not None else None
 
 
+def _ais_dimensions(row: Mapping[str, str]) -> dict[str, float]:
+    """**A hajótest méretei a CSV-ből** (a kanonikus oszlopokhoz).
+
+    **A hossz a `to_bow` + a `to_stern`, a szélesség a `to_port` + a
+    `to_starboard`** (a heti dekóder `length_m`/`beam_m` tulajdonságával
+    azonosan) -> **0 összegnél nincs érték** (a hiányzó méret nem 0).
+    """
+    to_bow = to_int(row.get("to_bow"))
+    to_stern = to_int(row.get("to_stern"))
+    to_port = to_int(row.get("to_port"))
+    to_starboard = to_int(row.get("to_starboard"))
+    dimensions: dict[str, float] = {}
+    if to_bow is not None and to_stern is not None and to_bow + to_stern > 0:
+        dimensions["length_m"] = float(to_bow + to_stern)
+    if to_port is not None and to_starboard is not None and to_port + to_starboard > 0:
+        dimensions["beam_m"] = float(to_port + to_starboard)
+    return dimensions
+
+
+def _ais_static_origins(row: Mapping[str, str]) -> dict[str, str]:
+    """**A CSV statikus AIS-mezői -> a `vessel_data_origin` mezőnevek.**
+
+    **A nevek a `load_measurement.py` 5-ös üzenet ágával egyeznek** (a
+    hajóadatlap „Nyers AIS-mérések" blokkja ezekre a kulcsokra számít) ->
+    **a két betöltő ugyanazt a nyers megfigyelést írja**, a frissebb nyer.
+
+    **Amit NEM ír:**
+    - az `ais.5.imo`-t — a vevő `ais_state.imo` mezője nem a valódi IMO
+      (a 9 jegyű érték az MMSI utolsó 9 számjegye); a valódi IMO a heti
+      betöltőből jön;
+    - az `ais.5.draught_m`-et — a vevő `ais_state.draught` egysége a
+      repóban nem igazolt (a heti dekóder a nyers bitekből métert számol);
+    - az ETA mezőket — a CSV-ben nincsenek.
+
+    **A méretek:** a `to_bow`/`to_stern`/`to_port`/`to_starboard` egész
+    méter (a `report_vessels.sh` is így összegzi) -> **a hossz és a
+    szélesség a `_ais_dimensions` számítása** (a dekóder
+    `length_m`/`beam_m` tulajdonságával azonosan, 0 összegnél nincs érték).
+    """
+    values: dict[str, str] = {}
+    name = (row.get("shipname") or "").strip()
+    if name:
+        values["ais.5.name"] = name
+    callsign = (row.get("callsign") or "").strip()
+    if callsign:
+        values["ais.5.callsign"] = callsign
+    shiptype = to_int(row.get("shiptype"))
+    if shiptype is not None:
+        values["ais.5.ship_type"] = str(shiptype)
+    to_bow = to_int(row.get("to_bow"))
+    to_stern = to_int(row.get("to_stern"))
+    to_port = to_int(row.get("to_port"))
+    to_starboard = to_int(row.get("to_starboard"))
+    for field, value in (
+        ("ais.5.to_bow_m", to_bow),
+        ("ais.5.to_stern_m", to_stern),
+        ("ais.5.to_port_m", to_port),
+        ("ais.5.to_starboard_m", to_starboard),
+    ):
+        if value is not None:
+            values[field] = str(value)
+    for column, value in _ais_dimensions(row).items():
+        values[f"ais.5.{column}"] = str(value)
+    destination = (row.get("destination") or "").strip()
+    if destination:
+        values["ais.5.destination"] = destination
+    return values
+
+
+def _flush_origins(conn, records: list[dict[str, object]]) -> int:
+    """**A felhalmozott AIS-megfigyelések a `vessel_data_origin`-ba.**
+
+    **A `load_measurement.py` `_flush_pending_origins` mintája** (azonos
+    `ON CONFLICT` és `WHERE EXCLUDED.observed_at > ...` feltétel) ->
+    **a frissebb megfigyelés nyer**, a régebbi nem írja felül.
+    """
+    import sqlalchemy as sa
+
+    if not records:
+        return 0
+    for index in range(0, len(records), 1000):
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, source_id, observed_at)
+                VALUES (:id, :field, 'ais', :value, :source_id, :observed_at)
+                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                    source_id = EXCLUDED.source_id, observed_at = EXCLUDED.observed_at
+                WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
+            """),
+            records[index : index + 1000],
+        )
+    return len(records)
+
+
+def _record_dimensions(
+    records: dict[tuple[int, str], dict[str, object]],
+    *,
+    vessel_id: int,
+    observed_at: dt.datetime,
+    dimensions: Mapping[str, float],
+) -> None:
+    """**A kanonikus méretek gyűjtése** (a `vessel_id` + az oszlop a kulcs).
+
+    **A frissebb megfigyelés nyer** (a `vessel_data_origin` mintája) ->
+    **a határon túli érték kimarad** (a vevő hibás adata nem buktatja el
+    a betöltést).
+    """
+    for column, value in dimensions.items():
+        if not 0 < value <= CANONICAL_DIMENSION_MAX[column]:
+            continue
+        key = (vessel_id, column)
+        existing = records.get(key)
+        if existing is not None and existing["observed_at"] >= observed_at:
+            continue
+        records[key] = {
+            "id": vessel_id,
+            "column": column,
+            "value": str(value),
+            "observed_at": observed_at,
+        }
+
+
+def _flush_dimensions(conn, records: dict[tuple[int, str], dict[str, object]]) -> int:
+    """**A kanonikus `vessel.length_m` / `beam_m` kitöltése.**
+
+    **CSAK a még üres oszlop** (a `WHERE ... IS NULL`) -> **a meglévő
+    értéket semmi nem írja felül** (a szerkesztői javítás és a CSV import
+    elsőbbséget kap) -> **az oszlop a `numeric(6,2)` / `numeric(5,2)`
+    határáig tart**.
+    """
+    import sqlalchemy as sa
+
+    rows = list(records.values())
+    records.clear()
+    if not rows:
+        return 0
+    for column in ("length_m", "beam_m"):
+        column_rows = [row for row in rows if row["column"] == column]
+        for index in range(0, len(column_rows), 1000):
+            conn.execute(
+                sa.text(f"""
+                    UPDATE vessel SET {column} = CAST(:value AS numeric)
+                     WHERE id = :id AND {column} IS NULL
+                """),
+                column_rows[index : index + 1000],
+            )
+    return len(rows)
+
+
 def _slug_for(name: str | None, mmsi: int) -> str:
     """A hajó slug-je (a `load_measurement.py` mintája)."""
     from duna.domain.slug import generate_slug
@@ -192,6 +358,8 @@ def load_state(
         database_url.replace("+asyncpg", "+psycopg"), poolclass=sa.pool.NullPool
     )
     updated = 0
+    origin_records: list[dict[str, object]] = []
+    dimension_records: dict[tuple[int, str], dict[str, object]] = {}
     try:
         with csv_path.open(encoding="utf-8", newline="") as handle:
             reader = csv.DictReader(handle)
@@ -478,7 +646,38 @@ def load_state(
                         ),
                         {"id": vessel_id, "wkt": geom_wkt, "ts": observed_at},
                     )
+                # --- a mezőeredet (a `vessel_data_origin`) ---
+                # **a napi út a beállított statikus AIS-mezők eredetét
+                # írja** (a docstring 3. pontja) -> **a heti betöltővel
+                # azonos `ais.5.*` nevekkel** -> **a hajóadatlap „Nyers
+                # AIS-mérések" blokkja a napi úton is megtelik**.
+                for field, value in _ais_static_origins(row).items():
+                    origin_records.append(
+                        {
+                            "id": vessel_id,
+                            "field": field,
+                            "value": value,
+                            "source_id": source_id,
+                            "observed_at": observed_at,
+                        }
+                    )
+                # **a kanonikus méretoszlopok** (a `vessel.length_m` /
+                # `beam_m`) -> **csak a még üres oszlop** (a flush feltétele)
+                _record_dimensions(
+                    dimension_records,
+                    vessel_id=vessel_id,
+                    observed_at=observed_at,
+                    dimensions=_ais_dimensions(row),
+                )
                 updated += 1
+
+            # **A MEZŐEREDET EGY LEKÉRDEZÉSBEN** (a heti betöltő mintája:
+            # 1000 soros kötegekben, a `frissebb nyer` feltétellel).
+            _flush_origins(conn, origin_records)
+
+            # **A KANONIKUS MÉRETEK** (a `vessel.length_m` / `beam_m`) ->
+            # **csak a még üres oszlop** -> **a meglévő érték megmarad**.
+            _flush_dimensions(conn, dimension_records)
 
             # **A `job_run` bejegyezes** -> **a watchdog A10 ellenőrzi**
             # ("24 óra alatt nem futott egyetlen job_run sem") ->

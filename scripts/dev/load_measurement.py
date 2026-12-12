@@ -18,7 +18,9 @@ tartja).
 **A BETÖLTÖTT TÁBLÁK:**
 - a `vessel` (a `slug`, a `sort_name`, a `vessel_type_code`, az
   `operating_area`, a `flag_country_code`, a `status`, a
-  `verification_level`);
+  `verification_level`, a `length_m` / `beam_m` — **a hajótest méretei
+  az AIS-ből, CSAK a még üres oszlopba** (a meglévő értéket nem írja
+  felül); a belvízi 8/200/10 üzenet **konvoj**-mérete nem a hajóé);
 - a `vessel_i18n` (a `name` — a hivatalos latin név);
 - a `vessel_identifier` (az `mmsi` + a hívójell, az `origin='ais'`);
 - a belvízi 8/200/10 üzenetek ENI-je,
@@ -118,6 +120,22 @@ def _record_quality_events(conn: Connection, events: list[Mapping[str, int | str
 # **Az ismeretlen hajótípus** (a `02` seedben az `ERI_8000`, az
 # `ais_type_code` = 8000) -> **a hajótípus nélküli hajók ezt kapják**
 UNKNOWN_TYPE = "ERI_8000"
+
+# **A kanonikus méretoszlopok forrásai** (a hajótest méretei) ->
+# **a `ais.inland.convoy_*` NEM** (az a konvoj hossza, nem a hajóé).
+CANONICAL_DIMENSION_FIELDS = {
+    "ais.5.length_m": "length_m",
+    "ais.5.beam_m": "beam_m",
+    "ais.19.length_m": "length_m",
+    "ais.19.beam_m": "beam_m",
+    "ais.24.length_m": "length_m",
+    "ais.24.beam_m": "beam_m",
+}
+
+# **a kanonikus méretoszlopok felső határa** (a `vessel` DDL:
+# `length_m numeric(6,2)`, `beam_m numeric(5,2)`) -> **a hibás érték
+# nem buktatja el a betöltést** (a `numeric` túlcsordulás SQL-hiba lenne).
+CANONICAL_DIMENSION_MAX = {"length_m": 9999.99, "beam_m": 999.99}
 
 
 def _update_unknown_type(conn: Connection, *, vessel_id: int, type_code: str) -> None:
@@ -485,12 +503,74 @@ def _flush_pending_origins(
     return len(records)
 
 
+def _record_canonical_dimensions(
+    pending: dict[tuple[int, str], Mapping[str, object]],
+    *,
+    vessel_id: int,
+    observed_at: dt.datetime,
+    values: Mapping[str, object],
+) -> None:
+    """**A kanonikus méretek gyűjtése** (a hajótest méretei az AIS-ből).
+
+    **A `vessel_id` + az oszlop a kulcs** -> **a frissebb megfigyelés
+    nyer** (a `_record_ais_observations` mintája) -> **a határon túli
+    érték kimarad** (a hibás adat nem buktatja el a betöltést).
+    """
+    for field, value in values.items():
+        column = CANONICAL_DIMENSION_FIELDS.get(field)
+        if column is None or value is None or value == "":
+            continue
+        number = float(value)
+        if not 0 < number <= CANONICAL_DIMENSION_MAX[column]:
+            continue
+        key = (vessel_id, column)
+        existing = pending.get(key)
+        if existing is not None and existing["observed_at"] >= observed_at:
+            continue
+        pending[key] = {
+            "id": vessel_id,
+            "column": column,
+            "value": str(number),
+            "observed_at": observed_at,
+        }
+
+
+def _flush_canonical_dimensions(
+    conn: Connection, pending: dict[tuple[int, str], Mapping[str, object]]
+) -> int:
+    """**A kanonikus `vessel.length_m` / `beam_m` kitöltése az AIS-ből.**
+
+    **CSAK a még üres oszlop** (a `WHERE ... IS NULL`) -> **a meglévő
+    értéket semmi nem írja felül** (a szerkesztői javítás és a CSV import
+    elsőbbséget kap).
+    """
+    import sqlalchemy as sa
+
+    rows = list(pending.values())
+    pending.clear()
+    if not rows:
+        return 0
+    for column in ("length_m", "beam_m"):
+        column_rows = [row for row in rows if row["column"] == column]
+        for index in range(0, len(column_rows), 1000):
+            conn.execute(
+                sa.text(f"""
+                    UPDATE vessel SET {column} = CAST(:value AS numeric)
+                     WHERE id = :id AND {column} IS NULL
+                """),
+                column_rows[index : index + 1000],
+            )
+    return len(rows)
+
+
 def _load_ais_observations(
     conn: Connection,
     source: sqlite3.Connection,
     pending: dict[tuple[int, str], Mapping[str, object]],
     source_id: int | None,
     allowed_mmsis: set[int] | None = None,
+    *,
+    dimensions: dict[tuple[int, str], Mapping[str, object]],
 ) -> None:
     """Keep received AIS values distinct from curated vessel characteristics."""
 
@@ -635,6 +715,14 @@ def _load_ais_observations(
             pending,
             vessel_id=int(vessel_id),
             source_id=source_id,
+            observed_at=observed_at,
+            values=values,
+        )
+        # **a kanonikus méretoszlopok** (a `vessel.length_m` / `beam_m`)
+        # -> **csak a még üres oszlop** (a flush feltétele)
+        _record_canonical_dimensions(
+            dimensions,
+            vessel_id=int(vessel_id),
             observed_at=observed_at,
             values=values,
         )
@@ -1202,6 +1290,11 @@ def load_measurement(
     # **a flush a tranzakció végén, egy lekérdezésben**.
     pending_origins: dict[tuple[int, str], Mapping[str, object]] = {}
 
+    # **A felhalmozott kanonikus méretek** (a `vessel_id` + az oszlop a
+    # kulcs) -> **ugyanaz a tranzakciós életciklus** (a flush a tranzakció
+    # végén, egy lekérdezésben).
+    pending_dimensions: dict[tuple[int, str], Mapping[str, object]] = {}
+
     # **a `shiptype` -> a `vessel_type.code`** (a 02 seedből)
     plan = REPO_ROOT / "db" / "ddl" / "schema-source.md"
     type_by_ais_code = parse_seed(plan)
@@ -1329,7 +1422,12 @@ def load_measurement(
                 _load_ais_names_and_callsigns(conn, con, source_id, seen if limit else None)
                 _load_last_receptions(conn, con, seen if limit else None)
                 _load_ais_observations(
-                    conn, con, pending_origins, source_id, seen if limit else None
+                    conn,
+                    con,
+                    pending_origins,
+                    source_id,
+                    seen if limit else None,
+                    dimensions=pending_dimensions,
                 )
                 _load_position_observations(
                     conn, con, pending_origins, source_id, seen if limit else None
@@ -1338,6 +1436,9 @@ def load_measurement(
                 # a hajónkénti legfrissebb értékekre) -> **a ciklusban nem
                 # megy DB-munka** -> **a betöltés percek helyett másodpercek**
                 written_origins = _flush_pending_origins(conn, pending_origins)
+                # **a kanonikus méretek** (a `vessel.length_m` / `beam_m`)
+                # -> **csak a még üres oszlop** -> **a meglévő érték megmarad**
+                written_dimensions = _flush_canonical_dimensions(conn, pending_dimensions)
                 vessels_after = int(conn.scalar(sa.text("SELECT count(*) FROM vessel")) or 0)
 
             if invalid_frames or missing_frames or decode_errors:
@@ -1356,6 +1457,7 @@ def load_measurement(
                 f"(ebből {vessels_after - vessels_before} újonnan létrehozott)"
             )
             print(f"a rögzített AIS-mezőértékek: {written_origins}")
+            print(f"a kitöltött kanonikus méretek: {written_dimensions}")
             loaded_positions = load_positions(engine, db_path, limit)
             print(f"a betöltött pozíció-megfigyelések: {loaded_positions}")
             return loaded

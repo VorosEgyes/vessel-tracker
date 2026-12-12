@@ -230,6 +230,20 @@ docker compose -f infra/compose/staging.yml exec \
 | a hajóvéglegesítés | ✅ létrehozza a hajót (a slug a névből, az MMSI a tartalék) | a `vessel_i18n` (a név), a `vessel_identifier` (a MMSI, a hívójel, az ENI, az IMO) |
 | a legutolsó pozíció | ✅ a `last_*` mezők | **a frissebb nyer** (a régebbi nem írja felül) |
 | a hajótípus | ✅ frissíti, ha korábban ismeretlen volt | a `vessel_type_code` |
+| a mezőeredet | — | a `vessel_data_origin`: a CSV statikus AIS-mezői `ais.5.*` néven (név, hívójel, típuskód, `to_bow`/`to_stern`/`to_port`/`to_starboard`, hossz, szélesség, célállomás) — **a frissebb nyer** |
+| a hajótest méretei | ✅ a `length_m` / `beam_m` — **csak a még üres oszlopot** (a meglévő értéket nem írja felül) | a `to_bow` + `to_stern`, a `to_port` + `to_starboard` összege (a heti dekóder `length_m`/`beam_m` tulajdonságával azonosan) |
+
+> **A napi betöltő NEM írja:**
+> - a `draught`-ot — a vevő `ais_state.draught` egysége a repóban nem
+>   igazolt (a heti dekóder a nyers bitekből métert számol);
+> - az IMO-t — a vevő `ais_state.imo` mezője nem a valódi IMO (a valódi
+>   IMO a heti betöltőből jön).
+
+> **A kanonikus méretoszlopokról:** a heti és a napi betöltő **csak a még
+> üres** `vessel.length_m` / `beam_m` oszlopot tölti → **a szerkesztői
+> javítás és a CSV import értéke megmarad**. A belvízi 8/200/10 üzenet
+> **konvoj**-mérete nem a hajó mérete → **a kanonikus oszlopot nem tölti**
+> (a `ais.inland.convoy_length_m` az eredettáblába kerül).
 
 ### 4.2 A heti betöltő (a nyers SQLite-ból)
 
@@ -252,6 +266,10 @@ docker compose -f infra/compose/staging.yml exec \
 - **az ENI és az IMO** (a valódi IMO a NMEA-ből jön → **a CSV-ből nem**)
 - **a hajótípusok** (a `shiptype` → a `vessel_type.code` mapping)
 - **a belvízi ENI-k** (a FI 10 üzenetek)
+
+**A heti betöltő is kitölti a kanonikus méretoszlopokat** (a 5-ös, a 19-es
+és a 24-es üzenet hajótest-méreteiből) → **a 4.1 pont szabálya azonos**:
+**csak a még üres** `length_m` / `beam_m` oszlop töltődik.
 
 ### 4.3 A nem-hajó AIS-állomások kizárása
 

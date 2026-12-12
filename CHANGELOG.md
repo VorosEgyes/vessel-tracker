@@ -2,6 +2,41 @@
 
 A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változásnaplója.
 
+## [UNRELEASED] — 2026-12-12
+
+### Javítva (fixed)
+
+- **A kanonikus `vessel.length_m` / `beam_m` kitöltődik az AIS-ből.** A
+  hajóadatlap „Műszaki adatok" blokkja minden hajónál üres volt (a
+  staging DB-ben **0 / 477** hajónak volt hossza) -> **a napi és a heti
+  betöltő is kitölti a még üres kanonikus oszlopot** a hajótest méreteiből
+  (a napi úton a CSV `to_bow`/`to_stern`/`to_port`/`to_starboard`
+  oszlopaiból, a heti úton az 5-ös, a 19-es és a 24-es AIS-üzenetből).
+  - **A meglévő értéket semmi nem írja felül** (`WHERE ... IS NULL`) ->
+    a szerkesztői javítás és a CSV import elsőbbséget kap;
+  - **a belvízi 8/200/10 üzenet konvoj-mérete nem a hajó mérete** ->
+    a kanonikus oszlopot nem tölti (a `ais.inland.convoy_length_m` az
+    eredettáblába kerül);
+  - **a hibás, határon túli érték kimarad** (a `numeric(6,2)` /
+    `numeric(5,2)` túlcsordulás nem buktatja el a betöltést).
+- **A napi betöltő (`load_state.py`) írja a mezőeredetet.** A docstring 3.
+  pontja eddig ígérte, de a `vessel_data_origin` táblába semmi nem került
+  (a staging DB-ben **0 / 477** hajónak volt eredete) → **a CSV statikus
+  AIS-mezői most `ais.5.*` néven bekerülnek** (név, hívójel, típuskód,
+  `to_bow`/`to_stern`/`to_port`/`to_starboard`, hossz, szélesség,
+  célállomás), a heti betöltő mintájára (**a frissebb nyer**) → a
+  hajóadatlap „Nyers AIS-mérések" blokkja a napi úton is megtelik.
+  - **A `draught` és a CSV IMO-ja nem kerül be** (a vevő `ais_state.draught`
+    egysége a repóban nem igazolt, az `ais_state.imo` pedig nem a valódi IMO).
+- **A napi betöltő eddig eldobta a CSV méret- és célállomás-oszlopait**
+  (`to_bow`, `to_stern`, `to_port`, `to_starboard`, `destination`) → a vevő
+  által előállított adat most hasznosul.
+- **Új tesztek védik a viselkedést:** a `_ais_static_origins` és a
+  kanonikus méret-kinyerés egységtesztje (unit), a `vessel_data_origin`-ba
+  írás integrációs tesztje (valódi PostgreSQL-en, az újrafuttatás
+  duplikációja nélkül), a heti betöltő kanonikus kitöltésének
+  integrációs tesztje (a meglévő érték megmaradása is).
+
 ## [UNRELEASED] — 2026-12-11
 
 ### Javítva (fixed)
