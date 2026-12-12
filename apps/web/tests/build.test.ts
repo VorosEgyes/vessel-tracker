@@ -1070,6 +1070,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         translationMissing: "Nincs fordítás",
         recordUpdated: "Hajó törzsadatának módosítása",
         role: "Szerep",
+        certification: "Személyhajó-engedély",
         power: "Teljesítmény",
         selfPropelled: "Önjáró",
         notSelfPropelled: "Nem önjáró",
@@ -1121,6 +1122,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         translationMissing: "Translation unavailable",
         recordUpdated: "Vessel record updated",
         role: "Role",
+        certification: "Passenger certificate",
         power: "Power",
         selfPropelled: "Self-propelled",
         notSelfPropelled: "Not self-propelled",
@@ -1173,6 +1175,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         translationMissing: "Übersetzung nicht verfügbar",
         recordUpdated: "Schiffsstammdaten aktualisiert",
         role: "Rolle",
+        certification: "Fahrgastzulassung",
         power: "Leistung",
         selfPropelled: "Selbstfahrend",
         notSelfPropelled: "Nicht selbstfahrend",
@@ -1401,7 +1404,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(location![1]).toContain(`${expected.fallbackLanguage}: EN`);
       if (language !== "hu")
         expect(location![2]).toContain(`${expected.fallbackLanguage}: HU`);
-      expect(html).toMatch(/<dd>\s*<span>\s*0\s*<\/span>/);
+      expect(html).toMatch(/<dd[^>]*>\s*<span>\s*0\s*<\/span>/);
       if (vessel.slug === "duna-one")
         expect(html).toContain(
           `href="/en/hajotipusok/${vesselTypeSlug("type-2")}/"`,
@@ -1420,7 +1423,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).toContain(expected.operatorCountry);
       const operatorCell = html.match(
         new RegExp(
-          `<dt>${expected.operatorLabel}</dt>\\s*<dd>([\\s\\S]*?)</dd>`,
+          `<dt>${expected.operatorLabel}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
         ),
       )?.[1];
       expect(operatorCell).toBeDefined();
@@ -1472,8 +1475,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         // **a forras-figyelmeztetesek a CIM alatt NEM jelennek meg** ->
         // **a "További hajoadatok" alatt vannak**) ->
         // **a teszt a bevezető blokk helyett ott ellenőriz**.
+        // **A HERO BLOKK AZ UJ BEVEZETO** (a 2026-12-12-i ujrarajzolas:
+        // a `.vessel-hero` a nev + a fotohely + a meta-lista).
         const intro = html.match(
-          /<section class="intro">([\s\S]*?)<\/section>/,
+          /<section class="vessel-hero">([\s\S]*?)<\/section>/,
         )?.[1];
         // **a bevezető blokk TISZTA** -> **nincs benne a forras-jelzes**
         expect(intro).not.toContain("field-origins");
@@ -1501,14 +1506,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           [expected.flag, null, "flag_country_code"],
         ]) {
           const cell = html.match(
-            new RegExp(`<dt>${label}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+            new RegExp(`<dt>${label}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
           )?.[1];
           expect(cell).toContain(`&lt;${field} source&gt;`);
           if (sourceLabel) expect(cell).toContain(sourceLabel);
         }
       } else if (vessel.id === 2) {
         const homePortCell = html.match(
-          new RegExp(`<dt>${expected.homePort}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+          new RegExp(
+            `<dt>${expected.homePort}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
+          ),
         )?.[1];
         expect(homePortCell).toContain(expected.missing);
         expect(homePortCell).toContain(expected.homePortSource);
@@ -1542,17 +1549,29 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         : html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
       expect(printStyles).not.toContain("@media print");
       expect(printStyles).not.toContain("print-button");
-      expect(html).toContain(
-        `${expected.role}: ${vessel.id === 3 ? expected.notSelfPropelled : expected.selfPropelled} · ${expected.notPassengerCertified}`,
+      // **A HERO META-LISTA KULON ELEMEKBEN** (a 2026-12-12-i ujrarajzolas:
+      // **a szerep es a személyhajo-engedely kulon "dt"/"dd" parban**) ->
+      // **mindketto a meta-listaban van**.
+      expect(html).toMatch(
+        new RegExp(
+          `<dt>${expected.role}</dt>\\s*<dd[^>]*>\\s*${
+            vessel.id === 3 ? expected.notSelfPropelled : expected.selfPropelled
+          }\\s*</dd>`,
+        ),
+      );
+      expect(html).toMatch(
+        new RegExp(
+          `<dt>${expected.certification}</dt>\\s*<dd[^>]*>\\s*${expected.notPassengerCertified}\\s*</dd>`,
+        ),
       );
       expect(html).toContain('<time datetime="2026-01-01T12:00:00Z">');
       expect(html).toMatch(
         new RegExp(
-          `<dt>${expected.power}</dt>\\s*<dd>\\s*<span>\\s*${vessel.id === 3 ? expected.missing : "0 kW"}\\s*</span>`,
+          `<dt>${expected.power}</dt>\\s*<dd[^>]*>\\s*<span>\\s*${vessel.id === 3 ? expected.missing : "0 kW"}\\s*</span>`,
         ),
       );
       const powerCell = html.match(
-        new RegExp(`<dt>${expected.power}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+        new RegExp(`<dt>${expected.power}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
       )?.[1];
       expect(powerCell).toBeDefined();
       if (vessel.id === 1 || vessel.id === 3)
@@ -1562,11 +1581,13 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(html).toContain(`href="/de/hajos/${vessel.slug}/"`);
       expect(html).toContain(expected.certificates);
       const draughtCell = html.match(
-        new RegExp(`<dt>${expected.draught}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+        new RegExp(
+          `<dt>${expected.draught}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
+        ),
       )?.[1];
       expect(draughtCell).toBeDefined();
       const beamCell = html.match(
-        new RegExp(`<dt>${expected.beam}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+        new RegExp(`<dt>${expected.beam}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
       )?.[1];
       expect(beamCell).toBeDefined();
       if (vessel.id === 3) {
@@ -1607,7 +1628,9 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(html).toContain("UTC");
         expect(html).toContain("&lt;source&gt;");
         const lengthCell = html.match(
-          new RegExp(`<dt>${expected.length}</dt>\\s*<dd>([\\s\\S]*?)</dd>`),
+          new RegExp(
+            `<dt>${expected.length}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
+          ),
         )?.[1];
         expect(lengthCell).toBeDefined();
         if (vessel.id === 1)
@@ -1716,7 +1739,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     "A célkikötő kapcsolatának forrásai: Az adat aktuális eredete nincs megadva.",
   );
   const noOperatorCell = vesselWithoutPortPage.match(
-    /<dt>Üzemeltető<\/dt>\s*<dd>([\s\S]*?)<\/dd>/,
+    /<dt>Üzemeltető<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/,
   )?.[1];
   expect(noOperatorCell).not.toContain(
     "Az adat aktuális eredete nincs megadva.",

@@ -440,64 +440,99 @@ const vesselJsonLd = JSON.stringify({
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
     >
       <a class="back-link" href={`/${lang}/duna/hajok/`}>← {detail.back}</a>
-      <section class="intro">
-        <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
-        <h1>{vessel.name}</h1>
-        <p>
-          <span lang={translations.vessel_type_name?.used ?? undefined}>
-            {
-              typeLink ? (
-                <a href={typeLink}>{value(vessel.vessel_type_name)}</a>
-              ) : (
-                value(vessel.vessel_type_name)
-              )
-            }
-          </span>
-          <TranslationNotice info={translations.vessel_type_name} {lang} /> · {
-            translatedValue(lang, vessel.status)
-          }
-        </p>
-        <p>
-          {detail.role}: {
-            vessel.is_self_propelled
-              ? detail.selfPropelled
-              : detail.notSelfPropelled
-          } · {
-            vessel.is_passenger_certified
-              ? detail.passengerCertified
-              : detail.notPassengerCertified
-          }
-        </p>
-        <p>
-          {t.verification}: {translatedValue(lang, vessel.verification_level)}
-          {
-            vessel.verification_source === "stored_stale" && (
-              <span class="stale"> · {t.stale}</span>
-            )
-          }
-        </p>
-        <p>
-          {detail.recordUpdated}: <time datetime={vessel.updated_at}
-            >{formatTimestamp(vessel.updated_at, lang)}</time
+      <section class="vessel-hero">
+        <div class="vessel-hero__identity">
+          <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
+          <h1 class="vessel-hero__name">{vessel.name}</h1>
+          <ul class="vessel-traits">
+            <li class="trait trait--type">
+              <span lang={translations.vessel_type_name?.used ?? undefined}>
+                {
+                  typeLink ? (
+                    <a href={typeLink}>{value(vessel.vessel_type_name)}</a>
+                  ) : (
+                    value(vessel.vessel_type_name)
+                  )
+                }
+              </span>
+              <TranslationNotice info={translations.vessel_type_name} {lang} />
+            </li>
+            <li class="trait">{translatedValue(lang, vessel.status)}</li>
+          </ul>
+          <dl class="vessel-meta">
+            <div>
+              <dt>{detail.role}</dt>
+              <dd>
+                {
+                  vessel.is_self_propelled
+                    ? detail.selfPropelled
+                    : detail.notSelfPropelled
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>{detail.certification}</dt>
+              <dd>
+                {
+                  vessel.is_passenger_certified
+                    ? detail.passengerCertified
+                    : detail.notPassengerCertified
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>{t.verification}</dt>
+              <dd>
+                {translatedValue(lang, vessel.verification_level)}
+                {
+                  vessel.verification_source === "stored_stale" && (
+                    <span class="stale"> · {t.stale}</span>
+                  )
+                }
+              </dd>
+            </div>
+            <div>
+              <dt>{detail.recordUpdated}</dt>
+              <dd>
+                <time datetime={vessel.updated_at}
+                  >{formatTimestamp(vessel.updated_at, lang)}</time
+                >
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <div class="vessel-hero__media">
+          <figure id="vessel-photo" class="vessel-photo" hidden={!vessel.photo}>
+            <img
+              data-photo-image
+              src={vessel.photo
+                ? `${import.meta.env.PUBLIC_API_BASE_URL || ""}/api/v1/vessels/${vessel.id}/photo`
+                : undefined}
+              alt={vessel.name}
+              loading="eager"
+              fetchpriority="high"
+            />
+            <figcaption>
+              <span>
+                {detail.source}:{" "}
+                <span data-photo-source>{vessel.photo?.source}</span>
+              </span>
+              <span>
+                {detail.photoRights}:{" "}
+                <span data-photo-rights>{vessel.photo?.rights}</span>
+              </span>
+            </figcaption>
+          </figure>
+          <div
+            class="vessel-placeholder"
+            data-photo-placeholder
+            aria-hidden="true"
+            hidden={!!vessel.photo}
           >
-        </p>
+            {vessel.name.slice(0, 2).toUpperCase()}
+          </div>
+        </div>
       </section>
-      <figure id="vessel-photo" hidden={!vessel.photo}>
-        <img
-          data-photo-image
-          src={vessel.photo
-            ? `${import.meta.env.PUBLIC_API_BASE_URL || ""}/api/v1/vessels/${vessel.id}/photo`
-            : undefined}
-          alt={vessel.name}
-          style="max-width: 100%; height: auto"
-        />
-        <figcaption>
-          {detail.source}: <span data-photo-source>{vessel.photo?.source}</span>
-          · {detail.photoRights}: <span data-photo-rights
-            >{vessel.photo?.rights}</span
-          >
-        </figcaption>
-      </figure>
       <div class="detail-grid">
         <section class="detail-panel" id="live-ais">
           <h2>{detail.positionTitle}</h2>
@@ -556,11 +591,17 @@ const vesselJsonLd = JSON.stringify({
               {index === 0 && hasAisDimensionField && (
                 <p>{detail.aisDimensionWarning}</p>
               )}
-              <dl>
+              <dl class={index === 0 ? "spec-grid" : undefined}>
                 {group.items.map(([key, label, text]) => (
                   <div>
                     <dt>{label}</dt>
-                    <dd>
+                    <dd
+                      class={
+                        index === 0 && text === t.missing
+                          ? "is-empty"
+                          : undefined
+                      }
+                    >
                       {key && portLinks[key] ? (
                         <a
                           href={portLinks[key].href}

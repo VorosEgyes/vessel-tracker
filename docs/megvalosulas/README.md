@@ -22,6 +22,10 @@ feltételei és a nyitott blokkolók: [release-terv](../release-terv.md).
 - **A mérés betöltése:** a
   [load_measurement.py](../../scripts/dev/load_measurement.py) az AIS-catcher
   SQLite-ból olvas, és a hajókat név nélkül is felveszi.
+- **A hajóképek betöltése:** a
+  [load_photos.py](../../scripts/dev/load_photos.py) a képet a `vessel_photo`
+  táblába írja, a **forrást és a felhasználási jogot** is megőrizve (a
+  Commons-fájl oldalát a `source`, a licencet a `rights` oszlop tartja).
 
 ## 2. A repó térképe
 

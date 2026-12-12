@@ -28,6 +28,9 @@ it("refreshes the last position and allows retry after a failure", async () => {
         "[data-photo-rights]": photoRights,
       })[selector],
   };
+  // **A HELYŐRZŐ MONOGRAM** (a fotó nélküli hajó) -> **a live frissítés
+  // a fotó megjelenésekor elrejti**.
+  const photoPlaceholder = { hidden: false };
   const status = { textContent: "snapshot", hidden: false };
   let retryClick: () => void = () => {};
   const retry = {
@@ -56,6 +59,7 @@ it("refreshes the last position and allows retry after a failure", async () => {
         "#vessel-photo": photo,
         "[data-ais-location]": location,
         "[data-ais-observations]": observations,
+        "[data-photo-placeholder]": photoPlaceholder,
       })[selector],
   });
   const fetcher = vi
@@ -187,6 +191,7 @@ it("refreshes location and preserves translation notices even when the position 
   const photo = {
     querySelector: () => ({ removeAttribute: vi.fn() }),
   };
+  const photoPlaceholder = { hidden: false };
   vi.stubGlobal("window", { location: { origin: "https://example.test" } });
   vi.stubGlobal("document", {
     createElement: () => ({ textContent: "", lang: "", className: "" }),
@@ -200,6 +205,7 @@ it("refreshes location and preserves translation notices even when the position 
           replaceChildren: vi.fn(),
           append: vi.fn(),
         },
+        "[data-photo-placeholder]": photoPlaceholder,
       })[selector],
   });
   vi.stubGlobal(

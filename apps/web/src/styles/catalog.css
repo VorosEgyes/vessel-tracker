@@ -394,3 +394,221 @@ td {
     padding: 1rem;
   }
 }
+
+/* ==================================================================
+   A HAJÓADATLAP (a `hajos/[slug].astro` és a dinamikus nézet)
+   ================================================================== */
+
+/* **A HERO** -> **a fotó és az identitás egymás mellett** ->
+   **a fotó nélküli hajónál a helyőrző monogram** -> **a
+   fejléc mindkét esetben ugyanakkora marad** -> **az oldal nem ugrik
+   hajók között**. */
+.vessel-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: center;
+  gap: clamp(1.5rem, 3vw, 3rem);
+  margin: 1.75rem 0 0;
+}
+.vessel-hero__name {
+  margin: 0.3rem 0 1rem;
+  font-size: clamp(2.4rem, 5.5vw, 4.2rem);
+  line-height: 1.02;
+  letter-spacing: -0.045em;
+  overflow-wrap: anywhere;
+}
+/* **A CIMPÉK** (a típus, az állapot) -> **a színes kiemelés a
+   hajótípuson** -> **a többi tény a meta-lista alatt**. */
+.vessel-traits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1.6rem;
+  padding: 0;
+  list-style: none;
+}
+.trait {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.32rem 0.85rem;
+  border: 1px solid #dce8e6;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #173144;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.trait--type {
+  background: #176f60;
+  border-color: #176f60;
+  color: #ffffff;
+}
+.trait--type a {
+  color: #ffffff;
+}
+/* **A META-LISTA** (a szerep, a bizonyosság, a frissesség) ->
+   **a kicsi nagybetűs címke + az érték** -> **a háló -> **a négy
+   tény egy sorban**. */
+.vessel-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.9rem 1.75rem;
+  margin: 0;
+  padding-top: 1.2rem;
+  border-top: 1px solid #dde7e5;
+}
+.vessel-meta dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #6b8390;
+}
+.vessel-meta dd {
+  margin: 0.2rem 0 0;
+  font-weight: 700;
+}
+.vessel-meta dd .stale {
+  font-weight: 600;
+}
+/* **A FOTÓ** -> **a kép a keretben, a keret alatt a forrás és a
+   jog** -> **a jog látható, nem egy láthatatlan apró betű**. */
+.vessel-photo {
+  margin: 0;
+  padding: 0.6rem;
+  background: #ffffff;
+  border-radius: 1rem;
+  box-shadow: 0 18px 50px #13384b1f;
+}
+.vessel-photo[hidden] {
+  display: none;
+}
+.vessel-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 0.7rem;
+  background: #eef3f2;
+}
+.vessel-photo figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  padding: 0.7rem 0.35rem 0.15rem;
+  font-size: 0.75rem;
+  color: #5f7681;
+}
+.vessel-photo figcaption span {
+  overflow-wrap: anywhere;
+}
+/* **A HELYŐRZŐ** (a fotó nélküli hajó) -> **a monogram egy halvány
+   hullámzású mezőn** -> **a háló nem törik**. */
+.vessel-placeholder {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  border-radius: 1rem;
+  background: radial-gradient(
+    120% 95% at 50% 0%,
+    #1d7d6d 0%,
+    #16564f 55%,
+    #113b37 100%
+  );
+  color: #ffffff;
+  font-size: clamp(3rem, 8vw, 5.2rem);
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-shadow: 0 6px 26px #0b2b28cc;
+}
+.vessel-placeholder[hidden] {
+  display: none;
+}
+/* **A MŰSZAKI ADATLAP RÁCSA** -> **a mérőszám a címke fölött, alatta
+   az érték** -> **a hiányzó érték halvány** -> **a forrásblokk a
+   csempe alatt marad**. */
+.detail-panel .spec-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 0.7rem;
+  margin: 0;
+}
+.detail-panel .spec-grid > div {
+  display: block;
+  padding: 0.75rem 0.85rem 0.8rem;
+  background: #f5f9f8;
+  border: 1px solid #e3ecea;
+  border-radius: 0.7rem;
+}
+.detail-panel .spec-grid dt {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #6b8390;
+}
+.detail-panel .spec-grid dd {
+  margin: 0.3rem 0 0;
+  text-align: left;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.detail-panel .spec-grid dd.is-empty {
+  color: #9bb0b8;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+.detail-panel .spec-grid dd p {
+  margin: 0.4rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #357769;
+}
+/* **A FORRÁSBLOKK A CSEMPÉBEN** -> **kompakt, egy soros forrás** ->
+   **a csempe nem nő a szövegtől**. */
+.detail-panel .spec-grid .field-origins {
+  margin-top: 0.55rem;
+  font-size: 0.71rem;
+  line-height: 1.35;
+  color: #5f7681;
+}
+.detail-panel .spec-grid .field-origins > li {
+  padding: 0.25rem 0 0 0.55rem;
+  background: transparent;
+  border-left: 2px solid #a8d1c9;
+}
+.detail-panel .spec-grid .field-origins > li + li {
+  margin-top: 0.45rem;
+}
+/* **A PANELFEJLEC** -> **a kicsi nagybetűs cím + a vékony vonal** ->
+   **a blokkok egyformák**. */
+.detail-panel h2 {
+  margin: 0 0 0.95rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid #e8eeee;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #357769;
+}
+.detail-panel h3 {
+  font-size: 0.95rem;
+}
+/* **A HELYZET BLOKK** -> **a pozíció ideje kiemelt, a számok
+   táblázatosan**. */
+#live-ais dd[data-ais-position] {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#live-ais dl[data-ais-position-data] dd {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 820px) {
+  .vessel-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vessel-hero__media {
+    order: -1;
+  }
+}

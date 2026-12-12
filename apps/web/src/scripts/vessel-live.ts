@@ -21,6 +21,9 @@ const photo = document.querySelector<HTMLElement>("#vessel-photo");
 const photoImage = photo?.querySelector<HTMLImageElement>("[data-photo-image]");
 const photoSource = photo?.querySelector<HTMLElement>("[data-photo-source]");
 const photoRights = photo?.querySelector<HTMLElement>("[data-photo-rights]");
+const photoPlaceholder = document.querySelector<HTMLElement>(
+  "[data-photo-placeholder]",
+);
 const observations = document.querySelector<HTMLElement>(
   "[data-ais-observations]",
 );
@@ -36,6 +39,7 @@ if (
   !photoImage ||
   !photoSource ||
   !photoRights ||
+  !photoPlaceholder ||
   !observations
 )
   throw new Error("AIS detail panel is incomplete");
@@ -94,6 +98,9 @@ async function refresh() {
     renderPositionRows(positionData!, vessel, lang);
     renderAisObservations(observations!, vessel.origins ?? [], lang);
     photo!.hidden = !vessel.photo;
+    // **a helyőrző monogram** -> **a fotó megjelenésekor eltűnik** ->
+    // **a két állapot nem fedezi egymást**.
+    photoPlaceholder!.hidden = !!vessel.photo;
     if (vessel.photo) {
       photoImage!.src = `${root!.dataset.apiBase || ""}/api/v1/vessels/${id}/photo?v=${encodeURIComponent(vessel.photo.updated_at)}`;
       photoSource!.textContent = vessel.photo.source;

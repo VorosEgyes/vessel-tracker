@@ -64,6 +64,7 @@ async function load() {
     const t = messages[lang!];
     const labels = vesselMessages[lang!];
     const heading = document.createElement("h1");
+    heading.className = "vessel-hero__name";
     heading.textContent = vessel.name;
     const list = document.createElement("dl");
     const rows: [string, string | number | null | undefined][] = [
@@ -95,19 +96,43 @@ async function load() {
         value == null || value === "" ? t.missing : String(value);
       list.append(term, definition);
     }
-    detail!.replaceChildren(heading);
+    // **A HERO** (a fotó + a név) -> **a statikus adatlap vizuális
+    // nyelve** -> **a két nézet ugyanazt a képet mutatja**.
+    const hero = document.createElement("div");
+    hero.className = "vessel-hero";
+    const identity = document.createElement("div");
+    identity.className = "vessel-hero__identity";
+    identity.append(heading);
+    const media = document.createElement("div");
+    media.className = "vessel-hero__media";
     if (vessel.photo) {
       const figure = document.createElement("figure");
+      figure.className = "vessel-photo";
       const image = document.createElement("img");
       image.src = `${root!.dataset.apiBase || ""}/api/v1/vessels/${id}/photo?v=${encodeURIComponent(vessel.photo.updated_at)}`;
       image.alt = vessel.name;
-      image.style.maxWidth = "100%";
+      image.loading = "eager";
+      const source = document.createElement("span");
+      source.textContent = `${labels.source}: ${vessel.photo.source}`;
+      const rights = document.createElement("span");
+      rights.textContent = `${labels.photoRights}: ${vessel.photo.rights}`;
       const caption = document.createElement("figcaption");
-      caption.textContent = `${labels.source}: ${vessel.photo.source} · ${labels.photoRights}: ${vessel.photo.rights}`;
+      caption.append(source, rights);
       figure.append(image, caption);
-      detail!.append(figure);
+      media.append(figure);
+    } else {
+      const placeholder = document.createElement("div");
+      placeholder.className = "vessel-placeholder";
+      placeholder.setAttribute("aria-hidden", "true");
+      placeholder.textContent = vessel.name.slice(0, 2).toUpperCase();
+      media.append(placeholder);
     }
-    detail!.append(list);
+    hero.append(identity, media);
+    detail!.replaceChildren(hero);
+    const panel = document.createElement("section");
+    panel.className = "detail-panel";
+    panel.append(list);
+    detail!.append(panel);
     const positionData = document.createElement("dl");
     positionData.dataset.aisPositionData = "";
     renderPositionRows(positionData, vessel, lang!);
