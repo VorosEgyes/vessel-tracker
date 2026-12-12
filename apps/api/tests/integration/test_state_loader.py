@@ -105,6 +105,23 @@ def test_the_state_loader_writes_the_raw_ais_origins(
     ).one()
     assert str(dimensions[0]) == "25.00"
     assert str(dimensions[1]) == "7.00"
+    # **a kanonikus méret eredete is rögzül** (a hajóadatlap
+    # „Műszaki adatok" blokkja innen tudja, honnan van az érték) ->
+    # **a mező neve a kanonikus oszlop neve** (nem az `ais.5.*` nyers
+    # megfigyelés) -> **az érték a DB oszlopának alakja**
+    assert origins["length_m"] == "25.00"
+    assert origins["beam_m"] == "7.00"
+    # **a kanonikus méret eredetének forrása is a vevő** (a CSV a saját
+    # AIS-vevő exportja)
+    canonical_source = db.scalar(
+        sa.text("""
+            SELECT s.code FROM vessel_data_origin o
+              JOIN data_source s ON s.id = o.source_id
+             WHERE o.vessel_id = :id AND o.field_name = 'length_m'
+        """),
+        {"id": vessel_id},
+    )
+    assert canonical_source == "own-ais-budapest"
     # **az eredet forrása és ideje** (a hajóadatlap ezt jeleníti meg)
     origin_row = db.execute(
         sa.text("""
@@ -122,6 +139,75 @@ def test_the_state_loader_writes_the_raw_ais_origins(
         sa.text("SELECT count(*) FROM vessel_data_origin WHERE vessel_id = :id"),
         {"id": vessel_id},
     ) == len(origins)
+
+
+def test_the_canonical_origin_is_not_resurrected_after_the_editor_decided(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A szerkesztő kikapcsolja a kanonikus méret AIS-eredetét** ->
+    **a betöltő újra kitöltheti az üres oszlopot** -> **a kikapcsolt
+    eredet-sor NEM támad fel** -> **a döntés megmarad** (nem lesz minden
+    futáskor új konfliktus).
+    """
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(872000000, 872000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    assert mmsi is not None
+    csv_path = tmp_path / "state-20261201-1200.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/12/01 12:00:00,,47.5,19.04,0,,,0,"
+        "TEST STATE,HG1234,70,,4.5,BUDAPEST,10,15,3,4\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+    # **a szerkesztő üríti a kanonikus oszlopot és kikapcsolja az
+    # AIS-eredetet** (a döntése: ezt a mezőt nem az AIS adja)
+    db.execute(sa.text("UPDATE vessel SET length_m = NULL WHERE id = :id"), {"id": vessel_id})
+    db.execute(
+        sa.text("""
+            UPDATE vessel_data_origin SET is_current = false
+             WHERE vessel_id = :id AND field_name = 'length_m'
+        """),
+        {"id": vessel_id},
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    # **az üres oszlop újra kitöltődik** (a betöltő feladata)
+    assert (
+        str(db.scalar(sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}))
+        == "25.00"
+    )
+    # **a kikapcsolt eredet-sor viszont NEM támad fel** -> **a
+    # szerkesztői döntés megmarad** -> **nincs örök konfliktus**
+    rows = db.execute(
+        sa.text("""
+            SELECT count(*), count(*) FILTER (WHERE is_current)
+              FROM vessel_data_origin
+             WHERE vessel_id = :id AND field_name = 'length_m'
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert rows[0] == 1
+    assert rows[1] == 0
 
 
 def test_the_state_loader_never_overwrites_an_existing_canonical_dimension(
@@ -160,8 +246,25 @@ def test_the_state_loader_never_overwrites_an_existing_canonical_dimension(
     assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
     vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
     assert vessel_id is not None
-    # **a szerkesztői érték** (a `vessel_editor` útján kerülne be)
+    # **a szerkesztő javítja az értéket ÉS eldönti a konfliktust** (a
+    # `vessel_editor` + a konfliktus-feloldás: a saját `editorial` sor
+    # lesz aktuális, az AIS-sor nem)
     db.execute(sa.text("UPDATE vessel SET length_m = 88.25 WHERE id = :id"), {"id": vessel_id})
+    db.execute(
+        sa.text("""
+            UPDATE vessel_data_origin SET is_current = false
+             WHERE vessel_id = :id AND field_name = 'length_m'
+        """),
+        {"id": vessel_id},
+    )
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel_data_origin
+                (vessel_id, field_name, origin, value_snapshot, observed_at, is_current)
+            VALUES (:id, 'length_m', 'editorial', '88.25', now(), true)
+        """),
+        {"id": vessel_id},
+    )
 
     assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
     row = db.execute(
@@ -170,3 +273,83 @@ def test_the_state_loader_never_overwrites_an_existing_canonical_dimension(
     assert str(row[0]) == "88.25"
     # **a még üres oszlop kitöltődik**
     assert str(row[1]) == "7.00"
+    # **a szerkesztő döntése megmarad** (a betöltő nem ír `ais` eredetet
+    # a mezőhöz, mert már van sora) -> **a kikapcsolt AIS-sor nem támad
+    # fel** -> **nincs örök konfliktus**
+    origins = dict(
+        db.execute(
+            sa.text("""
+                SELECT origin, value_snapshot FROM vessel_data_origin
+                 WHERE vessel_id = :id AND field_name = 'length_m' AND is_current
+            """),
+            {"id": vessel_id},
+        ).all()
+    )
+    assert origins == {"editorial": "88.25"}
+
+
+def test_the_loader_records_the_origin_of_an_already_filled_dimension(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A hajót egy korábbi betöltés töltötte ki** (érték van, eredet-sor
+    nincs) -> **a következő betöltés rögzíti az eredetet** -> **a hajóadatlap
+    megmondja, honnan van az érték** -> **a már betöltött érték nem
+    változik**.
+    """
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(873000000, 873000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    assert mmsi is not None
+    csv_path = tmp_path / "state-20261201-1300.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/12/01 13:00:00,,47.5,19.04,0,,,0,"
+        "TEST STATE,HG1234,70,,4.5,BUDAPEST,10,15,3,4\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+    # **a hajó létezik, a méret megvan, de az eredet-sor még nincs**
+    type_code = db.scalar(sa.text("SELECT code FROM vessel_type LIMIT 1"))
+    assert type_code is not None
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel (mmsi, slug, sort_name, vessel_type_code, length_m, beam_m)
+            VALUES (:mmsi, 'test-state-legacy', 'TEST STATE', :type_code, 25.00, 7.00)
+        """),
+        {"mmsi": mmsi, "type_code": type_code},
+    )
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    # **az érték változatlan** (a betöltő csak az üres oszlopot tölti)
+    assert (
+        str(db.scalar(sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}))
+        == "25.00"
+    )
+    # **az eredet rögzül** (a `ais` eredet, a vevő forráskódjával)
+    row = db.execute(
+        sa.text("""
+            SELECT o.origin, o.value_snapshot, s.code FROM vessel_data_origin o
+              JOIN data_source s ON s.id = o.source_id
+             WHERE o.vessel_id = :id AND o.field_name = 'length_m' AND o.is_current
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert row[0] == "ais"
+    assert row[1] == "25.00"
+    assert row[2] == "own-ais-budapest"

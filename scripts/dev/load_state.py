@@ -23,6 +23,12 @@ dekódolás** -> **a betöltés másodpercek alatt kész**.
 > tölti** (a `WHERE ... IS NULL`) -> **a meglévő értéket nem írja felül**
 > (a szerkesztői javítás és a CSV import elsőbbséget kap); a nyers AIS
 > érték az eredettáblába is kerül (a heti betöltővel azonosan).
+> **A KANONIKUS MÉRET EREDETE IS RÖGZÜL** (a `vessel_data_origin`
+> `length_m` / `beam_m` sora) -> **a hajóadatlap „Műszaki adatok"
+> blokkja megmondja, honnan van az érték** -> **csak akkor íródik,
+> amikor a betöltő tényleg kitölti az üres oszlopot** (a `RETURNING`
+> alapján) -> **a szerkesztő döntése (a már létező eredet-sor) nem
+> íródik felül és nem feltámad**.
 > **A `draught` NEM kerül be** — a vevő `ais_state.draught` egysége a
 > repóban nem igazolt (a heti dekóder méterben számol a nyers bitekből).
 
@@ -262,13 +268,31 @@ def _record_dimensions(
         }
 
 
-def _flush_dimensions(conn, records: dict[tuple[int, str], dict[str, object]]) -> int:
-    """**A kanonikus `vessel.length_m` / `beam_m` kitöltése.**
+def _flush_dimensions(
+    conn, records: dict[tuple[int, str], dict[str, object]], *, source_id: int | None
+) -> int:
+    """**A kanonikus `vessel.length_m` / `beam_m` kitöltése ÉS az eredet
+    rögzítése.**
 
-    **CSAK a még üres oszlop** (a `WHERE ... IS NULL`) -> **a meglévő
-    értéket semmi nem írja felül** (a szerkesztői javítás és a CSV import
-    elsőbbséget kap) -> **az oszlop a `numeric(6,2)` / `numeric(5,2)`
-    határáig tart**.
+    **1. A KANONIKUS OSZLOP** -> **CSAK a még üres** (a `WHERE ... IS
+    NULL`) -> **a meglévő értéket semmi nem írja felül** (a szerkesztői
+    javítás és a CSV import elsőbbséget kap) -> **az oszlop a
+    `numeric(6,2)` / `numeric(5,2)` határáig tart**.
+
+    **2. AZ EREDET-SOR** (a `vessel_data_origin` `length_m` / `beam_m`
+    sora, `ais` eredettel) -> **a hajóadatlap „Műszaki adatok" blokkja
+    megmondja, honnan van az érték** -> **az érték a DB oszlopának alakja**
+    (a `::text` a `numeric` formáját adja).
+
+    **A MINDEN más írási út EREDET-SORT ÍR** (a szerkesztő: `editorial`;
+    a claim: `operator_claimed`; a CSV import: a saját eredete) ->
+    **a `length_m` mezőnél az eredet-sor HIÁNYA egyértelmű jelzés: az
+    értéket egy BETÖLTŐ töltötte ki** -> **ezért a betöltő a már
+    kitöltött oszlop eredetét is felírhatja** (a `NOT EXISTS` miatt) ->
+    **a korábbi betöltések után is helyes lesz az eredet** (a staging
+    188 hajója a következő futáskor megkapja) -> **a szerkesztő
+    döntése viszont megmarad** (a kikapcsolt vagy más eredetű sorhoz
+    nem nyúlunk) -> **nincs örök konfliktus**.
     """
     import sqlalchemy as sa
 
@@ -279,12 +303,42 @@ def _flush_dimensions(conn, records: dict[tuple[int, str], dict[str, object]]) -
     for column in ("length_m", "beam_m"):
         column_rows = [row for row in rows if row["column"] == column]
         for index in range(0, len(column_rows), 1000):
+            batch = column_rows[index : index + 1000]
             conn.execute(
                 sa.text(f"""
                     UPDATE vessel SET {column} = CAST(:value AS numeric)
                      WHERE id = :id AND {column} IS NULL
                 """),
-                column_rows[index : index + 1000],
+                batch,
+            )
+            conn.execute(
+                sa.text(f"""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, value_snapshot,
+                         source_id, observed_at)
+                    SELECT v.id, :field, 'ais', v.{column}::text, :source_id,
+                           :observed_at
+                      FROM vessel v
+                     WHERE v.id = :id AND v.{column} IS NOT NULL
+                       AND NOT EXISTS (
+                            SELECT 1 FROM vessel_data_origin o
+                             WHERE o.vessel_id = v.id AND o.field_name = :field
+                       )
+                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                                  source_id = EXCLUDED.source_id,
+                                  observed_at = EXCLUDED.observed_at
+                    WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
+                """),
+                [
+                    {
+                        "id": row["id"],
+                        "field": column,
+                        "source_id": source_id,
+                        "observed_at": row["observed_at"],
+                    }
+                    for row in batch
+                ],
             )
     return len(rows)
 
@@ -676,8 +730,11 @@ def load_state(
             _flush_origins(conn, origin_records)
 
             # **A KANONIKUS MÉRETEK** (a `vessel.length_m` / `beam_m`) ->
-            # **csak a még üres oszlop** -> **a meglévő érték megmarad**.
-            _flush_dimensions(conn, dimension_records)
+            # **csak a még üres oszlop** -> **a meglévő érték megmarad** ->
+            # **a betöltött érték eredete is rögzül** (a `vessel_data_origin`
+            # `length_m` / `beam_m` sora) -> **a hajóadatlap megmondja,
+            # honnan van az érték**.
+            _flush_dimensions(conn, dimension_records, source_id=source_id)
 
             # **A `job_run` bejegyezes** -> **a watchdog A10 ellenőrzi**
             # ("24 óra alatt nem futott egyetlen job_run sem") ->

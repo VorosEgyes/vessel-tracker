@@ -237,7 +237,7 @@ a hoston `/volume1/docker/hermes/data/martin/work/ais-data/`.
 | a legutolsó pozíció | ✅ a `last_*` mezők | **a frissebb nyer** (a régebbi nem írja felül) |
 | a hajótípus | ✅ frissíti, ha korábban ismeretlen volt | a `vessel_type_code` |
 | a mezőeredet | — | a `vessel_data_origin`: a CSV statikus AIS-mezői `ais.5.*` néven (név, hívójel, típuskód, `to_bow`/`to_stern`/`to_port`/`to_starboard`, hossz, szélesség, célállomás) — **a frissebb nyer** |
-| a hajótest méretei | ✅ a `length_m` / `beam_m` — **csak a még üres oszlopot** (a meglévő értéket nem írja felül) | a `to_bow` + `to_stern`, a `to_port` + `to_starboard` összege (a heti dekóder `length_m`/`beam_m` tulajdonságával azonosan) |
+| a hajótest méretei | ✅ a `length_m` / `beam_m` — **csak a még üres oszlopot** (a meglévő értéket nem írja felül) | a `to_bow` + `to_stern`, a `to_port` + `to_starboard` összege (a heti dekóder `length_m`/`beam_m` tulajdonságával azonosan) **+ az eredet-sor is** (a `vessel_data_origin` `length_m` / `beam_m` sora, `ais` eredettel) |
 
 > **A napi betöltő NEM írja:**
 > - a `draught`-ot — a vevő `ais_state.draught` egysége a repóban nem
@@ -250,6 +250,19 @@ a hoston `/volume1/docker/hermes/data/martin/work/ais-data/`.
 > javítás és a CSV import értéke megmarad**. A belvízi 8/200/10 üzenet
 > **konvoj**-mérete nem a hajó mérete → **a kanonikus oszlopot nem tölti**
 > (a `ais.inland.convoy_length_m` az eredettáblába kerül).
+>
+> **A KANONIKUS MÉRET EREDETE IS RÖGZÜL (a napi betöltő):** a
+> `vessel_data_origin` `length_m` / `beam_m` sora (`ais` eredettel, a saját
+> vevő forráskódjával) **az érték mellett keletkezik** → **a hajóadatlap
+> „Műszaki adatok" blokkja megmondja, honnan van az érték** (a korábbi „Az
+> adat aktuális eredete nincs megadva" helyett). **Minden más írási út
+> eredet-sort ír** (a szerkesztő: `editorial`; a claim: `operator_claimed`;
+> a CSV import: a saját eredete) → **a mezőnél az eredet-sor hiánya
+> egyértelmű jelzés: az értéket egy betöltő töltötte ki** → **ezért a
+> betöltő a már kitöltött érték eredetét is felírhatja** (a korábbi
+> betöltések után is helyes lesz) → **a szerkesztő döntése viszont megmarad**
+> (ha van már eredet-sor a mezőhöz, a betöltő nem nyúl hozzá) → **nincs örök
+> konfliktus**.
 
 ### 4.2 A heti betöltő (a nyers SQLite-ból)
 

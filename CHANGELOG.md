@@ -64,7 +64,16 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
     a kanonikus oszlopot nem tölti (a `ais.inland.convoy_length_m` az
     eredettáblába kerül);
   - **a hibás, határon túli érték kimarad** (a `numeric(6,2)` /
-    `numeric(5,2)` túlcsordulás nem buktatja el a betöltést).
+    `numeric(5,2)` túlcsordulás nem buktatja el a betöltést);
+  - **a kitöltött érték eredete is rögzül** (a `vessel_data_origin`
+    `length_m` / `beam_m` sora) -> **a hajóadatlap megmondja, honnan van
+    az érték** (a „Az adat aktuális eredete nincs megadva" helyett) ->
+    **minden más írási út (a szerkesztő, a claim, a CSV import) ír
+    eredet-sort** -> **a mezőnél az eredet-sor hiánya egyértelmű jelzés:
+    a betöltő töltötte ki** -> **a betöltő a már kitöltött érték eredetét
+    is felírja** (a korábbi betöltések után is helyes lesz) -> **a
+    szerkesztő döntése megmarad** (a meglévő eredet-sort nem érinti) ->
+    **nincs örök konfliktus**.
 - **A napi betöltő (`load_state.py`) írja a mezőeredetet.** A docstring 3.
   pontja eddig ígérte, de a `vessel_data_origin` táblába semmi nem került
   (a staging DB-ben **0 / 477** hajónak volt eredete) → **a CSV statikus
