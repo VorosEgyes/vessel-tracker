@@ -288,7 +288,23 @@ docker compose -f infra/compose/staging.yml exec \
 
 **A heti betöltő is kitölti a kanonikus méretoszlopokat** (a 5-ös, a 19-es
 és a 24-es üzenet hajótest-méreteiből) → **a 4.1 pont szabálya azonos**:
-**csak a még üres** `length_m` / `beam_m` oszlop töltődik.
+**csak a még üres** `length_m` / `beam_m` oszlop töltődik → **a kitöltött
+érték eredete is rögzül** (a `vessel_data_origin` sora, `ais` eredettel) →
+**a hajóadatlap megmondja, honnan van az érték**.
+
+**A MERÜLÉS A HETI ÚTBÓL JÖN** → **a `draught_max_m` a STATIKUS AIS-merülés**
+(a 5-ös üzenet, 0,1 m — a hajó legnagyobb merülése) → **a
+`draught_reference` az `RNW`** (a Duna-hajóknál) → **a Balaton-hajóknál
+`unknown`** (az `ingest-terv` 9. pont 5: „a `draught` a RNW-re értendő-e?
+**igen** — a magyar hajóknál értelmes (a Balatonnál nem)") → **a hajóadatlap
+a „Merülés" sorban megmondja, mire vonatkozik az érték**.
+
+> **A NAPI CSV MERÜLÉSE NEM ERE:** a vevő `ais_state.draught` oszlopa
+> **vegyes** (a statikus 0,1 m-es és a dinamikus 1 cm-es értékek is benne
+> vannak → a mérésben 118 érték 1 tizedes, 33 érték 2 tizedes) → **a
+> jelentése nem egyértelmű** (az aktuális merülés a rakománytól függ) →
+> **a napi betöltő nem írja a kanonikus `draught_max_m` mezőbe** (a nyers
+> AIS-merülés a „Nyers AIS-mérések" blokkban látszik).
 
 ### 4.3 A nem-hajó AIS-állomások kizárása
 

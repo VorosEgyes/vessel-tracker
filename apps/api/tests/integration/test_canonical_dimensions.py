@@ -131,6 +131,104 @@ def test_the_measurement_loader_fills_the_empty_canonical_dimensions(
     ).one()
     assert str(row[0]) == "100.00"
     assert str(row[1]) == "10.00"
+    # **a kanonikus méretek eredete is rögzül** (a hajóadatlap
+    # megmondja, honnan van az érték)
+    origins = dict(
+        db.execute(
+            sa.text("""
+                SELECT field_name, value_snapshot FROM vessel_data_origin
+                 WHERE vessel_id = :id AND is_current
+                   AND field_name IN ('length_m', 'beam_m')
+            """),
+            {"id": vessel_id},
+        ).all()
+    )
+    assert origins == {"length_m": "100.00", "beam_m": "10.00"}
+
+
+def test_the_measurement_loader_fills_the_canonical_draught(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A STATIKUS AIS-merülés a kanonikus `draught_max_m`** (a 5-ös
+    üzenet, 0,1 m) -> **a `draught_reference` az `RNW`** (a Duna-hajóknál;
+    az `ingest-terv` 9. pont 5) -> **a hajóadatlap megmondja, mire vonatkozik
+    a merülés** -> **az eredet is rögzül**.
+    """
+    mmsi = _free_mmsi(db)
+    database = _measurement_db(tmp_path, mmsi)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 1
+    )
+
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+    row = db.execute(
+        sa.text("""
+            SELECT draught_max_m, draught_reference FROM vessel WHERE id = :id
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert str(row[0]) == "4.20"
+    assert row[1] == "RNW"
+    origin = db.execute(
+        sa.text("""
+            SELECT o.value_snapshot, s.code FROM vessel_data_origin o
+              JOIN data_source s ON s.id = o.source_id
+             WHERE o.vessel_id = :id AND o.field_name = 'draught_max_m'
+               AND o.is_current
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert origin[0] == "4.20"
+    assert origin[1] == "own-ais-budapest"
+
+
+def test_the_balaton_draught_has_no_rnw_reference(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A Balaton-hajóknál az RNW-értelmezés nem érvényes** (az
+    `ingest-terv` 9. pont 5: „a magyar hajóknál értelmes (a Balatonnál
+    nem)") -> **a referencia `unknown`**.
+    """
+    mmsi = _free_mmsi(db)
+    type_code = db.scalar(sa.text("SELECT code FROM vessel_type LIMIT 1"))
+    assert type_code is not None
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel (mmsi, slug, sort_name, vessel_type_code, operating_area)
+            VALUES (:mmsi, 'test-balaton-vessel', 'TEST BALATON', :type_code, 'balaton')
+        """),
+        {"mmsi": mmsi, "type_code": type_code},
+    )
+    database = _measurement_db(tmp_path, mmsi)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 1
+    )
+
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+    row = db.execute(
+        sa.text("""
+            SELECT draught_max_m, draught_reference FROM vessel WHERE id = :id
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert str(row[0]) == "4.20"
+    assert row[1] == "unknown"
 
 
 def test_the_measurement_loader_never_overwrites_an_existing_canonical_dimension(

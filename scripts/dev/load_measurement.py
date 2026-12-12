@@ -21,6 +21,9 @@ tartja).
   `verification_level`, a `length_m` / `beam_m` — **a hajótest méretei
   az AIS-ből, CSAK a még üres oszlopba** (a meglévő értéket nem írja
   felül); a belvízi 8/200/10 üzenet **konvoj**-mérete nem a hajóé);
+  a `draught_max_m` — **a STATIKUS AIS-merülésből** (a 5-ös üzenet,
+  0,1 m) **a `draught_reference` az `RNW`** (a Duna-hajóknál; a
+  Balatonnál `unknown` — a `ingest-terv` 9. pont 5);
 - a `vessel_i18n` (a `name` — a hivatalos latin név);
 - a `vessel_identifier` (az `mmsi` + a hívójell, az `origin='ais'`);
 - a belvízi 8/200/10 üzenetek ENI-je,
@@ -130,12 +133,24 @@ CANONICAL_DIMENSION_FIELDS = {
     "ais.19.beam_m": "beam_m",
     "ais.24.length_m": "length_m",
     "ais.24.beam_m": "beam_m",
+    # **A STATIKUS AIS-MERÜLÉS** (a 5-ös üzenet, 0,1 m) -> **a hajó
+    # legnagyobb merülése** -> **a kanonikus `draught_max_m`** -> **a
+    # `draught_reference` az `RNW`** (a `ingest-terv` 9. pont 5: „a
+    # `draught` a RNW-re értendő? igen — a magyar hajóknál értelmes (a
+    # Balatonnál nem)") -> **a Balaton-hajóknál `unknown`**.
+    "ais.5.draught_m": "draught_max_m",
 }
 
 # **a kanonikus méretoszlopok felső határa** (a `vessel` DDL:
 # `length_m numeric(6,2)`, `beam_m numeric(5,2)`) -> **a hibás érték
 # nem buktatja el a betöltést** (a `numeric` túlcsordulás SQL-hiba lenne).
-CANONICAL_DIMENSION_MAX = {"length_m": 9999.99, "beam_m": 999.99}
+CANONICAL_DIMENSION_MAX = {
+    "length_m": 9999.99,
+    "beam_m": 999.99,
+    # **a `numeric(4,2)` oszlop határa** (a statikus AIS-merülés 25,5 m
+    # lehet -> belefér)
+    "draught_max_m": 99.99,
+}
 
 
 def _update_unknown_type(conn: Connection, *, vessel_id: int, type_code: str) -> None:
@@ -536,13 +551,33 @@ def _record_canonical_dimensions(
 
 
 def _flush_canonical_dimensions(
-    conn: Connection, pending: dict[tuple[int, str], Mapping[str, object]]
+    conn: Connection,
+    pending: dict[tuple[int, str], Mapping[str, object]],
+    *,
+    source_id: int | None,
 ) -> int:
-    """**A kanonikus `vessel.length_m` / `beam_m` kitöltése az AIS-ből.**
+    """**A kanonikus `vessel.length_m` / `beam_m` / `draught_max_m`
+    kitöltése az AIS-ből ÉS az eredet rögzítése.**
 
     **CSAK a még üres oszlop** (a `WHERE ... IS NULL`) -> **a meglévő
     értéket semmi nem írja felül** (a szerkesztői javítás és a CSV import
     elsőbbséget kap).
+
+    **A MERÜLÉS A STATIKUS AIS-ÉRTÉKBŐL JÖN** (a 5-ös üzenet, 0,1 m) ->
+    **a `draught_reference` az `RNW`** (a Duna-hajóknál) -> **a Balaton-
+    hajóknál `unknown`** (a `ingest-terv` 9. pont 5: a Balatonnál az RNW-
+    értelmezés nem érvényes) -> **a hajóadatlap megmondja, mire vonatkozik
+    a merülés**.
+
+    **A NAPI CSV MERÜLÉSE NEM ERE**: a vevő `ais_state.draught` oszlopa
+    **vegyes** (a statikus 0,1 m és a dinamikus 1 cm értékek is benne
+    vannak) -> **a jelentése nem egyértelmű** -> **a napi betöltő nem
+    írja a kanonikus mezőbe**.
+
+    **A KANONIKUS EREDET-SOR** (a `vessel_data_origin` `length_m` /
+    `beam_m` / `draught_max_m` sora, `ais` eredettel) -> **a hajóadatlap
+    megmondja, honnan van az érték** -> **a szerkesztő döntése megmarad**
+    (a meglévő eredet-sort nem érintjük) -> **nincs örök konfliktus**.
     """
     import sqlalchemy as sa
 
@@ -550,15 +585,56 @@ def _flush_canonical_dimensions(
     pending.clear()
     if not rows:
         return 0
-    for column in ("length_m", "beam_m"):
+    for column in ("length_m", "beam_m", "draught_max_m"):
         column_rows = [row for row in rows if row["column"] == column]
+        if not column_rows:
+            continue
+        # **a merülésnél a referenciát is beállítjuk** (a terület dönti
+        # el: a Duna -> `RNW`, a Balaton -> `unknown`)
+        assignment = (
+            f"{column} = CAST(:value AS numeric), "
+            "draught_reference = CASE WHEN operating_area = 'duna' "
+            "THEN 'RNW' ELSE 'unknown' END"
+            if column == "draught_max_m"
+            else f"{column} = CAST(:value AS numeric)"
+        )
         for index in range(0, len(column_rows), 1000):
+            batch = column_rows[index : index + 1000]
             conn.execute(
                 sa.text(f"""
-                    UPDATE vessel SET {column} = CAST(:value AS numeric)
+                    UPDATE vessel SET {assignment}
                      WHERE id = :id AND {column} IS NULL
                 """),
-                column_rows[index : index + 1000],
+                batch,
+            )
+            conn.execute(
+                sa.text(f"""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, value_snapshot,
+                         source_id, observed_at)
+                    SELECT v.id, :field, 'ais', v.{column}::text, :source_id,
+                           :observed_at
+                      FROM vessel v
+                     WHERE v.id = :id AND v.{column} IS NOT NULL
+                       AND NOT EXISTS (
+                            SELECT 1 FROM vessel_data_origin o
+                             WHERE o.vessel_id = v.id AND o.field_name = :field
+                       )
+                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                                  source_id = EXCLUDED.source_id,
+                                  observed_at = EXCLUDED.observed_at
+                    WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
+                """),
+                [
+                    {
+                        "id": row["id"],
+                        "field": column,
+                        "source_id": source_id,
+                        "observed_at": row["observed_at"],
+                    }
+                    for row in batch
+                ],
             )
     return len(rows)
 
@@ -1436,9 +1512,13 @@ def load_measurement(
                 # a hajónkénti legfrissebb értékekre) -> **a ciklusban nem
                 # megy DB-munka** -> **a betöltés percek helyett másodpercek**
                 written_origins = _flush_pending_origins(conn, pending_origins)
-                # **a kanonikus méretek** (a `vessel.length_m` / `beam_m`)
-                # -> **csak a még üres oszlop** -> **a meglévő érték megmarad**
-                written_dimensions = _flush_canonical_dimensions(conn, pending_dimensions)
+                # **a kanonikus méretek** (a `vessel.length_m` / `beam_m` /
+                # `draught_max_m`) -> **csak a még üres oszlop** -> **a
+                # meglévő érték megmarad** -> **a kitöltött érték eredete
+                # is rögzül** (a `vessel_data_origin`)
+                written_dimensions = _flush_canonical_dimensions(
+                    conn, pending_dimensions, source_id=source_id
+                )
                 vessels_after = int(conn.scalar(sa.text("SELECT count(*) FROM vessel")) or 0)
 
             if invalid_frames or missing_frames or decode_errors:

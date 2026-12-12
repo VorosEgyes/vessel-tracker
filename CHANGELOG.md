@@ -86,6 +86,22 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 - **A napi betöltő eddig eldobta a CSV méret- és célállomás-oszlopait**
   (`to_bow`, `to_stern`, `to_port`, `to_starboard`, `destination`) → a vevő
   által előállított adat most hasznosul.
+- **A hajó saját merülése megjelenik az adatlapon.** A „Merülés" sor
+  üres volt (a `draught_max_m` mezőt egyik betöltő sem töltötte) ->
+  **a heti betöltő a STATIKUS AIS-merülésből tölti** (a 5-ös üzenet,
+  0,1 m) -> **a `draught_reference` az `RNW`** (a Duna-hajóknál; a
+  Balatonnál `unknown` — az `ingest-terv` 9. pont 5) -> **a hajóadatlap
+  megmondja, mire vonatkozik a merülés** -> **az eredet is rögzül** (a
+  `vessel_data_origin` `draught_max_m` sora).
+  - **a napi CSV merülése nem kerül ide**: a vevő `ais_state.draught`
+    oszlopa **vegyes** (a statikus 0,1 m-es és a dinamikus 1 cm-es
+    értékek is benne vannak) -> **a jelentése nem egyértelmű** ->
+    **a kanonikus mezőt csak a heti út tölti**;
+  - **a heti út a kanonikus méretek eredetét is rögzíti** (a `length_m` /
+    `beam_m` / `draught_max_m` sora) -> **a szerkesztő döntése megmarad**
+    -> **nincs örök konfliktus**;
+  - **új integrációs tesztek** (a merülés kitöltődik RNW-referenciával; a
+    Balaton-hajó `unknown` referenciát kap; a méretek eredete rögzül).
 - **Új tesztek védik a viselkedést:** a `_ais_static_origins` és a
   kanonikus méret-kinyerés egységtesztje (unit), a `vessel_data_origin`-ba
   írás integrációs tesztje (valódi PostgreSQL-en, az újrafuttatás
