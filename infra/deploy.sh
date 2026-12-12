@@ -34,6 +34,11 @@ export WEB_IMAGE_TAG="${ENVIRONMENT}-${IMAGE_TAG}"
 export DUNA_ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
 export BACKUP_DIR="${BACKUP_DIR:-/srv/app/backups}"
 export DATA_DIR="${DATA_DIR:-/srv/app/data}"
+# **A POSTGRES ES A WEB PORTJA IS A COMPOSE-VAL JON** -> **a napi
+# betolto (`infra/load-state.sh`) a futo kontenerekkel azonos
+# kornyezetet needsz** -> **a cron sorban atadva kell lennie**.
+export POSTGRES_PORT="${POSTGRES_PORT:-5432}"
+export WEB_PORT="${WEB_PORT:-8080}"
 # **A smoke teszt alap URL-je** -> **az API a gazdajan a 8000-as
 # porton** (a compose `127.0.0.1:${API_PORT}`-re publikalja).
 export API_PORT="${API_PORT:-8000}"
@@ -100,7 +105,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # kesobb** -> **a `job_run` a `watchdog` A10 checke is ezt figyeli**
 # ("24 ora alatt nem futott egyetlen job_run sem") -> **a kimaradas a
 # riasztasban jelenik meg**.
-17 5 * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/load-state.sh >> /var/log/duna-load-state.log 2>&1
+17 5 * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ POSTGRES_PORT=@@POSTGRES_PORT@@ API_PORT=@@API_PORT@@ WEB_PORT=@@WEB_PORT@@ DATA_DIR=@@DATA_DIR@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/load-state.sh >> /var/log/duna-load-state.log 2>&1
 
 # **A visszaallitasi proba** (a `09` §3.2) -> **JELENLEG BLOKKOLVA**
 # (a `infra/restore-drill.sh` a `staging` helyreallit utvonalat varja) ->
@@ -119,6 +124,10 @@ CRON
   CRON_CONTENT=${CRON_CONTENT//@@ENVIRONMENT@@/${ENVIRONMENT}}
   CRON_CONTENT=${CRON_CONTENT//@@ENV_FILE@@/${DUNA_ENV_FILE}}
   CRON_CONTENT=${CRON_CONTENT//@@BACKUP_DIR@@/${BACKUP_DIR}}
+  CRON_CONTENT=${CRON_CONTENT//@@POSTGRES_PORT@@/${POSTGRES_PORT}}
+  CRON_CONTENT=${CRON_CONTENT//@@API_PORT@@/${API_PORT}}
+  CRON_CONTENT=${CRON_CONTENT//@@WEB_PORT@@/${WEB_PORT}}
+  CRON_CONTENT=${CRON_CONTENT//@@DATA_DIR@@/${DATA_DIR}}
   if [ -w "$(dirname "$CRON_FILE")" ]; then
     printf '%s\n' "$CRON_CONTENT" > "$CRON_FILE"
   elif command -v sudo > /dev/null 2>&1; then

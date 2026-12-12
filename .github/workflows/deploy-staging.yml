@@ -90,6 +90,10 @@ jobs:
             sleep 10
           done
           # a kulcs a runner idejere kerul (a 0600 a kovetelmeny)
+          # **a `~/.ssh` konyvtar a GitHub runneren NEM ltezik** ->
+          # **a `install` celhelye nelkul elbukik** -> **a konyvtarat
+          # el kell kesziteni** (a 0700 a kulcs kovetelmenye is).
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
           install -m 600 /dev/null ~/.ssh/deploy_key
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           # a host kulcs ellenorzes: a known_hosts-bol, ne a StrictHostKeyChecking=no

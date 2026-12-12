@@ -23,6 +23,10 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   - **a `deploy.sh` telepíti a cron bejegyzést** (05:17, naponta) →
     **a `watchdog` A10 checke** („24 óra alatt nem futott egyetlen
     `job_run` sem") **innen lesz valódi riasztás**.
+  - **a betöltő `--no-deps` flaggel fut** -> **a compose NEM indítja el
+    és nem hozza újra a postgres-t** (a port- vagy env-eltérés nem
+    állíthatja le a staginget) -> **a cron sor a futó konténerekkel
+    azonos envet ad át** (a portok, a `DATA_DIR`, a `BACKUP_DIR`).
 - **A kanonikus `vessel.length_m` / `beam_m` kitöltődik az AIS-ből.** A
   hajóadatlap „Műszaki adatok" blokkja minden hajónál üres volt (a
   staging DB-ben **0 / 477** hajónak volt hossza) -> **a napi és a heti

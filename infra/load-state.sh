@@ -33,6 +33,16 @@ AIS_SOURCE_CODE="${AIS_SOURCE_CODE:-own-ais-budapest}"
 # **A CSV a kontenerben** (a compose mount celja).
 CONTAINER_AIS_DIR="/opt/data/martin/work/ais-data"
 
+# **A KORNYEZET AZONOS A FUTTO KONTENEREEKKEL** -> **a compose a
+# `run`-nal a fuggosegeket is elindithatja (a postgres-t) -> **ha a
+# port elter, a compose UJRAHOZZA a DB-t** -> **a cron sor a deploy
+# scriptbol atadja at ezeket** (a `nas-env.sh` portjai).
+export POSTGRES_PORT="${POSTGRES_PORT:-5432}"
+export API_PORT="${API_PORT:-8000}"
+export WEB_PORT="${WEB_PORT:-8080}"
+export DATA_DIR="${DATA_DIR:-/srv/app/data}"
+export BACKUP_DIR="${BACKUP_DIR:-/srv/app/backups}"
+
 cd "$(dirname "$0")/.."
 
 if [ ! -f "$ENV_FILE" ]; then
@@ -84,7 +94,10 @@ CURRENT_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$API_CONTAINER")
 export IMAGE_TAG="${CURRENT_IMAGE##*:}"
 
 echo "==> a napi betoltes (${ENVIRONMENT}, ${CSV_NAME}, image: ${CURRENT_IMAGE})"
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE" run --rm \
+# **A `--no-deps` KOTELERO** -> **a fuggoseget (a postgres-t) a compose
+# NEM inditja el es nem hozza ujra** -> **a futo DB-t a betolto nem
+# bantja** (a port- vagy env-eltérés nem allhatja le a staginget).
+docker compose --env-file "$ENV_FILE" -f "$COMPOSE" run --rm --no-deps \
   -e DATABASE_URL="${MIGRATION_DATABASE_URL}" \
   api python scripts/dev/load_state.py \
   --csv "${CONTAINER_AIS_DIR}/${CSV_NAME}" \
