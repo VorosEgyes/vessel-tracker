@@ -192,6 +192,19 @@ verdiktet adott** → **a talált hibákat a 5.1–5.3 szakaszok zárják le.**
 
 ### 5.1 Az üzemeltetési lépések (a frissítéskor)
 
+**0. A staging deploy (a LAN-on lévő NAS-ra):**
+
+```bash
+just deploy-staging        # a helyi HEAD commitja (vagy DEPLOY_SHA=<sha>)
+```
+
+> **A CI staging deploy NEM éri el a NAS-t** (a GitHub-hosted runner a
+> felhőben van, a NAS a privát LAN-on) -> **a deploy a LAN-on lévő gépről
+> fut** (`infra/deploy-nas.sh` → a NAS-on `infra/deploy-staging.sh`:
+> a web image buildje, a migráció, a konténerek, a cron, a smoke teszt,
+> a proxy) -> **a CI zöld runja a stagingot nem érinti** (a workflow
+> figyelmeztetést ad, ha a hosz nem elérhető).
+
 **1. A `0035` migrációt a betöltő újrafuttatása előtt kell futtatni:**
 
 ```bash

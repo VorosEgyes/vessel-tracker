@@ -116,8 +116,9 @@ külön:
 
 ## 7. A munkafa és a NAS-on lévő checkout
 
-**A NAS-on a `/opt/duna` checkoutot a CI staging deploy frissíti** (a
-`git fetch origin main` + `git checkout <sha>` a deploy workflow SSH-parancsában)
+**A NAS-on a `/opt/duna` checkoutot a `just deploy-staging` frissíti** (a
+`git fetch origin main` + `git checkout <sha>` az `infra/deploy-nas.sh`
+SSH-parancsában)
 -> **a fejlesztés a Macen (`/Users/modmj/dev/vessel-tracker`) történik** ->
 **a NAS-i checkout mindig a deployolt commiton van** -> **a `deploy.sh` a
 checkoutban fut** (a crontab is ott telepítődik).

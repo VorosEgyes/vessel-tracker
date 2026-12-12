@@ -384,6 +384,12 @@ productionben az.
 | `PUBLIC_API_BASE_URL` | **environment variable** a staging és production környezetben | az adott környezet nyilvános, buildkor is elérhető API-ja |
 | `GHCR_USER` + `GHCR_TOKEN` | **a VPS-en a `/srv/app/.env`-ben** | a privát GHCR-képek húzása (a GitHub Packages alapból privát) |
 
+> **A staging a LAN-on van** (a privát NAS-cím) -> **a GitHub-hosted
+> runner nem éri el** -> **a CI staging deploy nem tud oda SSH-zni** ->
+> **a deployt a `just deploy-staging` script végzi** (a LAN-on lévő
+> gépről) -> **a CI a kihagyást figyelmeztetésként jelzi** (nem csendes
+> zöld runként).
+
 > **A deploy felhasználója írhat a `/opt/duna` checkoutba** (a `git fetch`
 > a `.git/objects`-be ír) -> **a checkout tulajdonjoga a deploy useré** ->
 > **egy root-féle `git fetch` után a deploy elbukik** ->

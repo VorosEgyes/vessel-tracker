@@ -4,6 +4,20 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ## [UNRELEASED] — 2026-12-12
 
+### Megváltozott (changed)
+
+- **A staging deploy útja: `just deploy-staging`** (a LAN-on lévő
+  NAS-ra). **A CI staging deploy nem éri el a NAS-t** (a GitHub-hosted
+  runner a felhőben van, a NAS a privát LAN-on) → **a zöld CI-run nem
+  deployolt** (a `DEPLOY_HOST`/`DEPLOY_SSH_KEY` env-ek üresek voltak) →
+  **a workflow most ellenőrzi az elérést, és figyelmeztetésként jelzi
+  a kihagyást** (nem csendes zöld run) → **a deployt az
+  `infra/deploy-nas.sh` → `infra/deploy-staging.sh` lánc végzi**
+  (a web image buildje a NAS-on, a migráció, a konténerek, a cron, a
+  smoke teszt, a proxy) → **a `DEPLOY_SSH_KEY` secret és a
+  `STAGING_HOST`/`STAGING_USER` variable a GitHubban a jövőbeli
+  LAN-hozzáférésű runnerhez kész.**
+
 ### Javítva (fixed)
 
 - **A napi CSV-betöltő a NAS-on ütemezve.** A Pi 04:17-kor felteszi a
@@ -23,6 +37,9 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   - **a `deploy.sh` telepíti a cron bejegyzést** (05:17, naponta) →
     **a `watchdog` A10 checke** („24 óra alatt nem futott egyetlen
     `job_run` sem") **innen lesz valódi riasztás**.
+  - **a wrapper maga keresi a `docker` binárist** (a cron PATH-je nem
+    tartalmazza a Synology ContainerManager mappáját) -> **a hiba a
+    betöltés elején kiderül**, nem csendben.
   - **a betöltő `--no-deps` flaggel fut** -> **a compose NEM indítja el
     és nem hozza újra a postgres-t** (a port- vagy env-eltérés nem
     állíthatja le a staginget) -> **a cron sor a futó konténerekkel

@@ -303,3 +303,14 @@ openapi-check:
 # a hajótípus-név lista ellenőrzése: a report_vessels.sh CASE listája
 check-type-case:
     {{UV}} python scripts/ais-receiver/make_type_case.py --check
+
+# a staging deploy a NAS-ra (a LAN-on lévő hoszton)
+#
+# **A CI NEM ÉRI EL A NAS-T** (a GitHub-hosted runner a felhőben van, a
+# NAS a privát LAN-on) -> **a deploy innen fut** -> **a hálózati
+# függőség nyíltan dokumentált**.
+#
+# **A DEPLOYOLANDÓ COMMIT** -> **a default a helyi HEAD** ->
+# `DEPLOY_SHA=<sha> just deploy-staging` a régebbi commitra.
+deploy-staging:
+    bash infra/deploy-nas.sh

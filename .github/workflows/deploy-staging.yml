@@ -76,6 +76,17 @@ jobs:
             echo "a staging kornyezet nincs beallitva (a DEPLOY_HOST / DEPLOY_SSH_KEY hianyzik) -> a deploy kihagyva"
             exit 0
           fi
+          # **A STAGING A LAN-ON VAN** (a privát NAS-cím) -> **a
+          # GitHub-hosted runner NEM ERIA EL** -> **a deploy innen nem
+          # mukodhet** -> **a hálózati elérés ellenorizve, a kihagyas
+          # LATHATOAN** (nem egy csendes zold run) -> **a stagingot a
+          # `just deploy-staging` script deployolja** (a LAN-on lévő
+          # geprol).
+          if ! ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" true > /dev/null 2>&1; then
+            echo "::warning::a staging hosz (${DEPLOY_HOST}) NEM elerheto a runnerrol -> a deploy kihagyva -> a stagingot a 'just deploy-staging' script deployolja (a LAN-on)"
+            exit 0
+          fi
           for attempt in $(seq 1 180); do
             result=$(gh run list --workflow build.yml --branch main --commit "$IMAGE_TAG" --limit 1 \
               --json status,conclusion --jq '.[] | "\(.status):\(.conclusion)"')
@@ -129,14 +140,5 @@ jobs:
             "cd /opt/duna \
              && git fetch --quiet origin main \
              && git checkout --quiet ${IMAGE_TAG} \
-             && . ./nas-env.sh \
-             && export IMAGE_TAG=${IMAGE_TAG} \
-             && deploy python3 scripts/ci/build_web_image.py \
-                  --tag \"ghcr.io/vorosegyes/vessel-tracker-web:staging-\${IMAGE_TAG}\" \
-                  --latest-tag \"ghcr.io/vorosegyes/vessel-tracker-web:staging-latest\" \
-                  --site-url \"\$VT_SITE_ADDRESS\" \
-                  --public-api-base-url \"\$VT_SITE_ADDRESS\" \
-                  --build-api-base-url \"http://127.0.0.1:\${API_PORT}\" \
-             && deploy ./infra/deploy.sh staging \
-             && deploy docker compose -f infra/compose/nas-proxy.yml up -d"
+             && DEPLOY_SHA=${IMAGE_TAG} bash infra/deploy-staging.sh"
           rm -f ~/.ssh/deploy_key

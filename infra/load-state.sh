@@ -43,6 +43,26 @@ export WEB_PORT="${WEB_PORT:-8080}"
 export DATA_DIR="${DATA_DIR:-/srv/app/data}"
 export BACKUP_DIR="${BACKUP_DIR:-/srv/app/backups}"
 
+# **A DOCKER BINARYJAT A WRAPPER KERESI** -> **a cron PATH-je nem
+# tartalmazza a Synology ContainerManager mappajat** -> **a hiba a
+# betoltes elejen kiderulne** (nem a deploykor).
+DOCKER_BIN="${DOCKER_BIN:-$(command -v docker || true)}"
+if [ -z "${DOCKER_BIN:-}" ]; then
+  for candidate in \
+    /var/packages/ContainerManager/target/usr/bin/docker \
+    /usr/local/bin/docker \
+    /usr/bin/docker; do
+    if [ -x "$candidate" ]; then
+      DOCKER_BIN="$candidate"
+      break
+    fi
+  done
+fi
+if [ -z "${DOCKER_BIN:-}" ]; then
+  echo "HIBA: a docker nem talalhato -> a betoltes nem mehet" >&2
+  exit 1
+fi
+
 cd "$(dirname "$0")/.."
 
 if [ ! -f "$ENV_FILE" ]; then
@@ -85,19 +105,19 @@ CSV_NAME=$(basename "$LATEST")
 # **AZ IMAGE TAG A FUTO API IMAGE** -> **a betolto ugyanazt a kodot futtatja,
 # mint az alkalmazas** -> **a compose ne a `latest` tag-et huzza** (az a
 # hoszton nincs) -> **a futo kontener image-e a forras**.
-API_CONTAINER=$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE" ps -q api)
+API_CONTAINER=$("${DOCKER_BIN}" compose --env-file "$ENV_FILE" -f "$COMPOSE" ps -q api)
 if [ -z "$API_CONTAINER" ]; then
   echo "HIBA: az api kontener nem fut -> a betoltes nem mehet" >&2
   exit 1
 fi
-CURRENT_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$API_CONTAINER")
+CURRENT_IMAGE=$("${DOCKER_BIN}" inspect --format '{{.Config.Image}}' "$API_CONTAINER")
 export IMAGE_TAG="${CURRENT_IMAGE##*:}"
 
 echo "==> a napi betoltes (${ENVIRONMENT}, ${CSV_NAME}, image: ${CURRENT_IMAGE})"
 # **A `--no-deps` KOTELERO** -> **a fuggoseget (a postgres-t) a compose
 # NEM inditja el es nem hozza ujra** -> **a futo DB-t a betolto nem
 # bantja** (a port- vagy env-eltérés nem allhatja le a staginget).
-docker compose --env-file "$ENV_FILE" -f "$COMPOSE" run --rm --no-deps \
+"${DOCKER_BIN}" compose --env-file "$ENV_FILE" -f "$COMPOSE" run --rm --no-deps \
   -e DATABASE_URL="${MIGRATION_DATABASE_URL}" \
   api python scripts/dev/load_state.py \
   --csv "${CONTAINER_AIS_DIR}/${CSV_NAME}" \
