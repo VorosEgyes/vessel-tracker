@@ -231,6 +231,151 @@ def test_the_balaton_draught_has_no_rnw_reference(
     assert row[1] == "unknown"
 
 
+def test_the_measurement_loader_records_the_draught_reference_origin(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A referenciának is van eredet-sora** (a `ais` eredet, a saját
+    forrással) -> **a hajóadatlap a "Merülés referencia" soránál is
+    megmondja, honnan van az érték** -> **nincs hamis "nincs forrás
+    megadva"**.
+    """
+    mmsi = _free_mmsi(db)
+    database = _measurement_db(tmp_path, mmsi)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 1
+    )
+
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+    origin = db.execute(
+        sa.text("""
+            SELECT o.value_snapshot, o.origin, s.code FROM vessel_data_origin o
+              JOIN data_source s ON s.id = o.source_id
+             WHERE o.vessel_id = :id AND o.field_name = 'draught_reference'
+               AND o.is_current
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert origin[0] == "RNW"
+    assert origin[1] == "ais"
+    assert origin[2] == "own-ais-budapest"
+
+
+def test_the_measurement_loader_keeps_an_editorial_draught_reference(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A szerkesztői referencia megmarad** (a `COALESCE` miatt a
+    betöltő nem írja felül) -> **az eredet-sor is a szerkesztő döntését
+    jelöli** -> **nincs örök konfliktus**.
+    """
+    mmsi = _free_mmsi(db)
+    type_code = db.scalar(sa.text("SELECT code FROM vessel_type LIMIT 1"))
+    assert type_code is not None
+    # **a szerkesztői döntés a betöltő előtt** (a kezelő rögzíti a
+    # referenciát, a merülés még üres) -> **az eredet-sor a szerkesztő
+    # döntését jelöli** -> **a betöltő nem írja felül**.
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel (mmsi, slug, sort_name, vessel_type_code,
+                                operating_area, draught_reference)
+            VALUES (:mmsi, 'test-editorial-reference', 'TEST EDITORIAL',
+                    :type_code, 'duna', 'lake_operator')
+        """),
+        {"mmsi": mmsi, "type_code": type_code},
+    )
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel_data_origin
+                (vessel_id, field_name, origin, value_snapshot, observed_at,
+                 confidence, is_current)
+            VALUES (:id, 'draught_reference', 'editorial', 'lake_operator',
+                    now(), 1.00, true)
+        """),
+        {"id": vessel_id},
+    )
+    database = _measurement_db(tmp_path, mmsi)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 1
+    )
+    reference = db.scalar(
+        sa.text("SELECT draught_reference FROM vessel WHERE id = :id"), {"id": vessel_id}
+    )
+    assert reference == "lake_operator"
+    ais_rows = db.scalar(
+        sa.text("""
+            SELECT count(*) FROM vessel_data_origin
+             WHERE vessel_id = :id AND field_name = 'draught_reference'
+               AND origin = 'ais'
+        """),
+        {"id": vessel_id},
+    )
+    assert ais_rows == 0
+
+
+def test_the_measurement_loader_records_the_reference_origin_for_a_filled_draught(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A referencia eredet-sora akkor is megjelenik, ha a merülést
+    korábban már kitöltötték** (a heti betöltő korábbi futása) ->
+    **a hajóadatlap nem mutat hamis "nincs forrás megadva"
+    állítást** -> **az újrafuttatás is a helyes állapotot hozza
+    létre**.
+    """
+    mmsi = _free_mmsi(db)
+    database = _measurement_db(tmp_path, mmsi)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 1
+    )
+    vessel_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    assert vessel_id is not None
+    # **a korábbi betöltés állapota**: a merülés és a referencia kitöltve,
+    # de a referenciának nincs eredet-sora
+    db.execute(
+        sa.text("""
+            DELETE FROM vessel_data_origin
+             WHERE vessel_id = :id AND field_name = 'draught_reference'
+        """),
+        {"id": vessel_id},
+    )
+
+    assert (
+        loader.load_measurement(database, "postgresql://test", source_code="own-ais-budapest") == 1
+    )
+    origin = db.execute(
+        sa.text("""
+            SELECT value_snapshot, origin FROM vessel_data_origin
+             WHERE vessel_id = :id AND field_name = 'draught_reference'
+               AND is_current
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert origin[0] == "RNW"
+    assert origin[1] == "ais"
+
+
 def test_the_measurement_loader_never_overwrites_an_existing_canonical_dimension(
     db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

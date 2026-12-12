@@ -299,12 +299,29 @@ docker compose -f infra/compose/staging.yml exec \
 **igen** — a magyar hajóknál értelmes (a Balatonnál nem)") → **a hajóadatlap
 a „Merülés" sorban megmondja, mire vonatkozik az érték**.
 
+> **A REFERENCIA EREDET-SORA IS RÖGZÜL** (a `vessel_data_origin`
+> `draught_reference` sora, `ais` eredettel) → **a hajóadatlap a
+> „Merülés referencia" soránál is megmondja, honnan van az érték** → **nincs
+> hamis „az adat aktuális eredete nincs megadva" állítás**. A betöltő **csak
+> az üres referenciát tölti** (`COALESCE`) → **a szerkesztői referencia
+> megmarad** (a szerkesztő mindig ír eredet-sort → az eredet-sor a döntés
+> jelölője).
+
 > **A NAPI CSV MERÜLÉSE NEM ERE:** a vevő `ais_state.draught` oszlopa
 > **vegyes** (a statikus 0,1 m-es és a dinamikus 1 cm-es értékek is benne
 > vannak → a mérésben 118 érték 1 tizedes, 33 érték 2 tizedes) → **a
 > jelentése nem egyértelmű** (az aktuális merülés a rakománytól függ) →
 > **a napi betöltő nem írja a kanonikus `draught_max_m` mezőbe** (a nyers
 > AIS-merülés a „Nyers AIS-mérések" blokkban látszik).
+
+> **A MERÜLÉS CSAK A CLASS-A HAJÓKNÁL VAN:** a statikus merülés az 5-ös
+> (class A) üzenetben van → **a class B hajók (a 19-es, a 24-es üzenet)
+> nem küldenek merülést** → **azoknál a „Merülés" sor üres marad**.
+
+> **A MERÜLÉS SZENTINELLJEI NEM ÉRTÉKEK:** a `Msg 5` merülésmezője 8 bites,
+> 0,1 m lépésű → **a `0` és a `255` (25,5 m) a „nem elérhető" jelzés**
+> (az ITU-R M.1371) → **a dekóder `None`-t ad mindkettőre** → **a kanonikus
+> `draught_max_m` nem töltődik** → **a hajóadatlapon nincs hamis érték**.
 
 ### 4.3 A nem-hajó AIS-állomások kizárása
 

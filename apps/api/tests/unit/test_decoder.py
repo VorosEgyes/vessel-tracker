@@ -308,6 +308,47 @@ def test_a_statikus_a_pyais_szal():
     )
 
 
+def test_a_static_merules_szentineljei_nem_ertekek():
+    """**A statikus merülés szentinelljei nem értékek** (az ITU-R M.1371
+    szerint a 8 bites, 0,1 m-es mezőben a `0` és a `255` (25,5 m) a
+    "nem elérhető" jelzés) -> **a dekóder `None`-t ad** -> **a kanonikus
+    `draught_max_m` nem töltődik** -> **a hajóadatlapon nincs hamis
+    érték**.
+    """
+    import pyais
+    from pyais.messages import MessageType5
+
+    def _decode(draught: float) -> object:
+        message = MessageType5(
+            msg_type=5,
+            repeat=0,
+            mmsi=243072204,
+            ais_version=0,
+            imo=9123456,
+            callsign="HGXC",
+            shipname="MAHAB ORSZAG",
+            ship_type=70,
+            to_bow=20,
+            to_stern=80,
+            to_port=6,
+            to_starboard=4,
+            epfd=1,
+            draught=draught,
+            destination="BUDAFEST",
+            dte=0,
+            month=11,
+            day=30,
+            hour=14,
+            minute=23,
+            spare_1=b"",
+        )
+        return decode_static(*_assemble(pyais.encode_msg(message)))
+
+    assert _decode(25.5).draught_m is None
+    assert _decode(0).draught_m is None
+    assert _decode(4.2).draught_m == 4.2
+
+
 def test_inland_static_matches_reference():
     import pyais
     from pyais.messages import MessageType8Dac200Fid10

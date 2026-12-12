@@ -448,7 +448,12 @@ def decode_static(payload: str, fill_bits: int = 0, *, physical: bool = False) -
 
     imo_raw = bits_to_int(bits, 40, 30)
     draught_raw = bits_to_int(bits, 294, 8)
-
+    # **A STATIKUS MERÜLÉS SZENTINELLJEI** (az ITU-R M.1371 szerint a
+    # mező 8 bites, 0,1 m-es lépésű) -> **a `0` és a `255` (25,5 m) a
+    # "nem elérhető" jelzés** -> **a hajó nem közli a merülését** ->
+    # **a kanonikus `draught_max_m` nem töltődik** -> **a hajóadatlapon
+    # nem jelenik meg hamis érték** (a mérésben egyetlen hajó küldte a
+    # `255`-öt).
     return StaticReport(
         message_type=bits_to_int(bits, 0, 6),
         repeat=bits_to_int(bits, 6, 2),
@@ -467,7 +472,7 @@ def decode_static(payload: str, fill_bits: int = 0, *, physical: bool = False) -
         eta_day=(day if 1 <= (day := bits_to_int(bits, 278, 5)) <= 31 else None),
         eta_hour=(hour if (hour := bits_to_int(bits, 283, 5)) < 24 else None),
         eta_minute=(minute if (minute := bits_to_int(bits, 288, 6)) < 60 else None),
-        draught_m=None if draught_raw == 0 else draught_raw / 10.0,
+        draught_m=None if draught_raw in (0, 255) else draught_raw / 10.0,
         destination=decode_text_field(text_payload, 302, 120),
         dte=bool(bits_to_int(bits, 422, 1)),
     )

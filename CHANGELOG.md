@@ -28,6 +28,32 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A statikus AIS-merülés szentinelje nem jelenik meg értékként.** A
+  `Msg 5` 8 bites, 0,1 m lépésű merülésmezőjében **a `0` és a `255`
+  (25,5 m) a „nem elérhető" jelzés** (az ITU-R M.1371) → **a dekóder a
+  255-öt valódi 25,5 m-es merülésként kezelte** → **a hajóadatlapon hamis
+  érték jelent meg** (a mérésben egy hajó: a 26 m hosszú `PANNONIA`
+  25,50 m-es merüléssel) → **a dekóder most `None`-t ad mindkét
+  szentinellre** → **a kanonikus `draught_max_m` ilyen hajónál nem
+  töltődik**. Új unit teszt.
+
+- **A hajó saját merülésének az eredete is látszik a hajóadatlapon.**
+  A heti betöltő a statikus AIS-merülésből tölti a `draught_max_m`-t
+  (`85285b5`), de **a `draught_reference` mezőnek nem volt eredet-sora** →
+  **a hajóadatlap a „Merülés referencia" soránál hamis „az adat aktuális
+  eredete nincs megadva" állítást mutatta** (a 159 Duna-hajó mindegyikén).
+  - **a heti betöltő most a `draught_reference` eredet-sorát is írja**
+    (`ais` eredettel, a saját vevő forráskódjával) → **a hivatkozás és a
+    merülés ugyanazt a forrást mutatja**;
+  - **a betöltő csak az üres referenciát tölti** (`COALESCE`) → **a
+    szerkesztői referencia megmarad** (a szerkesztő mindig ír eredet-sort →
+    az eredet-sor a döntés jelölője) → **nincs örök konfliktus**;
+  - **az újrafuttatás is a helyes állapotot hozza létre** (a korábban
+    kitöltött, de eredet-sor nélküli referenciák is megkapják az eredet-sorát)
+    → **a staging 159 hajója is rendben lesz a következő heti futás után**.
+  - **3 új integrációs teszt** (a referencia eredet-sora, a szerkesztői
+    referencia megmaradása, az újrafuttatás).
+
 - **A napi CSV-betöltő a NAS-on ütemezve.** A Pi 04:17-kor felteszi a
   `state-*.csv`-t a NAS-ra, de **a betöltőnek nem volt cron bejegyzése**
   → a `job_run` táblában **egyetlen** `load_state` futás volt

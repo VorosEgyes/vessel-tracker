@@ -48,7 +48,10 @@ ellenőrzött adatok értéke megmarad.
 - A **név nélküli** hajók is: csak MMSI-vel jelennek meg, az ismeretlen mezők
   jelölve maradnak (nem találunk ki nevet).
 - Az **aktuális merülés** a hajóhoz tartozó, időhöz kötött megfigyelésként, nem
-  törzsadatként. **A célállomás és az ETA a 2026-12-08-i döntés óta nem
+  törzsadatként. **A hajó legnagyobb merülése viszont törzsadat** (a statikus
+  AIS-merülésből, az `RNW`-referenciával) → **a hajóadatlap „Merülés" sora
+  ezt mutatja**, a nyers AIS-blokkban a becsült aktuális merülés látszik.
+  **A célállomás és az ETA a 2026-12-08-i döntés óta nem
   jelenik meg a hajóadatlapon** (a nyers AIS-blokkban sem); az adat a
   DB-ben megmarad.
 - **A terület a hajó adata, nem a vétel ideje:** egy AIS-vétel nem vonja át a

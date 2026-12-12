@@ -567,7 +567,8 @@ def _flush_canonical_dimensions(
     **a `draught_reference` az `RNW`** (a Duna-hajóknál) -> **a Balaton-
     hajóknál `unknown`** (a `ingest-terv` 9. pont 5: a Balatonnál az RNW-
     értelmezés nem érvényes) -> **a hajóadatlap megmondja, mire vonatkozik
-    a merülés**.
+    a merülés** -> **a referenciát a `COALESCE` csak az üres helyére
+    írja** -> **a szerkesztői referencia megmarad**.
 
     **A NAPI CSV MERÜLÉSE NEM ERE**: a vevő `ais_state.draught` oszlopa
     **vegyes** (a statikus 0,1 m és a dinamikus 1 cm értékek is benne
@@ -578,6 +579,11 @@ def _flush_canonical_dimensions(
     `beam_m` / `draught_max_m` sora, `ais` eredettel) -> **a hajóadatlap
     megmondja, honnan van az érték** -> **a szerkesztő döntése megmarad**
     (a meglévő eredet-sort nem érintjük) -> **nincs örök konfliktus**.
+
+    **A REFERENCIA EREDET-SORA IS** (a `draught_reference` sora) -> **a
+    hajóadatlap a "Merülés referencia" soránál is forrást mutat** ->
+    **a `NOT EXISTS` miatt a szerkesztő döntése (amelynek van
+    eredet-sora) megmarad**.
     """
     import sqlalchemy as sa
 
@@ -590,11 +596,14 @@ def _flush_canonical_dimensions(
         if not column_rows:
             continue
         # **a merülésnél a referenciát is beállítjuk** (a terület dönti
-        # el: a Duna -> `RNW`, a Balaton -> `unknown`)
+        # el: a Duna -> `RNW`, a Balaton -> `unknown`) -> **de CSAK az
+        # üres helyére** (a `COALESCE`) -> **a szerkesztői referencia
+        # megmarad** (a szerkesztő mindig ír eredet-sort -> a hiányzó
+        # eredet-sor a betöltőt jelöli).
         assignment = (
             f"{column} = CAST(:value AS numeric), "
-            "draught_reference = CASE WHEN operating_area = 'duna' "
-            "THEN 'RNW' ELSE 'unknown' END"
+            "draught_reference = COALESCE(draught_reference, "
+            "CASE WHEN operating_area = 'duna' THEN 'RNW' ELSE 'unknown' END)"
             if column == "draught_max_m"
             else f"{column} = CAST(:value AS numeric)"
         )
@@ -630,6 +639,46 @@ def _flush_canonical_dimensions(
                     {
                         "id": row["id"],
                         "field": column,
+                        "source_id": source_id,
+                        "observed_at": row["observed_at"],
+                    }
+                    for row in batch
+                ],
+            )
+            if column != "draught_max_m":
+                continue
+            # **A REFERENCIA EREDET-SORA** -> **a hajóadatlap a "Merülés
+            # referencia" soránál is forrást mutat** (a `draught_max_m`
+            # mellett) -> **a `NOT EXISTS` védi a szerkesztő döntését**
+            # (a szerkesztő mindig ír eredet-sort -> az eredet-sor a
+            # döntés jelölője) -> **a betöltő csak a saját döntését
+            # rögzíti** -> **a referencia és a merülés ugyanazt a forrást
+            # mutatja** -> **nincs hamis "nincs forrás megadva"**.
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_data_origin
+                        (vessel_id, field_name, origin, value_snapshot,
+                         source_id, observed_at)
+                    SELECT v.id, 'draught_reference', 'ais',
+                           v.draught_reference::text, :source_id,
+                           :observed_at
+                      FROM vessel v
+                     WHERE v.id = :id
+                       AND v.draught_reference IS NOT NULL
+                       AND NOT EXISTS (
+                            SELECT 1 FROM vessel_data_origin o
+                             WHERE o.vessel_id = v.id
+                               AND o.field_name = 'draught_reference'
+                       )
+                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                                  source_id = EXCLUDED.source_id,
+                                  observed_at = EXCLUDED.observed_at
+                    WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
+                """),
+                [
+                    {
+                        "id": row["id"],
                         "source_id": source_id,
                         "observed_at": row["observed_at"],
                     }
