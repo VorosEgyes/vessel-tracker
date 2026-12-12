@@ -368,7 +368,6 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 import asyncpg
-import httpx
 
 # a hatarok (a 02 §13.2)
 THRESHOLDS = {

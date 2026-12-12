@@ -115,7 +115,8 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 
 # a riasztasi watchdog (a 09 §5.1) — orankent
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
-# (a `09` §5.1: az `asyncpg` es az `httpx` ott van).
+# (a `09` §5.1: az `asyncpg` ott van) -> **a riasztas a NAPLOBA megy**
+# (a `stderr` -> a `/var/log/duna-watchdog.log`).
 23 * * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/watchdog/watchdog.sh >> /var/log/duna-watchdog.log 2>&1
 CRON
   )
