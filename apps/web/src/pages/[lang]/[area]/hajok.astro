@@ -20,12 +20,7 @@ import {
 import "../../../styles/catalog.css";
 import SearchBar from "../../../components/SearchBar.astro";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
-import { articleMessages } from "../../../lib/articles";
-import { sectionMessages } from "../../../lib/sections";
-import { vesselTypeMessages } from "../../../lib/vessel-types";
-import { operatorMessages } from "../../../lib/operators";
 import { searchMessages } from "../../../lib/search";
-import { lockMessages } from "../../../lib/locks";
 
 export async function getStaticPaths() {
   return languages.flatMap((lang) =>

@@ -142,31 +142,6 @@ const labels: Record<string, [string, string, string]> = {
     "Reported current draught (m)",
     "Gemeldeter aktueller Tiefgang (m)",
   ],
-  "ais.5.destination": [
-    "Jelentett célállomás",
-    "Reported destination",
-    "Gemeldetes Fahrtziel",
-  ],
-  "ais.5.eta_month": [
-    "Jelentett ETA hónap",
-    "Reported ETA month",
-    "Gemeldeter ETA-Monat",
-  ],
-  "ais.5.eta_day": [
-    "Jelentett ETA nap",
-    "Reported ETA day",
-    "Gemeldeter ETA-Tag",
-  ],
-  "ais.5.eta_hour": [
-    "Jelentett ETA óra",
-    "Reported ETA hour",
-    "Gemeldete ETA-Stunde",
-  ],
-  "ais.5.eta_minute": [
-    "Jelentett ETA perc",
-    "Reported ETA minute",
-    "Gemeldete ETA-Minute",
-  ],
   "ais.5.position_device": [
     "Jelentett helymeghatározó kód",
     "Reported positioning device code",
@@ -384,6 +359,22 @@ const labels: Record<string, [string, string, string]> = {
   ],
 };
 
+// **A CÉLADAT A NYERS AIS-BLOKKBAN SEM JELENIK MEG** (a 2026-12-11-i
+// döntés: a hajóadatlapon nincs céladat) -> **a jelentett célállomás és
+// az ETA mezői kimaradnak** -> **az adat a DB-ben megmarad** (a betöltő
+// változatlanul írja), csak a felületen nem látszik.
+const hiddenAisFields = new Set([
+  "ais.5.destination",
+  "ais.5.eta_month",
+  "ais.5.eta_day",
+  "ais.5.eta_hour",
+  "ais.5.eta_minute",
+]);
+
+export function isVisibleAisObservation(fieldName: string): boolean {
+  return fieldName.startsWith("ais.") && !hiddenAisFields.has(fieldName);
+}
+
 export function aisObservationLabel(field: string, lang: Language): string {
   return labels[field]?.[lang === "hu" ? 0 : lang === "en" ? 1 : 2] ?? field;
 }
@@ -399,7 +390,7 @@ export function renderAisObservations(
 ): void {
   list.replaceChildren();
   for (const origin of origins.filter((item) =>
-    item.field_name.startsWith("ais."),
+    isVisibleAisObservation(item.field_name),
   )) {
     const term = document.createElement("dt");
     const value = document.createElement("dd");

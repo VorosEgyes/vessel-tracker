@@ -30,7 +30,7 @@ feltételei és a nyitott blokkolók: [release-terv](../release-terv.md).
 | `apps/api/src/duna/` | A FastAPI alkalmazás: `api/` (a végpontok), `db/` (az ORM), `ingest/` (a dekóler), `repositories/`, `schemas/`, `services/` (a képkezelés), `config.py`, `main.py`. |
 | `apps/web/` | Az Astro statikus frontend: `src/pages/` (a route-ok), `src/lib/` (a közös logika), `src/scripts/` (a böngészőoldali működés), `src/components/`. |
 | `packages/api-client/` | A generált TypeScript kliens (`src/generated.ts`) és a generátor (`scripts/generate.mjs`). |
-| `db/migrations/versions/` | Az Alembic migrációk (a `0001` fagyasztott pillanatkép, a `0002`–`0035` a delták). |
+| `db/migrations/versions/` | Az Alembic migrációk (a `0001` fagyasztott pillanatkép, a `0002`–`0037` a delták). |
 | `db/ddl/` | A séma forrásfájlja (`schema-source.md`) és a belőle generált `schema-v1.1.sql`. |
 | `db/tools/` | A DDL-generátor (`gen_ddl.py`) és a DDL-validátor (`validate_ddl.py`). |
 | `scripts/ci/` | A kapu futtatók: `pytest_or_skip.py`, `run_integration.py`, `run_e2e.py`, `check_models.py`, `check_reversible.py`, a riportok. |

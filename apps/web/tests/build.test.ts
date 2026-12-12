@@ -810,6 +810,26 @@ const server = createServer((request, response) => {
                         value_snapshot: "2026-02-02T12:00:00Z",
                         source_name: "<eta editor>",
                       },
+                      // **A NYERS AIS CÉLADAT** (a `load_measurement.py`
+                      // ilyen alakban írja) -> **a 2026-12-11-i döntés
+                      // szerint a nyers AIS-blokkban SEM jelenik meg** ->
+                      // **a teszt ezen ellenőrzi a szűrést**.
+                      {
+                        field_name: "ais.5.destination",
+                        origin: "ais",
+                        is_current: true,
+                        observed_at: "2026-01-03T12:00:00Z",
+                        value_snapshot: "<raw ais destination>",
+                        source_name: "<raw ais destination source>",
+                      },
+                      {
+                        field_name: "ais.5.eta_month",
+                        origin: "ais",
+                        is_current: true,
+                        observed_at: "2026-01-03T12:00:00Z",
+                        value_snapshot: "<raw ais eta month>",
+                        source_name: "<raw ais eta source>",
+                      },
                       ...[
                         "operating_area",
                         "vessel_type_code",
@@ -1440,6 +1460,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).not.toContain("&lt;eta ais&gt;");
       expect(html).not.toContain("&lt;eta editor&gt;");
       expect(html).not.toContain("&lt;missing eta source&gt;");
+      // **A NYERS AIS CÉLADAT SEM JELENIK MEG** (a 2026-12-11-i döntés:
+      // a „Nyers AIS-mérések" blokk sem mutathat célállomást/ETA-t) ->
+      // **a fixture `ais.5.destination` és `ais.5.eta_month` originje
+      // szűrve van**.
+      expect(html).not.toContain("&lt;raw ais destination&gt;");
+      expect(html).not.toContain("&lt;raw ais eta month&gt;");
       if (vessel.id === 1) {
         // **A BEVEZETO BLOKK FORRSAI A "TOVABBI MEZOK FORRSAI"
         // BLOKKBAN VANNAK** (a 2026-12-07-i hajoadatlap-egyszerusites:

@@ -154,6 +154,17 @@ if [ "${DUNA_PULL_POLICY:-always}" = "ignore-failures" ]; then
 fi
 if [ "$API_ONLY" = "--api-only" ]; then
   docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}" postgres api
+elif [ "$ENVIRONMENT" = "staging" ]; then
+  # **A STAGING WEB IMAGE NEM A REGISTRYBŐL JÖN** -> **a CI a seedelt
+  # (1 hajós) DB-vel építi és `staging-<sha>` néven publikálja** -> **a
+  # staging web image a valódi DB-vel a NAS-on épül** (a `release-terv`
+  # 4. pontja) -> **a `pull` a webet NEM érintheti** -> **a helyi image
+  # marad**.
+  echo "    (staging: a web image-et nem húzzuk -> a NAS-on épült helyi image marad)"
+  if ! docker image inspect "${REGISTRY}/vorosegyes/vessel-tracker-web:${WEB_IMAGE_TAG}" > /dev/null 2>&1; then
+    echo "FIGYELEM: a helyi web image (${WEB_IMAGE_TAG}) nem található -> az 'up -d' a registryből húzná a seedelt image-et" >&2
+  fi
+  docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}" postgres api
 else
   docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}"
 fi

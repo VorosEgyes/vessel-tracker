@@ -116,7 +116,7 @@ elején az igazi nevek vannak**.
 | 1 | **bevezető** | név, típus, állapot, szerep, bizonyosság | a forrás-figyelmeztetések **nem** itt vannak |
 | 2 | **Pozíció** | a pozíció ideje, koordináták, sebesség, irány, forrás, hely | a korábbi „AIS-vétel" + „Utolsó ismert hely" |
 | 3 | **Műszaki adatok** | hossz, szélesség, merülés, űrtartalom, hordképesség, teljesítmény, TEU, utas, építési év | **egy blokk**, az AIS-eltérés jelölésével |
-| 4 | **Üzemeltető és út** | üzemeltető, ország, honos kikötő, lobogó, célállomás, célkikötő, ETA | változatlan |
+| 4 | **Üzemeltető és út** | üzemeltető, ország, honos kikötő, lobogó | a céladat (célállomás, célkikötő, ETA) a 2026-12-08-i döntés óta nincs az adatlapon |
 | 5 | **„További hajóadatok"** (részletek) | nyilvántartott azonosítók, engedélyek, hajtörténet, egyéb források, **a nyers AIS-mérések** | a forrás-figyelmeztetések is ide kerülnek |
 
 ### A hatás

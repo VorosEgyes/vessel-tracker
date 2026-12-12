@@ -13,9 +13,7 @@ body {
    elem) nem illik a palettahoz** -> **a tartalmi linkek a `.back-link`
    sötetzöldjet (#16564f) kapjak** -> **a navigacios elemek (a
    `.brand`, a `.languages a`, a `.area-tabs a`) a maguk szabalyai
-   felelnek** (azok nagyobb specificitasuak -> **ezek nem valtoznak**)
-   -> **a nyomtatasi szabaly (a fekete) a media queryben szinten
-   felulirja** */
+   felelnek** (azok nagyobb specificitasuak -> **ezek nem valtoznak**) */
 a {
   color: #16564f;
 }
@@ -90,10 +88,6 @@ main {
 }
 .intro ul {
   overflow-wrap: anywhere;
-}
-.quick-links a {
-  color: #16564f;
-  font-weight: 600;
 }
 .eyebrow {
   color: #357769;

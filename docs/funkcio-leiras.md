@@ -47,8 +47,10 @@ ellenőrzött adatok értéke megmarad.
 - Az AIS-üzenetből azonosítható hajók (MMSI alapján).
 - A **név nélküli** hajók is: csak MMSI-vel jelennek meg, az ismeretlen mezők
   jelölve maradnak (nem találunk ki nevet).
-- Az **utazási adatok** (aktuális merülés, cél, ETA) a hajóhoz tartozó,
-  időhöz kötött megfigyelésként, nem törzsadatként.
+- Az **aktuális merülés** a hajóhoz tartozó, időhöz kötött megfigyelésként, nem
+  törzsadatként. **A célállomás és az ETA a 2026-12-08-i döntés óta nem
+  jelenik meg a hajóadatlapon** (a nyers AIS-blokkban sem); az adat a
+  DB-ben megmarad.
 - **A terület a hajó adata, nem a vétel ideje:** egy AIS-vétel nem vonja át a
   hajót a másik vízterületre -> **a duna katalógusban csak a `duna` területre
   jelölt hajók vannak**, a balatoni jelölésű hajók a balatoni katalógusban
@@ -110,7 +112,7 @@ szerkesztőben kezelhető).
   automatikus pozíció-stream.
 - **A Balaton katalógusa** és minden balatoni felület.
 - **Utazás- és ETA-tervezés** (a saját ETA-előrejelzés). Az AIS-ból érkező
-  ETA megjelenítése az R1 része.
+  ETA a hajóadatlapon nem jelenik meg (a 2026-12-08-i döntés).
 - **B2B API, értesítések, kedvencek, konvoj-felbontás.**
 - **A folyószakasz- és terület szerinti szűrés** a nyilvános felületen.
 

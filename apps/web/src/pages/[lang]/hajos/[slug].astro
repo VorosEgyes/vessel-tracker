@@ -40,6 +40,7 @@ import VesselCorrection from "../../../components/VesselCorrection.astro";
 import {
   aisObservationLabel,
   aisObservationValue,
+  isVisibleAisObservation,
 } from "../../../lib/ais-observations";
 import TranslationNotice from "../../../components/TranslationNotice.astro";
 import SearchBar from "../../../components/SearchBar.astro";
@@ -298,7 +299,7 @@ const recordedValues: Record<string, boolean> = {
 // nyers AIS-meres ELTER, a blokk jelzi** -> **egy blokk, ket ertek,
 // az elteres jelolesevel** -> **nem ket helyen ugyanaz a me-ret**.
 const aisMeasurementOrigins = origins.filter((origin) =>
-  origin.field_name.startsWith("ais."),
+  isVisibleAisObservation(origin.field_name),
 );
 // **a nyers AIS-meres erteke a megfelelo muszaki mezonek** ->
 // **a `ais.5.length_m` -> a `length_m` mezo** -> **a kulcs az

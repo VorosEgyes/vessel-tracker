@@ -2,6 +2,44 @@
 
 A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változásnaplója.
 
+## [UNRELEASED] — 2026-12-11
+
+### Javítva (fixed)
+
+- **A dokumentáció és a kód ellentmondásai megszűntek** (a 2026-12-11-i
+  áttekintés után):
+  - a `release-terv` 5.1 pontja **a `position` táblára hivatkozott** (a
+    `0036` migráció óta nem létezik) → a törlési lépés csak a `vessel`
+    sorokat törli;
+  - a `release-terv` 3.2 pontjában a pozíciómodellek linkje **egy
+    könyvtárral feljebb** mutatott (`../pozicio-modell-terv.md`);
+  - a fejlesztési index a migrációkat **`0002`–`0035`**-ig sorolta, a
+    repóban `0036` és `0037` is van;
+  - a hajóadatlap-terv 4. panelje **a céladatot** (célállomás, célkikötő,
+    ETA) még „változatlan"-ként írta le, holott a 2026-12-08-i döntés
+    kivette az adatlapról.
+
+### Megváltozott (changed)
+
+- **A katalógus oldal halott importjai kikerültek** (`hajok.astro`): az
+  `articleMessages`, `sectionMessages`, `vesselTypeMessages`,
+  `operatorMessages` és `lockMessages` import a gyorslinkek eltávolítása
+  óta nem volt használva.
+- **A `catalog.css` halott szabálya megszűnt** (`.quick-links a`), és a
+  kommentje sem hivatkozik többé a nyomtatási szabályra.
+- **A hajóadatlap „Nyers AIS-mérések" blokkja nem mutat céladatot** (a
+  2026-12-11-i döntés): a jelentett célállomás és az ETA mezői
+  (`ais.5.destination`, `ais.5.eta_*`) kiszűrve a statikus és a dinamikus
+  nézetből is → **az adat a DB-ben megmarad** (a betöltő változatlan), és a
+  dinamikus nézet forráslistája sem listáz `destination` /
+  `destination_eta` / `destination_port_id` eredetet. A build-teszt
+  fixture-je nyers AIS céladatot is tartalmaz, és ellenőrzi, hogy az nem
+  jelenik meg.
+- **A `deploy.sh staging` a web image-et nem húzza** → a NAS-on épült
+  valódi (477 hajós) image marad, a CI által publikált seedelt (1 hajós)
+  `staging-<sha>` image nem kerül az éles stagingre; ha a helyi image nem
+  található, a deploy figyelmeztet.
+
 ## [UNRELEASED] — 2026-12-07
 
 ### Megváltozott (changed)

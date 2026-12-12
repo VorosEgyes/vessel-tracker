@@ -65,7 +65,7 @@ A kiadás feltétele a **zöld kapu**, nem a dokumentum:
   `vessel.last_ais_received_at` a közelmúltbeli), **a `moving` szűrő
   ezért működik** → a katalógusban a frissen mozgó hajók megjelennek.
   A pozíció-előzmény **nem tárolódik** (a
-  [pozíciómodellek terve](../pozicio-modell-terv.md)): a katalógusnak a
+  [pozíciómodellek terve](pozicio-modell-terv.md)): a katalógusnak a
   legutolsó állapot kell, nem a mozgás története.
 - Az **ENI nem kiadási feltétel.** A vevő a gyakorlatban 1 hajóról ad ENI-t
   (0,4 % a mérésben) — ez a forrás korlátja, nem a termékhibája.
@@ -121,6 +121,12 @@ ellenőrzött vagy kódolvasással igazolt:
 > a valódi DB-vel (477 hajó) a NAS-on épül** (a `phase3.sh` 1. lépése)
 > → **a `docker compose up -d --no-deps --force-recreate web`**
 > indítja újra (a `pull` nélkül, hogy a helyi image maradjon).
+>
+> **A `deploy.sh staging` A WEB IMAGE-ET NEM HÚZZA (2026-12-11):** a
+> `pull` csak a `postgres` és az `api` szolgáltatásra fut → **a
+> NAS-on épült helyi image marad**; ha a helyi `staging-<sha>` image
+> nem található, a deploy figyelmeztet (az `up -d` a registryből
+> húzná a seedelt image-et).
 >
 > **A NAS-I GHCR-TOKEN ÉRVÉNYTELEN (2026-12-11):** a `docker push`
 > a NAS-on → `unauthorized` → **a staging image nem kerül vissza a
@@ -221,12 +227,10 @@ SELECT v.id, v.mmsi, v.slug, v.last_ais_received_at
 > lámpa** szerepel (pl. egy valódi hajó `970`-es prefixszel), akkor **ne
 > töröld** — a törölés operátori döntés, nem automatikus lépés.
 
-**3. A kijelölt sorok törlése** (a pozíció előbb, mert a `position` FK-ja nem
-cascade-el; a többi gyerektábla `ON DELETE CASCADE`):
+**3. A kijelölt sorok törlése** (a gyerektáblák `ON DELETE CASCADE`-el
+törlődnek; a `position` előzménytábla a `0036` migráció óta nem létezik):
 
 ```sql
-DELETE FROM position
- WHERE vessel_id IN (<a száraz futásban kijelölt id-k>);
 DELETE FROM vessel
  WHERE id IN (<a száraz futásban kijelölt id-k>);
 ```

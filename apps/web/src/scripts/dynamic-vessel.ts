@@ -20,6 +20,16 @@ const id = rawId && /^[1-9]\d*$/.test(rawId) ? Number(rawId) : NaN;
 if (!root || !status || !retry || !detail || !correction || !lang)
   throw new Error("Vessel page is incomplete");
 
+// **A CÉLADAT A DINAMIKUS NÉZETBEN SEM JELENIK MEG** (a 2026-12-08-i
+// döntés, a 2026-12-11-i pontosítással) -> **a statikus adatlap
+// `displayedFields` szűrőjével egyezően** -> **a forráslista sem mutat
+// célmezőt**.
+const hiddenDestinationFields = new Set([
+  "destination",
+  "destination_eta",
+  "destination_port_id",
+]);
+
 async function load() {
   status!.textContent = messages[lang!].loading;
   status!.hidden = false;
@@ -120,7 +130,9 @@ async function load() {
       title.textContent = labels.sources;
       const origins = document.createElement("ul");
       for (const origin of vessel.origins.filter(
-        (item) => !item.field_name.startsWith("ais."),
+        (item) =>
+          !item.field_name.startsWith("ais.") &&
+          !hiddenDestinationFields.has(item.field_name),
       )) {
         const row = document.createElement("li");
         row.textContent = `${origin.field_name}: ${origin.value_snapshot ?? t.missing} · ${originLabel(origin.origin, lang!)} · ${formatTimestamp(origin.observed_at, lang!)}`;
