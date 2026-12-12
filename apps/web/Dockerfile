@@ -30,9 +30,19 @@ COPY packages/api-client ./packages/api-client
 ARG SITE_URL
 ARG API_BASE_URL
 ARG PUBLIC_API_BASE_URL
+# **AZ ADAT VERZIÓJA** (a `DATA_VERSION`) -> **a statikus build a CÉL
+# KÖRNYEZET DB-jéből olvas** (a `getStaticPaths` a build időben hívja az
+# API-t) -> **a Docker cache a kódon és a build argumentumokon belül számít**
+# -> **a DB változását a cache NEM látja** -> **a `pnpm build` rétege
+# cache-elt marad** -> **a deploy a régi HTML-t szolgálja ki** (a napi
+# betöltő eredménye nem jelenik meg a site-on) -> **a `DATA_VERSION` a
+# cache-kulcs része** -> **az `ENV` változása invalidálja a build
+# rétegét** -> **az adat változásakor a build újrafut**.
+ARG DATA_VERSION
 ENV SITE_URL=${SITE_URL} \
     API_BASE_URL=${API_BASE_URL} \
-    PUBLIC_API_BASE_URL=${PUBLIC_API_BASE_URL}
+    PUBLIC_API_BASE_URL=${PUBLIC_API_BASE_URL} \
+    DATA_VERSION=${DATA_VERSION}
 RUN pnpm --filter @vessel-tracker/web build
 
 FROM nginx:alpine

@@ -334,6 +334,14 @@ docker compose -f infra/compose/nas-proxy.yml up -d
 > elbukik** (a GHCR private, nincs PAT) → **a helyi image-ek megmaradnak**
 > → **a produkciós úton az alapértelmezett (`always`) változatlan**.
 
+> **A `DATA_VERSION` (a build cache és az adat):** a statikus build a
+> **célkörnyezet DB-jéből** olvas (a `getStaticPaths` a build időben hívja az
+> API-t) → **a Docker cache a kódon belül számít** → **a DB változását a
+> cache nem látja** → **a `pnpm build` rétege cache-elt marad** → **a deploy
+> a betöltő előtti HTML-t szolgálja ki** → **a `DATA_VERSION` build
+> argumentum a cache-kulcs része** (a default az aktuális UTC idő) → **a
+> build újrafut, ha az adat változik** → **a site a friss adatot mutatja**.
+
 > **A WAL ARCHIVUMOT A DB ELDOBASA UTAN KELL URIKNI** → **az
 > `archive_command` a `cmp`-pel ellenőrzi a másolatot** → **a stale
 > szegmens eltérő tartalma miatt az archiválás elakadna**.

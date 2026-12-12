@@ -292,6 +292,88 @@ def test_workflow_does_not_publish_when_api_is_unconfigured(tmp_path):
     assert "PUBLIC_API_BASE_URL" in result.stderr
 
 
+def test_the_build_passes_the_data_version_so_the_cached_html_is_refreshed(monkeypatch):
+    """**A statikus build a CÉL KÖRNYEZET DB-jéből olvas** (a
+    `getStaticPaths` a build időben hívja az API-t) -> **a Docker cache a
+    kódon belül számít** -> **a DB változását a cache NEM látja** ->
+    **a `pnpm build` rétege cache-elt marad** -> **a deploy a régi HTML-t
+    szolgálja ki** (a napi betöltő eredménye nem jelenik meg a site-on)
+    -> **a `DATA_VERSION` a cache-kulcs része** -> **a build argumentum
+    változik -> a build újrafut**.
+    """
+    calls = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(runner, "_catalogue_count", lambda _: 42)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+        ],
+    )
+    assert runner.main() == 0
+    versions = [arg for arg in calls[0] if arg.startswith("DATA_VERSION=")]
+    assert len(versions) == 1
+    # **a default is változó érték** (az aktuális UTC idő) -> **a build
+    # nem marad cache-elt** -> **a deploy mindig a friss adatot építi**
+    assert versions[0] != "DATA_VERSION="
+
+
+def test_the_data_version_is_a_part_of_the_cache_key():
+    """**A `DATA_VERSION` a Dockerfile `ENV`-jében** -> **a `pnpm build`
+    rétegének cache-kulcsa tartalmazza** -> **a változó érték
+    invalidálja a réteget** -> **a build újrafut** -> **a site a friss
+    adatot mutatja**.
+    """
+    dockerfile = (ROOT / "apps/web/Dockerfile").read_text()
+    assert "ARG DATA_VERSION" in dockerfile
+    # **az `ENV` (nem csak az `ARG`)** -> **a build utasítás környezete
+    # változik** -> **a cache-kulcs változik**.
+    env_block = re.search(r"^ENV SITE_URL=.*?(?=\nRUN )", dockerfile, re.S | re.M)
+    assert env_block
+    assert "DATA_VERSION=${DATA_VERSION}" in env_block.group(0)
+    # **a build a `pnpm build` rétege** -> **a `DATA_VERSION` előtte van**
+    # -> **a build argumentumai érvényben vannak a buildben**.
+    assert dockerfile.index("ARG DATA_VERSION") < dockerfile.index(
+        "RUN pnpm --filter @vessel-tracker/web build"
+    )
+
+
+def test_the_data_version_can_be_pinned_by_the_caller(monkeypatch):
+    """**A `--data-version` a hívó döntése** -> **a reprodukálható build
+    (a CI ugyanazt az értéket adja)** -> **a `DATA_VERSION` a parancsban a
+    megadott érték**.
+    """
+    calls = []
+    monkeypatch.setattr(runner.shutil, "which", lambda _: "/usr/bin/docker")
+    monkeypatch.setattr(runner.subprocess, "run", lambda command, **kwargs: calls.append(command))
+    monkeypatch.setattr(runner, "_catalogue_count", lambda _: 42)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_web_image.py",
+            "--tag",
+            "example:sha",
+            "--site-url",
+            "https://site.example",
+            "--public-api-base-url",
+            "https://api.example",
+            "--data-version",
+            "2026-12-12T00:00:00Z",
+        ],
+    )
+    assert runner.main() == 0
+    assert "DATA_VERSION=2026-12-12T00:00:00Z" in calls[0]
+
+
 @pytest.mark.parametrize(
     ("build_result", "success"), [("completed:success", True), ("completed:failure", False)]
 )

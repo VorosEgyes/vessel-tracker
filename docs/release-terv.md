@@ -128,6 +128,15 @@ ellenőrzött vagy kódolvasással igazolt:
 > nem található, a deploy figyelmeztet (az `up -d` a registryből
 > húzná a seedelt image-et).
 >
+> **A WEB IMAGE A CACHE-BEN ELAVUL (2026-12-12):** a statikus build a
+> **célkörnyezet DB-jéből olvas** (a `getStaticPaths` a build időben hívja
+> az API-t) → **a Docker cache a kódon belül számít** → **a DB változását
+> a cache nem látja** → **a `pnpm build` rétege cache-elt marad** → **a
+> deploy a betöltő előtti HTML-t szolgálja ki** (a napi betöltő eredménye
+> nem jelenik meg a site-on) → **a `DATA_VERSION` build argumentum a
+> cache-kulcs része** (a default az aktuális UTC idő) → **a build újrafut,
+> ha az adat változik**.
+>
 > **A NAS-I GHCR-TOKEN ÉRVÉNYTELEN (2026-12-11):** a `docker push`
 > a NAS-on → `unauthorized` → **a staging image nem kerül vissza a
 > registrybe** → **a `staging-<sha>` tagot a `nas-env.sh` `IMAGE_TAG`

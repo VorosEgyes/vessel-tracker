@@ -74,6 +74,21 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   írás integrációs tesztje (valódi PostgreSQL-en, az újrafuttatás
   duplikációja nélkül), a heti betöltő kanonikus kitöltésének
   integrációs tesztje (a meglévő érték megmaradása is).
+- **A web image buildje a Docker cache-ben elavult.** A statikus build a
+  **célkörnyezet DB-jéből olvas** (a `getStaticPaths` a build időben hívja az
+  API-t) → **a Docker cache a kódon belül számít** → **a DB változását a
+  cache nem látja** → **a `pnpm build` rétege cache-elt marad** → **a deploy
+  a napi betöltő előtti HTML-t szolgálja ki** (a stagingen az AGNES
+  adatlapja „Nincs adat"-ot írt a hosszra és a szélességre, holott az API
+  `32.00` / `7.00` értéket adott; a törzsadat időbélyege a build idejéből
+  származott).
+  - **a `DATA_VERSION` build argumentum** (a default az aktuális UTC idő) →
+    **a cache-kulcs része** (a Dockerfile `ENV`-jében) → **a build újrafut,
+    ha az adat változik**;
+  - **a `build_web_image.py` új `--data-version` opciója** → **a hívó
+    rögzítheti** (a reprodukálható build);
+  - **új unit tesztek** (a build argumentum a parancsban, a Dockerfile
+    `ENV`-je a cache-kulcsban).
 
 ## [UNRELEASED] — 2026-12-11
 

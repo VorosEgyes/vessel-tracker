@@ -8,6 +8,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import time
 from urllib.parse import urlsplit
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -52,6 +53,18 @@ def main() -> int:
         "--allow-empty-catalogue",
         action="store_true",
         help="a ures katalogus is megengedett (a helyi proba)",
+    )
+    parser.add_argument(
+        "--data-version",
+        default=time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()),
+        help=(
+            "az ADAT VERZIÓJA (a default az aktuális UTC idő) -> **a statikus "
+            "build a célkörnyezet DB-jéből olvas** -> **a Docker cache a "
+            "kódon belül számít** -> **a DB változását a cache nem látja** -> "
+            "**a build rétege cache-elt marad** -> **a deploy a régi HTML-t "
+            "szolgálja ki** -> **a `DATA_VERSION` a cache-kulcs része** -> "
+            "**a build argumentum változik -> a build újrafut**"
+        ),
     )
     args = parser.parse_args()
 
@@ -102,6 +115,8 @@ def main() -> int:
         f"API_BASE_URL={build_api_base_url}",
         "--build-arg",
         f"PUBLIC_API_BASE_URL={args.public_api_base_url}",
+        "--build-arg",
+        f"DATA_VERSION={args.data_version}",
     ]
     if args.latest_tag:
         command.extend(["-t", args.latest_tag])
