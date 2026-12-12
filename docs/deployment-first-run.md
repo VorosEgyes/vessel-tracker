@@ -377,12 +377,22 @@ productionben az.
 
 | Beállítás | Hol | Mire |
 |---|---|---|
-| `DEPLOY_SSH_KEY` | **secret** | az SSH kulcs a VPS-hez |
+| `DEPLOY_SSH_KEY` | **secret** | az SSH kulcs a VPS-hez (a privát kulcs a GitHubban, a publikus a VPS `~/.ssh/authorized_keys`-ében) |
 | `STAGING_HOST` | **variable** | a VPS címe |
 | `STAGING_USER` | **variable** | a deploy felhasználója |
 | `SITE_URL` | **environment variable** a staging és production környezetben | a megfelelő webhely URL-je |
 | `PUBLIC_API_BASE_URL` | **environment variable** a staging és production környezetben | az adott környezet nyilvános, buildkor is elérhető API-ja |
 | `GHCR_USER` + `GHCR_TOKEN` | **a VPS-en a `/srv/app/.env`-ben** | a privát GHCR-képek húzása (a GitHub Packages alapból privát) |
+
+> **A deploy felhasználója írhat a `/opt/duna` checkoutba** (a `git fetch`
+> a `.git/objects`-be ír) -> **a checkout tulajdonjoga a deploy useré** ->
+> **egy root-féle `git fetch` után a deploy elbukik** ->
+> `sudo chown -R <deploy_user> /opt/duna`.
+>
+> **A kulcs és a host a CI secretje/változója** -> **a kulcs nem a repóban
+> van** -> **a nyilvános kulcsot a célgép `authorized_keys`-ébe kell
+> tenni** -> **a privát kulcsot a GitHubba kell feltölteni**
+> (`gh secret set DEPLOY_SSH_KEY --env staging`).
 
 Mindkét URL kötelező; hiányukban a web build hibával leáll. A `main`
 staging, a `release/*` és a verziótag production web image-et készít,

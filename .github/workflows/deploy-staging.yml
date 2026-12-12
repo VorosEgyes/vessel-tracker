@@ -101,10 +101,38 @@ jobs:
           # `release-terv` 9: a kod es az adat verzioja egyutt).
           # **A `git fetch origin main`** behozza a shat -> **a
           # checkout detashozott HEAD`en hagyja a checkoutot** -> **a
-          # kovetkezo deploy egy masik shara ugrik**.
+          # kovetkezo deploy egy masik sara ugrik**.
           # a deploy script maga telepiti a migraciot, a crontabatot
-          #  es a smoke tesztet 
+          #  es a smoke tesztet
+          #
+          # **A NAS KORNYEZETE A `nas-env.sh`-ben VAN** (a portok: az
+          # API 8001, a Postgres 55432, a web 8082, a proxy 9443; a
+          # `DUNA_PULL_POLICY=ignore-failures`) -> **e nelkül a compose
+          # a default portokon allna fel** -> **a proxy nem talalja a
+          # szolgaltatast** -> **a deploy a NAS sajt kornyezeteben
+          # kell futnia** -> **a `deploy` fuggveny a `sudo env`-vel
+          # adja at az envet** (a `.env` 0600 root:root) ->
+          # **az `IMAGE_TAG`-et UTANA kell felulirni** (a `nas-env.sh` a
+          # regi shat tartalmazza).
+          #
+          # **A WEB IMAGE A NAS-ON EPUL** (a GitHub-hosted runner nem
+          # eri el a LAN-cimet) -> **a build a valos API-hoz csatlakozik**
+          # (a `build_web_image.py` a katalogust ellenorzi) -> **a
+          # registryben levo seedelt (1 hajos) image NEM hasznalhato** ->
+          # **a build a deploy ELOTT** (a deploy leallitja az API-t).
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && git fetch --quiet origin main && git checkout --quiet ${IMAGE_TAG} && sudo -n env IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh staging"
+            "cd /opt/duna \
+             && git fetch --quiet origin main \
+             && git checkout --quiet ${IMAGE_TAG} \
+             && . ./nas-env.sh \
+             && export IMAGE_TAG=${IMAGE_TAG} \
+             && deploy python3 scripts/ci/build_web_image.py \
+                  --tag \"ghcr.io/vorosegyes/vessel-tracker-web:staging-\${IMAGE_TAG}\" \
+                  --latest-tag \"ghcr.io/vorosegyes/vessel-tracker-web:staging-latest\" \
+                  --site-url \"\$VT_SITE_ADDRESS\" \
+                  --public-api-base-url \"\$VT_SITE_ADDRESS\" \
+                  --build-api-base-url \"http://127.0.0.1:\${API_PORT}\" \
+             && deploy ./infra/deploy.sh staging \
+             && deploy docker compose -f infra/compose/nas-proxy.yml up -d"
           rm -f ~/.ssh/deploy_key

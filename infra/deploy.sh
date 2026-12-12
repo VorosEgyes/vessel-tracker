@@ -95,6 +95,13 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # a heti teljes mentes (a 09 §3.1) — vasarnap 03:00 (a hetfoi lehuzas ELOTT)
 17 3 * * 0 root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/backup.sh >> /var/log/duna-backup.log 2>&1
 
+# **A NAPI BETOLTES** (a `docs/adatbetoltes-utmutato.md` 4. pontja) ->
+# **a Pi 04:17-kor teszi a CSV-t a NAS-ra** -> **a betoltes egy oraval
+# kesobb** -> **a `job_run` a `watchdog` A10 checke is ezt figyeli**
+# ("24 ora alatt nem futott egyetlen job_run sem") -> **a kimaradas a
+# riasztasban jelenik meg**.
+17 5 * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/load-state.sh >> /var/log/duna-load-state.log 2>&1
+
 # **A visszaallitasi proba** (a `09` §3.2) -> **JELENLEG BLOKKOLVA**
 # (a `infra/restore-drill.sh` a `staging` helyreallit utvonalat varja) ->
 # **a cron bejegyzete NEM kerul a crontabba** -> **a heti hiba nem ismetlodik** ->

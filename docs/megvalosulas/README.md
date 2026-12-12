@@ -116,16 +116,22 @@ külön:
 
 ## 7. A munkafa és a NAS-on lévő checkout
 
-**A NAS-on a `/opt/duna` checkout NEM a friss kód** (a hálózaton nem
-frissül automatikusan) → **a fejlesztés a Macen (`/Users/modmj/dev/
-vessel-tracker`) történik** → **a NAS-i checkoutot közvetlenül a
-deploy előtt kell frissíteni** (`git fetch` + `git merge --ff-only
-origin/main`).
+**A NAS-on a `/opt/duna` checkoutot a CI staging deploy frissíti** (a
+`git fetch origin main` + `git checkout <sha>` a deploy workflow SSH-parancsában)
+-> **a fejlesztés a Macen (`/Users/modmj/dev/vessel-tracker`) történik** ->
+**a NAS-i checkout mindig a deployolt commiton van** -> **a `deploy.sh` a
+checkoutban fut** (a crontab is ott telepítődik).
+
+> **A checkout tulajdonjoga a deploy felhasználóé kell legyen** ->
+> **egy root-féle `git fetch` után a `hermesadmin` nem tud írni a
+> `.git/objects`-be** -> **a deploy elbukik** ->
+> `sudo chown -R <deploy_user> /opt/duna` (a checkoutot a deploy user
+> birtokolja).
 
 **A `git` a NAS-i checkoutban nem a forrás:** a GitHub API-n át commitol
-a `scripts/ci/`-ben lévő segéd → **a commit előtt a fájloknak a
-commit-forrásban kell lenniük** → **a Mac repóból a NAS-i checkoutba
-kell másolni őket** → **a fordított irányban a javítások elvesznek.**
+a `scripts/ci/`-ben lévő segéd -> **a commit előtt a fájloknak a
+commit-forrásban kell lenniük** -> **a Mac repóból a NAS-i checkoutba
+kell másolni őket** -> **a fordított irányban a javítások elvesznek.**
 
 **A `phase*.sh`, a `nas-env.sh` és a `build-images.sh` a NAS-i
 checkoutban untracked segédscript-ek** (nem a repóban) → **a `git

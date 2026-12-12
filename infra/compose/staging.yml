@@ -76,6 +76,11 @@ services:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ${DATA_DIR:-/srv/app/data}:/srv/app/data
+      # **A NAPI CSV** (a Pi -> NAS lehuzas) -> **a betolto a
+      # kontenerben olvassa** (`infra/load-state.sh`) -> **a
+      # `/opt/data/martin/work/ais-data/` a loader sajat default
+      # utja** -> **a mount ro** (a betolto csak olvas).
+      - ${AIS_DATA_DIR:-/volume1/docker/hermes/data/martin/work/ais-data}:/opt/data/martin/work/ais-data:ro
     restart: unless-stopped
 
   web:

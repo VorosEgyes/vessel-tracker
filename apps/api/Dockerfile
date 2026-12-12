@@ -48,6 +48,14 @@ COPY db/migrations ./db/migrations
 # **A `db/tools/` is kell:** a `just ddl-validate` a containerben is
 # futtathato (a smoke teszt nem, de az operatores ellenorzes igen).
 COPY db/tools ./db/tools
+# **A BETOLTOK A KEPBEN** (a `scripts/dev/load_state.py` a napi CSV-ut,
+# a `load_measurement.py` a heti nyers SQLite-ut) -> **a NAS-on a hoston
+# nincs Python kornyezet** -> **a betolto a kontenerben fut**
+# (`infra/load-state.sh` a compose `run`-nal inditja) ->
+# **a betolto a `db/ddl/schema-source.md`-t is olvassa** (a hajotipus-
+# mapping) -> **a `db/ddl` is a kepben kell legyen**.
+COPY db/ddl ./db/ddl
+COPY scripts/dev ./scripts/dev
 # **A watchdog a KONTENERBEN fut** (a `09` §5.1: az `asyncpg` es az
 # `httpx` itt van) -> **a host cronja a `docker compose exec`-tel
 # hívja** -> **a scriptnek a image-ben kell lennie**.

@@ -202,26 +202,32 @@ a hoston `/volume1/docker/hermes/data/martin/work/ais-data/`.
 > zászlója ismeretlen marad.** A méréshez: **`own-ais-budapest`**
 > (a `data_source` tábla `id=1`, `active=t`).
 
-**A futtatás:**
+**A futtatás (a NAS-on):**
 
 ```bash
-# a legfrissebb CSV a futtató könyvtárba
-sudo cp /volume1/docker/hermes/data/martin/work/ais-data/state-*.csv \
-        /srv/app/data/ais-latest-state.csv
-
-# a betöltés (a MIGRATION_DATABASE_URL a migrációs jogú kapcsolat)
-docker compose -f infra/compose/staging.yml exec \
-  -e DATABASE_URL="$MIGRATION_DATABASE_URL" \
-  api python scripts/dev/load_state.py \
-    --csv /srv/app/data/ais-latest-state.csv \
-    --source-code own-ais-budapest
+# a napi betöltő (a legutóbbi CSV-t választja, a migrációs jogú kapcsolattal)
+/opt/duna/infra/load-state.sh
 ```
+
+> **A betöltő a KONTENERBEN fut** (a `scripts/dev/load_state.py` a Python
+> csomaggal és a `db/ddl/schema-source.md`-vel az API image-ben van) → **a
+> NAS-on nincs Python környezet** → **a wrapper (`infra/load-state.sh`) a
+> compose `run`-nal indít egy egyszeri konténert**. A CSV **a
+> `/opt/data/martin/work/ais-data/` alatt látszik** a konténerben (a
+> compose `ro` mountja; a hoston a NAS sajtjainak a mappája, az
+> `AIS_DATA_DIR` env-vel felülírható).
 
 > **A `DATABASE_URL` felülírása kötelező.** A compose `env_file`-ből
 > jön a `DATABASE_URL`, de a `environment:` szekció **a `duna_public_api`
 > szerepkörrel felülírja** → az nem írhatja a `vessel`/`vessel_identifier`
 > táblákat. A betöltőnek a **migrációs kapcsolat** kell (a `postgres`
 > szerepkör) → ezt a `MIGRATION_DATABASE_URL` adja.
+
+**Az ütemezés (a NAS host cronja):** a `deploy.sh` telepíti a
+`/etc/cron.d/duna-ops` bejegyzésbe → **a napi betöltés 05:17-kor fut**
+(a Pi 04:17-kor teszi a CSV-t a NAS-ra) → **a `job_run` bejegyzés a
+`watchdog` A10 checkét is kiszolgálja** ("24 óra alatt nem futott egyetlen
+`job_run` sem") → **a kimaradás a riasztásban jelenik meg**.
 
 **Amit a napi betöltő csinál:**
 
@@ -301,6 +307,14 @@ táblába:
 ```sql
 -- a hajók száma és a frissesség
 SELECT count(*), count(last_position_ts), max(last_position_ts) FROM vessel;
+
+-- a napi betöltés futott-e (a watchdog A10 checke is ezt figyeli)
+SELECT job_name, started_at, status, rows_in, rows_out FROM job_run
+ ORDER BY started_at DESC LIMIT 5;
+
+-- a mezőeredet és a kanonikus méretek
+SELECT count(*) FROM vessel_data_origin WHERE is_current;
+SELECT count(*) FROM vessel WHERE length_m IS NOT NULL;
 
 -- a mozgó hajók (a `moving` szűrő feltétele)
 SELECT count(*) FROM vessel

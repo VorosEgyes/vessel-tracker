@@ -6,6 +6,23 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A napi CSV-betöltő a NAS-on ütemezve.** A Pi 04:17-kor felteszi a
+  `state-*.csv`-t a NAS-ra, de **a betöltőnek nem volt cron bejegyzése**
+  → a `job_run` táblában **egyetlen** `load_state` futás volt
+  (2026-12-06) → a staging **6 napos** pozíciókat szolgált (a „mozgó
+  hajó" szűrő 0 találatot adott).
+  - **ÚJ `infra/load-state.sh`** (a hoston fut) → **a betöltő a
+    konténerben fut** (a NAS-on nincs Python környezet) → **a compose
+    `run`** egy egyszeri konténert indít a **migrációs** jogú
+    kapcsolattal (a `MIGRATION_DATABASE_URL`) → **a legutóbbi
+    `state-*.csv`-t választja**;
+  - **a compose `ro` mountja** a CSV-mappához
+    (`/opt/data/martin/work/ais-data/` — a betöltő default útja);
+  - **az API image-be a betöltők** (`scripts/dev/`) és a
+    `db/ddl/schema-source.md` (a hajótípus-mapping);
+  - **a `deploy.sh` telepíti a cron bejegyzést** (05:17, naponta) →
+    **a `watchdog` A10 checke** („24 óra alatt nem futott egyetlen
+    `job_run` sem") **innen lesz valódi riasztás**.
 - **A kanonikus `vessel.length_m` / `beam_m` kitöltődik az AIS-ből.** A
   hajóadatlap „Műszaki adatok" blokkja minden hajónál üres volt (a
   staging DB-ben **0 / 477** hajónak volt hossza) -> **a napi és a heti
