@@ -6,6 +6,25 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Megváltozott (changed)
 
+- **A hajótípus magyar neve: „szállodahajó" (a „Cruzehajó" helyett).** A
+  döntés (2026-12-12, a felhasználó): **a `ERI_8443` magyar neve
+  „szállodahajó"** → **a `ERI_8447` („vitorlázó Cruzehajó") a „vitorlázó
+  szállodahajó"** lett → **a lista egységes**. A „cruzehajó" a napi járatú
+  turisztikai hajókat jelenti, a magyar folyami közlekedésben a szállással
+  közlekedő utashajó a „szállodahajó" (a szomszédos `ERI_8440` a seedben
+  már így nevezi: „személyhajó, komp, vöröskeresztes hajó").
+  - **a kanonikus sémaforrás** (`db/ddl/schema-source.md`) → **a generált
+    DDL** (`just ddl-generate`) → **a `ddl-diff` kapu zöld**;
+  - **az új `0038` migráció** a már létező adatbázisokon átírja a két
+    magyar nevet (a `0001` fagyasztott) → **a `downgrade` a régi neveket
+    állítja vissza**;
+  - **a vevő riport scriptje** (`scripts/ais-receiver/report_vessels.sh`) is
+    az új nevet használja;
+  - **az angol fordítás változatlan** (a `0031`: „cruise ship") → **a
+    nemzetközi szakszó a helyes az angol felületen**;
+  - **a referencia-baseline újraírva** (a `vessel_type_i18n` checksumja
+    változik) → **a regressziós kapu zöld**.
+
 - **A staging deploy útja: `just deploy-staging`** (a LAN-on lévő
   NAS-ra). **A CI staging deploy nem éri el a NAS-t** (a GitHub-hosted
   runner a felhőben van, a NAS a privát LAN-on) → **a zöld CI-run nem
