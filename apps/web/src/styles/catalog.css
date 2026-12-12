@@ -448,6 +448,12 @@ td {
 .trait--type a {
   color: #ffffff;
 }
+/* **A FORRAS-JELZES A CIMPEN** -> **a teal hatteren a barna szin
+   olvashatatlan (1.06:1)** -> **a vilagos sarga a teal hatteren
+   5.3:1**. */
+.trait--type .translation-notice {
+  color: #e8f3f1;
+}
 /* **A META-LISTA** (a szerep, a bizonyosság, a frissesség) ->
    **a kicsi nagybetűs címke + az érték** -> **a háló -> **a négy
    tény egy sorban**. */
@@ -463,7 +469,9 @@ td {
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #6b8390;
+  /* **A KONTRASZT** -> a szurke a lap hatteren (#f4f7f6) is 4.5:1
+     feletti kontrasztot ad -> **a WCAG AA kapuja zold**. */
+  color: #4f6a78;
 }
 .vessel-meta dd {
   margin: 0.2rem 0 0;
@@ -545,7 +553,9 @@ td {
   font-size: 0.7rem;
   text-transform: uppercase;
   letter-spacing: 0.07em;
-  color: #6b8390;
+  /* **A KONTRASZT** -> a csempe hatteren (#f5f9f8) is 4.5:1 feletti
+     kontrasztot ad. */
+  color: #4f6a78;
 }
 .detail-panel .spec-grid dd {
   margin: 0.3rem 0 0;
@@ -555,7 +565,9 @@ td {
   font-variant-numeric: tabular-nums;
 }
 .detail-panel .spec-grid dd.is-empty {
-  color: #9bb0b8;
+  /* **A HIANYZO ERTEK IS OLVASHATO** (a WCAG AA) -> a halvany szin a
+     csempe hatteren mar nem elb jar -> **a szurke söttebb valtozata**. */
+  color: #4f6a78;
   font-size: 0.95rem;
   font-weight: 600;
 }
@@ -571,7 +583,9 @@ td {
   margin-top: 0.55rem;
   font-size: 0.71rem;
   line-height: 1.35;
-  color: #5f7681;
+  /* **A KONTRASZT** -> a forrasblokk sajat hatteren (#f4f7f6) is
+     megfelel a WCAG AA-nak. */
+  color: #4f6a78;
 }
 .detail-panel .spec-grid .field-origins > li {
   padding: 0.25rem 0 0 0.55rem;

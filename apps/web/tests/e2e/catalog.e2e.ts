@@ -611,7 +611,9 @@ test("vessel detail links to the matching translated vessel type", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
-  const typeLink = page.locator('main .intro a[href*="/hajotipusok/"]');
+  // **A HERO** (a 2026-12-12-i ujrarajzolas: a `.vessel-hero` a
+  // `.intro` helyett) -> **a tipus-link a cimpen belul van**.
+  const typeLink = page.locator('main .vessel-traits a[href*="/hajotipusok/"]');
   await expect(typeLink).toHaveCount(1);
   const name = await typeLink.textContent();
   await typeLink.click();
