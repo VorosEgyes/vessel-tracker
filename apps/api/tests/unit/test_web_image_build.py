@@ -336,4 +336,8 @@ def test_staging_waits_for_matching_build_before_deploy(tmp_path, build_result, 
     calls = log.read_text()
     assert f"--commit {sha}" in calls
     assert "--branch main" in calls
-    assert ("ssh " in calls) is success
+    # **A HALOZATI ELLENORZES MINDIG FUTHAT** (a staging a LAN-on van ->
+    # a runner nem eri el -> a deploy kihagyasa a figyelmeztetesben
+    # jelenik meg) -> **a DEPLOY SSH csak a sikeres build UTAN fut**.
+    deploy_calls = [line for line in calls.splitlines() if "deploy-staging.sh" in line]
+    assert bool(deploy_calls) is success
