@@ -329,7 +329,7 @@ kell egyeznie → **a NAS-on a DSM `psql` kliens régi** (a
 | a domain és a TLS | a `SITE_URL` a `staging`-en megvan → a productionben kell |
 | a heti mentés | a `backup.sh` **a NAS-on nem futott** (a `/var/log/duna-backup.log` hiányzik) → **a VPS-en is ezt kell megjavítani** |
 | a restore-próba | **blokkolva** (a `restore-drill.sh` a `staging` helyreállítási útvonalat vár) |
-| a riasztás | a `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` nincs beállítva → **a watchdog hibái nem mennek ki** |
+| a riasztás | **a csatorna a napló** (a watchdog a `stderr`-re ír -> a cron naplója) → **a Telegram-riasztás nem kell** (a felhasználó döntése, 2026-12-12) |
 
 ---
 

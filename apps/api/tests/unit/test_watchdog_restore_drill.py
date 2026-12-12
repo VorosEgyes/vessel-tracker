@@ -67,25 +67,35 @@ def test_the_disk_path_defaults_to_an_existing_directory(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a9_reported_when_watchdog_database_access_fails(monkeypatch):
-    sent = []
+async def test_a9_reported_when_watchdog_database_access_fails(monkeypatch, capsys):
+    """**A hiba IS egy riasztas** -> **a kezelo tudjon rola** -> **a
+    csatorna a naplo** (a `stderr` -> a cron logja) -> **a drill
+    blokkolasa is a naploban van** -> **nem kell egy kulcsos
+    Telegram-integracio**.
+    """
 
     async def fail(_dsn):
         raise watchdog.asyncpg.InsufficientPrivilegeError("test")
 
-    async def notify(messages):
-        sent.extend(messages)
-
     monkeypatch.setenv("DATABASE_URL", "postgresql://test@localhost/test")
     monkeypatch.setattr(watchdog.asyncpg, "connect", fail)
-    monkeypatch.setattr(watchdog, "notify", notify)
     with pytest.raises(watchdog.asyncpg.InsufficientPrivilegeError):
         await watchdog.main()
-    # **A hiba IS egy riasztas** -> **a kezelo tudjon rola** ->
-    # **nem csak a drill-blokkolas megy ki**.
-    assert sent[0] == watchdog.RESTORE_DRILL_BLOCKED
-    assert len(sent) == 2
-    assert "nem futott le" in sent[1]
+    printed = capsys.readouterr()
+    assert watchdog.RESTORE_DRILL_BLOCKED in printed.err
+    assert "sikertelen" in printed.err
+
+
+def test_the_watchdog_has_no_telegram_dependency():
+    """**A Telegram-riasztás nem kell** (a felhasználó döntése,
+    2026-12-12) -> **a watchdognak nincs kulcsigénye** -> **a hiba a
+    naplóban és a kilépési kódban látszik**.
+    """
+    source = (ROOT / "infra/watchdog/watchdog.py").read_text()
+    assert "api.telegram.org" not in source
+    assert "TELEGRAM_BOT_TOKEN" not in source
+    assert "TELEGRAM_CHAT_ID" not in source
+    assert "httpx" not in source
 
 
 def test_the_watchdog_uses_a_privileged_database_url(monkeypatch):

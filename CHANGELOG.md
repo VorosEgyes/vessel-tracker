@@ -17,6 +17,14 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   smoke teszt, a proxy) → **a `DEPLOY_SSH_KEY` secret és a
   `STAGING_HOST`/`STAGING_USER` variable a GitHubban a jövőbeli
   LAN-hozzáférésű runnerhez kész.**
+- **A watchdog riasztása a naplóra vált (a Telegram-riasztás megszűnt).**
+  A felhasználó döntése (2026-12-12): a riasztáshoz **nem kell
+  Telegram-bot** → **a `notify()` funkció és a `httpx` függőség kikerült
+  a `watchdog.py`-ból** → **a csatorna a `stderr`** (a cron naplója) +
+  a nem nulla kilépési kód → **a `TELEGRAM_BOT_TOKEN` /
+  `TELEGRAM_CHAT_ID` env-ek és a `.env.example` bejegyzései is
+  megszűntek** → **a watchdognak nincs titokigénye** (a korábbi
+  „a riasztás nem megy ki" nyitott pont lezárt).
 
 ### Javítva (fixed)
 

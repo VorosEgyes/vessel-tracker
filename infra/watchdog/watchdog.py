@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """A riasztó watchdog (a `09` §5.1).
 
-Ellenőrzi a `job_run` és a `data_quality_event` táblákat, és
-Telegramon értesít. A `02` – DDL-terv §13.2 szerint ez a 09-es terv
-dolg a `pg_cron` mellett.
+Ellenőrzi a `job_run` és a `data_quality_event` táblákat. A `02` – DDL-terv
+§13.2 szerint ez a 09-es terv dolg a `pg_cron` mellett.
+
+**A CSATORNA A NAPLÓ** (a `stderr` -> a cron logja) -> **a hiba a
+kilépési kóddal együtt látszik** -> **a Telegram-riasztás nem kell**
+(a felhasználó döntése, 2026-12-12).
 
 **A futtatás:** a host cron-ja óránként hívja a
 `infra/watchdog/watchdog.sh`-t -> **az a `docker compose exec`-tel az
-API konténerben futtatja ezt a scriptet** (az `asyncpg` és az `httpx`
-a konténerben van, a DB URL és a Telegram-titok a konténer env-jében).
+API konténerben futtatja ezt a scriptet** (az `asyncpg` a konténerben van,
+a DB URL a konténer env-jében).
 
 **A `09` §5.1 literálja + a két javítás:**
 - **a belépési pont** (a `main()`) hiányzott a tervből -> **a DSN a
@@ -26,7 +29,6 @@ import os
 import sys
 
 import asyncpg
-import httpx
 
 # a hatarok (a 02 §13.2)
 THRESHOLDS = {
@@ -200,30 +202,6 @@ async def check(conn: asyncpg.Connection) -> list[str]:
     return problems
 
 
-async def notify(messages: list[str]) -> None:
-    """A Telegram értesítés.
-
-    A P-H-10 findingje szerint a `os.environ[...]` **KeyError-rel** elhal,
-    ha a változó nincs a `.env`-ben -> **a hiányzó érték most warning,
-    nem egy halott processz.
-    """
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
-    chat_id = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id:
-        print(
-            "HIBA: a TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID nincs beallitva "
-            "(a .env.example a 07 §2.3-ban szerepel) — a riasztas nem megy ki",
-            file=sys.stderr,
-        )
-        return
-    text = "🚨 *vessel-tracker*\n" + "\n".join(f"• {m}" for m in messages)
-    async with httpx.AsyncClient() as client:
-        await client.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown"},
-        )
-
-
 def _database_dsn() -> str:
     """**A DB URL** -> **az `asyncpg` nem ismeri a `+asyncpg` utotagot**.
 
@@ -264,20 +242,15 @@ async def main() -> int:
     except (asyncpg.PostgresError, OSError) as exc:
         print(f"HIBA: a watchdog adatbázis-ellenőrzése sikertelen: {exc}", file=sys.stderr)
         # **A hiba is egy riasztas** -> **a kezelo tudjon rola** ->
-        # **nem csak a drill-blokkolas megy ki**.
-        await notify(
-            [
-                RESTORE_DRILL_BLOCKED,
-                f"a watchdog ellenőrzése nem futott le: {exc}",
-            ]
-        )
+        # **nem csak a drill-blokkolas megy ki** -> **a csatorna a naplo**
+        # (a `stderr` -> a cron logja).
+        print(f"HIBA: {RESTORE_DRILL_BLOCKED}", file=sys.stderr)
         raise
     if not problems:
         print("a watchdog nem talalt problemat")
         return 0
     for problem in problems:
         print(f"HIBA: {problem}", file=sys.stderr)
-    await notify(problems)
     # **A nem nulla kilepesi kód a cron logban is lathato** ->
     # **a riasztas mellett a hoston is nyom marad**.
     return 1

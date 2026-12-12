@@ -344,15 +344,21 @@ Az alábbi script és cron-telepítés terv, nem igazolt megvalósítás.
 > tölti**, a riasztás pedig egy **külső watchdog** (a **09 –
 > Üzemeltetés terv** dolga) figyeli a `job_run` és a `data_quality_event`
 > táblát, és **Telegramon** értesít.*"
+>
+> **A CSATORNA MA A NAPLO** (a felhasználó döntése, 2026-12-12) -> **a
+> Telegram-riasztás nem kell** -> **a watchdog a `stderr`-re ír** (a cron
+> naplója) -> **a nem nulla kilépési kód is látszik** -> **nincs
+> `TELEGRAM_BOT_TOKEN` és nincs `httpx`** -> **a watchdognak nincs
+> titokigénye**.
 
 **A watchdog egy kis, önálló script** — **nem** az alkalmazás része
 (az alkalmazás hibája ne riasztás-ügyelet legyen).
 
 ```python
 # infra/watchdog/watchdog.py — a riasztó watchdog
-"""Ellenőrzi a `job_run` és a `data_quality_event` táblákat, és
-Telegramon értesít. A 02 – DDL-terv §13.2 szerint ez a 09-es terv
-dolg a `pg_cron` mellett.
+"""Ellenőrzi a `job_run` és a `data_quality_event` táblákat, és a
+naplóba ír (a Telegram-riasztás helyett). A 02 – DDL-terv §13.2 szerint
+ez a 09-es terv dolg a `pg_cron` mellett.
 
 Futtatás: a host cron-jában, óránként.
 """
@@ -490,26 +496,10 @@ async def check(conn) -> list[str]:
     return problems
 
 
-async def notify(messages: list[str]) -> None:
-    """A Telegram értesítés.
-
-    A P-H-10 findingje szerint a `os.environ[...]` **KeyError-rel** elhal,
-    ha a változó nincs a `.env`-ben -> **a hiányzó érték most warning,
-    nem egy halott processz.
-    """
-    token = os.getenv("TELEGRAM_BOT_TOKEN")
-    chat_id = os.getenv("TELEGRAM_CHAT_ID")
-    if not token or not chat_id:
-        print("HIBA: a TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID nincs beallitva "
-              "(a .env.example a 07 §2.3-ban szerepel) — a riasztas nem megy ki",
-              file=sys.stderr)
-        return
-    text = "🚨 *vessel-tracker*\n" + "\n".join(f"• {m}" for m in messages)
-    async with httpx.AsyncClient() as c:
-        await c.post(
-            f"https://api.telegram.org/bot{token}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown"},
-        )
+# **A CSATORNA A NAPLO** (a `stderr` -> a cron logja) -> **a Telegram
+# riasztas nem kell** (a felhasznalo dontese, 2026-12-12) -> **a hiba
+# a kilepesi koddal egyutt lathato** -> **nincs kulcsigeny, nincs
+# httpx, nincs kulsos hivas**.
 ```
 
 ### 5.2 A riasztások listája és a sürgőssége
@@ -517,15 +507,15 @@ async def notify(messages: list[str]) -> None:
 | # | A riasztás | A határ | A sürgősség | **A csatorna** | **A kód** |
 |---|---|---|---|---|---|
 | A1 | a heti lehúzás elmaradt | a legutóbbi fájl **4 napnál régebbi** | **kritikus** (a 3. héten az adat elveszik) | **a NAS-on** (§5.3) | `check-pull.sh` |
-| A2 | a feldolgozás hibás | `job_run.status` = `failed`/`partial` | kritikus | Telegram | `check()` — a `job_run` |
-| A3 | a vevő nem ad heartbeatot | **R1: 10 nap · R2: 30 perc** | kritikus (a nyers adat a leállás pillanatáig megvan) | Telegram | `check()` — az `ais_receiver_site` |
-| A4 | a nyitott `critical` esemény | > 0 | magas | Telegram | `check()` — a `data_quality_event` |
-| A5 | a pozíciófedettség | a hajók > 20%-a 1 óránál régebbi | magas | Telegram | `check()` — a `vessel_last_position` |
-| A6 | egy partíció > 5 GB | — | közepes | Telegram (napi összefoglaló) | `check()` — a `pg_class` |
-| A7 | a `pg_stat_statements` latencia | a `mean_exec_time` > 100 ms | közepes | Telegram (napi) | `check()` — a `pg_stat_statements` |
-| A8 | a lemez megtelt | > 85% | közepes | Telegram | `check()` — a `disk_usage_percent()` |
-| A9 | a visszaállítási próba sikertelen | a `job_run` `restore-drill` ≠ `success` | kritikus | Telegram | `check()` — a `job_run` |
-| A10 | a `job_run` 24 óra alatt nem futott | — | magas | Telegram | `check()` — a `job_run` |
+| A2 | a feldolgozás hibás | `job_run.status` = `failed`/`partial` | kritikus | **a watchdog naplója** | `check()` — a `job_run` |
+| A3 | a vevő nem ad heartbeatot | **R1: 10 nap · R2: 30 perc** | kritikus (a nyers adat a leállás pillanatáig megvan) | **a watchdog naplója** | `check()` — az `ais_receiver_site` |
+| A4 | a nyitott `critical` esemény | > 0 | magas | **a watchdog naplója** | `check()` — a `data_quality_event` |
+| A5 | a pozíciófedettség | a hajók > 20%-a 1 óránál régebbi | magas | **a watchdog naplója** | `check()` — a `vessel_last_position` |
+| A6 | egy partíció > 5 GB | — | közepes | **a watchdog naplója** | `check()` — a `pg_class` |
+| A7 | a `pg_stat_statements` latencia | a `mean_exec_time` > 100 ms | közepes | **a watchdog naplója** | `check()` — a `pg_stat_statements` |
+| A8 | a lemez megtelt | > 85% | közepes | **a watchdog naplója** | `check()` — a `disk_usage_percent()` |
+| A9 | a visszaállítási próba sikertelen | a `job_run` `restore-drill` ≠ `success` | kritikus | **a watchdog naplója** | `check()` — a `job_run` |
+| A10 | a `job_run` 24 óra alatt nem futott | — | magas | **a watchdog naplója** | `check()` — a `job_run` |
 
 > **A `preshaz` reviewer P-H-9 findingje (a 2. kör):** a §5.2 **10
 > riasztást ígért**, **de a §5.1 `check()` függvénye csak kettőt
@@ -800,7 +790,7 @@ hónap végén a `09` §10 metrikája**.
 | # | Kérdés | Az alapértelmezés | Az állapot |
 |---|---|---|---|
 | Q1 | **A watchdog a VPS-en fut-e vagy a NAS-on?** | Terv: VPS a központi DB-hez, mérésnél NAS | Megvalósítás és telepítés nem igazolt |
-| Q2 | **A riasztások csatornája** | **Telegram** (a `02` §13.2 szerint) — de a `watchdog.py` **a projekt kulcsát** használja, nem a Hermesét | nyitva |
+| Q2 | **A riasztások csatornája** | **a napló** (a `stderr` -> a cron naplója) — a Telegram-riasztás nem kell (a felhasználó döntése, 2026-12-12) | lezárt |
 | Q3 | **A Sentry bevezetése R1-ben?** | **igen** (a `SENTRY_DSN` a `07` §2.2-ben) — a `CRITICAL` szintű hibák oda mennek | nyitva |
 | Q4 | **A restore-drill heti kötelező-e vagy havi?** | **heti** (a `02` §13.1: „*a mentés mindig visszaállítással ellenőrzött*") | **lezárva** (a `02` szerint) |
 | Q5 | **A vevő heartbeatja hogyan érkezik a DB-be?** | a `ais_receiver_site.last_seen_at` a **feldolgozás** során frissül (a heti lehúzásból) → **a határ környezetfüggő: R1-ben 10 nap, R2-ben (élő MQTT) 30 perc** (a §4.1) | **lezárva** (a `prof` reviewer C-5 findingje) |
