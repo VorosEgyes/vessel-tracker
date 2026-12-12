@@ -8,7 +8,9 @@
 # **A LÉPÉSEK:**
 # 1. a checkout frissítése a kívánt commitra (a `git fetch` + a
 #    `git checkout`) -> **a NAS-on a `git` nem a forrás** (a fejlesztés
-#    a Macen történik);
+#    a Macen történik) -> **a NAS-i checkout a DEPLOY ARTEFAKTUMA** ->
+#    **a helyi módosítások nem érdekesek** (`git checkout -- .`
+#    eldobja őket; az untracked segédscriptek megmaradnak);
 # 2. `infra/deploy-staging.sh` a NAS-on (a web image buildje, a
 #    migráció, a konténerek, a cron, a smoke teszt, a proxy).
 #
@@ -33,5 +35,5 @@ fi
 echo "==> a staging deploy (${HOST}, ${SHA})"
 ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
   "${USER_NAME}@${HOST}" \
-  "cd /opt/duna && git fetch --quiet origin main && git checkout --quiet ${SHA} && DEPLOY_SHA=${SHA} bash infra/deploy-staging.sh"
+  "cd /opt/duna && git fetch --quiet origin main && git checkout -- . && git checkout --quiet ${SHA} && DEPLOY_SHA=${SHA} bash infra/deploy-staging.sh"
 echo "==> a staging deploy kesz (${SHA})"

@@ -139,6 +139,7 @@ jobs:
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
             "cd /opt/duna \
              && git fetch --quiet origin main \
+             && git checkout -- . \
              && git checkout --quiet ${IMAGE_TAG} \
              && DEPLOY_SHA=${IMAGE_TAG} bash infra/deploy-staging.sh"
           rm -f ~/.ssh/deploy_key
