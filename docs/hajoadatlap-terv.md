@@ -129,6 +129,61 @@ elején az igazi nevek vannak**.
 
 ---
 
+## 3.1. A második egyszerűsítés (2026-12-13)
+
+**A felhasználó visszajelzése:** „a hajóadatlap még mindig nem végig
+gondolt". **A mért valóság (a staging DB, 655 hajó):**
+
+| | érték |
+|---|---|
+| üzemeltetővel rendelkező hajó | **0** |
+| honos kikötővel rendelkező hajó | **0** |
+| lobogóval rendelkező hajó | **0** |
+| hosszal rendelkező hajó | **188** |
+| személyhajó-engedélyt tartó hajó | **0** |
+| nem önjáró hajó | **0** |
+| ismert helyű (folyó-km) hajó | **0** |
+
+→ **a fenti táblázat szerint a lap nagy része mindig üres volt.**
+
+### Az új szabályok
+
+1. **Az üres blokk kiesik.** Ha a panel minden értéke hiányzik, a panel
+   nem jelenik meg (a „Üzemeltető és út", az „Engedélyek", a
+   „Hajótörténet").
+2. **Az üres sor kiesik.** A műszaki rácsban csak a kitöltött csempék
+   látszanak; a pozícióban a hiányzó adatok sora kiesik; a nyilvántartott
+   azonosítók listájában a forrás és az érvényesség kezdete sora csak akkor
+   látszik, ha van adat (a „Nincs lezárva" viszont érték, az marad).
+3. **A konstans érték kiesik.** Ha a tény minden hajónál ugyanaz (a
+   „Szerep: önjáró", a „Személyhajó-engedély: nincs", a „Pozíció
+   forrástípusa: AIS"), a sor nem jelenik meg; csak akkor látszik, ha
+   értékes (nem önjáró, tanúsított, kézi pozíció).
+4. **A források egy helyen vannak.** A mezőnél egy soros forrásjelölő
+   („honnan" + „mikor"), a részletes lista (a forrás szerinti érték, a
+   forrás neve, a megfigyelés ideje, a megbízhatóság) a „További
+   hajóadatok" → „A mezők forrásai" panelben.
+5. **A mező neve a lap címkéje.** A nyers `name.hu` vagy `eni` helyett
+   „Hajónév" vagy „ENI" látszik.
+6. **A sorok egységesek.** A `dt`/`dd` párok minden panelben a
+   `<div>` burkolatban vannak → a címke balra, az érték jobbra.
+
+### A hatás (a böngészőben mérve, a `SIRONA` és a `CORVIN` adatlapján)
+
+| | előtte | utána |
+|---|---|---|
+| hero meta-elem | 4 | **2** |
+| h2 blokk | 10 | **6** |
+| dt sor (a nyers AIS-mérések nélkül) | 33 | **17** |
+| „Nincs adat" (a megjelenített szövegben) | 19 | **0** |
+| forráspanel | 2 | **1** |
+
+**A „Nincs adat" száma a `SIRONA` és a `CORVIN` adatlapján is 19 → 0.** A
+nyers AIS-mérések panelje változatlan (29 sor) → a mérőszám a nyers
+mérések nélkül érti a „dt sor"-t.
+
+---
+
 ## 4. A megvalósítás lépései (mindegyik külön commit)
 
 1. **a `VesselDetail` séma** → a lapos `mmsi`/`eni`/`imo`/`callsign`

@@ -86,6 +86,19 @@ műszaki adatok, az üzemeltető és az út — majd a „További hajóadatok" 
 nyilvántartott azonosítók, az engedélyek, a hajtörténet, a nyers AIS-mérések és
 a források.
 
+**Az üres blokk nem látszik (a 2026-12-13-i egyszerűsítés):** ha a panel
+minden értéke hiányzik, a panel kiesik; a sorok szintén kiesnek, ha az értékük
+hiányzik (a pozíció sora, a nyilvántartott azonosítók forrása és érvényesség
+kezdete). **A konstans tény sem jelenik meg:** a „Szerep", a „Személyhajó-
+engedély" és a „Pozíció forrástípusa" csak akkor látszik, ha értékes (nem
+önjáró, tanúsított, nem AIS-ből származó pozíció).
+
+**A mező eredete két szinten látszik:** a mezőnél egy soros jelölő (honnan és
+mikor származik az adat), a „További hajóadatok" → „A mezők forrásai" panelben
+pedig a teljes forráslistasor (a forrás szerinti érték, a forrás neve, a
+megfigyelés ideje, a forrás megbízhatósága) — **a mező neve helyett a lap
+címkéje** („Hajónév", „ENI").
+
 > **A részletes hájóadatlap-szerkezet:**
 > [hajóadatlap-terv](hajoadatlap-terv.md)
 

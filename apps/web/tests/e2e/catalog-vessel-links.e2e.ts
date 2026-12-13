@@ -196,8 +196,12 @@ test("static and API-backed details show the last position consistently", async 
     await expect(position).toContainText("47.5000000");
     await expect(position).toContainText("19.0000000");
     await expect(position).toContainText("0.00");
-    await expect(position).toContainText("Nincs adat");
     await expect(position).toContainText("90.00");
-    await expect(position).toContainText("AIS");
+    // **A HIANYZO SOROK KIESNEK** (a 2026-12-13-i
+    // adatlap-egyszerusites) -> **a "Haladasi irany" (a cog null) es
+    // a "Pozicio forras-tipusa" (az AIS a default) sora nem latszik**
+    // -> **a pozicios panelen nincs "Nincs adat" sor**.
+    await expect(position).not.toContainText("Nincs adat");
+    await expect(position).not.toContainText("Pozíció forrástípusa");
   }
 });

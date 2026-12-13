@@ -4,6 +4,7 @@ import {
   formatRiverKilometer,
   formatTimestamp,
   formatVesselDate,
+  identifierRows,
   formatVesselNumber,
 } from "../src/lib/vessel";
 
@@ -46,5 +47,64 @@ describe("vessel localization", () => {
     expect(() => formatVesselDate("2026-02-30", "en")).toThrow();
     expect(() => formatVesselDate("2026-05-14T00:00:00Z", "en")).toThrow();
     expect(formatTimestamp("2026-05-14T12:00:00Z", "en")).toContain("14 May");
+  });
+});
+
+describe("recorded identifier rows", () => {
+  const identifier = {
+    id: 1,
+    identifier_type: "eni",
+    origin: "ais",
+    is_primary: true,
+    value: "38601805",
+  };
+
+  it("drops the rows without data instead of showing a no-data wall", () => {
+    expect(
+      identifierRows(
+        { ...identifier, source_name: null, valid_from: null, valid_to: null },
+        "hu",
+      ),
+    ).toEqual([
+      ["Eredet", "AIS"],
+      ["Érvényesség vége", "Nincs lezárva"],
+    ]);
+  });
+
+  it("keeps the source and the validity start when they have data", () => {
+    expect(
+      identifierRows(
+        {
+          ...identifier,
+          source_name: "Saját AIS-vevő (budapest)",
+          source_code: "own-ais-budapest",
+          valid_from: "2026-12-01",
+          valid_to: null,
+        },
+        "hu",
+      ),
+    ).toEqual([
+      ["Eredet", "AIS"],
+      ["Forrás", "Saját AIS-vevő (budapest) (own-ais-budapest)"],
+      ["Érvényesség kezdete", "2026. dec. 1."],
+      ["Érvényesség vége", "Nincs lezárva"],
+    ]);
+  });
+
+  it("shows a closed validity period instead of the not-closed note", () => {
+    const rows = identifierRows(
+      {
+        ...identifier,
+        source_name: null,
+        valid_from: "2026-12-01",
+        valid_to: "2026-12-06",
+      },
+      "en",
+    );
+    expect(rows).toEqual([
+      ["Origin", "AIS"],
+      ["Valid from", "1 Dec 2026"],
+      ["Valid to", "6 Dec 2026"],
+    ]);
   });
 });

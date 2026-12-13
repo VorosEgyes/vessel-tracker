@@ -4,6 +4,7 @@ import { renderAisObservations } from "../lib/ais-observations";
 import {
   formatTimestamp,
   originLabel,
+  photoSourceParts,
   renderPositionRows,
   vesselMessages,
 } from "../lib/vessel";
@@ -69,14 +70,16 @@ async function load() {
     const list = document.createElement("dl");
     const rows: [string, string | number | null | undefined][] = [
       [t.type, vessel.vessel_type_name],
+      [
+        labels.positionTime,
+        vessel.last_position_ts
+          ? formatTimestamp(vessel.last_position_ts, lang!)
+          : null,
+      ],
       // **AZ AZONOSITOK NEM ITT JELENNEK MEG** -> **a static
       // adatlapon vannak** (a "Nyilvantrott azonositok" listaban) ->
       // **a dinamikus nezet a friss alloapotot mutatja** ->
       // **nem kell a kiegeszito vegpontot kerni**.
-      [
-        labels.positionTime,
-        formatTimestamp(vessel.last_position_ts ?? null, lang!),
-      ],
       [labels.location, vessel.location_text],
       [t.length, vessel.length_m],
       [labels.beam, vessel.beam_m],
@@ -89,12 +92,20 @@ async function load() {
       [labels.flag, vessel.flag_country_name],
     ];
     for (const [label, value] of rows) {
+      // **AZ URES SOROK KIESNEK** (a 2026-12-13-i
+      // adatlap-egyszerusites) -> **ugyanaz a szabaly, mint a static
+      // adatlapon** -> **a dinamikus nezet sem mutat "Nincs adat"
+      // sort**.
+      if (value == null || value === "") continue;
+      // **A SOROK A TÖBBI PANELHEZ IGEN** -> **a `<div>` burkolat** ->
+      // **a cimke balra, az ertek jobbra**.
+      const row = document.createElement("div");
       const term = document.createElement("dt");
       const definition = document.createElement("dd");
       term.textContent = label;
-      definition.textContent =
-        value == null || value === "" ? t.missing : String(value);
-      list.append(term, definition);
+      definition.textContent = String(value);
+      row.append(term, definition);
+      list.append(row);
     }
     // **A HERO** (a fotó + a név) -> **a statikus adatlap vizuális
     // nyelve** -> **a két nézet ugyanazt a képet mutatja**.
@@ -112,8 +123,14 @@ async function load() {
       image.src = `${root!.dataset.apiBase || ""}/api/v1/vessels/${id}/photo?v=${encodeURIComponent(vessel.photo.updated_at)}`;
       image.alt = vessel.name;
       image.loading = "eager";
+      // **A FORRAS LINK** -> **a nyers URL nem szoveg** (a
+      // 2026-12-13-i adatlap-egyszerusites).
+      const parts = photoSourceParts(vessel.photo.source);
       const source = document.createElement("span");
-      source.textContent = `${labels.source}: ${vessel.photo.source}`;
+      const sourceLink = document.createElement("a");
+      sourceLink.textContent = parts.label;
+      if (parts.url) sourceLink.href = parts.url;
+      source.append(`${labels.source}: `, sourceLink);
       const rights = document.createElement("span");
       rights.textContent = `${labels.photoRights}: ${vessel.photo.rights}`;
       const caption = document.createElement("figcaption");
@@ -133,12 +150,17 @@ async function load() {
     panel.className = "detail-panel";
     panel.append(list);
     detail!.append(panel);
+    // **A POZICIOS BLOKK** -> **a panelbe** -> **a sorok igy ugyanazt
+    // a megjelenest kapjak, mint a static adatlapon**.
+    const positionPanel = document.createElement("section");
+    positionPanel.className = "detail-panel";
     const positionData = document.createElement("dl");
     positionData.dataset.aisPositionData = "";
     renderPositionRows(positionData, vessel, lang!);
     const positionNote = document.createElement("p");
     positionNote.textContent = labels.positionSpeedNote;
-    detail!.append(positionData, positionNote);
+    positionPanel.append(positionData, positionNote);
+    detail!.append(positionPanel);
     const observationsTitle = document.createElement("h2");
     // **A CIM AZONOS A STATIKUS ADATLAPAL** (a 2026-12-07-i
     // hajoadatlap-egyszerusites) -> **a "Nyers AIS-meresek"** ->

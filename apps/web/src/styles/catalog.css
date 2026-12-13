@@ -270,6 +270,11 @@ td {
   padding: 0.45rem 0;
   border-bottom: 1px solid #e8eeee;
 }
+/* **A REJTETT SOR** -> **a "Nincs adat" sor nem latszik** ->
+   **a flex szabaly nem gyozi le a `hidden` attribitumot**. */
+.detail-panel dl > div[hidden] {
+  display: none;
+}
 .detail-panel dt {
   color: #607986;
 }
@@ -458,9 +463,9 @@ td {
    **a kicsi nagybetűs címke + az érték** -> **a háló -> **a négy
    tény egy sorban**. */
 .vessel-meta {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 0.9rem 1.75rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem 2.5rem;
   margin: 0;
   padding-top: 1.2rem;
   border-top: 1px solid #dde7e5;
@@ -564,13 +569,6 @@ td {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.detail-panel .spec-grid dd.is-empty {
-  /* **A HIANYZO ERTEK IS OLVASHATO** (a WCAG AA) -> a halvany szin a
-     csempe hatteren mar nem elb jar -> **a szurke söttebb valtozata**. */
-  color: #4f6a78;
-  font-size: 0.95rem;
-  font-weight: 600;
-}
 .detail-panel .spec-grid dd p {
   margin: 0.4rem 0 0;
   font-size: 0.78rem;
@@ -594,6 +592,34 @@ td {
 }
 .detail-panel .spec-grid .field-origins > li + li {
   margin-top: 0.45rem;
+}
+/* **A KOMPAKT FORRASJELZO** (a 2026-12-13-i adatlap-egyszerusites) ->
+   **a csempében csak a "honnan" + a "mikor"** ->
+   **a reszletes forraslista egyetlen panelben van** ->
+   **a csempe igy egy soros marad**. */
+.field-origins--compact {
+  margin-top: 0.45rem;
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #4f6a78;
+}
+.field-origins--compact > li,
+.detail-panel .spec-grid .field-origins--compact > li {
+  padding: 0;
+  background: transparent;
+  border-left: 0;
+}
+.field-origins--compact > li + li,
+.detail-panel .spec-grid .field-origins--compact > li + li {
+  margin-top: 0.25rem;
+}
+/* **A FORRAS NELKULI ERTEK** -> **a figyelmeztetes a csempében** ->
+   **a kontraszt a csempe hatteren is megfelel a WCAG AA-nak**. */
+.field-origin--missing {
+  margin: 0.45rem 0 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #7d5f1c;
 }
 /* **A PANELFEJLEC** -> **a kicsi nagybetűs cím + a vékony vonal** ->
    **a blokkok egyformák**. */

@@ -6,6 +6,49 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Megváltozott (changed)
 
+- **A hajóadatlap egyszerűsítése: az üres blokkok kiesnek, a források
+  egy helyen vannak.** A felhasználó visszajelzése (2026-12-13): „a
+  hajóadatlap még mindig nem végig gondolt". **A staging adatokon
+  mérve (655 hajó): egy sincs üzemeltetővel, honos kikötővel vagy
+  lobogóval, és csak 188 hajónak van hossza** → **a lap a „Nincs
+  adat" falat mutatta** (a böngészőben mérve a `SIRONA` és a `CORVIN`
+  adatlapján egyaránt **19 „Nincs adat"** és **10 blokk** volt).
+  - **a hero meta-listája** → **csak a lényeges tények** (a bizonyosság
+    és a frissesség) → **a „Szerep: önjáró" és a „Személyhajó-engedély:
+    nincs" sor csak a defaultot ismételte** → **a két sor csak akkor
+    jelenik meg, ha értékes (nem önjáró / tanúsított)** → **a „Hajó
+    törzsadatának módosítása" címke helyett „Utolsó módosítás"**;
+  - **az üres blokkok kiesnek** → **a műszaki rácsban csak a kitöltött
+    csempék** (a 9-ből 3) → **a „Üzemeltető és út" panel csak akkor
+    látszik, ha van benne adat** → **a pozícióban az „Utolsó ismert
+    hely" sor csak akkor látszik, ha van hely** → **a „További
+    hajóadatok" alatt az üres panelek (az engedélyek, a hajtörténet)
+    kiesnek**;
+  - **az üres sorok kiesnek a nyilvántartott azonosítókban is** → **a
+    forrás és az érvényesség kezdete sora csak akkor látszik, ha van
+    adat** → **a „Nincs lezárva" érték megmarad** (az érvényes
+    lezáratlanság is adat);
+  - **a források egy helyen** → **a csempékben egy soros forrásjelölő**
+    („AIS · 2026. dec. 12. 3:16 UTC") → **a részletes forráslista (a
+    forrás szerinti érték, a forrás neve, a megfigyelés ideje, a
+    megbízhatóság) a „További hajóadatok" → „A mezők forrásai"
+    panelben** → **a korábbi „További mezők forrásai" és „A bevezető
+    adatok forrásai" panel összevonódott** → **a mezőnevek helyett a
+    lap címkéje látszik** (a nyers `name.hu` helyett „Hajónév", az `eni`
+    helyett „ENI");
+  - **a pozíció sora(i) egységes sorok** → **a `dt`/`dd` párok a többi
+    panellel azonos elrendezésben** (a címke balra, az érték jobbra) →
+    **a pozíciópanel fele akkora, mint volt** → **a hiányzó pozícióadat
+    (a haladási irány, a forrástípus) sora kiesik**;
+  - **a fotó forrása link** → **a nyers Commons-URL helyett a leíró szöveg
+    (a `href` a link)**;
+  - **a dinamikus nézet** (`/{lang}/hajoadatlap/`) **ugyanazokat a
+    szabályokat követi** (az üres sorok kiesnek, a forrás link).
+  - **a mért eredmény** (a böngészőben, a `SIRONA` és a `CORVIN`
+    adatlapján): **a „Nincs adat" 19 → 0**, **a blokkok 10 → 6**, **a
+    hero meta-eleme 4 → 2**, **a dt sor (a nyers AIS-mérések nélkül)
+    33 → 17**, **a forráspanel 2 → 1**.
+
 - **A hajótípus magyar neve: „szállodahajó" (a „Cruzehajó" helyett).** A
   döntés (2026-12-12, a felhasználó): **a `ERI_8443` magyar neve
   „szállodahajó"** → **a `ERI_8447` („vitorlázó Cruzehajó") a „vitorlázó

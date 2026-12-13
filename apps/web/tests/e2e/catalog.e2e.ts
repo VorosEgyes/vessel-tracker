@@ -836,18 +836,31 @@ test("additional vessel records are collapsed but remain accessible", async ({
   const details = page.locator(".additional-details");
   await expect(details).not.toHaveAttribute("open");
   await expect(
-    details.getByRole("heading", { name: "Engedélyek", includeHidden: true }),
+    details.getByRole("heading", {
+      name: "Nyilvántartott azonosítók",
+      includeHidden: true,
+    }),
   ).toBeHidden();
+  // **AZ URES BLOKKOK NEM LATSZANAK** (a 2026-12-13-i
+  // adatlap-egyszerusites) -> **a hajonak nincs tanusitvanya es nincs
+  // korabi neve** -> **az "Engedelyek" es a "Hajotortenet" panel nincs
+  // a lapon** -> **a reszletekben csak a valós tartalom van**.
+  await expect(
+    details.getByRole("heading", { name: "Engedélyek" }),
+  ).toHaveCount(0);
+  await expect(
+    details.getByRole("heading", { name: "Hajótörténet" }),
+  ).toHaveCount(0);
   // **A NYOMTATAS NINCS A HAJOADATLAPON** -> **nincs `beforeprint`
   // nyomtatasi kinyitas** -> **a reszletek nyitasa a summary
   // kattintasra mukodik** (a `details` tovabbra is osszecsukott
   // allapotban van az oldal betolteskor).
   await details.locator("summary").click();
   await expect(
-    details.getByRole("heading", { name: "Engedélyek" }),
+    details.getByRole("heading", { name: "Nyilvántartott azonosítók" }),
   ).toBeVisible();
   await expect(
-    details.getByRole("heading", { name: "Hajótörténet" }),
+    details.getByRole("heading", { name: "A mezők forrásai" }),
   ).toBeVisible();
 });
 

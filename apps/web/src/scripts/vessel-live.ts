@@ -3,6 +3,7 @@ import { languages, messages } from "../lib/catalog";
 import {
   formatRiverKilometer,
   formatTimestamp,
+  photoSourceParts,
   renderPositionRows,
   vesselMessages,
 } from "../lib/vessel";
@@ -15,44 +16,57 @@ const positionData = panel?.querySelector<HTMLElement>(
   "[data-ais-position-data]",
 );
 const location = document.querySelector<HTMLElement>("[data-ais-location]");
+const locationRow = document.querySelector<HTMLElement>(
+  "[data-ais-location-row]",
+);
 const status = panel?.querySelector<HTMLElement>("[data-ais-status]");
 const retry = panel?.querySelector<HTMLButtonElement>("[data-ais-retry]");
 const photo = document.querySelector<HTMLElement>("#vessel-photo");
 const photoImage = photo?.querySelector<HTMLImageElement>("[data-photo-image]");
-const photoSource = photo?.querySelector<HTMLElement>("[data-photo-source]");
+const photoSource = photo?.querySelector<HTMLAnchorElement>(
+  "[data-photo-source]",
+);
 const photoRights = photo?.querySelector<HTMLElement>("[data-photo-rights]");
 const photoPlaceholder = document.querySelector<HTMLElement>(
   "[data-photo-placeholder]",
 );
+// **A Nyers AIS panel OPSZIONÁLIS** (a 2026-12-13-i
+// adatlap-egyszerusites: **az ures blokk kiesik**) -> **a hajonak
+// lehet nincs nyers AIS-merese** -> **a script ekkor is mukodik**.
 const observations = document.querySelector<HTMLElement>(
   "[data-ais-observations]",
 );
-if (
-  !root ||
-  !panel ||
-  !position ||
-  !positionData ||
-  !location ||
-  !status ||
-  !retry ||
-  !photo ||
-  !photoImage ||
-  !photoSource ||
-  !photoRights ||
-  !photoPlaceholder ||
-  !observations
-)
-  throw new Error("AIS detail panel is incomplete");
+// **A HIANYZO ELEMEK** -> **a hiba reszletes** -> **a hibakozpont
+// azonnal lathato** (a 2026-12-13-i adatlap-egyszerusites).
+const missing = Object.entries({
+  root,
+  panel,
+  position,
+  positionData,
+  location,
+  locationRow,
+  status,
+  retry,
+  photo,
+  photoImage,
+  photoSource,
+  photoRights,
+  photoPlaceholder,
+})
+  .filter(([, element]) => !element)
+  .map(([name]) => name);
+if (missing.length)
+  throw new Error(`AIS detail panel is incomplete: ${missing.join(", ")}`);
 
 const selectedLanguage = languages.find(
-  (item) => item === root.dataset.detailLang,
+  (item) => item === root!.dataset.detailLang,
 );
-const id = Number(root.dataset.vesselId);
+const id = Number(root!.dataset.vesselId);
 if (!selectedLanguage || !Number.isSafeInteger(id) || id < 1)
   throw new Error("Invalid AIS detail identity");
 const lang = selectedLanguage;
 const client = createApiClient({
-  baseUrl: root.dataset.apiBase || window.location.origin,
+  baseUrl: root!.dataset.apiBase || window.location.origin,
   fetch: (input: Request) => fetch(input, { cache: "no-store" }),
 });
 async function refresh() {
@@ -67,6 +81,11 @@ async function refresh() {
       );
     const vessel = result.data.data;
     const positionText = formatTimestamp(vessel.last_position_ts ?? null, lang);
+    // **AZ URES HELY SOR** -> **a sor csak akkor latszik, ha van
+    // hely** (a 2026-12-13-i adatlap-egyszerusites) -> **az elojeles
+    // elrejtik, az elo frissites megjeleniti**.
+    locationRow!.hidden =
+      !vessel.location_parts.length && !vessel.location_text?.trim();
     location!.replaceChildren();
     if (vessel.location_parts.length) {
       for (const [index, part] of vessel.location_parts.entries()) {
@@ -96,14 +115,18 @@ async function refresh() {
     }
     position!.textContent = positionText;
     renderPositionRows(positionData!, vessel, lang);
-    renderAisObservations(observations!, vessel.origins ?? [], lang);
+    if (observations)
+      renderAisObservations(observations, vessel.origins ?? [], lang);
     photo!.hidden = !vessel.photo;
     // **a helyőrző monogram** -> **a fotó megjelenésekor eltűnik** ->
     // **a két állapot nem fedezi egymást**.
     photoPlaceholder!.hidden = !!vessel.photo;
     if (vessel.photo) {
       photoImage!.src = `${root!.dataset.apiBase || ""}/api/v1/vessels/${id}/photo?v=${encodeURIComponent(vessel.photo.updated_at)}`;
-      photoSource!.textContent = vessel.photo.source;
+      const parts = photoSourceParts(vessel.photo.source);
+      photoSource!.textContent = parts.label;
+      if (parts.url) photoSource!.href = parts.url;
+      else photoSource!.removeAttribute("href");
       photoRights!.textContent = vessel.photo.rights;
     } else {
       photoImage!.removeAttribute("src");
@@ -117,5 +140,5 @@ async function refresh() {
   }
 }
 
-retry.addEventListener("click", () => void refresh());
+retry!.addEventListener("click", () => void refresh());
 void refresh();

@@ -4,7 +4,6 @@ import {
   fetchCatalog,
   languages,
   locales,
-  messages,
   type PublicArea,
   type Language,
 } from "./catalog";
@@ -51,9 +50,8 @@ export const vesselMessages = {
     receptionTime: "Utolsó AIS-vétel ideje",
     receptionTitle: "AIS-vétel",
     positionTitle: "Utolsó ismert helyzet",
-    introSources: "A bevezető adatok forrásai",
-    introSourcesNote:
-      "A hajó neve, típusa, állapota és területe; honnan és mikor származnak.",
+    fieldSources: "A mezők forrásai",
+    fieldSourcesNote: "Minden mezőnél: honnan és mikor származik az adat.",
     aisMeasurements: "Nyers AIS-mérések",
     aisMeasurementNote:
       "A vevő nyers üzeneteiből származó adatok. A műszaki blokk a tárolt értéket mutatja; az eltérést külön jelöljük.",
@@ -69,7 +67,7 @@ export const vesselMessages = {
     receptionRetry: "Frissítés újrapróbálása",
     technical: "Műszaki adatok",
     power: "Teljesítmény",
-    recordUpdated: "Hajó törzsadatának módosítása",
+    recordUpdated: "Utolsó módosítás",
     correction: "Javító észrevétel",
     correctionHelp:
       "Írd le röviden, melyik adat hiányzik vagy pontatlan. Ne adj meg személyes vagy bizalmas adatot.",
@@ -129,7 +127,8 @@ export const vesselMessages = {
     missingSource: "A pontos forrás nincs megadva.",
     differingSources:
       "Az aktuális forrásértékek eltérnek; az írásmód is okozhat eltérést.",
-    otherSources: "További mezők forrásai",
+    area: "Vízterület",
+    noSource: "Forrás nélkül",
     observed: "Megfigyelés ideje",
     snapshot: "Forrás szerinti érték",
     confidence: "Forrás megbízhatósága",
@@ -174,9 +173,9 @@ export const vesselMessages = {
     receptionTime: "Last AIS reception time",
     receptionTitle: "AIS reception",
     positionTitle: "Last known position",
-    introSources: "Sources of the introduction data",
-    introSourcesNote:
-      "The vessel's name, type, status and area; where they come from and when.",
+    fieldSources: "Field sources",
+    fieldSourcesNote:
+      "For every field: where the data comes from and when it was observed.",
     aisMeasurements: "Raw AIS measurements",
     aisMeasurementNote:
       "Data derived from the receiver's raw messages. The technical block shows the stored value; differences are marked separately.",
@@ -191,7 +190,7 @@ export const vesselMessages = {
     receptionRetry: "Retry refresh",
     technical: "Technical details",
     power: "Power",
-    recordUpdated: "Vessel record updated",
+    recordUpdated: "Last updated",
     correction: "Suggest a correction",
     correctionHelp:
       "Briefly describe which information is missing or inaccurate. Do not include personal or confidential information.",
@@ -222,6 +221,8 @@ export const vesselMessages = {
     teu: "Container capacity",
     passengers: "Passenger capacity",
     built: "Year built",
+    area: "Waterway area",
+    noSource: "No source",
     operator: "Operator and voyage",
     operatorRelationshipSources: "Sources for the operator relationship",
     typeCodeSources: "Sources for the vessel type code",
@@ -251,7 +252,6 @@ export const vesselMessages = {
     missingSource: "The specific source is not recorded.",
     differingSources:
       "Current source values differ; formatting may also account for the difference.",
-    otherSources: "Sources for other fields",
     observed: "Observed",
     snapshot: "Source value",
     confidence: "Source confidence",
@@ -296,9 +296,9 @@ export const vesselMessages = {
     receptionTime: "Zeit des letzten AIS-Empfangs",
     receptionTitle: "AIS-Empfang",
     positionTitle: "Letzte bekannte Position",
-    introSources: "Quellen der Einleitungsdaten",
-    introSourcesNote:
-      "Name, Typ, Status und Gebiet des Schiffes; woher sie stammen und wann.",
+    fieldSources: "Feldquellen",
+    fieldSourcesNote:
+      "Für jedes Feld: woher die Daten stammen und wann sie beobachtet wurden.",
     aisMeasurements: "Roh-AIS-Messungen",
     aisMeasurementNote:
       "Daten aus den Rohmeldungen des Empfängers. Der technische Block zeigt den gespeicherten Wert; Abweichungen sind gekennzeichnet.",
@@ -314,7 +314,7 @@ export const vesselMessages = {
     receptionRetry: "Aktualisierung wiederholen",
     technical: "Technische Daten",
     power: "Leistung",
-    recordUpdated: "Schiffsstammdaten aktualisiert",
+    recordUpdated: "Letzte Änderung",
     correction: "Korrektur vorschlagen",
     correctionHelp:
       "Beschreiben Sie kurz, welche Angabe fehlt oder falsch ist. Geben Sie keine persönlichen oder vertraulichen Daten an.",
@@ -348,6 +348,8 @@ export const vesselMessages = {
     teu: "Containerkapazität",
     passengers: "Fahrgastkapazität",
     built: "Baujahr",
+    area: "Fahrtgebiet",
+    noSource: "Keine Quelle",
     operator: "Betreiber und Fahrt",
     operatorRelationshipSources: "Quellen der Betreiberzuordnung",
     typeCodeSources: "Quellen des Schiffstypcodes",
@@ -377,7 +379,6 @@ export const vesselMessages = {
     missingSource: "Die genaue Quelle ist nicht erfasst.",
     differingSources:
       "Aktuelle Quellenwerte unterscheiden sich; auch die Schreibweise kann die Abweichung verursachen.",
-    otherSources: "Quellen weiterer Felder",
     observed: "Beobachtet",
     snapshot: "Quellenwert",
     confidence: "Vertrauen in die Quelle",
@@ -395,22 +396,29 @@ export function positionRows(
   lang: Language,
 ): [string, string][] {
   const labels = vesselMessages[lang];
-  const missing = messages[lang].missing;
   const coordinate = (value: number | null | undefined) =>
-    value == null ? missing : (value / 10_000_000).toFixed(7);
-  return [
+    value == null ? null : (value / 10_000_000).toFixed(7);
+  // **A HIÁNYZÓ SOROK KIESNEK** (a 2026-12-13-i adatlap-egyszerusites) ->
+  // **a pozicios panel csak a kitoltott adatokat mutatja** -> **nincs
+  // "Nincs adat" a koordinatak es a sebesség alatt**.
+  // **A "Pozicio forras-tipusa" SOR A AIS ESETEN KIESIK** -> **az AIS a
+  // default**, **a szarmaztatott es a kezi pozicio viszont latszik** ->
+  // **a szabaly ugyanaz, mint a hero-meta-listaban**.
+  const rows: [string, string | null][] = [
     [labels.positionLatitude, coordinate(vessel.last_position_lat_e7)],
     [labels.positionLongitude, coordinate(vessel.last_position_lon_e7)],
-    [labels.positionSpeed, vessel.last_position_sog_mps ?? missing],
-    [labels.positionCourse, vessel.last_position_cog_deg ?? missing],
-    [labels.positionHeading, vessel.last_position_heading_deg ?? missing],
+    [labels.positionSpeed, vessel.last_position_sog_mps ?? null],
+    [labels.positionCourse, vessel.last_position_cog_deg ?? null],
+    [labels.positionHeading, vessel.last_position_heading_deg ?? null],
     [
       labels.positionSource,
-      vessel.last_position_source_kind
+      vessel.last_position_source_kind &&
+      vessel.last_position_source_kind !== "ais"
         ? labels.positionSources[vessel.last_position_source_kind]
-        : missing,
+        : null,
     ],
   ];
+  return rows.filter((row): row is [string, string] => row[1] != null);
 }
 
 export function renderPositionRows(
@@ -420,12 +428,70 @@ export function renderPositionRows(
 ): void {
   list.replaceChildren();
   for (const [label, value] of positionRows(vessel, lang)) {
+    // **A SOROK A TÖBBI PANELHEZ IGEN** -> **a `<div>` burkolat** ->
+    // **a flex sor (a cimke balra, az ertek jobbra)** -> **a pozicios
+    // panel es a muszaki/uzemelteto panel egyformaja**.
+    const row = document.createElement("div");
     const term = document.createElement("dt");
     const definition = document.createElement("dd");
     term.textContent = label;
     definition.textContent = value;
-    list.append(term, definition);
+    row.append(term, definition);
+    list.append(row);
   }
+}
+
+/** **AZ URES SOROK KIESNEK** (a 2026-12-13-i adatlap-egyszerusites) ->
+ * **a nyilvantartott azonositok listaja is a szabalyt koveti** -> **a
+ * forras es az ervenyesség kezdete sor csak akkor latszik, ha van
+ * adat** -> **a "Nincs adat" fal a lap minden reszen megszunt**. */
+export function identifierRows(
+  identifier: Identifier,
+  lang: Language,
+): [string, string][] {
+  const labels = vesselMessages[lang];
+  const sourceName = identifier.source_name?.trim() ?? "";
+  const sourceCode = identifier.source_code?.trim() ?? "";
+  const rows: [string, string | null][] = [
+    [labels.origin, originLabel(identifier.origin, lang)],
+    [
+      labels.source,
+      sourceName
+        ? `${sourceName}${sourceCode ? ` (${sourceCode})` : ""}`
+        : sourceCode
+          ? sourceCode
+          : null,
+    ],
+    [
+      labels.validFrom,
+      identifier.valid_from
+        ? formatVesselDate(identifier.valid_from, lang)
+        : null,
+    ],
+    [
+      labels.validTo,
+      identifier.valid_to
+        ? formatVesselDate(identifier.valid_to, lang)
+        : labels.notClosed,
+    ],
+  ];
+  return rows.filter((row): row is [string, string] => row[1] != null);
+}
+
+/** **A FOTO FORRASA** -> **a szoveg es a link kulonvalaszthato** ->
+ * **a nyers URL nem jelenik meg szovegkent** (a 2026-12-13-i
+ * adatlap-egyszerusites) -> **a cimke a leiró szoveg**, **a link a
+ * cel URL**. */
+export function photoSourceParts(source: string | null | undefined): {
+  label: string;
+  url: string | null;
+} {
+  const text = (source ?? "").trim();
+  const match = /^(.*?)\s*\((https?:\/\/\S+)\)$/.exec(text);
+  if (!match) return { label: text, url: null };
+  const label = match[1]!.trim();
+  const url = match[2]!;
+  return { label: label || url, url };
 }
 
 export async function listAllVessels(

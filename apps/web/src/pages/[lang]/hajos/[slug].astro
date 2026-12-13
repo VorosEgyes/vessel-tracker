@@ -16,7 +16,8 @@ import {
   formatVesselDate,
   formatVesselNumber,
   identifierTypeLabel,
-  originLabel,
+  identifierRows,
+  photoSourceParts,
   positionRows,
   vesselMessages,
   vesselStaticPaths,
@@ -159,10 +160,37 @@ if (area === "duna") {
 }
 const value = (item: string | number | null | undefined, unit = "") =>
   item == null || item === "" ? t.missing : `${item}${unit}`;
-const number = (item: string | number | null | undefined, unit = "") =>
-  item == null || item === ""
-    ? t.missing
-    : `${formatVesselNumber(item, lang)}${unit}`;
+/** **A MEZOSOR** -> **a cimke, az ertek es az "ures" jelzes** ->
+ * **az ures sorok kiesnek a lapon** (a 2026-12-13-i
+ * adatlap-egyszerusites) -> **a "Nincs adat" fal megszunt**. */
+const fieldItem = (
+  key: string | null,
+  label: string,
+  raw: string | number | null | undefined,
+  render: (raw: string | number) => string = (raw) => `${raw}`,
+) => ({
+  key,
+  label,
+  empty: raw == null || raw === "",
+  text: raw == null || raw === "" ? t.missing : render(raw),
+});
+const numberItem = (
+  key: string | null,
+  label: string,
+  raw: string | number | null | undefined,
+  unit = "",
+) =>
+  fieldItem(
+    key,
+    label,
+    raw,
+    (item) => `${formatVesselNumber(item, lang)}${unit}`,
+  );
+const yesNoItem = (
+  key: string,
+  label: string,
+  raw: boolean | null | undefined,
+) => fieldItem(key, label, raw == null ? null : raw ? t.yes : t.no);
 // **A NEMZETI LAJSTROMSZAM A NYILVANTARTOTT AZONOSITOK LISTABAN
 // VAN** (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a kulon
 // "Azonositok" panel KIESIK** -> **egy adat, egy hely** -> **a hivojel,
@@ -173,126 +201,80 @@ const number = (item: string | number | null | undefined, unit = "") =>
 const fields = [
   {
     title: detail.technical,
+    spec: true,
     items: [
-      ["length_m", t.length, number(vessel.length_m, " m")],
-      ["beam_m", detail.beam, number(vessel.beam_m, " m")],
-      ["draught_max_m", detail.draught, number(vessel.draught_max_m, " m")],
-      ["gross_tonnage", detail.grossTonnage, number(vessel.gross_tonnage)],
-      ["deadweight_t", detail.deadweight, number(vessel.deadweight_t, " t")],
-      ["power_kw", detail.power, number(vessel.power_kw, " kW")],
-      ["teu", detail.teu, number(vessel.teu, " TEU")],
-      [
+      numberItem("length_m", t.length, vessel.length_m, " m"),
+      numberItem("beam_m", detail.beam, vessel.beam_m, " m"),
+      numberItem("draught_max_m", detail.draught, vessel.draught_max_m, " m"),
+      numberItem("gross_tonnage", detail.grossTonnage, vessel.gross_tonnage),
+      numberItem("deadweight_t", detail.deadweight, vessel.deadweight_t, " t"),
+      numberItem("power_kw", detail.power, vessel.power_kw, " kW"),
+      numberItem("teu", detail.teu, vessel.teu, " TEU"),
+      numberItem(
         "passenger_capacity",
         detail.passengers,
-        number(vessel.passenger_capacity),
-      ],
+        vessel.passenger_capacity,
+      ),
       ...(area === "balaton"
         ? [
-            [
+            yesNoItem(
               "has_enclosed_deck",
               t.enclosedDeck,
-              vessel.has_enclosed_deck == null
-                ? t.missing
-                : vessel.has_enclosed_deck
-                  ? t.yes
-                  : t.no,
-            ],
-            [
-              "has_toilet",
-              t.toilet,
-              vessel.has_toilet == null
-                ? t.missing
-                : vessel.has_toilet
-                  ? t.yes
-                  : t.no,
-            ],
-            [
-              "has_restaurant",
-              t.restaurant,
-              vessel.has_restaurant == null
-                ? t.missing
-                : vessel.has_restaurant
-                  ? t.yes
-                  : t.no,
-            ],
-            [
+              vessel.has_enclosed_deck,
+            ),
+            yesNoItem("has_toilet", t.toilet, vessel.has_toilet),
+            yesNoItem("has_restaurant", t.restaurant, vessel.has_restaurant),
+            yesNoItem(
               "has_reported_accessibility",
               t.reportedAccessibility,
-              vessel.has_reported_accessibility == null
-                ? t.missing
-                : vessel.has_reported_accessibility
-                  ? t.yes
-                  : t.no,
-            ],
+              vessel.has_reported_accessibility,
+            ),
           ]
         : []),
-      ["build_year", detail.built, value(vessel.build_year)],
+      fieldItem("build_year", detail.built, vessel.build_year),
     ],
   },
   {
     title: detail.operator,
+    spec: false,
     items: [
-      ["operator_name", t.operator, value(vessel.operator_name)],
-      [
+      fieldItem("operator_name", t.operator, vessel.operator_name),
+      fieldItem(
         null,
         detail.operatorCountry,
-        formatCountry(vessel.operator_country_code, lang),
-      ],
-      ["home_port_name", detail.homePort, value(vessel.home_port_name)],
-      [
+        vessel.operator_country_code
+          ? formatCountry(vessel.operator_country_code, lang)
+          : null,
+      ),
+      fieldItem("home_port_name", detail.homePort, vessel.home_port_name),
+      fieldItem(
         vessel.flag_country_code ? "flag_country_code" : null,
         detail.flag,
         vessel.flag_country_code
           ? formatCountry(vessel.flag_country_code, lang)
-          : value(vessel.flag_country_name),
-      ],
+          : vessel.flag_country_name,
+      ),
     ],
   },
 ];
-const displayedFields = new Set([
-  // **A BEVEZETO BLOKK FORRSAI** (a `name`, a `vessel_type_code`, a
-  // `status`, az `operating_area`, az `is_passenger_certified`) ->
-  // **a 2026-12-07-i hajoadatlap-egyszerusites: a forras-
-  // figyelmeztetesek a CIM alatt NEM jelennek meg** -> **a
-  // "További hajoadatok" -> "További mezők forrásai" blokkban
-  // vannak** -> **ezért NEM a `displayedFields`-ben** ->
-  // **a `otherOrigins` szuroje kiengedi oket**.
-  "operator_id",
-  "home_port_id",
-  // **A CELALLOMAS / CELKIKOTO / VARHATO ERKEZES NEM JELENIK MEG A
-  // HAJOADATLAPON** (a 2026-12-08-i keres) -> **a forrasaik sem a
-  // "További mezok forrasai" blokkban** -> **a `displayedFields`
-  // szuroje kihagyja oket**.
-  "destination_port_id",
-  "destination_eta",
-  "destination",
-  ...(vessel.draught_max_m != null
-    ? [
-        "draught_reference",
-        ...(vessel.draught_reference_text ? ["draught_reference_text"] : []),
-      ]
-    : []),
-  ...fields.flatMap((group) =>
-    group.items.map(([key]) => key).filter((key) => key !== null),
-  ),
-]);
+/** **A LATSATOS BLOKKOK** -> **az ures mezok kiesnek** ->
+ * **az ures panel kiesik** -> **a lapon csak a kitoltott adatok
+ * vannak** (a 2026-12-13-i adatlap-egyszerusites) -> **a "Nincs
+ * adat" sornak nincs helye**. */
+const visibleFields = fields
+  .map((group) => ({
+    ...group,
+    items: group.items
+      .filter((item) => !item.empty)
+      // **A KIKOTO LINK** -> **a cime a mezosorhoz** ->
+      // **a markupban egy sor marad**.
+      .map((item) => ({
+        ...item,
+        port: item.key ? portLinks[item.key] : undefined,
+      })),
+  }))
+  .filter((group) => group.items.length > 0);
 const origins = vessel.origins ?? [];
-const recordedValues: Record<string, boolean> = {
-  length_m: vessel.length_m != null,
-  beam_m: vessel.beam_m != null,
-  draught_max_m: vessel.draught_max_m != null,
-  gross_tonnage: vessel.gross_tonnage != null,
-  deadweight_t: vessel.deadweight_t != null,
-  power_kw: vessel.power_kw != null,
-  teu: vessel.teu != null,
-  passenger_capacity: vessel.passenger_capacity != null,
-  has_enclosed_deck: vessel.has_enclosed_deck != null,
-  has_toilet: vessel.has_toilet != null,
-  has_restaurant: vessel.has_restaurant != null,
-  has_reported_accessibility: vessel.has_reported_accessibility != null,
-  build_year: vessel.build_year != null,
-  flag_country_code: vessel.flag_country_code != null,
-};
 // **A NAYIS AIS-MERESEK** (az `ais.5.*`, az `ais.19.*`, az
 // `ais.24.*`) -> **a kanonikus muszaki ertek mellett jelennek meg**
 // (a C) döntes) -> **a `vessel.length_m` a kanonikus** -> **ha a
@@ -317,10 +299,10 @@ const AIS_MEASUREMENT_FIELD: Record<string, string> = {
 // kanonikus ertek mellett jelenik meg** (a panel belsejeben).
 const hasAisDimensionField = fields.some((group) =>
   group.items.some(
-    ([key]) =>
-      key !== null &&
+    (item) =>
+      item.key !== null &&
       AIS_MEASUREMENT_FIELD[
-        `ais.5.${key === "draught_max_m" ? "draught_m" : key}`
+        `ais.5.${item.key === "draught_max_m" ? "draught_m" : item.key}`
       ] !== undefined,
   ),
 );
@@ -349,12 +331,71 @@ const measurementDiffers = (
   if (measured == null || canonical == null) return false;
   return normalizedNumber(measured) !== normalizedNumber(canonical);
 };
-const otherOrigins = origins.filter(
+/** **A FORRÁSMEZŐK** -> **a rejtett celadat-mezok kimaradnak** ->
+ * **a kirakott mezok forrasai is itt vannak** -> **a reszletes
+ * forraslista EGYETLEN helyen** (a 2026-12-13-i adatlap-egyszerusites)
+ * -> **a csempék csak a kompakt forrasjelzot kapjak**. */
+const hiddenOriginFields = new Set([
+  "destination",
+  "destination_eta",
+  "destination_port_id",
+]);
+const fieldOrigins = origins.filter(
   (origin) =>
-    !displayedFields.has(origin.field_name) &&
     !origin.field_name.startsWith("ais.") &&
-    origin.field_name !== "location_text",
+    !hiddenOriginFields.has(origin.field_name),
 );
+/** **A MEZONEVEK OLVASHATO NEVE** -> **a nyers `name.hu` vagy `eni`
+ * helyett a lap cimkje** -> **egy szoveg, ket helyen**. */
+const fieldNames: Record<string, string> = {
+  name: t.name,
+  vessel_type_code: t.type,
+  status: t.status,
+  operating_area: detail.area,
+  is_passenger_certified: detail.certification,
+  length_m: t.length,
+  beam_m: detail.beam,
+  draught_max_m: detail.draught,
+  draught_reference: detail.draughtReference,
+  draught_reference_text: detail.draughtReference,
+  gross_tonnage: detail.grossTonnage,
+  deadweight_t: detail.deadweight,
+  power_kw: detail.power,
+  teu: detail.teu,
+  passenger_capacity: detail.passengers,
+  build_year: detail.built,
+  operator_name: t.operator,
+  operator_id: t.operator,
+  home_port_name: detail.homePort,
+  home_port_id: detail.homePort,
+  flag_country_code: detail.flag,
+  location_text: detail.location,
+  eni: identifierTypeLabel("eni", lang),
+  imo: identifierTypeLabel("imo", lang),
+  mmsi: identifierTypeLabel("mmsi", lang),
+  callsign: identifierTypeLabel("callsign", lang),
+  national_reg_no: identifierTypeLabel("national_reg_no", lang),
+};
+const fieldName = (field: string) => {
+  const base = field.replace(new RegExp(`\\.${lang}$`), "");
+  return fieldNames[base] ?? base;
+};
+/** **A KORABBI NEVEK** -> **a megjelenitesi szoveg a frontmatterben**
+ * -> **a markupban egy sor marad** -> **a whitespace egy helyen
+ * dontodik el**. */
+const aliasRows = aliases.map((alias) => ({
+  name: alias.name,
+  type: aliasTypeLabel(alias.name_type, lang),
+  from: formatVesselDate(alias.valid_from, lang),
+  to: formatVesselDate(alias.valid_to, lang),
+}));
+/** **AZ ISMERT HELY** -> **a sort csak akkor mutatjuk, ha van
+ * hely** -> **az ures "Nincs adat" sor kiesik**. */
+const hasLocation =
+  vessel.location_parts.length > 0 || !!vessel.location_text?.trim();
+/** **A FOTO FORRASA** -> **a cimke es a link kulonvalaszthato** ->
+ * **a nyers URL nem jelenik meg szovegkent**. */
+const photoSource = photoSourceParts(vessel.photo?.source);
 const canonical = new URL(Astro.url.pathname, site).href;
 const alternateUrls = Object.fromEntries(
   availableLanguages.map((language) => [
@@ -459,27 +500,14 @@ const vesselJsonLd = JSON.stringify({
             </li>
             <li class="trait">{translatedValue(lang, vessel.status)}</li>
           </ul>
+          {
+            /** **A META-LISTA** -> **csak a lenyeges tenyek** ->
+             * **a "Szerep: Onjaro" es a "Szemelyhajo-engedely: Nincs
+             * ..." sorok a defaultot ismetlik** -> **a default kiesik**
+             * (a 2026-12-13-i adatlap-egyszerusites) -> **a bizonyossag
+             * es a frissesség mindig latszik**. */
+          }
           <dl class="vessel-meta">
-            <div>
-              <dt>{detail.role}</dt>
-              <dd>
-                {
-                  vessel.is_self_propelled
-                    ? detail.selfPropelled
-                    : detail.notSelfPropelled
-                }
-              </dd>
-            </div>
-            <div>
-              <dt>{detail.certification}</dt>
-              <dd>
-                {
-                  vessel.is_passenger_certified
-                    ? detail.passengerCertified
-                    : detail.notPassengerCertified
-                }
-              </dd>
-            </div>
             <div>
               <dt>{t.verification}</dt>
               <dd>
@@ -499,6 +527,22 @@ const vesselJsonLd = JSON.stringify({
                 >
               </dd>
             </div>
+            {
+              !vessel.is_self_propelled && (
+                <div>
+                  <dt>{detail.role}</dt>
+                  <dd>{detail.notSelfPropelled}</dd>
+                </div>
+              )
+            }
+            {
+              vessel.is_passenger_certified && (
+                <div>
+                  <dt>{detail.certification}</dt>
+                  <dd>{detail.passengerCertified}</dd>
+                </div>
+              )
+            }
           </dl>
         </div>
         <div class="vessel-hero__media">
@@ -512,10 +556,20 @@ const vesselJsonLd = JSON.stringify({
               loading="eager"
               fetchpriority="high"
             />
+            {
+              /** **A FORRAS LINK** -> **a nyers URL nem szoveg** ->
+               * **a leiro szoveg a link cimkeje** (a 2026-12-13-i
+               * adatlap-egyszerusites). */
+            }
             <figcaption>
               <span>
                 {detail.source}:{" "}
-                <span data-photo-source>{vessel.photo?.source}</span>
+                <a
+                  data-photo-source
+                  href={photoSource.url ?? undefined}
+                  target="_blank"
+                  rel="noopener noreferrer">{photoSource.label}</a
+                >
               </span>
               <span>
                 {detail.photoRights}:{" "}
@@ -536,42 +590,57 @@ const vesselJsonLd = JSON.stringify({
       <div class="detail-grid">
         <section class="detail-panel" id="live-ais">
           <h2>{detail.positionTitle}</h2>
+          {
+            /** **A SOROK A TÖBBI PANELHEZ IGEN** -> **a `<div>`
+             * burkolat** -> **a cimke balra, az ertek jobbra** ->
+             * **a pozicios panel fele akkora, mint volt**. */
+          }
           <dl>
-            <dt>{detail.positionTime}</dt>
-            <dd data-ais-position>
-              {formatTimestamp(vessel.last_position_ts, lang)}
-            </dd>
-            <dt>{detail.location}</dt>
-            <dd>
-              <span data-ais-location>
-                {
-                  vessel.location_parts.length
-                    ? vessel.location_parts.map((part, index) => (
-                        <>
-                          {index > 0 && ", "}
-                          <span lang={part.translation?.used ?? undefined}>
-                            {part.kind === "river_km" && part.text != null
-                              ? formatRiverKilometer(part.text, lang)
-                              : value(part.text)}
-                          </span>
-                          <TranslationNotice
-                            info={part.translation ?? undefined}
-                            {lang}
-                          />
-                        </>
-                      ))
-                    : value(vessel.location_text)
-                }
-              </span>
-            </dd>
+            <div>
+              <dt>{detail.positionTime}</dt>
+              <dd data-ais-position>
+                {formatTimestamp(vessel.last_position_ts, lang)}
+              </dd>
+            </div>
+            {
+              /** **AZ URES HELY SOR KIESIK** -> **a helynelkuli
+               * hajon nincs "Nincs adat" sor** (a 2026-12-13-i
+               * adatlap-egyszerusites) -> **az elojeles elrejtik, az
+               * elo frissites megjeleniti**. */
+            }
+            <div data-ais-location-row hidden={!hasLocation}>
+              <dt>{detail.location}</dt>
+              <dd>
+                <span data-ais-location>
+                  {
+                    vessel.location_parts.length
+                      ? vessel.location_parts.map((part, index) => (
+                          <>
+                            {index > 0 && ", "}
+                            <span lang={part.translation?.used ?? undefined}>
+                              {part.kind === "river_km" && part.text != null
+                                ? formatRiverKilometer(part.text, lang)
+                                : value(part.text)}
+                            </span>
+                            <TranslationNotice
+                              info={part.translation ?? undefined}
+                              {lang}
+                            />
+                          </>
+                        ))
+                      : value(vessel.location_text)
+                  }
+                </span>
+              </dd>
+            </div>
           </dl>
           <dl data-ais-position-data>
             {
               positionRows(vessel, lang).map(([label, value]) => (
-                <>
+                <div>
                   <dt>{label}</dt>
                   <dd>{value}</dd>
-                </>
+                </div>
               ))
             }
           </dl>
@@ -582,139 +651,91 @@ const vesselJsonLd = JSON.stringify({
           >
         </section>
         {
-          fields.map((group, index) => (
+          visibleFields.map((group) => (
             <section class="detail-panel">
               <h2>{group.title}</h2>
-              {index === 0 && area === "balaton" && (
-                <p>{t.accessibilityNote}</p>
-              )}
-              {index === 0 && hasAisDimensionField && (
+              {group.spec && area === "balaton" && <p>{t.accessibilityNote}</p>}
+              {group.spec && hasAisDimensionField && (
                 <p>{detail.aisDimensionWarning}</p>
               )}
-              <dl class={index === 0 ? "spec-grid" : undefined}>
-                {group.items.map(([key, label, text]) => (
+              <dl class={group.spec ? "spec-grid" : undefined}>
+                {group.items.map((item) => (
                   <div>
-                    <dt>{label}</dt>
-                    <dd
-                      class={
-                        index === 0 && text === t.missing
-                          ? "is-empty"
-                          : undefined
-                      }
-                    >
-                      {key && portLinks[key] ? (
-                        <a
-                          href={portLinks[key].href}
-                          hreflang={portLinks[key].language}
-                        >
-                          <span lang={portLinks[key].language}>{text}</span>
+                    <dt>{item.label}</dt>
+                    <dd>
+                      {item.port ? (
+                        <a href={item.port.href} hreflang={item.port.language}>
+                          <span lang={item.port.language}>{item.text}</span>
                         </a>
-                      ) : key === "operator_name" && operatorLink ? (
+                      ) : item.key === "operator_name" && operatorLink ? (
                         <a href={operatorLink}>
                           <span
                             lang={translations.operator_name?.used ?? undefined}
                           >
-                            {text}
+                            {item.text}
                           </span>
                         </a>
                       ) : (
                         <span
                           lang={
-                            key
-                              ? (translations[key]?.used ?? undefined)
+                            item.key
+                              ? (translations[item.key]?.used ?? undefined)
                               : undefined
                           }
                         >
-                          {text}
+                          {item.text}
                         </span>
                       )}
-                      {key && (
-                        <TranslationNotice info={translations[key]} {lang} />
-                      )}
-                      {key && (
-                        <FieldOrigins
-                          origins={origins.filter(
-                            (origin) => origin.field_name === key,
-                          )}
-                          showMissing={recordedValues[key] ?? false}
+                      {item.key && (
+                        <TranslationNotice
+                          info={translations[item.key]}
                           {lang}
                         />
                       )}
-                      {key === "operator_name" && (
+                      {/** **A CSEMPE FORRASA** -> **a kompakt jelzo** ->
+                       * **egy sor: "honnan" + "mikor"** -> **a reszletes
+                       * forraslista a "Tovabi hajoadatok" alatt van**
+                       * (a 2026-12-13-i adatlap-egyszerusites). */}
+                      {item.key && (
                         <FieldOrigins
                           origins={origins.filter(
-                            (origin) => origin.field_name === "operator_id",
+                            (origin) => origin.field_name === item.key,
                           )}
-                          label={detail.operatorRelationshipSources}
-                          showMissing={vessel.operator_id != null}
+                          compact
+                          showMissing
                           {lang}
                         />
                       )}
-                      {key === "home_port_name" && (
-                        <FieldOrigins
-                          origins={origins.filter(
-                            (origin) => origin.field_name === "home_port_id",
-                          )}
-                          label={detail.homePortRelationshipSources}
-                          showMissing={vessel.home_port_id != null}
-                          {lang}
-                        />
-                      )}
-                      {key &&
+                      {item.key &&
                         AIS_MEASUREMENT_FIELD[
-                          `ais.5.${key === "draught_max_m" ? "draught_m" : key}`
+                          `ais.5.${item.key === "draught_max_m" ? "draught_m" : item.key}`
                         ] &&
                         measurementDiffers(
-                          key,
-                          key === "length_m"
+                          item.key,
+                          item.key === "length_m"
                             ? vessel.length_m
-                            : key === "beam_m"
+                            : item.key === "beam_m"
                               ? vessel.beam_m
                               : vessel.draught_max_m,
                         ) && (
                           <p>
                             · {detail.aisMeasurement}:{" "}
-                            {aisMeasurementByField.get(key)} {detail.unitMeter}
+                            {aisMeasurementByField.get(item.key)}{" "}
+                            {detail.unitMeter}
                           </p>
                         )}
-                      {key === "draught_max_m" &&
+                      {item.key === "draught_max_m" &&
                         vessel.draught_max_m != null && (
-                          <>
-                            <p>
-                              {detail.draughtReference}:{" "}
-                              {
-                                detail.draughtReferences[
-                                  vessel.draught_reference ?? "unknown"
-                                ]
-                              }
-                              {vessel.draught_reference_text &&
-                                ` (${vessel.draught_reference_text})`}
-                            </p>
-                            <FieldOrigins
-                              origins={origins.filter(
-                                (origin) =>
-                                  origin.field_name === "draught_reference",
-                              )}
-                              label={detail.draughtReferenceSources}
-                              showMissing={
-                                vessel.draught_reference != null &&
-                                vessel.draught_reference !== "unknown"
-                              }
-                              {lang}
-                            />
-                            {vessel.draught_reference_text && (
-                              <FieldOrigins
-                                origins={origins.filter(
-                                  (origin) =>
-                                    origin.field_name ===
-                                    "draught_reference_text",
-                                )}
-                                label={detail.draughtReferenceTextSources}
-                                showMissing
-                                {lang}
-                              />
-                            )}
-                          </>
+                          <p>
+                            {detail.draughtReference}:{" "}
+                            {
+                              detail.draughtReferences[
+                                vessel.draught_reference ?? "unknown"
+                              ]
+                            }
+                            {vessel.draught_reference_text &&
+                              ` (${vessel.draught_reference_text})`}
+                          </p>
                         )}
                     </dd>
                   </div>
@@ -748,10 +769,16 @@ const vesselJsonLd = JSON.stringify({
                 </section>
               )
             }
-            <section class="detail-panel">
-              <h2>{detail.identifierRecords}</h2>
-              {
-                identifiers.length ? (
+            {
+              /** **AZ URES BLOKKOK KIESNEK** -> **a "Nincs adat"
+               * panel nem latszik** (a 2026-12-13-i
+               * adatlap-egyszerusites) -> **a "Tovabi hajoadatok" csak a
+               * valos tartalmat mutatja**. */
+            }
+            {
+              identifiers.length > 0 && (
+                <section class="detail-panel">
+                  <h2>{detail.identifierRecords}</h2>
                   <ul class="record-list">
                     {identifiers.map((identifier) => (
                       <li>
@@ -766,45 +793,25 @@ const vesselJsonLd = JSON.stringify({
                           <span> · {detail.primary}</span>
                         )}
                         <dl>
-                          <div>
-                            <dt>{detail.origin}</dt>
-                            <dd>{originLabel(identifier.origin, lang)}</dd>
-                          </div>
-                          <div>
-                            <dt>{detail.source}</dt>
-                            <dd>
-                              {value(identifier.source_name)}
-                              {identifier.source_code &&
-                                ` (${identifier.source_code})`}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>{detail.validFrom}</dt>
-                            <dd>
-                              {formatVesselDate(identifier.valid_from, lang)}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt>{detail.validTo}</dt>
-                            <dd>
-                              {identifier.valid_to
-                                ? formatVesselDate(identifier.valid_to, lang)
-                                : detail.notClosed}
-                            </dd>
-                          </div>
+                          {identifierRows(identifier, lang).map(
+                            ([label, text]) => (
+                              <div>
+                                <dt>{label}</dt>
+                                <dd>{text}</dd>
+                              </div>
+                            ),
+                          )}
                         </dl>
                       </li>
                     ))}
                   </ul>
-                ) : (
-                  <p>{t.missing}</p>
-                )
-              }
-            </section>
-            <section class="detail-panel">
-              <h2>{detail.certificates}</h2>
-              {
-                certificates.length ? (
+                </section>
+              )
+            }
+            {
+              certificates.length > 0 && (
+                <section class="detail-panel">
+                  <h2>{detail.certificates}</h2>
                   <ul class="record-list">
                     {certificates.map((certificate) => (
                       <li>
@@ -834,106 +841,94 @@ const vesselJsonLd = JSON.stringify({
                       </li>
                     ))}
                   </ul>
-                ) : (
-                  <p>{t.missing}</p>
-                )
-              }
-            </section>
-            <section class="detail-panel">
-              <h2>{detail.history}</h2>
-              <h3>{detail.formerNames}</h3>
-              {
-                aliases.length ? (
-                  <ul>
-                    {aliases.map((alias) => (
-                      <li>
-                        {alias.name} · {aliasTypeLabel(alias.name_type, lang)} (
-                        {formatVesselDate(alias.valid_from, lang)} –{" "}
-                        {formatVesselDate(alias.valid_to, lang)})
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>{t.missing}</p>
-                )
-              }
-              <h3>{detail.ownership}</h3>
-              {
-                vessel.ownership?.length ? (
-                  <ul>
-                    {vessel.ownership.map((period) => (
-                      <li>
-                        <span
-                          lang={
-                            period.operator_name_translation.used ?? undefined
-                          }
-                        >
-                          {value(period.operator_name)}
-                        </span>
-                        <TranslationNotice
-                          info={period.operator_name_translation}
-                          {lang}
-                        />{" "}
-                        ({formatVesselDate(period.valid_from, lang)} –{" "}
-                        {period.valid_to
-                          ? formatVesselDate(period.valid_to, lang)
-                          : detail.current}
-                        )
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p>{t.missing}</p>
-                )
-              }
-            </section>
-            <section class="detail-panel">
-              <h2>{detail.aisMeasurements}</h2>
-              <p>{detail.aisMeasurementNote}</p>
-              <dl data-ais-observations>
-                {
-                  aisMeasurementOrigins.map((origin) => (
+                </section>
+              )
+            }
+            {
+              (aliases.length > 0 || (vessel.ownership?.length ?? 0) > 0) && (
+                <section class="detail-panel">
+                  <h2>{detail.history}</h2>
+                  {aliases.length > 0 && (
                     <>
-                      <dt>{aisObservationLabel(origin.field_name, lang)}</dt>
-                      <dd>{aisObservationValue(origin, lang)}</dd>
+                      <h3>{detail.formerNames}</h3>
+                      <ul>
+                        {aliasRows.map((alias) => (
+                          <li>
+                            {alias.name} · {alias.type} ({alias.from} –{" "}
+                            {alias.to})
+                          </li>
+                        ))}
+                      </ul>
                     </>
-                  ))
-                }
-              </dl>
-            </section>
-            <section class="detail-panel">
-              <h2>{detail.otherSources}</h2>
-              {
-                otherOrigins.length ? (
-                  <FieldOrigins origins={otherOrigins} {lang} showField />
-                ) : (
-                  <p>{t.missing}</p>
-                )
-              }
-            </section>
-            <section class="detail-panel">
-              <h2>{detail.introSources}</h2>
-              <p>{detail.introSourcesNote}</p>
-              <FieldOrigins
-                origins={origins.filter(
-                  (origin) =>
-                    origin.field_name === "operating_area" ||
-                    origin.field_name === "vessel_type_code" ||
-                    origin.field_name === "status" ||
-                    origin.field_name === "is_passenger_certified",
-                )}
-                label={detail.areaSources}
-                showMissing
-                {lang}
-              />
-              <FieldOrigins
-                origins={origins.filter(
-                  (origin) => origin.field_name === "name",
-                )}
-                showMissing={!!vessel.name?.trim()}
-                {lang}
-              />
-            </section>
+                  )}
+                  {(vessel.ownership?.length ?? 0) > 0 && (
+                    <>
+                      <h3>{detail.ownership}</h3>
+                      <ul>
+                        {vessel.ownership?.map((period) => (
+                          <li>
+                            <span
+                              lang={
+                                period.operator_name_translation.used ??
+                                undefined
+                              }
+                            >
+                              {value(period.operator_name)}
+                            </span>
+                            <TranslationNotice
+                              info={period.operator_name_translation}
+                              {lang}
+                            />{" "}
+                            ({formatVesselDate(period.valid_from, lang)} –{" "}
+                            {period.valid_to
+                              ? formatVesselDate(period.valid_to, lang)
+                              : detail.current}
+                            )
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </section>
+              )
+            }
+            {
+              aisMeasurementOrigins.length > 0 && (
+                <section class="detail-panel">
+                  <h2>{detail.aisMeasurements}</h2>
+                  <p>{detail.aisMeasurementNote}</p>
+                  <dl data-ais-observations>
+                    {aisMeasurementOrigins.map((origin) => (
+                      <div>
+                        <dt>{aisObservationLabel(origin.field_name, lang)}</dt>
+                        <dd>{aisObservationValue(origin, lang)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              )
+            }
+            {
+              /** **A FORRÁSOK EGY HELYEN** -> **a "Tovabi mezok
+               * forrasai" es a "Bevezeto adatok forrasai" panel
+               * osszekapcsolodott** -> **minden mezonek a lap cimkeje
+               * latszik** -> **a nyers `name.hu` vagy `eni` helyett a
+               * "Hajonev" vagy az "ENI"**. */
+            }
+            {
+              fieldOrigins.length > 0 && (
+                <section class="detail-panel">
+                  <h2>{detail.fieldSources}</h2>
+                  <p>{detail.fieldSourcesNote}</p>
+                  <FieldOrigins
+                    origins={fieldOrigins}
+                    {lang}
+                    showField
+                    fieldName={fieldName}
+                  />
+                </section>
+              )
+            }
           </div>
         </details>
         <VesselCorrection {lang} {vessel} />

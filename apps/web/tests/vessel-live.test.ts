@@ -1,5 +1,29 @@
 import { afterEach, expect, it, vi } from "vitest";
 
+/** **A DOM-HARC** -> **a letrejott csomagokkal** ->
+ * **a pozicios sorok ellenorzhetok** (a sor a `<div>` burkolatban van,
+ * a cimke es az ertek a gyereke). */
+function createElement(tag: string) {
+  const element: {
+    tagName: string;
+    textContent: string;
+    lang: string;
+    className: string;
+    children: { textContent: string }[];
+    append: (...nodes: { textContent: string }[]) => void;
+  } = {
+    tagName: tag,
+    textContent: "",
+    lang: "",
+    className: "",
+    children: [],
+    append: (...nodes: { textContent: string }[]) => {
+      element.children.push(...nodes);
+    },
+  };
+  return element;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -17,8 +41,12 @@ it("refreshes the last position and allows retry after a failure", async () => {
   };
   const observations = { replaceChildren: vi.fn(), append: vi.fn() };
   const photoImage = { src: "", removeAttribute: vi.fn() };
-  const photoSource = { textContent: "" };
+  // **A FORRAS LINK** (a 2026-12-13-i adatlap-egyszerusites) -> **a
+  // szoveg es a href is frissul**.
+  const photoSource = { textContent: "", href: "", removeAttribute: vi.fn() };
   const photoRights = { textContent: "" };
+  // **AZ URES HELY SOR** -> **a sor elrejtese es megjelenitese**.
+  const locationRow = { hidden: true };
   const photo = {
     hidden: true,
     querySelector: (selector: string) =>
@@ -51,13 +79,14 @@ it("refreshes the last position and allows retry after a failure", async () => {
   };
   vi.stubGlobal("window", { location: { origin: "https://example.test" } });
   vi.stubGlobal("document", {
-    createElement: () => ({ textContent: "" }),
+    createElement: (tag: string) => createElement(tag),
     querySelector: (selector: string) =>
       ({
         "[data-vessel-id]": root,
         "#live-ais": panel,
         "#vessel-photo": photo,
         "[data-ais-location]": location,
+        "[data-ais-location-row]": locationRow,
         "[data-ais-observations]": observations,
         "[data-photo-placeholder]": photoPlaceholder,
       })[selector],
@@ -123,20 +152,22 @@ it("refreshes the last position and allows retry after a failure", async () => {
   // hajoadatlap-egyszerusites) -> **a "13:00" a pozicio ideje** ->
   // **a "12:00" a snapshot pozicio ideje**.
   expect(position.textContent).toContain("13:00");
-  expect(positionData.append).toHaveBeenCalledWith(
-    expect.objectContaining({ textContent: "Szélesség" }),
-    expect.objectContaining({ textContent: "47.5000000" }),
+  // **A SOROK A `<div>` BURKOLATBAN** (a 2026-12-13-i
+  // adatlap-egyszerusites) -> **a cimke es az ertek a gyereke** ->
+  // **a hianyzo ertekek sorai kiesnek** (a "Haladasi irany" a
+  // fixtureben null, a forras-tipus AIS -> **egyik sem latszik**).
+  const positionRowTexts = positionData.append.mock.calls.map(
+    (call: unknown[]) =>
+      (call[0] as { children: { textContent: string }[] }).children
+        .map((child) => child.textContent)
+        .join(" | "),
   );
-  expect(positionData.append).toHaveBeenCalledWith(
-    expect.objectContaining({
-      textContent: "Sebesség a talajhoz képest (m/s)",
-    }),
-    expect.objectContaining({ textContent: "0.00" }),
-  );
-  expect(positionData.append).toHaveBeenCalledWith(
-    expect.objectContaining({ textContent: "Haladási irány (°)" }),
-    expect.objectContaining({ textContent: "Nincs adat" }),
-  );
+  expect(positionRowTexts).toContain("Szélesség | 47.5000000");
+  expect(positionRowTexts).toContain("Sebesség a talajhoz képest (m/s) | 0.00");
+  expect(positionRowTexts).not.toContain("Haladási irány (°)");
+  expect(positionRowTexts).not.toContain("Nincs adat");
+  // **A HELY SOR** -> **a hajon van hely** -> **a sor latszik**.
+  expect(locationRow.hidden).toBe(false);
   expect(location.textContent).toBe("Duna");
   expect(photo.hidden).toBe(false);
   expect(photoSource.textContent).toBe("Fotós");
@@ -171,6 +202,80 @@ it("refreshes the last position and allows retry after a failure", async () => {
   expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
+it("keeps working when the optional raw AIS panel is missing", async () => {
+  const root = { dataset: { vesselId: "7", detailLang: "hu", apiBase: "" } };
+  const status = { hidden: false };
+  const positionData = { replaceChildren: vi.fn(), append: vi.fn() };
+  const panelNodes: Record<string, object> = {
+    "[data-ais-position]": { textContent: "" },
+    "[data-ais-position-data]": positionData,
+    "[data-ais-status]": status,
+    "[data-ais-retry]": { addEventListener: vi.fn() },
+  };
+  const photo = {
+    hidden: true,
+    querySelector: (selector: string) =>
+      ({
+        "[data-photo-image]": { src: "", removeAttribute: vi.fn() },
+        "[data-photo-source]": {
+          textContent: "",
+          href: "",
+          removeAttribute: vi.fn(),
+        },
+        "[data-photo-rights]": { textContent: "" },
+      })[selector],
+  };
+  const photoPlaceholder = { hidden: false };
+  vi.stubGlobal("window", { location: { origin: "https://example.test" } });
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => createElement(tag),
+    querySelector: (selector: string) =>
+      ({
+        "[data-vessel-id]": root,
+        "#live-ais": {
+          querySelector: (inner: string) => panelNodes[inner],
+        },
+        "#vessel-photo": photo,
+        "[data-ais-location]": {
+          textContent: "",
+          replaceChildren: vi.fn(),
+          append: vi.fn(),
+        },
+        "[data-ais-location-row]": { hidden: true },
+        "[data-photo-placeholder]": photoPlaceholder,
+      })[selector],
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      Response.json({
+        data: {
+          id: 7,
+          last_position_ts: "2026-11-30T12:00:00Z",
+          last_position_lat_e7: 475000000,
+          last_position_lon_e7: 190000000,
+          location_text: null,
+          location_parts: [],
+          origins: [],
+          photo: null,
+        },
+      }),
+    ),
+  );
+  // **AZ URES BLOKK KIESIK** (a 2026-12-13-i adatlap-egyszerusites) ->
+  // **a nyers AIS-panel hiányozhat** -> **a script nem dobhat
+  // hibát** -> **a pozicios sorok ettol meg frissulnek**.
+  await expect(import("../src/scripts/vessel-live")).resolves.toBeDefined();
+  await vi.waitFor(() => expect(status.hidden).toBe(true));
+  expect(positionData.append).toHaveBeenCalledWith(
+    expect.objectContaining({
+      children: expect.arrayContaining([
+        expect.objectContaining({ textContent: "Szélesség" }),
+      ]),
+    }),
+  );
+});
+
 it("refreshes location and preserves translation notices even when the position time is unchanged", async () => {
   const location = {
     textContent: "",
@@ -192,15 +297,18 @@ it("refreshes location and preserves translation notices even when the position 
     querySelector: () => ({ removeAttribute: vi.fn() }),
   };
   const photoPlaceholder = { hidden: false };
+  // **AZ URES HELY SOR** -> **a sor elrejtese es megjelenitese**.
+  const locationRow = { hidden: true };
   vi.stubGlobal("window", { location: { origin: "https://example.test" } });
   vi.stubGlobal("document", {
-    createElement: () => ({ textContent: "", lang: "", className: "" }),
+    createElement: (tag: string) => createElement(tag),
     querySelector: (selector: string) =>
       ({
         "[data-vessel-id]": root,
         "#live-ais": panel,
         "#vessel-photo": photo,
         "[data-ais-location]": location,
+        "[data-ais-location-row]": locationRow,
         "[data-ais-observations]": {
           replaceChildren: vi.fn(),
           append: vi.fn(),
@@ -237,6 +345,8 @@ it("refreshes location and preserves translation notices even when the position 
   );
   await import("../src/scripts/vessel-live");
   await vi.waitFor(() => expect(status.hidden).toBe(true));
+  // **A HELY SOR LATSZIK** -> **a hajon van hely**.
+  expect(locationRow.hidden).toBe(false);
   expect(location.append).toHaveBeenCalledTimes(7);
   expect(location.replaceChildren).toHaveBeenCalled();
   expect(location.append).toHaveBeenCalledWith(

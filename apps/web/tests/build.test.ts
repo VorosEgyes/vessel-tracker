@@ -1050,7 +1050,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         aisDimensionWarning: "Az AIS-forrású méret konvojméretet is jelenthet.",
         missingOrigin: "Az adat aktuális eredete nincs megadva.",
         missingSource: "A pontos forrás nincs megadva.",
-        other: "További mezők forrásai",
+        fieldSources: "A mezők forrásai",
         operatorSources: "Az üzemeltetőkapcsolat forrásai",
         operatorLabel: "Üzemeltető",
         eta: "Várható érkezés",
@@ -1068,13 +1068,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         confidence: "Forrás megbízhatósága",
         fallbackLanguage: "Más nyelven",
         translationMissing: "Nincs fordítás",
-        recordUpdated: "Hajó törzsadatának módosítása",
+        recordUpdated: "Utolsó módosítás",
         role: "Szerep",
         certification: "Személyhajó-engedély",
         power: "Teljesítmény",
         selfPropelled: "Önjáró",
         notSelfPropelled: "Nem önjáró",
-        notPassengerCertified: "Nincs személyhajó-engedély",
+        noSource: "Forrás nélkül",
+        editorial: "Szerkesztői adat",
+        aisMeasurement: "AIS szerint",
+        vesselName: "Hajónév",
         print: "Adatlap nyomtatása / mentése PDF-ként",
         date1980: "1980. jan. 1.",
         date2000: "2000. jan. 1.",
@@ -1102,7 +1105,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         aisDimensionWarning: "An AIS-derived dimension may describe a convoy.",
         missingOrigin: "The current origin of this value is not recorded.",
         missingSource: "The specific source is not recorded.",
-        other: "Sources for other fields",
+        fieldSources: "Field sources",
         operatorSources: "Sources for the operator relationship",
         operatorLabel: "Operator",
         eta: "Estimated arrival",
@@ -1120,13 +1123,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         confidence: "Source confidence",
         fallbackLanguage: "Other language",
         translationMissing: "Translation unavailable",
-        recordUpdated: "Vessel record updated",
+        recordUpdated: "Last updated",
         role: "Role",
         certification: "Passenger certificate",
         power: "Power",
         selfPropelled: "Self-propelled",
         notSelfPropelled: "Not self-propelled",
-        notPassengerCertified: "Not passenger certified",
+        noSource: "No source",
+        editorial: "Editorial",
+        aisMeasurement: "According to AIS",
+        vesselName: "Vessel name",
         print: "Print / save as PDF",
         date1980: "1 Jan 1980",
         date2000: "1 Jan 2000",
@@ -1155,7 +1161,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
         missingOrigin: "Die aktuelle Herkunft dieses Wertes ist nicht erfasst.",
         missingSource: "Die genaue Quelle ist nicht erfasst.",
-        other: "Quellen weiterer Felder",
+        fieldSources: "Feldquellen",
         operatorSources: "Quellen der Betreiberzuordnung",
         operatorLabel: "Betreiber",
         eta: "Voraussichtliche Ankunft",
@@ -1173,13 +1179,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         confidence: "Vertrauen in die Quelle",
         fallbackLanguage: "Andere Sprache",
         translationMissing: "Übersetzung nicht verfügbar",
-        recordUpdated: "Schiffsstammdaten aktualisiert",
+        recordUpdated: "Letzte Änderung",
         role: "Rolle",
         certification: "Fahrgastzulassung",
         power: "Leistung",
         selfPropelled: "Selbstfahrend",
         notSelfPropelled: "Nicht selbstfahrend",
-        notPassengerCertified: "Nicht für Fahrgastbetrieb zertifiziert",
+        noSource: "Keine Quelle",
+        editorial: "Redaktionelle Angabe",
+        aisMeasurement: "Laut AIS",
+        vesselName: "Schiffsname",
         print: "Datenblatt drucken / als PDF speichern",
         date1980: "1. Jan. 1980",
         date2000: "1. Jan. 2000",
@@ -1420,31 +1429,35 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).toContain(expected.missing);
       expect(html).toContain(expected.stale);
       expect(html).toContain(expected.recordUpdated);
-      expect(html).toContain(expected.operatorCountry);
+      // **AZ URES SOROK KIESNEK** (a 2026-12-13-i
+      // adatlap-egyszerusites) -> **a "Uzemelteto orszaga" sor csak
+      // ott van, ahol van orszag**.
+      if (vessel.id === 1) expect(html).toContain(expected.operatorCountry);
+      else expect(html).not.toContain(`<dt>${expected.operatorCountry}</dt>`);
       const operatorCell = html.match(
         new RegExp(
           `<dt>${expected.operatorLabel}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
         ),
       )?.[1];
-      expect(operatorCell).toBeDefined();
+      const sourcesPanel = html.slice(html.indexOf(expected.fieldSources));
       if (vessel.id === 1) {
-        expect(operatorCell).toContain(expected.operatorSources);
-        expect(operatorCell).toContain("&lt;operator register&gt;");
-        expect(operatorCell).toContain("&lt;operator editor&gt;");
-        expect(operatorCell).toContain("&lt;name source&gt;");
-        expect(operatorCell!.match(/UTC/g)).toHaveLength(3);
-        expect(operatorCell!.indexOf("&lt;name source&gt;")).toBeLessThan(
-          operatorCell!.indexOf(expected.operatorSources),
-        );
-        const otherSources = html.slice(html.indexOf(expected.other));
-        expect(otherSources).not.toContain("&lt;operator register&gt;");
-        expect(otherSources).toContain("&lt;unmapped&gt;");
-      } else if (vessel.id === 2) {
-        expect(operatorCell).toContain(expected.missing);
-        expect(operatorCell).toContain(expected.operatorSources);
-        expect(operatorCell).toContain("&lt;missing operator source&gt;");
+        expect(operatorCell).toBeDefined();
+        // **A CSEMPE A KOMPakt FORRASJELZOT** -> **a reszletes
+        // forraslista a "A mezok forrasai" panelben van**.
+        expect(operatorCell).toContain(expected.editorial);
+        expect(operatorCell!.match(/UTC/g)).toHaveLength(1);
+        expect(operatorCell).not.toContain("&lt;name source&gt;");
+        // **A RESZLETES FORRASLISTA EGY HELYEN** -> **az
+        // operator-kapcsolat forrasai is itt vannak**.
+        expect(sourcesPanel).toContain("&lt;operator register&gt;");
+        expect(sourcesPanel).toContain("&lt;operator editor&gt;");
+        expect(sourcesPanel).toContain("&lt;name source&gt;");
+        expect(sourcesPanel).toContain("&lt;unmapped&gt;");
       } else {
-        expect(operatorCell).not.toContain(expected.operatorSources);
+        // **A HAJONKENT NINCS UZEMELTETO** -> **a "Uzemelteto" sor
+        // kiesik** -> **a panel csak a kitoltott sorokat mutatja**.
+        expect(operatorCell).toBeUndefined();
+        expect(html).not.toContain(`<dt>${expected.operatorLabel}</dt>`);
       }
       // **A CELALLOMAS / CELKIKOTO / VARHATO ERKEZES NEM JELENIK MEG A
       // HAJOADATLAPON** (a 2026-12-08-i keres: ezek az adatok nem
@@ -1482,47 +1495,48 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         )?.[1];
         // **a bevezető blokk TISZTA** -> **nincs benne a forras-jelzes**
         expect(intro).not.toContain("field-origins");
+        // **A FORRASLISTA EGY HELYEN** (a 2026-12-13-i
+        // adatlap-egyszerusites) -> **a "A mezok forrasai" panel**
+        // -> **a mezonek a LAP CIMKEJEVEL** (nem a nyers `name.hu`
+        // vagy `eni` nevvel).
         const otherSources =
           html.match(
-            /<h2>[^<]*<\/h2>\s*<ul class="field-origins"([\s\S]*?)<\/ul>/,
+            new RegExp(
+              `${expected.fieldSources}</h2>[\\s\\S]*?<ul class="field-origins"([\\s\\S]*?)</ul>`,
+            ),
           )?.[1] ?? "";
-        // **A "TOVABBI MEZOK FORRSAI" BLOKK A MEZONEVEKET MUTATJA**
-        // (a `FieldOrigins` a `showField`-del a mező nevét írja ki) ->
-        // **a label helyett a mezőnev az azonosító**.
-        for (const [label, field] of [
-          [expected.areaSource, "operating_area"],
-          [expected.typeSource, "vessel_type_code"],
-          [expected.statusSource, "status"],
-          [expected.certificationSource, "is_passenger_certified"],
+        for (const field of [
+          "operating_area",
+          "vessel_type_code",
+          "status",
+          "is_passenger_certified",
         ]) {
           expect(otherSources).toContain(`&lt;${field} source&gt;`);
-          expect(otherSources).toContain(field);
         }
-        // **A CELKIKOTO NEM JELENIK MEG A HAJOADATLAPON** -> **a
-        // celkikoto-kapcsolat forrasai sem a panelben vannak** ->
-        // **a teszt a honos kikoto es a lobogo forrasait ellenorzi**.
-        for (const [label, sourceLabel, field] of [
-          [expected.homePort, expected.homePortSource, "home_port_id"],
-          [expected.flag, null, "flag_country_code"],
+        // **A MEZONEVEK OLVASHATOK** -> **a nyers mezonev helyett a
+        // lap cimkje** -> **a "name.hu" a "Hajonev"**.
+        expect(otherSources).not.toContain("name.hu");
+        expect(otherSources).toContain(expected.vesselName);
+        // **A KAPCSOLATOK FORRSAI A LISTABAN** -> **nem a cellaban**.
+        expect(otherSources).toContain("&lt;home_port_id source&gt;");
+        expect(otherSources).toContain("&lt;flag_country_code source&gt;");
+        // **A CELLABA CSAK A KOMPakt FORRASJELZO KERUL**.
+        for (const [label, field] of [
+          [expected.homePort, "home_port_id"],
+          [expected.flag, "flag_country_code"],
         ]) {
           const cell = html.match(
             new RegExp(`<dt>${label}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
           )?.[1];
-          expect(cell).toContain(`&lt;${field} source&gt;`);
-          if (sourceLabel) expect(cell).toContain(sourceLabel);
+          expect(cell).not.toContain(`&lt;${field} source&gt;`);
         }
       } else if (vessel.id === 2) {
-        const homePortCell = html.match(
-          new RegExp(
-            `<dt>${expected.homePort}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
-          ),
-        )?.[1];
-        expect(homePortCell).toContain(expected.missing);
-        expect(homePortCell).toContain(expected.homePortSource);
-        expect(homePortCell).toContain("&lt;port without name source&gt;");
-        expect(html.slice(html.indexOf(expected.other))).toContain(
-          "&lt;hidden reference text source&gt;",
-        );
+        // **NINCS HONOS KIKOTO** -> **a sor kiesik** -> **a
+        // kapcsolat forrasa a reszletes forraslistaban van**.
+        expect(html).not.toContain(`<dt>${expected.homePort}</dt>`);
+        const sources = html.slice(html.indexOf(expected.fieldSources));
+        expect(sources).toContain("&lt;port without name source&gt;");
+        expect(sources).toContain("&lt;hidden reference text source&gt;");
       }
       expect(html).toContain(
         vessel.id === 2 ? "Legacy flag" : expected.flagCountry,
@@ -1549,34 +1563,42 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         : html.match(/<style>([\s\S]*?)<\/style>/)?.[1];
       expect(printStyles).not.toContain("@media print");
       expect(printStyles).not.toContain("print-button");
-      // **A HERO META-LISTA KULON ELEMEKBEN** (a 2026-12-12-i ujrarajzolas:
-      // **a szerep es a személyhajo-engedely kulon "dt"/"dd" parban**) ->
-      // **mindketto a meta-listaban van**.
-      expect(html).toMatch(
-        new RegExp(
-          `<dt>${expected.role}</dt>\\s*<dd[^>]*>\\s*${
-            vessel.id === 3 ? expected.notSelfPropelled : expected.selfPropelled
-          }\\s*</dd>`,
-        ),
-      );
-      expect(html).toMatch(
-        new RegExp(
-          `<dt>${expected.certification}</dt>\\s*<dd[^>]*>\\s*${expected.notPassengerCertified}\\s*</dd>`,
-        ),
-      );
+      // **A HERO META-LISTA CSAK A LENYEGES TENYEKET** (a
+      // 2026-12-13-i adatlap-egyszerusites) -> **a "Szerep" sor csak
+      // akkor latszik, ha a hajo NEM onjaro** -> **a default kiesik**.
+      if (vessel.id === 3)
+        expect(html).toMatch(
+          new RegExp(
+            `<dt>${expected.role}</dt>\\s*<dd[^>]*>\\s*${expected.notSelfPropelled}\\s*</dd>`,
+          ),
+        );
+      else expect(html).not.toContain(`<dt>${expected.role}</dt>`);
+      // **A SZEMELYHAJO-ENGEDELY SOR CSAK TANUSITOTT HAJONAL** ->
+      // **a fixture egyik hajoja sem tanusitott** -> **a sor nincs a
+      // lapon**.
+      expect(html).not.toContain(`<dt>${expected.certification}</dt>`);
       expect(html).toContain('<time datetime="2026-01-01T12:00:00Z">');
-      expect(html).toMatch(
-        new RegExp(
-          `<dt>${expected.power}</dt>\\s*<dd[^>]*>\\s*<span>\\s*${vessel.id === 3 ? expected.missing : "0 kW"}\\s*</span>`,
-        ),
-      );
+      // **AZ URES CSEMPE KIESIK** -> **a 3-as hajon a "Teljesitmeny"
+      // cimke nincs a lapon** (a fixtureben a power_kw null).
+      if (vessel.id === 3)
+        expect(html).not.toContain(`<dt>${expected.power}</dt>`);
+      else
+        expect(html).toMatch(
+          new RegExp(
+            `<dt>${expected.power}</dt>\\s*<dd[^>]*>\\s*<span>\\s*0 kW\\s*</span>`,
+          ),
+        );
       const powerCell = html.match(
         new RegExp(`<dt>${expected.power}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
       )?.[1];
-      expect(powerCell).toBeDefined();
-      if (vessel.id === 1 || vessel.id === 3)
-        expect(powerCell).not.toContain(expected.missingOrigin);
-      else expect(powerCell).toContain(expected.missingOrigin);
+      if (vessel.id === 3) {
+        expect(powerCell).toBeUndefined();
+      } else {
+        expect(powerCell).toBeDefined();
+        // **A FORRASJELZO** -> **a forras nelkuli ertek jelzese**.
+        if (vessel.id === 1) expect(powerCell).not.toContain(expected.noSource);
+        else expect(powerCell).toContain(expected.noSource);
+      }
       if (vessel.available_languages.includes("de"))
         expect(html).toContain(`href="/de/hajos/${vessel.slug}/"`);
       expect(html).toContain(expected.certificates);
@@ -1585,34 +1607,37 @@ it("builds localized catalogues and every detail page, failing on API errors", a
           `<dt>${expected.draught}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
         ),
       )?.[1];
-      expect(draughtCell).toBeDefined();
       const beamCell = html.match(
         new RegExp(`<dt>${expected.beam}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
       )?.[1];
-      expect(beamCell).toBeDefined();
       if (vessel.id === 3) {
+        // **A HAJO SZELESSEGE NULLA** -> **a csempe latszik** ->
+        // **a forras nelkuli jelzo a cellaban**.
         expect(beamCell).toContain("0 m");
-        expect(beamCell).toContain(expected.missingOrigin);
+        expect(beamCell).toContain(expected.noSource);
       } else {
-        expect(beamCell).not.toContain(expected.missingOrigin);
+        // **NINCS SZELESSEG** -> **a csempe kiesik** ->
+        // **nincs "Nincs adat" csempe a lapon**.
+        expect(beamCell).toBeUndefined();
       }
       if (vessel.id === 5) {
-        expect(draughtCell).not.toContain(expected.draughtReference);
-        expect(draughtCell).not.toContain(expected.missingOrigin);
-        expect(html.slice(html.indexOf(expected.other))).toContain(
+        // **NINCS MERULES** -> **a csempe kiesik** -> **a
+        // referenciakapcsolat forrasa a reszletes listaban marad**.
+        expect(draughtCell).toBeUndefined();
+        expect(html.slice(html.indexOf(expected.fieldSources))).toContain(
           "&lt;hidden reference source&gt;",
         );
       } else {
         expect(draughtCell).toContain(expected.formattedDraught);
         expect(draughtCell).toContain(expected.draughtReference);
-        expect(draughtCell).toContain(expected.missingOrigin);
+        expect(draughtCell).toContain(expected.noSource);
+        // **A REFERENCIA FORRASA A RESZLETES LISTABAN** -> **nem a
+        // cellaban**.
+        expect(draughtCell).not.toContain(expected.draughtSource);
         if (vessel.id === 1) {
-          expect(draughtCell).toContain(expected.draughtSource);
-          expect(draughtCell).toContain(expected.draughtTextSource);
-          expect(draughtCell).toContain("&lt;draught_reference source&gt;");
-          expect(draughtCell).toContain(
-            "&lt;draught_reference_text source&gt;",
-          );
+          const sources = html.slice(html.indexOf(expected.fieldSources));
+          expect(sources).toContain("&lt;draught_reference source&gt;");
+          expect(sources).toContain("&lt;draught_reference_text source&gt;");
         }
         expect(draughtCell).toContain(
           vessel.id === 1
@@ -1632,53 +1657,61 @@ it("builds localized catalogues and every detail page, failing on API errors", a
             `<dt>${expected.length}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
           ),
         )?.[1];
-        expect(lengthCell).toBeDefined();
-        if (vessel.id === 1)
+        // **A HOSSZ CSAK AZ 1-ES HAJONAL VAN** -> **a csempe a
+        // 2-es hajon kiesik** (a 3-as hajon nincs hossz sem).
+        if (vessel.id === 1) {
+          expect(lengthCell).toBeDefined();
           expect(lengthCell).toContain(expected.formattedLength);
-        expect(lengthCell).toContain("85.50");
-        if (vessel.id !== 2) expect(lengthCell).toContain("87.00");
+          // **A CSEMPE CSAK A KOMPakt FORRASJELZOT** -> **a reszletes
+          // forraslista a "A mezok forrasai" panelben van** ->
+          // **a cellaban nincs a forras szerinti ertek, a forras neve
+          // vagy a bizonyossag**.
+          expect(lengthCell).not.toContain("87.00");
+          expect(lengthCell).not.toContain("&lt;fleet&gt;");
+          expect(lengthCell).not.toContain(expected.confidence);
+          expect(lengthCell).not.toContain("<meter");
+          // **A Nyers AIS-MERES ELTERESE A CSEMPEBEN** -> **a
+          // kanonikus ertek mellett** -> **a "85.50" a nyers AIS-ertek
+          // (nem a forras snapshotja)**.
+          expect(lengthCell).toContain(expected.aisMeasurement);
+        } else expect(lengthCell).toBeUndefined();
         const conflictHint = {
           hu: "Az aktuális forrásértékek eltérnek; az írásmód is okozhat eltérést.",
           en: "Current source values differ; formatting may also account for the difference.",
           de: "Aktuelle Quellenwerte unterscheiden sich; auch die Schreibweise kann die Abweichung verursachen.",
         }[language];
-        if (vessel.id === 2) expect(lengthCell).not.toContain(conflictHint);
-        else expect(lengthCell).toContain(conflictHint);
-        expect(lengthCell).toContain("&lt;fleet&gt;");
-        expect(lengthCell).toContain("&lt;fleet-code&gt;");
-        expect(lengthCell).toContain(expected.missingSource);
-        expect(lengthCell).not.toContain(expected.missingOrigin);
-        const originItems = [
-          ...lengthCell!.matchAll(/<li>([\s\S]*?)<\/li>/g),
-        ].map((match) => match[1]!);
-        expect(originItems.find((item) => item.includes("85.50"))).toContain(
-          expected.missingSource,
-        );
-        expect(
-          originItems.find((item) => item.includes("&lt;fleet&gt;")),
-        ).not.toContain(expected.missingSource);
-        expect(lengthCell).toContain(expected.confidence);
+        if (vessel.id === 1) expect(lengthCell).not.toContain(conflictHint);
+        // **A RESZLETES FORRASLISTA EGY HELYEN** -> **a hossz forrasai
+        // a sajat snapshotokkal, a forras nevet es a bizonyossagot is
+        // tartalmazzak**.
+        const sources = html.slice(html.indexOf(expected.fieldSources));
+        expect(sources).toContain("85.50");
+        if (vessel.id !== 2) expect(sources).toContain("87.00");
+        if (vessel.id === 2) expect(sources).not.toContain(conflictHint);
+        else expect(sources).toContain(conflictHint);
+        expect(sources).toContain("&lt;fleet&gt;");
+        expect(sources).toContain("&lt;fleet-code&gt;");
+        expect(sources).toContain(expected.missingSource);
+        expect(sources).toContain(expected.confidence);
+        expect(sources).toMatch(/<meter [^>]*value="0"/);
+        expect(sources).toMatch(/<meter [^>]*value="1"/);
+        expect(sources).toContain("&lt;unmapped&gt;");
+        expect(sources).toContain(expected.missing);
         // **A KONVOJMERET-FELIRAT A MUSZAKI PANEL ELEJEN VAN**
         // (egyszer, a panel cime alatt) -> **a Hossz mez cellaja
         // alatt NEM ismetlodik** -> **a teszt a panelt ellenorzi**.
-        expect(lengthCell).not.toContain(expected.aisDimensionWarning);
-        expect(lengthCell).toMatch(/<meter [^>]*value="0"/);
-        expect(lengthCell).toMatch(/<meter [^>]*value="1"/);
-        expect(lengthCell).not.toContain("&lt;unmapped&gt;");
-        const otherSection = html.slice(html.indexOf(expected.other));
-        expect(otherSection).toContain("&lt;unmapped&gt;");
-        expect(otherSection).not.toContain("85.50");
-        expect(otherSection).not.toContain(conflictHint);
-        expect(otherSection).toContain(expected.missing);
-        expect(otherSection).not.toContain("<meter");
+        if (vessel.id === 1)
+          expect(lengthCell).not.toContain(expected.aisDimensionWarning);
         // **A KONVOJMERET-FELIRAT A MUSZAKI PANEL ELEJEN VAN**
         // (egyszer, a panel cime utan) -> **a nyelvfuggetlen
         // ellenorzes: a felirat a Hossz mezo cellaja ELOTT van**
         // (a cella a `<dl>`-ben van, a felirat a `<dl>` elott).
         const warningIndex = html.indexOf(expected.aisDimensionWarning);
         expect(warningIndex).toBeGreaterThan(-1);
-        const lengthCellIndex = html.indexOf(lengthCell!);
-        expect(warningIndex).toBeLessThan(lengthCellIndex);
+        if (vessel.id === 1) {
+          const lengthCellIndex = html.indexOf(lengthCell!);
+          expect(warningIndex).toBeLessThan(lengthCellIndex);
+        }
         // **a felirat EGYSZER jelenik meg** -> **a HTML-ben csak egy
         // elofordulas lehet**.
         expect(html.split(expected.aisDimensionWarning).length - 1).toBe(1);
@@ -1693,10 +1726,13 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(html).toContain("unknown-dates");
       } else {
         expect(html).not.toContain("&lt;registry&gt;");
-        expect(html).not.toContain('<ul class="field-origins"');
-        expect(html.slice(html.indexOf(expected.other))).toContain(
-          expected.missing,
-        );
+        // **NINCS FORRASA** -> **a forraspanel kiesik** -> **nincs
+        // reszletes forras-lista a lapon** (a kompakt jelzok nem
+        // szamitanak ide).
+        expect(html).not.toMatch(/<ul class="field-origins" aria-label/);
+        expect(html).not.toContain(expected.fieldSources);
+        // **A FORRAS NELKULI ERTEK JELZESE** -> **a csempében**.
+        expect(html).toContain(expected.noSource);
       }
       if (vessel.id === 3)
         expect(html).not.toContain(expected.aisDimensionWarning);
@@ -1723,12 +1759,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     join(output, "hu/hajos/duna-two/index.html"),
     "utf8",
   );
-  expect(vesselWithoutPortPage).toContain(
-    "A vízterület forrásai: Az adat aktuális eredete nincs megadva.",
-  );
-  expect(vesselWithoutPortPage).not.toContain(
-    "A merülési referencia forrásai: Az adat aktuális eredete nincs megadva.",
-  );
+  // **A FORRÁSOK EGY PANELBEN** (a 2026-12-13-i adatlap-egyszerusites)
+  // -> **a "További mezők forrásai" és a "Bevezető adatok forrásai"
+  // panel osszekapcsolodott** -> **a per-mezo "nincs megadva"
+  // jelzes kiesett**.
+  expect(vesselWithoutPortPage).not.toContain("A vízterület forrásai:");
+  expect(vesselWithoutPortPage).toContain("A mezők forrásai");
   expect(vesselWithoutPortPage).not.toContain('href="/hu/kikotok/p-33/"');
   // **A CELALLOMAS / CELKIKOTO NEM JELENIK MEG A HAJOADATLAPON**
   // (a 2026-12-08-i keres) -> **a teszt azt ellenorzi, hogy a
@@ -1738,12 +1774,9 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(vesselWithoutPortPage).not.toContain(
     "A célkikötő kapcsolatának forrásai: Az adat aktuális eredete nincs megadva.",
   );
-  const noOperatorCell = vesselWithoutPortPage.match(
-    /<dt>Üzemeltető<\/dt>\s*<dd[^>]*>([\s\S]*?)<\/dd>/,
-  )?.[1];
-  expect(noOperatorCell).not.toContain(
-    "Az adat aktuális eredete nincs megadva.",
-  );
+  // **NINCS UZEMELTETO** -> **a sor kiesik** -> **a cella nincs a
+  // lapon**.
+  expect(vesselWithoutPortPage).not.toContain("<dt>Üzemeltető</dt>");
   expect(vesselWithoutPortPage).toContain('href="/hu/zsilipek/z-43/"');
   expect(vesselWithPort).toContain('href="/hu/zsilipek/z-41/"');
   expect(vesselWithPort).toContain("Magyar zsilip");

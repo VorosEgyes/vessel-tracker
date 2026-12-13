@@ -9,6 +9,13 @@ interface Props {
   showField?: boolean;
   label?: string;
   showMissing?: boolean;
+  /** **A KOMPAKT FORM** -> **a csempében egy sor** ->
+   * **"honnan" + "mikor"** -> **a reszletes forraslista egyetlen
+   * panelben marad** (a 2026-12-13-i adatlap-egyszerusites). */
+  compact?: boolean;
+  /** **A MEZONEV OLVASHATO NEVE** -> **a nyers `name.hu` helyett a
+   * lap cimkeje** -> **egy szoveg, ket helyen**. */
+  fieldName?: (field: string) => string;
 }
 
 const {
@@ -17,6 +24,8 @@ const {
   showField = false,
   label,
   showMissing = false,
+  compact = false,
+  fieldName,
 } = Astro.props;
 const t = vesselMessages[lang];
 const percent = new Intl.NumberFormat(lang, {
@@ -42,46 +51,70 @@ for (const origin of origins) {
 const differingSources = [...valuesByField.values()].some(
   (values) => values.size > 1,
 );
+const hasCurrent = origins.some((origin) => origin.is_current);
+/** **A KOMPAKT LISTA** -> **csak az AKTUALIS forrasok** ->
+ * **a csempe az aktualis erteket kerdezi** -> **a korábbi forrasok a
+ * reszletes listaban maradnak**. */
+const listed = compact
+  ? origins.filter((origin) => origin.is_current)
+  : origins;
 ---
 
 {
-  origins.length > 0 && (
+  listed.length > 0 && (
     <>
-      {label && <p>{label}</p>}
-      {differingSources && <p>{t.differingSources}</p>}
-      <ul class="field-origins" aria-label={label ?? t.sources}>
-        {origins.map((origin) => (
+      {label && !compact && <p>{label}</p>}
+      {!compact && differingSources && <p>{t.differingSources}</p>}
+      <ul
+        class:list={["field-origins", compact && "field-origins--compact"]}
+        aria-label={label ?? t.sources}
+      >
+        {listed.map((origin) => (
           <li>
-            {showField && <strong>{origin.field_name}: </strong>}
+            {showField && (
+              <strong>
+                {fieldName ? fieldName(origin.field_name) : origin.field_name}
+                :{" "}
+              </strong>
+            )}
             <strong>{originLabel(origin.origin, lang)}</strong>
-            {" · "}
-            {origin.is_current ? t.currentSource : t.historicalSource}
-            {origin.source_name && ` · ${origin.source_name}`}
-            {origin.source_code && ` (${origin.source_code})`}
-            {!origin.source_name &&
-              !origin.source_code &&
-              ` · ${t.missingSource}`}
-            <div>
-              {t.snapshot}:{" "}
-              {origin.value_snapshot == null || origin.value_snapshot === ""
-                ? messages[lang].missing
-                : origin.value_snapshot}
-            </div>
-            <div>
-              {t.observed}: {formatTimestamp(origin.observed_at, lang)}
-            </div>
-            {origin.confidence != null && (
-              <div class="origin-confidence">
-                <span>
-                  {t.confidence}: {percent.format(origin.confidence)}
-                </span>
-                <meter
-                  min="0"
-                  max="1"
-                  value={origin.confidence}
-                  aria-label={t.confidence}
-                />
-              </div>
+            {compact ? (
+              <>
+                {" · "}
+                {formatTimestamp(origin.observed_at, lang)}
+              </>
+            ) : (
+              <>
+                {" · "}
+                {origin.is_current ? t.currentSource : t.historicalSource}
+                {origin.source_name && ` · ${origin.source_name}`}
+                {origin.source_code && ` (${origin.source_code})`}
+                {!origin.source_name &&
+                  !origin.source_code &&
+                  ` · ${t.missingSource}`}
+                <div>
+                  {t.snapshot}:{" "}
+                  {origin.value_snapshot == null || origin.value_snapshot === ""
+                    ? messages[lang].missing
+                    : origin.value_snapshot}
+                </div>
+                <div>
+                  {t.observed}: {formatTimestamp(origin.observed_at, lang)}
+                </div>
+                {origin.confidence != null && (
+                  <div class="origin-confidence">
+                    <span>
+                      {t.confidence}: {percent.format(origin.confidence)}
+                    </span>
+                    <meter
+                      min="0"
+                      max="1"
+                      value={origin.confidence}
+                      aria-label={t.confidence}
+                    />
+                  </div>
+                )}
+              </>
             )}
           </li>
         ))}
@@ -90,10 +123,10 @@ const differingSources = [...valuesByField.values()].some(
   )
 }
 {
-  showMissing && !origins.some((origin) => origin.is_current) && (
-    <p>
-      {!origins.length && label ? `${label}: ` : ""}
-      {t.missingOrigin}
+  showMissing && !hasCurrent && (
+    <p class:list={compact ? "field-origin--missing" : undefined}>
+      {!origins.length && label && !compact ? `${label}: ` : ""}
+      {compact ? t.noSource : t.missingOrigin}
     </p>
   )
 }
