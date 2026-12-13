@@ -158,7 +158,14 @@ test("invalid search contexts fall back to catalogue navigation", async ({
     );
   }
   await page.goto("/hu/duna/hajok/?q=87654321");
-  await page.locator("#results a").first().click();
+  // **A KATALÓGUS OLDAL STATIKUS** -> **a linkeket a script írja át**
+  // (a szűrés a kontextussal együtt) -> **meg kell várni, hogy a link
+  // a kontextust hordozza** -> **a kattintás nem a nyers statikus
+  // linkre esik** -> **a részletes lap vissza-linkje megőrzi a
+  // szűrést**.
+  const result = page.locator("#results a").first();
+  await expect(result).toHaveAttribute("href", /catalog_area=duna/);
+  await result.click();
   await expect(page.locator(".back-link")).toHaveText(
     "← Vissza a katalógushoz",
   );

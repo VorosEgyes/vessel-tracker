@@ -105,7 +105,12 @@ test("an unbuilt vessel opens its current API detail", async ({ page }) => {
     route.fulfill({ json: [] }),
   );
   await page.goto("/hu/duna/hajok/?q=87654321");
-  await page.locator("#results .vessel-name a").first().click();
+  // **A STATIKUS SOROKAT A SCRIPT CSERÉLI** -> **a link csak akkor
+  // API-visszalink, ha a script már újrarajzolta** -> **meg kell várni
+  // a href-re**, mielőtt kattintunk.
+  const link = page.locator("#results .vessel-name a").first();
+  await expect(link).toHaveAttribute("href", /^\/hu\/hajoadatlap\/\?id=/);
+  await link.click();
   await expect(page).toHaveURL(/\/hu\/hajoadatlap\/\?id=\d+$/);
   await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
   // **A CIM AZONOS A STATIKUS ADATLAPAL** (a 2026-12-07-i
@@ -131,7 +136,11 @@ test("an unbuilt vessel accepts corrections without requesting supplementary end
     route.fulfill({ json: [] }),
   );
   await page.goto("/hu/duna/hajok/?q=87654321");
-  await page.locator("#results .vessel-name a").first().click();
+  // **A SCRIPT AZ ÚJRAJAZZOLT SOROKAT** -> **a link csak akkor
+  // API-visszalink** -> **meg kell várni a href-re**.
+  const link = page.locator("#results .vessel-name a").first();
+  await expect(link).toHaveAttribute("href", /^\/hu\/hajoadatlap\/\?id=/);
+  await link.click();
   await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
   const id = Number(new URL(page.url()).searchParams.get("id"));
   const correction = page.locator("[data-vessel-correction]");
@@ -189,7 +198,11 @@ test("static and API-backed details show the last position consistently", async 
     route.fulfill({ json: [] }),
   );
   await page.goto("/hu/duna/hajok/?q=87654321");
-  await page.locator("#results .vessel-name a").first().click();
+  // **A SCRIPT AZ ÚJRAJAZZOLT SOROKAT** -> **a link csak akkor
+  // API-visszalink** -> **meg kell várni a href-re**.
+  const link = page.locator("#results .vessel-name a").first();
+  await expect(link).toHaveAttribute("href", /^\/hu\/hajoadatlap\/\?id=/);
+  await link.click();
   for (const path of [null, "/hu/hajos/browser-test-vessel/"]) {
     if (path) await page.goto(path);
     const position = page.locator("[data-ais-position-data]");
