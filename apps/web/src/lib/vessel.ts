@@ -19,11 +19,8 @@ export const vesselMessages = {
   hu: {
     back: "Vissza a katalógushoz",
     identifiers: "Azonosítók",
-    identifierRecords: "Nyilvántartott azonosítók",
     certificates: "Engedélyek",
     moreDetails: "További hajóadatok",
-    primary: "Elsődleges",
-    origin: "Eredet",
     source: "Forrás",
     photoRights: "Felhasználási jog",
     photoGallery: "Galéria",
@@ -31,9 +28,8 @@ export const vesselMessages = {
     photoPrevious: "Előző kép",
     photoNext: "Következő kép",
     photoClose: "Bezárás",
-    validFrom: "Érvényesség kezdete",
-    validTo: "Érvényesség vége",
-    notClosed: "Nincs lezárva",
+    validity: "érvényes {from} – {to}",
+    validityOpen: "…",
     authority: "Kiállító hatóság",
     issuedAt: "Kiállítás dátuma",
     expiresAt: "Lejárat dátuma",
@@ -101,8 +97,9 @@ export const vesselMessages = {
     grossTonnage: "Bruttó űrtartalom",
     deadweight: "Hordképesség",
     teu: "Konténerkapacitás",
-    passengers: "Utaskapacitás",
-    built: "Építési év",
+    passengers: "Befogadó képesség",
+    passengerUnit: "fő",
+    built: "Épült",
     operator: "Üzemeltető és út",
     operatorRelationshipSources: "Az üzemeltetőkapcsolat forrásai",
     typeCodeSources: "A hajótípuskód forrásai",
@@ -147,11 +144,8 @@ export const vesselMessages = {
   en: {
     back: "Back to catalogue",
     identifiers: "Identifiers",
-    identifierRecords: "Recorded identifiers",
     certificates: "Certificates",
     moreDetails: "More vessel details",
-    primary: "Primary",
-    origin: "Origin",
     source: "Source",
     photoRights: "Usage rights",
     photoGallery: "Gallery",
@@ -159,9 +153,8 @@ export const vesselMessages = {
     photoPrevious: "Previous photo",
     photoNext: "Next photo",
     photoClose: "Close",
-    validFrom: "Valid from",
-    validTo: "Valid to",
-    notClosed: "Not closed",
+    validity: "valid {from} – {to}",
+    validityOpen: "…",
     authority: "Issuing authority",
     issuedAt: "Issued",
     expiresAt: "Expires",
@@ -230,7 +223,8 @@ export const vesselMessages = {
     deadweight: "Deadweight",
     teu: "Container capacity",
     passengers: "Passenger capacity",
-    built: "Year built",
+    passengerUnit: "persons",
+    built: "Built",
     area: "Waterway area",
     noSource: "No source",
     operator: "Operator and voyage",
@@ -275,11 +269,8 @@ export const vesselMessages = {
   de: {
     back: "Zurück zum Katalog",
     identifiers: "Kennungen",
-    identifierRecords: "Erfasste Kennungen",
     certificates: "Bescheinigungen",
     moreDetails: "Weitere Schiffsdaten",
-    primary: "Primär",
-    origin: "Herkunft",
     source: "Quelle",
     photoRights: "Nutzungsrechte",
     photoGallery: "Galerie",
@@ -287,9 +278,8 @@ export const vesselMessages = {
     photoPrevious: "Vorheriges Foto",
     photoNext: "Nächstes Foto",
     photoClose: "Schließen",
-    validFrom: "Gültig ab",
-    validTo: "Gültig bis",
-    notClosed: "Nicht abgeschlossen",
+    validity: "gültig {from} – {to}",
+    validityOpen: "…",
     authority: "Ausstellende Behörde",
     issuedAt: "Ausstellungsdatum",
     expiresAt: "Ablaufdatum",
@@ -361,8 +351,9 @@ export const vesselMessages = {
     grossTonnage: "Bruttoraumzahl",
     deadweight: "Tragfähigkeit",
     teu: "Containerkapazität",
-    passengers: "Fahrgastkapazität",
-    built: "Baujahr",
+    passengers: "Passengerkapazität",
+    passengerUnit: "Pers.",
+    built: "Gebaut",
     area: "Fahrtgebiet",
     noSource: "Keine Quelle",
     operator: "Betreiber und Fahrt",
@@ -456,41 +447,54 @@ export function renderPositionRows(
   }
 }
 
-/** **AZ URES SOROK KIESNEK** (a 2026-12-13-i adatlap-egyszerusites) ->
- * **a nyilvantartott azonositok listaja is a szabalyt koveti** -> **a
- * forras es az ervenyesség kezdete sor csak akkor latszik, ha van
- * adat** -> **a "Nincs adat" fal a lap minden reszen megszunt**. */
-export function identifierRows(
+/** **AZ AZONOSITÓ ERVENYESSGE** (a 2026-12-13-i keres) -> **a
+ * **FORRAS NEM LATSZIK** (a felhasznalo ezt nem kerte) -> **a tipus, az
+ * ertek es az ervenyesség a hero mellett van** -> **a reszletes
+ * forraslista a "Tovabbi hajoadatok" alatt marad**. */
+export function identifierValidity(
   identifier: Identifier,
   lang: Language,
-): [string, string][] {
+): string | null {
   const labels = vesselMessages[lang];
-  const sourceName = identifier.source_name?.trim() ?? "";
-  const sourceCode = identifier.source_code?.trim() ?? "";
-  const rows: [string, string | null][] = [
-    [labels.origin, originLabel(identifier.origin, lang)],
-    [
-      labels.source,
-      sourceName
-        ? `${sourceName}${sourceCode ? ` (${sourceCode})` : ""}`
-        : sourceCode
-          ? sourceCode
-          : null,
-    ],
-    [
-      labels.validFrom,
-      identifier.valid_from
-        ? formatVesselDate(identifier.valid_from, lang)
-        : null,
-    ],
-    [
-      labels.validTo,
-      identifier.valid_to
-        ? formatVesselDate(identifier.valid_to, lang)
-        : labels.notClosed,
-    ],
-  ];
-  return rows.filter((row): row is [string, string] => row[1] != null);
+  const from = identifier.valid_from
+    ? formatVesselDate(identifier.valid_from, lang)
+    : null;
+  const to = identifier.valid_to
+    ? formatVesselDate(identifier.valid_to, lang)
+    : null;
+  if (!from && !to) return null;
+  return labels.validity
+    .replace("{from}", from ?? labels.validityOpen)
+    .replace("{to}", to ?? labels.validityOpen);
+}
+
+/** **AZ AZONOSITOK SORRENDJE A HERO-BAN** -> **az ENI, az MMSI es a
+ * hivojel elol** (a felhasznalo kerese, a 2026-12-13) -> **az ismeretlen
+ * tipus a lista vege** -> **a sorrend stabil, nem a DB visszaadott
+ * sorrendje**. */
+const IDENTIFIER_ORDER = [
+  "eni",
+  "mmsi",
+  "callsign",
+  "imo",
+  "national_reg_no",
+  "internal_code",
+];
+
+/** **A HERO AZONOSITO-LISTAJA** -> **a tipus szerint rendezve** ->
+ * **a hivas a kulcs, nem a pozicio**. */
+export function sortIdentifiers(
+  identifiers: readonly Identifier[],
+): Identifier[] {
+  const rank = (type: string) => {
+    const index = IDENTIFIER_ORDER.indexOf(type);
+    return index === -1 ? IDENTIFIER_ORDER.length : index;
+  };
+  return [...identifiers].sort(
+    (left, right) =>
+      rank(left.identifier_type) - rank(right.identifier_type) ||
+      left.id - right.id,
+  );
 }
 
 /** **A FOTO FORRASA** -> **a szoveg es a link kulonvalaszthato** ->

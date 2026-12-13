@@ -92,6 +92,9 @@ const TEXT_FIELDS = [
   "draught_max_m",
   "gross_tonnage",
   "deadweight_t",
+  // **A MOTOR LEIRASA** (a 2026-12-13-i bovites) -> **a szoveges
+  // forma** (a pl. "2x1544 LE") -> **a "Teljesitmeny" sor ezt mutatja**.
+  "engine_description",
 ] as const;
 const NUMBER_FIELDS = [
   "power_kw",

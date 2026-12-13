@@ -30,6 +30,7 @@ from sqlalchemy import (
     Numeric,
     SmallInteger,
     String,
+    Text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -243,6 +244,10 @@ class Vessel(Base):
     deadweight_t: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     teu: Mapped[int | None] = mapped_column(Integer, nullable=True)
     power_kw: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # **A MOTOR LEIRASA** (a pl. "2x1544 LE") -> **a szam a
+    # `power_kw` marad** (a szuresre) -> **a szoveg a
+    # megjelenitesre** (a "Teljesitmeny" sor).
+    engine_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     ais_class: Mapped[str | None] = mapped_column(CHAR(1), nullable=True)
     status: Mapped[str] = mapped_column(String, default="active")
     verification_level: Mapped[str] = mapped_column(String, default="name_only")

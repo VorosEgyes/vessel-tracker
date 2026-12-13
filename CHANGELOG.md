@@ -6,6 +6,50 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Hozzáadt (added)
 
+- **A hajóadatlap hero-ja: az azonosítók a hajónév mellé, a műszaki
+  adatok új sorrenddel és új tartalommal.** A felhasználó kérése
+  (2026-12-13): „Ne jelenjen meg a felületen fressness figyelmeztetés, A
+  Név környékére kerüljön be az ENI, MMSI, Hívójel ezek érvényességére,
+  forrására vonatkozó adatot nem kell megjeleníteni. A műszaki adatok
+  közé kerüljön be teljesítmény = ide jön a motor pl 2x1544 LE, Befogadó
+  képesség = ide jön az utaslétszám ha értelmezhető pl 190 fő. Épült =
+  évszám pl 1985, Üzemeltető: cégnév, pl Viking River Cruises AG.
+  Sorrend ez legyen: Épült, üzemeltető, teljesítmény, hossz, szélesség,
+  merülés, befogadó képesség".
+  - **a frissességi figyelmeztetés kiesik** → **a badge (az „Az eltárolt
+    szint eltér") minden felületről megszűnt** (a hajóadatlapról, a
+    katalóguslistából, az üzemeltetői flotta listából és az üzemeltetői
+    oldalról) → **a bizonyossági szint maga megmarad** → **a
+    `verification_source` mező az API-ban megmarad** (a szerkesztő és a
+    riportok használják), **a felület nem mutatja**;
+  - **az azonosítók a hajónév mellé** → **a hero-ban a típus, az érték és
+    az érvényesség** (a `valid_from`/`valid_to` alapján, a nyitott
+    véggel a „…") → **a forrásuk nem látszik** → **a „Nyilvántartott
+    azonosítók" panel MEGSZŰNT** (egy adat, egy hely) → **a sorrend: az
+    ENI, az MMSI, a hívójel, az IMO, majd a többi**;
+  - **a műszaki adatok új sorrendje** → **Épült, Üzemeltető (a cégnév),
+    Teljesítmény, Hossz, Szélesség, Merülés, Befogadó képesség** → **a
+    többi műszaki mező (a bruttó űrtartalom, a hordképesség, a TEU, a
+    balatoni kiegészítők) a 7 után marad** → **az üzemeltető neve a
+    „Üzemeltető és út" panelből a műszaki panelba került**;
+  - **a motor leírása** → **az új `vessel.engine_description` oszlop**
+    (szabad szöveg, a pl. „2x1544 LE") → **a `0040` migráció** (a `0001`
+    fagyasztott) → **a szám a `power_kw` marad** (a szűrésre), **a
+    megjelenítés a szöveg, ha van, egyébként a kW** → **a szerkesztőben
+    új mező** (a „Motor leírása");
+  - **a befogadó képesség** → **az utaslétszám a mértékegységgel** (a pl.
+    „190 fő"; a mértékegység a nyelvvel változik) → **az üres érték
+    kiesik**, mint a többi sor;
+  - **a dinamikus nézet** (`/{lang}/hajoadatlap/?id=N`) **ugyanazt a
+    műszaki sorrendet építi** → **a teljesítmény itt is a motor leírása,
+    a befogadó képesség itt is a mértékegységgel**;
+  - **a tesztek** → **az új `engine_description` migrációs teszt** (a
+    `0040` upgrade és downgrade), **a szerkesztői integrációs teszt**
+    (a motor leírása beírható, az eredete rögzül), **a web unit teszt**
+    (az érvényesség és az azonosító-sorrend), **a build teszt** (a hero
+    azonosító-lista, a műszaki sorrend, a badge hiánya) és **az E2E teszt**
+    (a hero, a sorrend, a badge hiánya a böngészőben).
+
 - **A képgaléria: hajónként három kép (egy fő kép + két galéria kép), a
   képekre kattintva lapozással nézhető.** A felhasználó kérése (2026-12-13):
   „van egy fő kép, de legyen meg két galériaképként a fő oldalon;

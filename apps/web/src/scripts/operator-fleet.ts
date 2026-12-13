@@ -112,10 +112,7 @@ for (const section of root.querySelectorAll<HTMLElement>("[data-fleet-area]")) {
       for (const value of [
         vessel.identifier ?? t.missing,
         translatedValue(lang, vessel.status),
-        translatedValue(lang, vessel.verification_level) +
-          (vessel.verification_source === "stored_stale"
-            ? ` · ${t.stale}`
-            : ""),
+        translatedValue(lang, vessel.verification_level),
       ]) {
         const cell = document.createElement("td");
         cell.textContent = value;

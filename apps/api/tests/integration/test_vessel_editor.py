@@ -342,6 +342,35 @@ def test_the_editorial_origin_replaces_the_previous_editorial_row(vessel):
     assert origins == [("length_m", "91.50")]
 
 
+def test_an_editor_writes_the_engine_description(vessel):
+    """**A motor leírása** (a `0040` bővítés) -> **a szabad szöveg a
+    szerkesztőből** -> **az eredet is rögzül** -> **a nézet visszaadja**.
+    """
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = patch_vessel(client, token, vessel_id, {"engine_description": "2x1544 LE"}, csrf)
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        stored = conn.execute(
+            sa.text("SELECT engine_description FROM vessel WHERE id = :id"),
+            {"id": vessel_id},
+        ).scalar()
+        origin = conn.execute(
+            sa.text(
+                "SELECT origin, value_snapshot FROM vessel_data_origin "
+                "WHERE vessel_id = :id AND field_name = 'engine_description'"
+            ),
+            {"id": vessel_id},
+        ).one()
+    assert stored == "2x1544 LE"
+    assert origin == ("editorial", "2x1544 LE")
+    view = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}", headers={"cookie": f"vt_session={token}"}
+    )
+    assert view.status_code == 200, view.text
+    assert view.json()["fields"]["engine_description"] == "2x1544 LE"
+
+
 def test_an_unknown_vessel_is_reported(vessel):
     client, _owner, _vessel_id, _editor_id, token = vessel
     csrf = csrf_token(client, token)

@@ -16,10 +16,11 @@ import {
   formatVesselDate,
   formatVesselNumber,
   identifierTypeLabel,
-  identifierRows,
+  identifierValidity,
   photoOpenLabel,
   photoParts,
   positionRows,
+  sortIdentifiers,
   splitPhotos,
   vesselMessages,
   vesselStaticPaths,
@@ -194,30 +195,58 @@ const yesNoItem = (
   label: string,
   raw: boolean | null | undefined,
 ) => fieldItem(key, label, raw == null ? null : raw ? t.yes : t.no);
-// **A NEMZETI LAJSTROMSZAM A NYILVANTARTOTT AZONOSITOK LISTABAN
-// VAN** (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a kulon
-// "Azonositok" panel KIESIK** -> **egy adat, egy hely** -> **a hivojel,
-// az ENI, az IMO, az MMSI a "Nyilvantrott azonositok" listaban van**
-// (a MMSI elol, `is_primary`) -> **a kulon blokk (a Balatonon) is
-// megszunt** -> **a nemzeti lajstromszam a listaban jelenik meg** ->
-// **a tipus cimke (a `identifierTypeLabel`) hordozza**.
+// **A NEMZETI LAJSTROMSZAM A HAJONEV MELLETTI AZONOSITO-LISTABAN
+// VAN** (a 2026-12-07-i hajoadatlap-egyszerusites, a 2026-12-13-i
+// keres) -> **a kulon "Azonositok" panel KIESIK** -> **egy adat, egy
+// hely** -> **a hivojel, az ENI, az IMO, az MMSI a hero-ban van** ->
+// **a kulon blokk (a Balatonon) is megszunt** -> **a tipus cimke (a
+// `identifierTypeLabel`) hordozza**.
+//
+// **A 2026-12-13-I KERES** -> **a hajonév MELLETT (a hero-ban) az
+// ENI, az MMSI es a hivojel** -> **a forras NEM latszik** -> **a
+// "Nyilvantrott azonositok" panel MEGSZUNIK** -> **a tipus, az ertek
+// es az ervenyesség a hero sorai**.
+const identifierItems = sortIdentifiers(identifiers).map((identifier) => ({
+  type: identifierTypeLabel(identifier.identifier_type, lang),
+  value: identifier.value,
+  validity: identifierValidity(identifier, lang),
+}));
 const fields = [
   {
     title: detail.technical,
     spec: true,
     items: [
+      /** **AZ EPULT ELSO** (a 2026-12-13-i keres) -> **az evszam** ->
+       * **a "Muszaki adatok" panel elso sora**. */
+      fieldItem("build_year", detail.built, vessel.build_year),
+      /** **AZ UZEMELTETO A MUSZAKI ADATOK KÖZÖTT** (a
+       * 2026-12-13-i keres) -> **a cegnev** (a pl. "Viking River
+       * Cruises AG") -> **az orszag a "Uzemelteto es ut" panelen marad**. */
+      fieldItem("operator_name", t.operator, vessel.operator_name),
+      /** **A TELJESITMENY** (a 2026-12-13-i keres) -> **a motor
+       * leirasa** (a pl. "2x1544 LE") -> **ha nincs szoveges motor,
+       * a szam (a kW) latszik**. */
+      vessel.engine_description
+        ? fieldItem(
+            "engine_description",
+            detail.power,
+            vessel.engine_description,
+          )
+        : numberItem("power_kw", detail.power, vessel.power_kw, " kW"),
       numberItem("length_m", t.length, vessel.length_m, " m"),
       numberItem("beam_m", detail.beam, vessel.beam_m, " m"),
       numberItem("draught_max_m", detail.draught, vessel.draught_max_m, " m"),
-      numberItem("gross_tonnage", detail.grossTonnage, vessel.gross_tonnage),
-      numberItem("deadweight_t", detail.deadweight, vessel.deadweight_t, " t"),
-      numberItem("power_kw", detail.power, vessel.power_kw, " kW"),
-      numberItem("teu", detail.teu, vessel.teu, " TEU"),
+      /** **A BEFOGADO KEPESSEG** (a 2026-12-13-i keres) -> **az utasz
+       * letszam** (a pl. "190 fo") -> **az utaszam nélkül a sor kiesik**. */
       numberItem(
         "passenger_capacity",
         detail.passengers,
         vessel.passenger_capacity,
+        ` ${detail.passengerUnit}`,
       ),
+      numberItem("gross_tonnage", detail.grossTonnage, vessel.gross_tonnage),
+      numberItem("deadweight_t", detail.deadweight, vessel.deadweight_t, " t"),
+      numberItem("teu", detail.teu, vessel.teu, " TEU"),
       ...(area === "balaton"
         ? [
             yesNoItem(
@@ -234,14 +263,12 @@ const fields = [
             ),
           ]
         : []),
-      fieldItem("build_year", detail.built, vessel.build_year),
     ],
   },
   {
     title: detail.operator,
     spec: false,
     items: [
-      fieldItem("operator_name", t.operator, vessel.operator_name),
       fieldItem(
         null,
         detail.operatorCountry,
@@ -364,6 +391,7 @@ const fieldNames: Record<string, string> = {
   gross_tonnage: detail.grossTonnage,
   deadweight_t: detail.deadweight,
   power_kw: detail.power,
+  engine_description: detail.power,
   teu: detail.teu,
   passenger_capacity: detail.passengers,
   build_year: detail.built,
@@ -509,23 +537,47 @@ const vesselJsonLd = JSON.stringify({
             <li class="trait">{translatedValue(lang, vessel.status)}</li>
           </ul>
           {
+            /** **AZ AZONOSITOK A HAJONEV MELLETT** (a 2026-12-13-i
+             * keres) -> **az ENI, az MMSI, a hivojel (az IMO es a
+             * tovabbi azonositok is)** -> **a FORRAS NEM LATSZIK** ->
+             * **a tipus, az ertek es az ervenyesség** -> **a kulon
+             * "Nyilvantrott azonositok" panel MEGSZUNIK** (egy adat,
+             * egy hely). */
+          }
+          {
+            identifierItems.length > 0 && (
+              <ul class="vessel-identifiers">
+                {identifierItems.map((identifier) => (
+                  <li>
+                    <span class="vessel-identifiers__type">
+                      {identifier.type}
+                    </span>
+                    <span class="vessel-identifiers__value">
+                      {identifier.value}
+                    </span>
+                    {identifier.validity && (
+                      <span class="vessel-identifiers__validity">
+                        {identifier.validity}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )
+          }
+          {
             /** **A META-LISTA** -> **csak a lenyeges tenyek** ->
              * **a "Szerep: Onjaro" es a "Szemelyhajo-engedely: Nincs
              * ..." sorok a defaultot ismetlik** -> **a default kiesik**
              * (a 2026-12-13-i adatlap-egyszerusites) -> **a bizonyossag
-             * es a frissesség mindig latszik**. */
+             * mindig latszik** -> **a FRISSESSFIGYELMEZTETES KIESIK**
+             * (a 2026-12-13-i keres: a feluleten ne legyen
+             * frissességi figyelmeztetes). */
           }
           <dl class="vessel-meta">
             <div>
               <dt>{t.verification}</dt>
-              <dd>
-                {translatedValue(lang, vessel.verification_level)}
-                {
-                  vessel.verification_source === "stored_stale" && (
-                    <span class="stale"> · {t.stale}</span>
-                  )
-                }
-              </dd>
+              <dd>{translatedValue(lang, vessel.verification_level)}</dd>
             </div>
             <div>
               <dt>{detail.recordUpdated}</dt>
@@ -826,37 +878,10 @@ const vesselJsonLd = JSON.stringify({
                * valos tartalmat mutatja**. */
             }
             {
-              identifiers.length > 0 && (
-                <section class="detail-panel">
-                  <h2>{detail.identifierRecords}</h2>
-                  <ul class="record-list">
-                    {identifiers.map((identifier) => (
-                      <li>
-                        <strong>
-                          {identifierTypeLabel(
-                            identifier.identifier_type,
-                            lang,
-                          )}
-                          : {identifier.value}
-                        </strong>
-                        {identifier.is_primary && (
-                          <span> · {detail.primary}</span>
-                        )}
-                        <dl>
-                          {identifierRows(identifier, lang).map(
-                            ([label, text]) => (
-                              <div>
-                                <dt>{label}</dt>
-                                <dd>{text}</dd>
-                              </div>
-                            ),
-                          )}
-                        </dl>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )
+              /** **A "Nyilvantrott azonositok" PANEL MEGSZUNIK**
+               * (a 2026-12-13-i keres) -> **az azonositok a hero-ban
+               * vannak** (a tipus, az ertek, az ervenyesség) -> **a
+               * forrasuk nem latszik** -> **egy adat, egy hely**. */
             }
             {
               certificates.length > 0 && (

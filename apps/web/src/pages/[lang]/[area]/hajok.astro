@@ -263,12 +263,7 @@ const alternatePaths = Object.fromEntries(
                       )}
                     </td>
                     <td>{translatedValue(lang, vessel.status)}</td>
-                    <td>
-                      {translatedValue(lang, vessel.verification_level)}
-                      {vessel.verification_source === "stored_stale" && (
-                        <span class="stale"> · {t.stale}</span>
-                      )}
-                    </td>
+                    <td>{translatedValue(lang, vessel.verification_level)}</td>
                   </tr>
                 ))
               }

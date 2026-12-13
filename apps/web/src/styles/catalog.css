@@ -323,9 +323,6 @@ td {
 .record-list dl {
   margin-bottom: 0;
 }
-.stale {
-  color: #a26b18;
-}
 .feedback-form,
 #correction-form {
   display: grid;
@@ -503,8 +500,37 @@ td {
   margin: 0.2rem 0 0;
   font-weight: 700;
 }
-.vessel-meta dd .stale {
-  font-weight: 600;
+/* **AZ AZONOSITOK A HAJONEV MELLETT** (a 2026-12-13-i keres) ->
+   **a tipus a kis nagybetűs cimke, az ertek a lényeg, az ervenyesség a
+   halvány kiegészítés** -> **a forras nem latszik** -> **a hero-ban
+   egy sor a hajonev alatt**. */
+.vessel-identifiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.75rem;
+  margin: 0 0 1.2rem;
+  padding: 0;
+  list-style: none;
+}
+.vessel-identifiers > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.vessel-identifiers__type {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #4f6a78;
+}
+.vessel-identifiers__value {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.vessel-identifiers__validity {
+  font-size: 0.84rem;
+  color: #4f6a78;
 }
 /* **A FOTÓ** -> **a kép a keretben, a keret alatt a forrás és a
    jog** -> **a jog látható, nem egy láthatatlan apró betű**. */

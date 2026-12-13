@@ -190,7 +190,6 @@ export const messages = {
     operator_claimed: "Üzemeltetői adat",
     name_only: "Csak név",
     unverified: "Nem ellenőrzött",
-    stale: "Az eltárolt szint eltér",
   },
   en: {
     title: "Vessel catalogue",
@@ -262,7 +261,6 @@ export const messages = {
     operator_claimed: "Operator supplied",
     name_only: "Name only",
     unverified: "Unverified",
-    stale: "Stored verification differs",
   },
   de: {
     title: "Schiffskatalog",
@@ -336,7 +334,6 @@ export const messages = {
     operator_claimed: "Betreiberangabe",
     name_only: "Nur Name",
     unverified: "Nicht geprüft",
-    stale: "Gespeicherte Bewertung abweichend",
   },
 } as const;
 

@@ -199,6 +199,10 @@ class VesselDetail(BaseModel):
     gross_tonnage: str | None = None
     deadweight_t: str | None = None
     power_kw: int | None = Field(default=None, description="teljesítmény kW-ban")
+    engine_description: str | None = Field(
+        default=None,
+        description="a motor leírása (a pl. „2x1544 LE”); a szám a power_kw-ban marad",
+    )
     teu: int | None = None
     passenger_capacity: int | None = None
     has_enclosed_deck: bool | None = Field(

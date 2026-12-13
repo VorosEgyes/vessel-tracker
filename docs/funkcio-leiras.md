@@ -73,7 +73,7 @@ ellenőrzött adatok értéke megmarad.
 | Elv | Jelentés |
 |---|---|
 | **Az utolsó pozíció az egyetlen idő** | A pozíció ideje a hajót láttuk utolsó alkalommal; a nyers AIS-vétel microfontja nem tárolt. |
-| **Egy adat, egy hely** | Az azonosítók (a hívójel, az ENI, az IMO, az MMSI) a `vessel_identifier` táblában élnek, és **egy** helyen jelennek meg: a „Nyilvántartott azonosítók" listában. |
+| **Egy adat, egy hely** | Az azonosítók (a hívójel, az ENI, az IMO, az MMSI) a `vessel_identifier` táblában élnek, és **egy** helyen jelennek meg: **a hajónév mellett, a hero-ban** (a típus, az érték és az érvényesség). |
 | **A mező eredete megőrződik** | Minden ismert mezőhöz tartozik, hogy honnan és mikor származik (AIS-megfigyelés, szerkesztői javítás, operátori állítás). |
 | **Az AIS nem írja felül a szerkesztői adatot** | Ha a szerkesztő ellenőrizte az adatot, az AIS-arrival érkező érték nem cseréli le csendben; az eltérés látható. |
 | **A régebbi vagy üres adat nem írja felül az újabbat** | Csak az újabb, érvényes megfigyelés győzhet. |
@@ -83,13 +83,26 @@ ellenőrzött adatok értéke megmarad.
 
 **A blokkok:** a pozíció (a hely, a koordináták, a sebesség, az irány), a
 műszaki adatok, az üzemeltető és az út — majd a „További hajóadatok" alatt a
-nyilvántartott azonosítók, az engedélyek, a hajtörténet, a nyers AIS-mérések és
-a források.
+engedélyek, a hajtörténet, a nyers AIS-mérések és a források.
+
+**A műszaki adatok sorrendje (a 2026-12-13-i kérés):** **Épült, Üzemeltető
+(cégnév), Teljesítmény (a motor leírása, pl. „2x1544 LE"), Hossz, Szélesség,
+Merülés, Befogadó képesség (az utaslétszám, pl. „190 fő")** → **a többi
+műszaki mező (a bruttó űrtartalom, a hordképesség, a TEU) ezek után
+marad**.
+
+**A frissességi figyelmeztetés nem látszik (a 2026-12-13-i kérés):** a
+bizonyossági szint igen, de az „eltárolt szint eltér" figyelmeztetés
+egyik felületen sem jelenik meg.
+
+**Az azonosítók a hajónév mellé kerültek (a 2026-12-13-i kérés):** a hero
+mutatja az ENI-t, az MMSI-t, a hívójelet (és az IMO-t) **az érvényességükkel**
+— **a forrásuk nem látszik** → **a „Nyilvántartott azonosítók" panel megszűnt**
+(a részletes forráslista a „További hajóadatok" alatt marad).
 
 **Az üres blokk nem látszik (a 2026-12-13-i egyszerűsítés):** ha a panel
 minden értéke hiányzik, a panel kiesik; a sorok szintén kiesnek, ha az értékük
-hiányzik (a pozíció sora, a nyilvántartott azonosítók forrása és érvényesség
-kezdete). **A konstans tény sem jelenik meg:** a „Szerep", a „Személyhajó-
+hiányzik. **A konstans tény sem jelenik meg:** a „Szerep", a „Személyhajó-
 engedély" és a „Pozíció forrástípusa" csak akkor látszik, ha értékes (nem
 önjáró, tanúsított, nem AIS-ből származó pozíció).
 

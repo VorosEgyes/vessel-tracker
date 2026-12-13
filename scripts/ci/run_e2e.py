@@ -74,13 +74,15 @@ def _run() -> int:
                     WITH inserted AS (
                         INSERT INTO vessel
                             (slug, sort_name, eni, vessel_type_code, flag_country_code,
-                             home_river_section_id, length_m, draught_max_m, draught_reference,
-                             destination_eta, operator_id)
+                             home_river_section_id, length_m, beam_m, draught_max_m,
+                             draught_reference, destination_eta, operator_id, build_year,
+                             passenger_capacity, engine_description)
                         VALUES ('browser-test-vessel', 'DUNA TEST', '87654321',
                                 (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
                                 'HU',
                                 (SELECT id FROM river_section WHERE code = 'DUNA-01'),
-                                85.5, 2.5, 'RNW', '2026-12-01 10:30:00+00', :operator_id)
+                                85.5, 12.5, 2.5, 'RNW', '2026-12-01 10:30:00+00', :operator_id,
+                                1985, 190, '2x1544 LE')
                         RETURNING id
                     )
                     INSERT INTO vessel_i18n (vessel_id, lang, name)

@@ -102,6 +102,7 @@ class VesselFieldUpdate(BaseModel):
     gross_tonnage: str | None = Field(default=None, max_length=64)
     deadweight_t: str | None = Field(default=None, max_length=64)
     power_kw: int | None = None
+    engine_description: str | None = Field(default=None, max_length=500)
     teu: int | None = None
     passenger_capacity: int | None = None
     build_year: int | None = None

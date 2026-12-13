@@ -2195,6 +2195,11 @@ export interface components {
              */
             draught_reference_text?: string | null;
             /**
+             * Engine Description
+             * @description a motor leírása (a pl. „2x1544 LE”); a szám a power_kw-ban marad
+             */
+            engine_description?: string | null;
+            /**
              * Flag Country Code
              * @description a hajó lobogójának kétbetűs országkódja
              */
@@ -2461,6 +2466,8 @@ export interface components {
             draught_reference?: ("RNW" | "lake_operator" | "unknown") | null;
             /** Draught Reference Text */
             draught_reference_text?: string | null;
+            /** Engine Description */
+            engine_description?: string | null;
             /** Gross Tonnage */
             gross_tonnage?: string | null;
             /** Has Enclosed Deck */

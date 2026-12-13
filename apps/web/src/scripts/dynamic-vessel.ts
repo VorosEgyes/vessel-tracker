@@ -80,18 +80,29 @@ async function load() {
           : null,
       ],
       // **AZ AZONOSITOK NEM ITT JELENNEK MEG** -> **a static
-      // adatlapon vannak** (a "Nyilvantrott azonositok" listaban) ->
-      // **a dinamikus nezet a friss alloapotot mutatja** ->
-      // **nem kell a kiegeszito vegpontot kerni**.
+      // adatlapon vannak** (a hero-ban, a tipussal es az
+      // ervenyesseggel) -> **a dinamikus nezet a friss alloapotot
+      // mutatja** -> **nem kell a kiegeszito vegpontot kerni**.
       [labels.location, vessel.location_text],
+      // **A MUSZAKI SOROK SORRENDJE** (a 2026-12-13-i keres) ->
+      // **ugyanaz, mint a static adatlapon** -> **az epult, az
+      // uzemelteto, a teljesitmeny, a hossz, a szelesseg, a merules,
+      // a befogado kepeseg** -> **a teljesitmeny a motor leirasa, ha
+      // van** (a pl. "2x1544 LE"), **egyebkent a kW**.
+      [labels.built, vessel.build_year],
+      [t.operator, vessel.operator_name],
+      [labels.power, vessel.engine_description ?? vessel.power_kw],
       [t.length, vessel.length_m],
       [labels.beam, vessel.beam_m],
       [labels.draught, vessel.draught_max_m],
-      [labels.passengers, vessel.passenger_capacity],
+      [
+        labels.passengers,
+        vessel.passenger_capacity == null
+          ? null
+          : `${vessel.passenger_capacity} ${labels.passengerUnit}`,
+      ],
       [labels.grossTonnage, vessel.gross_tonnage],
       [labels.deadweight, vessel.deadweight_t],
-      [labels.power, vessel.power_kw],
-      [t.operator, vessel.operator_name],
       [labels.flag, vessel.flag_country_name],
     ];
     for (const [label, value] of rows) {

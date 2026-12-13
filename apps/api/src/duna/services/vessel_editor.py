@@ -44,7 +44,7 @@ BOOLEAN_FIELDS = (
     "has_reported_accessibility",
     "is_passenger_certified",
 )
-TEXT_FIELDS = ("destination", "draught_reference_text")
+TEXT_FIELDS = ("destination", "draught_reference_text", "engine_description")
 REFERENCE_FIELDS = ("draught_reference", "destination_eta")
 # **A kapcsolatok** (az operator es a kikotok) -> **a F-ADM-01 a
 # "uzemelteto" javitasat is kozvetlen ulvonja** -> **ezek is
@@ -393,7 +393,7 @@ async def read_vessel_editing_view(
                     text("""
                         SELECT id, slug, status, mmsi, eni, imo,
                                length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
-                               power_kw, teu, passenger_capacity, build_year,
+                               power_kw, engine_description, teu, passenger_capacity, build_year,
                                has_enclosed_deck, has_toilet, has_restaurant,
                                has_reported_accessibility, is_passenger_certified,
                                destination, destination_eta,

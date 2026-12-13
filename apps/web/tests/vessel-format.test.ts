@@ -4,9 +4,10 @@ import {
   formatRiverKilometer,
   formatTimestamp,
   formatVesselDate,
-  identifierRows,
+  identifierValidity,
   photoParts,
   photoUrl,
+  sortIdentifiers,
   splitPhotos,
   formatVesselNumber,
 } from "../src/lib/vessel";
@@ -53,7 +54,7 @@ describe("vessel localization", () => {
   });
 });
 
-describe("recorded identifier rows", () => {
+describe("vessel identifiers", () => {
   const identifier = {
     id: 1,
     identifier_type: "eni",
@@ -62,52 +63,45 @@ describe("recorded identifier rows", () => {
     value: "38601805",
   };
 
-  it("drops the rows without data instead of showing a no-data wall", () => {
+  it("shows no validity when the period is unknown", () => {
     expect(
-      identifierRows(
-        { ...identifier, source_name: null, valid_from: null, valid_to: null },
+      identifierValidity(
+        { ...identifier, valid_from: null, valid_to: null },
         "hu",
       ),
-    ).toEqual([
-      ["Eredet", "AIS"],
-      ["Érvényesség vége", "Nincs lezárva"],
-    ]);
+    ).toBeNull();
   });
 
-  it("keeps the source and the validity start when they have data", () => {
+  it("marks the open end of the validity period", () => {
     expect(
-      identifierRows(
-        {
-          ...identifier,
-          source_name: "Saját AIS-vevő (budapest)",
-          source_code: "own-ais-budapest",
-          valid_from: "2026-12-01",
-          valid_to: null,
-        },
+      identifierValidity(
+        { ...identifier, valid_from: "2026-12-01", valid_to: null },
         "hu",
       ),
-    ).toEqual([
-      ["Eredet", "AIS"],
-      ["Forrás", "Saját AIS-vevő (budapest) (own-ais-budapest)"],
-      ["Érvényesség kezdete", "2026. dec. 1."],
-      ["Érvényesség vége", "Nincs lezárva"],
-    ]);
+    ).toBe("érvényes 2026. dec. 1. – …");
   });
 
-  it("shows a closed validity period instead of the not-closed note", () => {
-    const rows = identifierRows(
-      {
-        ...identifier,
-        source_name: null,
-        valid_from: "2026-12-01",
-        valid_to: "2026-12-06",
-      },
-      "en",
-    );
-    expect(rows).toEqual([
-      ["Origin", "AIS"],
-      ["Valid from", "1 Dec 2026"],
-      ["Valid to", "6 Dec 2026"],
+  it("shows a closed validity period", () => {
+    expect(
+      identifierValidity(
+        { ...identifier, valid_from: "2026-12-01", valid_to: "2026-12-06" },
+        "en",
+      ),
+    ).toBe("valid 1 Dec 2026 – 6 Dec 2026");
+  });
+
+  it("puts the ENI, the MMSI and the call sign first", () => {
+    const sorted = sortIdentifiers([
+      { ...identifier, id: 3, identifier_type: "callsign" },
+      { ...identifier, id: 2, identifier_type: "mmsi" },
+      { ...identifier, id: 4, identifier_type: "internal_code" },
+      { ...identifier, id: 1, identifier_type: "eni" },
+    ]);
+    expect(sorted.map((entry) => entry.identifier_type)).toEqual([
+      "eni",
+      "mmsi",
+      "callsign",
+      "internal_code",
     ]);
   });
 });

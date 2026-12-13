@@ -31,7 +31,8 @@ def session():
             mmsi INTEGER, imo TEXT, callsign TEXT, build_year INTEGER,
             beam_m NUMERIC, draught_max_m NUMERIC, draught_reference TEXT,
             draught_reference_text TEXT, gross_tonnage NUMERIC,
-            deadweight_t NUMERIC, power_kw INTEGER, teu INTEGER, passenger_capacity INTEGER,
+            deadweight_t NUMERIC, power_kw INTEGER, engine_description TEXT,
+            teu INTEGER, passenger_capacity INTEGER,
             has_enclosed_deck BOOLEAN, has_toilet BOOLEAN, has_restaurant BOOLEAN,
             has_reported_accessibility BOOLEAN,
             is_passenger_certified BOOLEAN, destination TEXT, destination_eta TIMESTAMP
@@ -84,10 +85,10 @@ def session():
         "CREATE TABLE basin (id INTEGER, waterway_id INTEGER)",
         "CREATE TABLE basin_i18n (basin_id INTEGER, lang TEXT, name TEXT)",
         """INSERT INTO vessel (id, slug, sort_name, vessel_type_code, operating_area, status,
-             verification_level, operator_id, flag_country_code, is_passenger_certified, updated_at, power_kw)
-             VALUES (1, 'a', 'teszthajo a', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', 0),
-                    (2, 'b', 'teszthajo b', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL),
-                    (3, 'c', 'balaton', 'ship', 'balaton', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL)""",
+             verification_level, operator_id, flag_country_code, is_passenger_certified, updated_at, power_kw, engine_description)
+             VALUES (1, 'a', 'teszthajo a', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', 0, '2x1544 LE'),
+                    (2, 'b', 'teszthajo b', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL, NULL),
+                    (3, 'c', 'balaton', 'ship', 'balaton', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL, NULL)""",
         "INSERT INTO vessel_i18n VALUES "
         "(1, 'hu', 'TESZTHAJÓ A'), (2, 'hu', 'TESZTHAJÓ B'), (3, 'hu', 'BALATON')",
         "INSERT INTO vessel_type_i18n VALUES ('ship', 'hu', 'Hajó'), ('ship', 'en', 'Ship')",
@@ -728,6 +729,9 @@ async def test_detail_language_fallback_and_location(session):
     assert detail.data.flag_country_code == "HU"
     assert detail.data.flag_country_name == "Magyarország"
     assert detail.data.power_kw == 0
+    # **A MOTOR LEIRASA** (a `0040` bovites) -> **a szoveges forma a
+    # reszletes adatlapon** -> **a szam (a power_kw) mellett**.
+    assert detail.data.engine_description == "2x1544 LE"
     assert detail.data.draught_reference is None
     assert detail.data.draught_reference_text is None
     assert detail.data.destination_eta is None

@@ -185,8 +185,6 @@ const nameLabel = referenceOptionLabel(operator, lang);
                         <td>{translatedValue(lang, vessel.status)}</td>
                         <td>
                           {translatedValue(lang, vessel.verification_level)}
-                          {vessel.verification_source === "stored_stale" &&
-                            ` · ${t.stale}`}
                         </td>
                       </tr>
                     ))}

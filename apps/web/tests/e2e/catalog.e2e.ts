@@ -835,12 +835,17 @@ test("additional vessel records are collapsed but remain accessible", async ({
   await page.goto("/hu/hajos/browser-test-vessel/");
   const details = page.locator(".additional-details");
   await expect(details).not.toHaveAttribute("open");
+  // **AZ AZONOSITOK A HAJONEV MELLETT** (a 2026-12-13-i keres) ->
+  // **a "Nyilvantrott azonositok" panel MEGSZUNT** -> **a tipus, az
+  // ertek es az ervenyesség a hero-ban van** -> **a forras nem
+  // latszik**.
   await expect(
-    details.getByRole("heading", {
-      name: "Nyilvántartott azonosítók",
-      includeHidden: true,
-    }),
-  ).toBeHidden();
+    page.getByRole("heading", { name: "Nyilvántartott azonosítók" }),
+  ).toHaveCount(0);
+  const identifiers = page.locator(".vessel-identifiers");
+  await expect(identifiers).toBeVisible();
+  await expect(identifiers).toContainText("ENI");
+  await expect(identifiers).toContainText("87654321");
   // **AZ URES BLOKKOK NEM LATSZANAK** (a 2026-12-13-i
   // adatlap-egyszerusites) -> **a hajonak nincs tanusitvanya es nincs
   // korabi neve** -> **az "Engedelyek" es a "Hajotortenet" panel nincs
@@ -857,11 +862,44 @@ test("additional vessel records are collapsed but remain accessible", async ({
   // allapotban van az oldal betolteskor).
   await details.locator("summary").click();
   await expect(
-    details.getByRole("heading", { name: "Nyilvántartott azonosítók" }),
-  ).toBeVisible();
-  await expect(
     details.getByRole("heading", { name: "A mezők forrásai" }),
   ).toBeVisible();
+});
+
+test("the detail shows the new technical rows in the requested order", async ({
+  page,
+}) => {
+  await page.goto("/hu/hajos/browser-test-vessel/");
+  // **A FRISSESSFIGYELMEZTETES KIESIK A FELULETRROL** (a 2026-12-13-i
+  // keres) -> **a bizonyossag sorban nincs figyelmeztetes**.
+  await expect(page.locator(".vessel-meta")).not.toContainText(
+    "Az eltárolt szint eltér",
+  );
+  const technical = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Műszaki adatok" }) });
+  // **A MUSZAKI ADATOK SORRENDJE** (a 2026-12-13-i keres) -> **az
+  // epult, az uzemelteto, a teljesitmeny, a hossz, a szelesseg, a
+  // merules, a befogado kepeseg**.
+  const labels = await technical.locator("dt").allTextContents();
+  const wanted = [
+    "Épült",
+    "Üzemeltető",
+    "Teljesítmény",
+    "Hossz",
+    "Szélesség",
+    "Merülés",
+    "Befogadó képesség",
+  ];
+  for (const label of wanted) expect(labels).toContain(label);
+  const positions = wanted.map((label) => labels.indexOf(label));
+  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  // **AZ ERTEKEK** -> **az epult eve, az uzemelteto neve, a motor
+  // leirasa, a befogado kepeseg a fovel**.
+  await expect(technical).toContainText("1985");
+  await expect(technical).toContainText("Browser test operator");
+  await expect(technical).toContainText("2x1544 LE");
+  await expect(technical).toContainText("190 fő");
 });
 
 test("the detail shows the actual draught reference and AIS dimension warning", async ({

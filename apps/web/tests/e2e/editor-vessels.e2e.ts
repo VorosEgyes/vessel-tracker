@@ -226,6 +226,8 @@ test("the editor saves the corrected fields with the CSRF token", async ({
   await expect(page.locator("#vessel-length")).toHaveValue("85.50");
   await page.locator("#vessel-length").fill("91.25");
   await page.locator("#vessel-toilet").selectOption("true");
+  // **A MOTOR LEIRASA** (a `0040` bovites) -> **a szoveges mezo**.
+  await page.locator("#vessel-engine").fill("2x1544 LE");
   await page.locator("#vessel-fields-save").click();
   await expect(page.locator("#vessel-fields-message")).toContainText(
     "elmentve",
@@ -235,6 +237,7 @@ test("the editor saves the corrected fields with the CSRF token", async ({
     length_m: "91.25",
     has_toilet: true,
     beam_m: null,
+    engine_description: "2x1544 LE",
   });
 });
 

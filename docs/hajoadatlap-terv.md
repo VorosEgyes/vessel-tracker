@@ -235,6 +235,84 @@ buildre.
 
 ---
 
+## 3.3. A hero és a műszaki adatok új tartalma (2026-12-13)
+
+**A felhasználó kérése:** „Ne jelenjen meg a felületen fressness
+figyelmeztetés, A Név környékére kerüljön be az ENI, MMSI, Hívójel ezek
+érvényességére, forrására vonatkozó adatot nem kell megjeleníteni. A
+műszaki adatok közé kerüljön be teljesítmény = ide jön a motor pl 2x1544
+LE, Befogadó képesség = ide jön az utaslétszám ha értelmezhető pl 190 fő.
+Épült = évszám pl 1985, Üzemeltető: cégnév, pl Viking River Cruises AG.
+Sorrend ez legyen: Épült, üzemeltető, teljesítmény, hossz, szélesség,
+merülés, befogadó képesség".
+
+### A frissességi figyelmeztetés kiesik
+
+**A `vessel_verification` nézet számolja a bizonyossági szintet** → **a
+tárolt `vessel.verification_level` oszloppal eltérés esetén a badge
+„Az eltárolt szint eltér" figyelmeztetést adott** → **a felhasználó nem
+akarja ezt a figyelmeztetést** → **a badge kiesik MINDEN felületről** (a
+hasonlat adatlapról, a katalóguslistából, az üzemeltetői flotta listából
+és az üzemeltetői oldalról) → **a bizonyossági SZINT maga megmarad**
+(a hero meta-listájában) → **a `verification_source` mező az API-ban
+marad** (a szerkesztő és a riportok használják), **a felület nem
+mutatja**.
+
+### Az azonosítók a hajónév mellé
+
+| | előtte | utána |
+|---|---|---|
+| **hol** | a „További hajóadatok" → „Nyilvántartott azonosítók" panel | **a hero-ban, a hajónév alatt** (a `.vessel-identifiers` lista) |
+| **mit mutat** | a típus, az érték, az „Elsődleges" jelölés, az eredet, a forrás, az érvényesség | **a típus, az érték és az érvényesség** |
+| **a forrás** | látszik (a forrás neve és kódja) | **nem látszik** (a felhasználó ezt kérte) |
+| **a sorrend** | az API visszaadott sorrendje (`is_primary` elöl) | **az ENI, az MMSI, a hívójel, az IMO, majd a többi** (a `sortIdentifiers` helper) |
+
+**A „Nyilvántartott azonosítók" panel MEGSZŰNT** → **egy adat, egy hely**
+→ **a részletes forráslista a „A mezők forrásai" panelben marad** (az
+azonosítóknak nincs `vessel_data_origin` sora, így a forrásuk a
+`vessel_identifier.source_id`-ból jön, és a hero-ban nem is látszik).
+
+**Az érvényesség a `vessel_identifier.valid_from`/`valid_to` oszlopokból
+jön** → **a nyitott végét a „…" jelöli** → **a mérési adatban egyetlen
+azonosítónak sincs érvénességi ideje** (a 1019 sorból 0), **a megjelenítés
+úgy van megírva, hogy a hiány csendben marad**.
+
+### A műszaki adatok új sorrendje és tartalma
+
+| # | Sor | Forrás | Megjegyzés |
+|---|---|---|---|
+| 1 | **Épült** | `vessel.build_year` | évszám (a pl. 1985) |
+| 2 | **Üzemeltető** | `operator.display_name` | **a cégnév** (a pl. Viking River Cruises AG) → **a „Üzemeltető és út" panelből átkerült ide** |
+| 3 | **Teljesítmény** | `vessel.engine_description` | **a motor leírása** (a pl. „2x1544 LE") → **ha nincs szöveges motor, a `power_kw` látszik (kW)** |
+| 4 | **Hossz** | `vessel.length_m` | |
+| 5 | **Szélesség** | `vessel.beam_m` | |
+| 6 | **Merülés** | `vessel.draught_max_m` | |
+| 7 | **Befogadó képesség** | `vessel.passenger_capacity` | **az utaslétszám** (a pl. „190 fő") → **a mértékegység a nyelvvel változik** (fő / persons / Pers.) |
+| 8+ | a többi műszaki mező | | a bruttó űrtartalom, a hordképesség, a TEU és a balatoni kiegészítő sorok **a 7 után maradnak** |
+
+**A „Teljesítmény" sor két adatot takar:** a `power_kw` egy **SZÁM** (a
+szűrésre és az összehasonlításra) → **a szabad szöveges motorleírás
+külön oszlop** (`vessel.engine_description`, a `0040` migráció) → **a
+felület a szöveget mutatja, ha van, egyébként a kW-ot**.
+
+**A „Befogadó képesség" a szerkesztőben a `passenger_capacity` mező** (a
+szám) → **a felületen a szám + a mértékegység** → **az üres érték kiesik**
+(a szabály a többi soréval azonos).
+
+**A hero meta-listája változatlanul a bizonyosságot, az utolsó
+módosítást és a nem önjáró/tanúsított jelölést mutatja** → **a frissességi
+figyelmeztetés nélkül**.
+
+### A dinamikus nézet
+
+**A `/hajoadatlap/?id=N` nézet ugyanazt a műszaki sorrendet építi** → **a
+„Teljesítmény" sor itt is a motor leírását mutatja** (ha van) → **a
+„Befogadó képesség" itt is a mértékegységgel** → **az azonosítók itt nem
+jelennek meg** (a dinamikus nézet szándékosan nem kéri az
+`/identifiers` végpontot: a pozíció és a készlet a fő végpontból jön).
+
+---
+
 ## 4. A megvalósítás lépései (mindegyik külön commit)
 
 1. **a `VesselDetail` séma** → a lapos `mmsi`/`eni`/`imo`/`callsign`

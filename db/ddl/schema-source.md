@@ -499,6 +499,11 @@ CREATE TABLE vessel (
     deadweight_t            numeric(10,2),
     teu                     integer,
     power_kw                integer,
+    -- **A MOTOR LEIRASA** (a pl. "2x1544 LE") -> **a szabad szoveges
+    -- forma** -> **a szamitos `power_kw` MELLETT** (a szam a szuresre
+    -- es az osszehasonlitasra, a szoveg a megjelenitesre) -> **a UI a
+    -- szoveget mutatja, ha van, egyebkent a kW-ot**.
+    engine_description      text,
     ais_class               char(1) CHECK (ais_class IN ('A','B','C')),
     status                  text NOT NULL DEFAULT 'active'
                             CHECK (status IN
@@ -2226,7 +2231,7 @@ END;
 $$;
 GRANT USAGE ON SCHEMA public TO vt_vessel_editor;
 GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
-              power_kw, teu, passenger_capacity, build_year,
+              power_kw, engine_description, teu, passenger_capacity, build_year,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
               draught_reference, draught_reference_text, sort_name,
@@ -2237,7 +2242,7 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
       -- **A `vessel.eni` OSZLOP NEM LEPTEG** (a `0037` utan) -> **a
       -- GRANT nem hivatkozhat ra**.
       UPDATE (length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
-              power_kw, teu, passenger_capacity, build_year,
+              power_kw, engine_description, teu, passenger_capacity, build_year,
               has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
               is_passenger_certified, destination, destination_eta,
               draught_reference, draught_reference_text,

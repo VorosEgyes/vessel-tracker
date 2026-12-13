@@ -3465,6 +3465,18 @@
             "description": "a merülés referenciájának nyilvántartott szövege",
             "title": "Draught Reference Text"
           },
+          "engine_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a motor leírása (a pl. „2x1544 LE”); a szám a power_kw-ban marad",
+            "title": "Engine Description"
+          },
           "flag_country_code": {
             "anyOf": [
               {
@@ -4127,6 +4139,18 @@
               }
             ],
             "title": "Draught Reference Text"
+          },
+          "engine_description": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Engine Description"
           },
           "gross_tonnage": {
             "anyOf": [

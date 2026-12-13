@@ -72,8 +72,7 @@ function render(catalog: Catalog, paths: Set<string> | null) {
       vessel.identifier ?? t.missing,
       vessel.operator_name ?? t.missing,
       translatedValue(lang, vessel.status),
-      translatedValue(lang, vessel.verification_level) +
-        (vessel.verification_source === "stored_stale" ? ` · ${t.stale}` : ""),
+      translatedValue(lang, vessel.verification_level),
     ];
     for (const [index, value] of values.entries()) {
       const cell = document.createElement("td");
