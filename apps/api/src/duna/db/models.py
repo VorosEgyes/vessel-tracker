@@ -264,13 +264,18 @@ class Vessel(Base):
 
 
 class VesselPhoto(Base):
-    """A hajó szerkesztő által feltöltött fényképe."""
+    """A hajó szerkesztő által feltöltött fényképei.
+
+    **A `position` a hely** (1-3) → **az 1-es pozíció a FŐ KÉP** (a
+    hero) → **a 2-es és a 3-as a galéria** → **a `(vessel_id,
+    position)` egyedi** → **hajónként legfeljebb három kép**.
+    """
 
     __tablename__ = "vessel_photo"
 
-    vessel_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("vessel.id", ondelete="CASCADE"), primary_key=True
-    )
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    vessel_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("vessel.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(SmallInteger)
     content: Mapped[bytes] = mapped_column(LargeBinary)
     media_type: Mapped[str] = mapped_column(String)
     source: Mapped[str] = mapped_column(String)

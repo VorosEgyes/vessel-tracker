@@ -107,8 +107,15 @@ class LocationPart(BaseModel):
 
 
 class VesselPhotoInfo(BaseModel):
-    """A közzétett kép forrása és felhasználási joga."""
+    """A közzétett kép forrása és felhasználási joga.
 
+    **A `position` a hely** (1-3) → **az 1-es a fő kép** (a hero) →
+    **a 2-es és a 3-as a galéria** → **a `position` szerint rendezve
+    jönnek** (a `VesselDetail.photos`).
+    """
+
+    id: int
+    position: int
     source: str
     rights: str
     updated_at: datetime
@@ -127,7 +134,14 @@ class VesselDetail(BaseModel):
     id: int
     name: str
     slug: str
-    photo: VesselPhotoInfo | None = None
+    # **A KEPEK LISTAJA** (a `0039` bovites) -> **hajonkent legfeljebb
+    # harom** -> **a `position` 1 a FO KEP** (a hero), **a 2-3 a
+    # galeria** -> **a lista a `position` szerint rendezett** ->
+    # **a reszletes adatlap egy helyen mutatja mindet**.
+    photos: list[VesselPhotoInfo] = Field(
+        default_factory=list,
+        description="a hajo kepei (a pozicio 1 a fo kep, a 2-3 a galeria)",
+    )
     # **A LAPOS AZONOSITOK KIKERULTEK** (a 2026-12-07-i hajoadatlap-
     # egyszerusites) -> **a `vessel_identifier` tabla a KANONIKUS**
     # -> **a hajoadatlap az `/identifiers` vegpont listajabol olvas**
@@ -283,6 +297,12 @@ class VesselEditingView(BaseModel):
     origins: list[FieldOrigin] = Field(
         default_factory=list,
         description="a mezonkenti eredet (F-DET-15)",
+    )
+    # **A KEPEK** (a `0039` bovites) -> **a szerkeszto latsija, hogy
+    # melyik helyek vannak betolltve** (a fo kep es a ket galeria helye).
+    photos: list[VesselPhotoInfo] = Field(
+        default_factory=list,
+        description="a hajo kepei (a pozicio 1 a fo kep, a 2-3 a galeria)",
     )
 
 

@@ -136,7 +136,7 @@ async def get_vessel_endpoint(
 
 
 @router.get(
-    "/{id}/photo",
+    "/{id}/photos/{photo_id}",
     response_class=Response,
     responses={
         200: {
@@ -152,12 +152,23 @@ async def get_vessel_endpoint(
 async def get_vessel_photo(
     session: Annotated[AsyncSession, Depends(get_session)],
     vessel_id: int = Path(alias="id", ge=1, le=9_223_372_036_854_775_807),
+    photo_id: int = Path(alias="photo_id", ge=1, le=9_223_372_036_854_775_807),
 ) -> Response:
+    """A hajo egyik kepe (a `0039` bovites: hajonkent legfeljebb harom).
+
+    **A kep az IDJEGYE SORA** -> **a kepnek a hajohoz kell tartoznia**
+    (a `vessel_id` a szurok) -> **a hajonak a kozzetett teruleten kell
+    lennie** (a `PUBLISHED_AREA`).
+    """
     photo = (
         await session.execute(
             select(VesselPhoto.content, VesselPhoto.media_type)
             .join(Vessel, Vessel.id == VesselPhoto.vessel_id)
-            .where((VesselPhoto.vessel_id == vessel_id) & (Vessel.operating_area == PUBLISHED_AREA))
+            .where(
+                (VesselPhoto.id == photo_id)
+                & (VesselPhoto.vessel_id == vessel_id)
+                & (Vessel.operating_area == PUBLISHED_AREA)
+            )
         )
     ).one_or_none()
     if photo is None:

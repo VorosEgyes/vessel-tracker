@@ -20,7 +20,12 @@ from duna.db.session import (
     set_audit_actor,
 )
 from duna.domain.text import normalize_search_text
-from duna.schemas.vessel import FieldOrigin, VesselCertDetail, VesselEditingView
+from duna.schemas.vessel import (
+    FieldOrigin,
+    VesselCertDetail,
+    VesselEditingView,
+    VesselPhotoInfo,
+)
 
 # **A szerkeszthető mezők** (a `vessel_data_origin` mezőneveivel együtt) ->
 # **a `just vessel-quality-report` ugyanezeket a csoportokat vizsgálja.**
@@ -446,6 +451,23 @@ async def read_vessel_editing_view(
             .mappings()
             .all()
         )
+        # **A KEPEK** (a `0039` bovites) -> **a szerkeszto latsija, hogy
+        # melyik helyek vannak betolltve** (a fo kep es a ket galeria
+        # helye) -> **a tartalom nem kell** (az nagy).
+        photos = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT id, position, source, rights, updated_at
+                        FROM public.vessel_photo
+                        WHERE vessel_id = :vessel_id ORDER BY position
+                    """),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
     fields = {name: _snapshot(vessel[name]) for name in EDITABLE_FIELDS if name in vessel}
     return VesselEditingView(
         id=vessel["id"],
@@ -461,6 +483,7 @@ async def read_vessel_editing_view(
         },
         origins=[FieldOrigin.model_validate(row) for row in origins],
         certificates=[VesselCertDetail.model_validate(row) for row in certificates],
+        photos=[VesselPhotoInfo.model_validate(row) for row in photos],
     )
 
 

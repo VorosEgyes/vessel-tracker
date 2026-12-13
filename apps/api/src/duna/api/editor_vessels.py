@@ -132,7 +132,7 @@ def get_vessel_editor_factory(request: Request) -> async_sessionmaker[AsyncSessi
 
 
 @router.put(
-    "/{vessel_id}/photo",
+    "/{vessel_id}/photos/{position}",
     status_code=204,
     openapi_extra={
         "requestBody": {
@@ -154,7 +154,13 @@ async def upload_vessel_photo(
     factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
     identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
     vessel_id: Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)],
+    position: Annotated[int, Path(ge=1, le=3)],
 ) -> Response:
+    """A kep feltoltese a megadott helyre (a `0039` bovites).
+
+    **A `position` 1 a FO KEP**, **a 2-3 a galeria** -> **a feltoltes a
+    helyet foglalja el** (a regi kep lecserelodik).
+    """
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > 6_680_000:
@@ -174,6 +180,7 @@ async def upload_vessel_photo(
             media_type=media_type,
             source=payload.source,
             rights=payload.rights,
+            position=position,
         )
     except (SQLAlchemyError, OSError, RuntimeError, ValueError):
         logger.error("Vessel photo upload unavailable")
@@ -184,7 +191,7 @@ async def upload_vessel_photo(
 
 
 @router.delete(
-    "/{vessel_id}/photo",
+    "/{vessel_id}/photos/{position}",
     status_code=204,
     responses={
         401: {"description": "Invalid or expired editor session"},
@@ -197,9 +204,13 @@ async def delete_vessel_photo(
     factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
     identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
     vessel_id: Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807)],
+    position: Annotated[int, Path(ge=1, le=3)],
 ) -> Response:
+    """A kep torlese a megadott helyrol."""
     try:
-        removed = await remove_photo(factory, vessel_id=vessel_id, actor_id=identity.id)
+        removed = await remove_photo(
+            factory, vessel_id=vessel_id, actor_id=identity.id, position=position
+        )
     except (SQLAlchemyError, OSError, RuntimeError, ValueError):
         logger.error("Vessel photo removal unavailable")
         raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None

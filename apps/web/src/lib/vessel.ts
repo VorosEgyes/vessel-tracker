@@ -26,6 +26,11 @@ export const vesselMessages = {
     origin: "Eredet",
     source: "Forrás",
     photoRights: "Felhasználási jog",
+    photoGallery: "Galéria",
+    photoOpen: "Fotó {n} megtekintése",
+    photoPrevious: "Előző kép",
+    photoNext: "Következő kép",
+    photoClose: "Bezárás",
     validFrom: "Érvényesség kezdete",
     validTo: "Érvényesség vége",
     notClosed: "Nincs lezárva",
@@ -149,6 +154,11 @@ export const vesselMessages = {
     origin: "Origin",
     source: "Source",
     photoRights: "Usage rights",
+    photoGallery: "Gallery",
+    photoOpen: "View photo {n}",
+    photoPrevious: "Previous photo",
+    photoNext: "Next photo",
+    photoClose: "Close",
     validFrom: "Valid from",
     validTo: "Valid to",
     notClosed: "Not closed",
@@ -272,6 +282,11 @@ export const vesselMessages = {
     origin: "Herkunft",
     source: "Quelle",
     photoRights: "Nutzungsrechte",
+    photoGallery: "Galerie",
+    photoOpen: "Foto {n} ansehen",
+    photoPrevious: "Vorheriges Foto",
+    photoNext: "Nächstes Foto",
+    photoClose: "Schließen",
     validFrom: "Gültig ab",
     validTo: "Gültig bis",
     notClosed: "Nicht abgeschlossen",
@@ -492,6 +507,108 @@ export function photoSourceParts(source: string | null | undefined): {
   const label = match[1]!.trim();
   const url = match[2]!;
   return { label: label || url, url };
+}
+
+/** **A HAJO KÉPEI** (a `0039` bovites) -> **legfeljebb harom** ->
+ * **a pozicio 1 a FO KEP** (a hero) -> **a 2-3 a galeria** -> **a
+ * lista a pozicio szerint rendezett**. */
+export type VesselPhoto = components["schemas"]["VesselPhotoInfo"];
+export const PRIMARY_PHOTO_POSITION = 1;
+
+export interface PhotoParts {
+  id: number;
+  position: number;
+  src: string;
+  sourceLabel: string;
+  sourceUrl: string | null;
+  rights: string;
+}
+
+/** **A FŐ KÉP ES A GALÉRIA** -> **a fő kép a pozíció 1** -> **a
+ * galéria a többi kép** (legfeljebb kettő) -> **a hero a fő képet
+ * mutatja, a galéria bélyegképeket**. */
+export function splitPhotos(photos: readonly VesselPhoto[] | undefined): {
+  main: VesselPhoto | null;
+  gallery: VesselPhoto[];
+} {
+  const sorted = [...(photos ?? [])].sort((a, b) => a.position - b.position);
+  return {
+    main:
+      sorted.find((photo) => photo.position === PRIMARY_PHOTO_POSITION) ?? null,
+    gallery: sorted.filter(
+      (photo) => photo.position !== PRIMARY_PHOTO_POSITION,
+    ),
+  };
+}
+
+/** **A KÉP TARTALMÁNAK CÍME** -> **a kép az azonosítójával kérdeződik
+ * le** (a `0039` bovites) -> **a frissítés ideje a gyorsítótárazás
+ * kulcsa** (a kép lecserélésekor új URL kell). */
+export function photoUrl(
+  baseUrl: string,
+  vesselId: number,
+  photo: VesselPhoto,
+): string {
+  return `${baseUrl}/api/v1/vessels/${vesselId}/photos/${photo.id}?v=${encodeURIComponent(photo.updated_at)}`;
+}
+
+/** **A LIGHTBOXHOZ A KÉPADATOK** -> **a forrás a link, a jog a
+ * felirat** -> **a galéria és a fő kép ugyanazt a listát használja**. */
+export function photoParts(
+  baseUrl: string,
+  vesselId: number,
+  photo: VesselPhoto,
+): PhotoParts {
+  const source = photoSourceParts(photo.source);
+  return {
+    id: photo.id,
+    position: photo.position,
+    src: photoUrl(baseUrl, vesselId, photo),
+    sourceLabel: source.label,
+    sourceUrl: source.url,
+    rights: photo.rights,
+  };
+}
+
+/** **A GOMB KÉP-SZÁMLAJA** -> **a bélyegkép gombjának neve** ->
+ * **a `{n}` helyőrző a kép sorszáma** (a fő kép az 1., a galéria a
+ * 2. és a 3.) -> **a képernyőolvasó nem csak számot olvas**. */
+export function photoOpenLabel(template: string, index: number): string {
+  return template.replace("{n}", String(index));
+}
+
+/** **A GALÉRIA BÉLYEGKÉPEI** -> **a képek listájából** (a `startIndex`
+ * a fő kép után kezdődik) -> **a `data-photo-open` indexe a listában
+ * van** -> **a lightbox a listára hivatkozik** -> **a két nézet
+ * összehangolva**. */
+export function renderPhotoThumbs(
+  list: HTMLElement,
+  photos: readonly PhotoParts[],
+  startIndex: number,
+  labelTemplate: string,
+): void {
+  list.replaceChildren();
+  photos.slice(startIndex).forEach((photo, index) => {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "vessel-gallery__item";
+    button.dataset.photoOpen = String(startIndex + index);
+    button.setAttribute("aria-haspopup", "dialog");
+    // **A GOMB NÉV** -> **a bélyegkép dekoratív** (üres `alt`) ->
+    // **a gombnak saját neve kell** (a WCAG 2.1 A).
+    button.setAttribute(
+      "aria-label",
+      photoOpenLabel(labelTemplate, startIndex + index + 1),
+    );
+    const image = document.createElement("img");
+    image.src = photo.src;
+    image.alt = "";
+    image.loading = "lazy";
+    button.append(image);
+    item.append(button);
+    list.append(item);
+  });
 }
 
 export async function listAllVessels(

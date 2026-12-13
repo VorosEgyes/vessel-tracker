@@ -49,13 +49,21 @@ import "../../styles/catalog.css";
       </section>
       <article id="vessel-editor" hidden>
         <h2 id="vessel-editor-title"></h2>
-        <section aria-label="Hajó fényképe">
-          <h3>Hajó fényképe</h3>
+        <section aria-label="Hajó fényképei">
+          <h3>Hajó fényképei</h3>
           <p>
-            JPEG, PNG vagy WebP; legfeljebb 5 MB. A feltöltés a korábbi képet
-            lecseréli.
+            Legfeljebb három kép: a fő kép és két galéria kép. JPEG, PNG vagy
+            WebP; legfeljebb 5 MB. A feltöltés a kiválasztott helyen lévő
+            korábbi képet lecseréli.
           </p>
+          <ul class="editor-photo-slots" id="vessel-photo-slots"></ul>
           <form id="vessel-photo-form" class="editor-form">
+            <label for="vessel-photo-position">Hely</label>
+            <select id="vessel-photo-position" name="position">
+              <option value="1">Fő kép</option>
+              <option value="2">Galéria kép 1</option>
+              <option value="3">Galéria kép 2</option>
+            </select>
             <label for="vessel-photo-file">Kép</label>
             <input
               id="vessel-photo-file"
@@ -79,9 +87,6 @@ import "../../styles/catalog.css";
               required
             />
             <button type="submit">Kép feltöltése</button>
-            <button id="vessel-photo-remove" type="button"
-              >Kép eltávolítása</button
-            >
             <p id="vessel-photo-message" role="status" aria-live="polite"></p>
           </form>
         </section>

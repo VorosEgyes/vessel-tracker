@@ -68,7 +68,8 @@ def session():
               FROM vessel
         """,
         """CREATE TABLE vessel_photo (
-            vessel_id INTEGER, source TEXT, rights TEXT, updated_at TEXT
+            id INTEGER, vessel_id INTEGER, position INTEGER,
+            source TEXT, rights TEXT, updated_at TEXT
         )""",
         "CREATE TABLE country (code TEXT, name_local TEXT)",
         """CREATE TABLE vessel_data_origin (

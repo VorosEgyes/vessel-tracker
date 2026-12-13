@@ -17,8 +17,11 @@ const pageLabel = document.querySelector<HTMLElement>("#vessel-page");
 const editor = document.querySelector<HTMLElement>("#vessel-editor");
 const editorTitle = document.querySelector<HTMLElement>("#vessel-editor-title");
 const photoForm = document.querySelector<HTMLFormElement>("#vessel-photo-form");
-const photoRemove = document.querySelector<HTMLButtonElement>(
-  "#vessel-photo-remove",
+const photoSlots = document.querySelector<HTMLUListElement>(
+  "#vessel-photo-slots",
+);
+const photoPosition = document.querySelector<HTMLSelectElement>(
+  "#vessel-photo-position",
 );
 const photoMessage = document.querySelector<HTMLElement>(
   "#vessel-photo-message",
@@ -62,7 +65,8 @@ if (
   !editor ||
   !editorTitle ||
   !photoForm ||
-  !photoRemove ||
+  !photoSlots ||
+  !photoPosition ||
   !photoMessage ||
   !fieldsForm ||
   !fieldsMessage ||
@@ -252,6 +256,7 @@ async function openEditor(vesselId: number, message?: string) {
   certificateMessage!.textContent = "";
   photoForm!.reset();
   photoMessage!.textContent = "";
+  renderPhotoSlots([]);
   try {
     const result = await client.GET("/api/admin/v1/vessels/{vessel_id}", {
       params: { path: { vessel_id: vesselId } },
@@ -278,6 +283,7 @@ async function openEditor(vesselId: number, message?: string) {
     }
     setField("destination", view.fields.destination ?? null);
     renderCertificates(view.certificates ?? []);
+    renderPhotoSlots(view.photos ?? []);
     renderOrigins(view.origins);
     renderChanges();
     fieldsMessage!.textContent = message ?? "";
@@ -300,59 +306,43 @@ function readPhoto(file: File): Promise<string> {
   });
 }
 
-photoForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (!editing) return;
-  const vesselId = editing.id;
-  const form = new FormData(photoForm!);
-  const file = form.get("photo");
-  const source = form.get("source");
-  const rights = form.get("rights");
-  if (
-    !(file instanceof File) ||
-    !file.size ||
-    file.size > 5_000_000 ||
-    typeof source !== "string" ||
-    !source.trim() ||
-    typeof rights !== "string" ||
-    !rights.trim()
-  ) {
-    photoMessage!.textContent =
-      "Adj meg egy legfeljebb 5 MB-os képet, forrást és felhasználási jogot.";
-    return;
-  }
-  photoMessage!.textContent = "A kép feltöltése…";
-  try {
-    const token = await csrfToken();
-    if (!token) throw new Error("Missing CSRF token");
-    const content = await readPhoto(file);
-    const result = await client.PUT("/api/admin/v1/vessels/{vessel_id}/photo", {
-      params: { path: { vessel_id: vesselId } },
-      body: { content, source, rights },
-      headers: { "X-CSRF-Token": token },
-      credentials: "include",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-    });
-    if (editing?.id !== vesselId) return;
-    if (!result.response.ok) {
-      photoMessage!.textContent =
-        result.response.status === 422
-          ? "A kép formátuma vagy a megadott adatok érvénytelenek."
-          : "A kép nem tölthető fel. Ellenőrizd a munkamenetet, majd próbáld újra.";
-      return;
-    }
-    photoForm!.reset();
-    photoMessage!.textContent = "A kép mentése sikerült.";
-  } catch (error) {
-    console.error("Photo upload failed", error);
-    if (editing?.id === vesselId)
-      photoMessage!.textContent =
-        "A kép nem tölthető fel. Próbáld újra később.";
-  }
-});
+/** **A HÁROM HELY** (a `0039` bővítés) -> **a fő kép és a két galéria
+ * helye** -> **a szerkesztő lássa, melyik helyek vannak betöltve**. */
+const PHOTO_POSITION_LABELS: Record<number, string> = {
+  1: "Fő kép",
+  2: "Galéria kép 1",
+  3: "Galéria kép 2",
+};
 
-photoRemove.addEventListener("click", async () => {
+type EditingPhoto = components["schemas"]["VesselPhotoInfo"];
+
+function renderPhotoSlots(photos: readonly EditingPhoto[]): void {
+  const rows = document.createDocumentFragment();
+  for (const position of [1, 2, 3]) {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = PHOTO_POSITION_LABELS[position] ?? `${position}. hely`;
+    const photo = photos.find((entry) => entry.position === position);
+    if (photo) {
+      const source = document.createElement("span");
+      source.textContent = ` — ${photo.source}`;
+      item.append(label, source);
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.dataset.photoRemove = String(position);
+      remove.textContent = "Törlés";
+      item.append(remove);
+    } else {
+      const empty = document.createElement("span");
+      empty.textContent = " — üres hely";
+      item.append(label, empty);
+    }
+    rows.append(item);
+  }
+  photoSlots!.replaceChildren(rows);
+}
+
+async function removePhoto(position: number): Promise<void> {
   if (!editing) return;
   const vesselId = editing.id;
   photoMessage!.textContent = "A kép eltávolítása…";
@@ -360,9 +350,9 @@ photoRemove.addEventListener("click", async () => {
     const token = await csrfToken();
     if (!token) throw new Error("Missing CSRF token");
     const result = await client.DELETE(
-      "/api/admin/v1/vessels/{vessel_id}/photo",
+      "/api/admin/v1/vessels/{vessel_id}/photos/{position}",
       {
-        params: { path: { vessel_id: vesselId } },
+        params: { path: { vessel_id: vesselId, position } },
         headers: { "X-CSRF-Token": token },
         credentials: "include",
         cache: "no-store",
@@ -373,13 +363,98 @@ photoRemove.addEventListener("click", async () => {
     photoMessage!.textContent = result.response.ok
       ? "A képet eltávolítottuk."
       : result.response.status === 404
-        ? "Ehhez a hajóhoz nincs kép."
+        ? "Ehhez a helyhez nincs kép."
         : "A kép nem távolítható el. Ellenőrizd a munkamenetet, majd próbáld újra.";
+    if (result.response.ok) await refreshPhotos(vesselId);
   } catch (error) {
     console.error("Photo removal failed", error);
     if (editing?.id === vesselId)
       photoMessage!.textContent =
         "A kép nem távolítható el. Próbáld újra később.";
+  }
+}
+
+/** **A HELYEK FRISSITESE** -> **a feltöltés után a lista aktualis**. */
+async function refreshPhotos(vesselId: number): Promise<void> {
+  const result = await client.GET("/api/admin/v1/vessels/{vessel_id}", {
+    params: { path: { vessel_id: vesselId } },
+    credentials: "include",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+  });
+  if (!result.response.ok || !result.data || editing?.id !== vesselId) return;
+  const view = result.data as EditingView;
+  renderPhotoSlots(view.photos ?? []);
+}
+
+photoSlots.addEventListener("click", (event) => {
+  const button = (event.target as Element | null)?.closest<HTMLElement>(
+    "[data-photo-remove]",
+  );
+  if (!button) return;
+  const position = Number(button.dataset.photoRemove);
+  if (!Number.isInteger(position)) return;
+  event.preventDefault();
+  void removePhoto(position);
+});
+
+photoForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!editing) return;
+  const vesselId = editing.id;
+  const form = new FormData(photoForm!);
+  const file = form.get("photo");
+  const source = form.get("source");
+  const rights = form.get("rights");
+  const position = Number(photoPosition!.value);
+  if (
+    !(file instanceof File) ||
+    !file.size ||
+    file.size > 5_000_000 ||
+    typeof source !== "string" ||
+    !source.trim() ||
+    typeof rights !== "string" ||
+    !rights.trim() ||
+    !Number.isInteger(position) ||
+    position < 1 ||
+    position > 3
+  ) {
+    photoMessage!.textContent =
+      "Adj meg egy legfeljebb 5 MB-os képet, forrást és felhasználási jogot.";
+    return;
+  }
+  photoMessage!.textContent = "A kép feltöltése…";
+  try {
+    const token = await csrfToken();
+    if (!token) throw new Error("Missing CSRF token");
+    const content = await readPhoto(file);
+    const result = await client.PUT(
+      "/api/admin/v1/vessels/{vessel_id}/photos/{position}",
+      {
+        params: { path: { vessel_id: vesselId, position } },
+        body: { content, source, rights },
+        headers: { "X-CSRF-Token": token },
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      },
+    );
+    if (editing?.id !== vesselId) return;
+    if (!result.response.ok) {
+      photoMessage!.textContent =
+        result.response.status === 422
+          ? "A kép formátuma vagy a megadott adatok érvénytelenek."
+          : "A kép nem tölthető fel. Ellenőrizd a munkamenetet, majd próbáld újra.";
+      return;
+    }
+    photoForm!.reset();
+    photoMessage!.textContent = "A kép mentése sikerült.";
+    await refreshPhotos(vesselId);
+  } catch (error) {
+    console.error("Photo upload failed", error);
+    if (editing?.id === vesselId)
+      photoMessage!.textContent =
+        "A kép nem tölthető fel. Próbáld újra később.";
   }
 });
 

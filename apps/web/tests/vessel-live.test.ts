@@ -131,11 +131,24 @@ it("refreshes the last position and allows retry after a failure", async () => {
               source_name: "Vevő",
             },
           ],
-          photo: {
-            source: "Fotós",
-            rights: "Engedéllyel",
-            updated_at: "2026-11-30T12:00:00Z",
-          },
+          // **A KEPEK** (a `0039` bovites) -> **a pozicio 1 a FO KEP** ->
+          // **a 2-3 a galeria**.
+          photos: [
+            {
+              id: 21,
+              position: 1,
+              source: "Fotós",
+              rights: "Engedéllyel",
+              updated_at: "2026-11-30T12:00:00Z",
+            },
+            {
+              id: 22,
+              position: 2,
+              source: "Másik fotós",
+              rights: "Másik engedéllyel",
+              updated_at: "2026-11-30T12:00:00Z",
+            },
+          ],
         },
       }),
     );
@@ -172,7 +185,7 @@ it("refreshes the last position and allows retry after a failure", async () => {
   expect(photo.hidden).toBe(false);
   expect(photoSource.textContent).toBe("Fotós");
   expect(photoRights.textContent).toBe("Engedéllyel");
-  expect(photoImage.src).toContain("/api/v1/vessels/7/photo?v=");
+  expect(photoImage.src).toContain("/api/v1/vessels/7/photos/21?v=");
   expect(observations.append).toHaveBeenCalledWith(
     expect.objectContaining({ textContent: "Belvízi kötelék hossza (m)" }),
     expect.objectContaining({
@@ -257,7 +270,7 @@ it("keeps working when the optional raw AIS panel is missing", async () => {
           location_text: null,
           location_parts: [],
           origins: [],
-          photo: null,
+          photos: [],
         },
       }),
     ),
@@ -338,7 +351,7 @@ it("refreshes location and preserves translation notices even when the position 
             },
           ],
           origins: [],
-          photo: null,
+          photos: [],
         },
       }),
     ),

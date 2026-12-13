@@ -649,9 +649,9 @@ async def test_only_the_duna_area_is_published(seeded_vessel: int):
                     )
                     await session.execute(
                         text(
-                            "INSERT INTO vessel_photo (vessel_id, content, media_type, "
+                            "INSERT INTO vessel_photo (vessel_id, position, content, media_type, "
                             "source, rights, uploaded_by) "
-                            "VALUES (:vessel, :content, 'image/png', 'test', 'test', :user)"
+                            "VALUES (:vessel, 1, :content, 'image/png', 'test', 'test', :user)"
                         ),
                         {"vessel": seeded_vessel, "content": b"\x89PNG-test", "user": user_id},
                     )

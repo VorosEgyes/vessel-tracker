@@ -77,3 +77,79 @@ def test_the_photo_downgrade_preserves_the_photos(monkeypatch):
             assert conn.execute(sa.text("SELECT count(*) FROM vessel_photo")).scalar() == 1
     finally:
         engine.dispose()
+
+
+def test_the_gallery_upgrade_moves_the_photo_to_the_main_position(monkeypatch):
+    """**A meglévő kép** -> **a `0039` után a fő kép helyén van**."""
+    config, url = _migrated_server(monkeypatch, "vt-photo-gallery-")
+    command.upgrade(config, "20261212_0038")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text("""
+                INSERT INTO vessel (slug, vessel_type_code, operating_area)
+                VALUES ('photo-gallery', 'ERI_8000', 'duna')
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                INSERT INTO app_user (email, display_name, role, password_hash)
+                VALUES ('photo-gallery@example.test', 'Photo Gallery', 'editor', 'x')
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                INSERT INTO vessel_photo
+                    (vessel_id, content, media_type, source, rights, uploaded_by)
+                SELECT v.id, '\\x0102'::bytea, 'image/png', 'teszt', 'teszt', u.id
+                  FROM vessel v, app_user u
+                 WHERE v.slug = 'photo-gallery'
+                   AND u.email = 'photo-gallery@example.test'
+                """)
+            )
+        command.upgrade(config, "20261213_0039")
+        with engine.begin() as conn:
+            rows = conn.execute(sa.text("SELECT id, position FROM vessel_photo")).all()
+        assert len(rows) == 1
+        assert rows[0].position == 1
+        assert rows[0].id is not None
+    finally:
+        engine.dispose()
+
+
+def test_the_gallery_downgrade_preserves_the_gallery_photos(monkeypatch):
+    """**A galéria kép nem fér a régi sémába** -> a downgrade megáll."""
+    config, url = _migrated_server(monkeypatch, "vt-photo-gallery-")
+    command.upgrade(config, "20261213_0039")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    try:
+        with engine.begin() as conn:
+            conn.execute(
+                sa.text("""
+                INSERT INTO vessel (slug, vessel_type_code, operating_area)
+                VALUES ('photo-gallery', 'ERI_8000', 'duna')
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                INSERT INTO app_user (email, display_name, role, password_hash)
+                VALUES ('photo-gallery@example.test', 'Photo Gallery', 'editor', 'x')
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                INSERT INTO vessel_photo
+                    (vessel_id, position, content, media_type, source, rights, uploaded_by)
+                SELECT v.id, 2, '\\x0102'::bytea, 'image/png', 'teszt', 'teszt', u.id
+                  FROM vessel v, app_user u
+                 WHERE v.slug = 'photo-gallery'
+                   AND u.email = 'photo-gallery@example.test'
+                """)
+            )
+        with pytest.raises(Exception, match="gallery photos"):
+            command.downgrade(config, "20261212_0038")
+        with engine.begin() as conn:
+            assert conn.execute(sa.text("SELECT count(*) FROM vessel_photo")).scalar() == 1
+    finally:
+        engine.dispose()

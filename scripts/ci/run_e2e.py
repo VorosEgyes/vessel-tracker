@@ -97,6 +97,33 @@ def _run() -> int:
                     FROM vessel WHERE slug = 'browser-test-vessel'
                 """)
             )
+            # **A KEPEK** (a `0039` bovites) -> **a hajon egy fo kep es ket
+            # galeria kep** -> **a browseros teszt a kepnezot is nezeli**.
+            conn.execute(
+                sa.text("""
+                    INSERT INTO app_user (email, display_name, role, password_hash)
+                    VALUES ('browser-e2e@example.test', 'Browser E2E', 'editor', 'x')
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_photo
+                        (vessel_id, position, content, media_type, source, rights, uploaded_by)
+                    SELECT v.id, p.position,
+                        '\\x89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
+                        '0000000d4944415478da63fccfc0500f000485018084a98c210000000049454e44ae426082'
+                        ::bytea,
+                        'image/png', p.source, 'CC BY-SA 4.0', u.id
+                    FROM vessel v, app_user u,
+                        (VALUES
+                            (1, 'Fő kép (https://example.test/photo-1.jpg)'),
+                            (2, 'Galéria kép 1 (https://example.test/photo-2.jpg)'),
+                            (3, 'Galéria kép 2 (https://example.test/photo-3.jpg)'))
+                            AS p(position, source)
+                    WHERE v.slug = 'browser-test-vessel'
+                      AND u.email = 'browser-e2e@example.test'
+                """)
+            )
             conn.execute(
                 sa.text("""
                     WITH inserted AS (

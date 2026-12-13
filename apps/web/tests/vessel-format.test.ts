@@ -5,6 +5,9 @@ import {
   formatTimestamp,
   formatVesselDate,
   identifierRows,
+  photoParts,
+  photoUrl,
+  splitPhotos,
   formatVesselNumber,
 } from "../src/lib/vessel";
 
@@ -106,5 +109,46 @@ describe("recorded identifier rows", () => {
       ["Valid from", "1 Dec 2026"],
       ["Valid to", "6 Dec 2026"],
     ]);
+  });
+});
+
+describe("vessel photos", () => {
+  const photo = (id: number, position: number) => ({
+    id,
+    position,
+    source: "Fotós (https://example.test/photo.jpg)",
+    rights: "Engedéllyel",
+    updated_at: "2026-12-13T10:00:00Z",
+  });
+
+  it("separates the main photo from the gallery", () => {
+    const { main, gallery } = splitPhotos([
+      photo(3, 3),
+      photo(1, 1),
+      photo(2, 2),
+    ]);
+    expect(main?.id).toBe(1);
+    expect(gallery.map((entry) => entry.id)).toEqual([2, 3]);
+  });
+
+  it("has no main photo when the first position is empty", () => {
+    const { main, gallery } = splitPhotos([photo(2, 2)]);
+    expect(main).toBeNull();
+    expect(gallery.map((entry) => entry.id)).toEqual([2]);
+  });
+
+  it("asks for the photo by its own identity", () => {
+    const entry = photo(7, 1);
+    expect(photoUrl("https://api.test", 9, entry)).toBe(
+      "https://api.test/api/v1/vessels/9/photos/7?v=2026-12-13T10%3A00%3A00Z",
+    );
+  });
+
+  it("keeps the source link and the rights apart", () => {
+    const parts = photoParts("https://api.test", 9, photo(7, 2));
+    expect(parts.sourceLabel).toBe("Fotós");
+    expect(parts.sourceUrl).toBe("https://example.test/photo.jpg");
+    expect(parts.rights).toBe("Engedéllyel");
+    expect(parts.position).toBe(2);
   });
 });

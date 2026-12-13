@@ -17,8 +17,10 @@ import {
   formatVesselNumber,
   identifierTypeLabel,
   identifierRows,
-  photoSourceParts,
+  photoOpenLabel,
+  photoParts,
   positionRows,
+  splitPhotos,
   vesselMessages,
   vesselStaticPaths,
 } from "../../../lib/vessel";
@@ -37,6 +39,7 @@ import {
   vesselTypePath,
 } from "../../../lib/vessel-types";
 import FieldOrigins from "../../../components/FieldOrigins.astro";
+import PhotoLightbox from "../../../components/PhotoLightbox.astro";
 import VesselCorrection from "../../../components/VesselCorrection.astro";
 import {
   aisObservationLabel,
@@ -393,9 +396,14 @@ const aliasRows = aliases.map((alias) => ({
  * hely** -> **az ures "Nincs adat" sor kiesik**. */
 const hasLocation =
   vessel.location_parts.length > 0 || !!vessel.location_text?.trim();
-/** **A FOTO FORRASA** -> **a cimke es a link kulonvalaszthato** ->
- * **a nyers URL nem jelenik meg szovegkent**. */
-const photoSource = photoSourceParts(vessel.photo?.source);
+/** **A KEPEK** (a `0039` bovites) -> **a pozicio 1 a FO KEP** (a
+ * hero) -> **a 2-3 a galeria** -> **a lightbox mindegyiken
+ * lapozhat**. */
+const apiBase = import.meta.env.PUBLIC_API_BASE_URL || "";
+const { main: mainPhoto, gallery: galleryPhotos } = splitPhotos(vessel.photos);
+const photoList = [...(mainPhoto ? [mainPhoto] : []), ...galleryPhotos].map(
+  (photo) => photoParts(apiBase, vessel.id, photo),
+);
 const canonical = new URL(Astro.url.pathname, site).href;
 const alternateUrls = Object.fromEntries(
   availableLanguages.map((language) => [
@@ -545,17 +553,32 @@ const vesselJsonLd = JSON.stringify({
             }
           </dl>
         </div>
-        <div class="vessel-hero__media">
-          <figure id="vessel-photo" class="vessel-photo" hidden={!vessel.photo}>
-            <img
-              data-photo-image
-              src={vessel.photo
-                ? `${import.meta.env.PUBLIC_API_BASE_URL || ""}/api/v1/vessels/${vessel.id}/photo`
-                : undefined}
-              alt={vessel.name}
-              loading="eager"
-              fetchpriority="high"
-            />
+        <div
+          class="vessel-hero__media"
+          data-photo-gallery
+          data-photo-name={vessel.name}
+          data-photos={JSON.stringify(photoList)}
+        >
+          <figure id="vessel-photo" class="vessel-photo" hidden={!mainPhoto}>
+            {
+              /** **A FŐ KÉP** -> **a pozíció 1** -> **a hero ezt
+               * mutatja** -> **a kattintás a lightboxot nyitja** ->
+               * **a galéria a többi kép**. */
+            }
+            <button
+              type="button"
+              class="vessel-photo__open"
+              data-photo-open="0"
+              aria-haspopup="dialog"
+            >
+              <img
+                data-photo-image
+                src={mainPhoto ? photoList[0]!.src : undefined}
+                alt={vessel.name}
+                loading="eager"
+                fetchpriority="high"
+              />
+            </button>
             {
               /** **A FORRAS LINK** -> **a nyers URL nem szoveg** ->
                * **a leiro szoveg a link cimkeje** (a 2026-12-13-i
@@ -566,22 +589,49 @@ const vesselJsonLd = JSON.stringify({
                 {detail.source}:{" "}
                 <a
                   data-photo-source
-                  href={photoSource.url ?? undefined}
+                  href={photoList[0]?.sourceUrl ?? undefined}
                   target="_blank"
-                  rel="noopener noreferrer">{photoSource.label}</a
+                  rel="noopener noreferrer">{photoList[0]?.sourceLabel}</a
                 >
               </span>
               <span>
                 {detail.photoRights}:{" "}
-                <span data-photo-rights>{vessel.photo?.rights}</span>
+                <span data-photo-rights>{photoList[0]?.rights}</span>
               </span>
             </figcaption>
           </figure>
+          {
+            /** **A GALÉRIA** -> **a fő kép mellett a további két kép**
+             * -> **a bélyegképek a lightboxot nyitják**. */
+          }
+          {
+            galleryPhotos.length > 0 && (
+              <ul class="vessel-gallery" data-photo-thumbs>
+                {galleryPhotos.map((photo, index) => (
+                  <li>
+                    <button
+                      type="button"
+                      class="vessel-gallery__item"
+                      data-photo-open={String(index + 1)}
+                      aria-haspopup="dialog"
+                      aria-label={photoOpenLabel(detail.photoOpen, index + 2)}
+                    >
+                      <img
+                        src={photoParts(apiBase, vessel.id, photo).src}
+                        alt=""
+                        loading="lazy"
+                      />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )
+          }
           <div
             class="vessel-placeholder"
             data-photo-placeholder
             aria-hidden="true"
-            hidden={!!vessel.photo}
+            hidden={!!mainPhoto}
           >
             {vessel.name.slice(0, 2).toUpperCase()}
           </div>
@@ -937,7 +987,9 @@ const vesselJsonLd = JSON.stringify({
     <script>
       import "../../../scripts/vessel-navigation";
       import "../../../scripts/vessel-live";
+      import "../../../scripts/photo-gallery";
     </script>
+    <PhotoLightbox {lang} />
     <LanguagePreference />
   </body>
 </html>

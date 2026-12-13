@@ -23,7 +23,16 @@ async function setup(page: Page) {
     addedCerts: 0,
     removedCerts: 0,
     savedPhoto: undefined as Record<string, unknown> | undefined,
+    savedPhotoPosition: 0,
     removedPhoto: false,
+    removedPhotoPosition: 0,
+    photos: [] as {
+      id: number;
+      position: number;
+      source: string;
+      rights: string;
+      updated_at: string;
+    }[],
     lastFields: undefined as Record<string, unknown> | undefined,
     lastName: undefined as Record<string, unknown> | undefined,
     certificates: [] as { id: number; cert_type: string }[],
@@ -61,15 +70,34 @@ async function setup(page: Page) {
       });
       return;
     }
-    if (path.endsWith("/photo") && request.method() === "PUT") {
+    // **A KÉPHELYEK** (a `0039` bővítés) -> **a pozíció a címben van**.
+    const photoMatch = /\/photos\/(\d+)$/.exec(path);
+    if (photoMatch && request.method() === "PUT") {
       expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
-      state.savedPhoto = request.postDataJSON();
+      const body = request.postDataJSON() as Record<string, unknown>;
+      const position = Number(photoMatch[1]);
+      state.savedPhoto = body;
+      state.savedPhotoPosition = position;
+      state.photos = [
+        ...state.photos.filter((photo) => photo.position !== position),
+        {
+          id: 31,
+          position,
+          source: String(body.source),
+          rights: String(body.rights),
+          updated_at: "2026-12-13T10:00:00Z",
+        },
+      ];
       await route.fulfill({ status: 204, headers });
       return;
     }
-    if (path.endsWith("/photo") && request.method() === "DELETE") {
+    if (photoMatch && request.method() === "DELETE") {
       expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
       state.removedPhoto = true;
+      state.removedPhotoPosition = Number(photoMatch[1]);
+      state.photos = state.photos.filter(
+        (photo) => photo.position !== state.removedPhotoPosition,
+      );
       await route.fulfill({ status: 204, headers });
       return;
     }
@@ -128,6 +156,7 @@ async function setup(page: Page) {
         translations: { hu: { name: "TESZTHAJÓ", description: null } },
         certificates: state.certificates,
         origins: [],
+        photos: state.photos,
       },
     });
   });
@@ -141,6 +170,8 @@ test("the editor uploads and removes a photo with its source and rights", async 
   const state = await setup(page);
   await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
   await expect(page.locator("#vessel-length")).toHaveValue("85.50");
+  // **A GALÉRIA HELYE** (a `0039` bővítés) -> **a 2-es pozíció**.
+  await page.locator("#vessel-photo-position").selectOption("2");
   await page.locator("#vessel-photo-file").setInputFiles({
     name: "ship.png",
     mimeType: "image/png",
@@ -157,11 +188,22 @@ test("the editor uploads and removes a photo with its source and rights", async 
     source: "Fotós",
     rights: "Engedéllyel",
   });
-  await page.getByRole("button", { name: "Kép eltávolítása" }).click();
+  expect(state.savedPhotoPosition).toBe(2);
+  // **A HELYEK LISTÁJA** -> **a 2-es helyen a forrás látszik**.
+  await expect(page.locator("#vessel-photo-slots li").nth(1)).toContainText(
+    "Fotós",
+  );
+  // **A TÖRLÉS** -> **a helyhez tartozó gomb**.
+  await page
+    .locator("#vessel-photo-slots li")
+    .nth(1)
+    .getByRole("button", { name: "Törlés" })
+    .click();
   await expect(page.locator("#vessel-photo-message")).toHaveText(
     "A képet eltávolítottuk.",
   );
   expect(state.removedPhoto).toBe(true);
+  expect(state.removedPhotoPosition).toBe(2);
 });
 
 test("the vessel list opens the editor with the stored values", async ({

@@ -184,6 +184,50 @@ mérések nélkül érti a „dt sor"-t.
 
 ---
 
+## 3.2. A képgaléria (2026-12-13)
+
+**A felhasználó kérése:** „van egy fő kép, de legyen meg két galériaképként
+a fő oldalon; képekre kattintva lapozással nézhető a 3 kép".
+
+### Az adatmodell
+
+**A `0034` migráció EGY képet tárolt** (a `vessel_id` a PRIMARY KEY) → **a
+`0039` migráció LEGFELJebb HÁROMAT** → **a `position` (1-3) a hely** → **az
+1-es pozíció a FŐ KÉP**, **a 2-es és a 3-as a galéria** → **a
+`(vessel_id, position)` egyedi** → **a sajt `id` a primary key** (a
+`vessel_id` csak az összekötés).
+
+| | a `0034` után | a `0039` után |
+|---|---|---|
+| kulcs | `vessel_id` | `id` (identity) + `(vessel_id, position)` egyedi |
+| képek hajónként | 1 | **legfeljebb 3** |
+| a hely jelentése | nincs | **1 = fő kép**, 2-3 = galéria |
+| a feltöltés | felülír | **a kiválasztott helyet foglalja el** |
+
+**A meglévő képek a FŐ KÉP helyére kerülnek** (a `position` 1) → **a
+nyilvános oldal nem törik el** → **a `downgrade` a galéria képekre
+megáll** (nem férnek a régi sémába), a fő képű adatbázison viszont
+visszafordítható.
+
+### A felület
+
+- **a hero** → a fő kép (a pozíció 1) → **a kép egy gombban** → **a
+  kattintás a kép-nézőt nyitja**;
+- **a galéria** → a további két kép bélyegképe → **a kattintás a
+  kép-nézőt nyitja**;
+- **a kép-néző** (a natív `<dialog>`) → **a három kép lapozással** (a
+  gombokkal és a nyílbillentyűkkel) → **a számláló és a forrás felirat**;
+- **a forrás link**, a felhasználási jog a képalatt;
+- **a bélyegkép dekoratív** (üres `alt`) → **a gombnak saját neve van**
+  („Fotó 2 megtekintése") → **a képernyőolvasó is megnevezi a képet**
+  (a WCAG 2.1 A).
+
+**A két nézet ugyanaz** (a statikus adatlap és a dinamikus
+`/hajoadatlap/?id=N`) → **a közös `photoParts`/`renderPhotoThumbs` helper**
+→ **az élő frissítő is a galériát újrarajzolja**.
+
+---
+
 ## 4. A megvalósítás lépései (mindegyik külön commit)
 
 1. **a `VesselDetail` séma** → a lapos `mmsi`/`eni`/`imo`/`callsign`

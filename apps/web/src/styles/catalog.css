@@ -340,6 +340,27 @@ td {
 .editor-form input {
   width: min(100%, 24rem);
 }
+/* **A KÉPHELYEK** (a `0039` bővítés) -> **a három hely listája** ->
+   **a szerkesztő lássa, mi van betöltve** -> **a törlés helye
+   gombbal**. */
+.editor-photo-slots {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+}
+.editor-photo-slots li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.editor-photo-slots button {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.8rem;
+}
 #editor-login-submit,
 #editor-password-submit {
   background: #176f60;
@@ -537,6 +558,135 @@ td {
 }
 .vessel-placeholder[hidden] {
   display: none;
+}
+/* **A FŐ KÉP MEGNYITÓ GOMBJ** (a `0039` bővítés) -> **a kép egy
+   gombban** -> **a kattintás a kép-nézőt nyitja** -> **a gomb láthatatlan
+   (nincs kerete, nincs hátere)** -> **a fókusz viszont látszik**. */
+.vessel-photo__open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.vessel-photo__open:focus-visible {
+  outline: 3px solid #1d7d6d;
+  outline-offset: 4px;
+  border-radius: 0.7rem;
+}
+/* **A GALÉRIA** (a `0039` bővítés) -> **a fő kép mellett a további két
+   kép** -> **a bélyegképek kattintva a kép-nézőt nyitják** -> **a
+   bélyegkép nem versenyez a fő képpel**. */
+.vessel-gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.vessel-gallery[hidden] {
+  display: none;
+}
+.vessel-gallery__item {
+  display: block;
+  width: 5.5rem;
+  padding: 0;
+  border: 1px solid #dfe9e7;
+  border-radius: 0.6rem;
+  background: #ffffff;
+  overflow: hidden;
+  cursor: pointer;
+}
+.vessel-gallery__item img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.vessel-gallery__item:focus-visible {
+  outline: 3px solid #1d7d6d;
+  outline-offset: 2px;
+}
+/* **A KÉP-NÉZŐ** (a lightbox) -> **a képek lapozással nézhetők** ->
+   **a sötét háttéren a világos szöveg** -> **a kontraszt rendben van**.
+   **A natív `<dialog>` adja a modális viselkedést** (a fókusz csapda,
+   az `Esc`, a háttér zuhanása). */
+.photo-lightbox {
+  width: min(94vw, 62rem);
+  max-width: none;
+  padding: 0;
+  border: 0;
+  border-radius: 1rem;
+  background: #0d1b22;
+  color: #eef5f4;
+  overflow: hidden;
+}
+.photo-lightbox::backdrop {
+  background: #051015d9;
+}
+.photo-lightbox__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.6rem 0.9rem;
+}
+.photo-lightbox__counter {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #c3d6d4;
+}
+.photo-lightbox__close,
+.photo-lightbox__nav {
+  border: 1px solid #3c5a60;
+  border-radius: 0.5rem;
+  background: #16303a;
+  color: #ffffff;
+  font-size: 1.3rem;
+  line-height: 1;
+  cursor: pointer;
+}
+.photo-lightbox__close {
+  padding: 0.25rem 0.7rem;
+}
+.photo-lightbox__nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 2.8rem;
+  height: 2.8rem;
+}
+.photo-lightbox__nav--prev {
+  left: 0.6rem;
+}
+.photo-lightbox__nav--next {
+  right: 0.6rem;
+}
+.photo-lightbox__close:focus-visible,
+.photo-lightbox__nav:focus-visible {
+  outline: 3px solid #7fd3c1;
+  outline-offset: 2px;
+}
+.photo-lightbox__image {
+  display: block;
+  width: 100%;
+  max-height: 74vh;
+  object-fit: contain;
+  background: #071217;
+}
+.photo-lightbox__caption {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 1rem;
+  margin: 0;
+  padding: 0.7rem 0.9rem 0.9rem;
+  font-size: 0.78rem;
+  color: #c3d6d4;
+}
+.photo-lightbox__caption a {
+  color: #8fe0cd;
 }
 /* **A MŰSZAKI ADATLAP RÁCSA** -> **a mérőszám a címke fölött, alatta
    az érték** -> **a hiányzó érték halvány** -> **a forrásblokk a

@@ -1,5 +1,6 @@
 ---
 import { languages, messages, type Language } from "../../lib/catalog";
+import PhotoLightbox from "../../components/PhotoLightbox.astro";
 import VesselCorrection from "../../components/VesselCorrection.astro";
 import "../../styles/catalog.css";
 
@@ -39,6 +40,8 @@ const t = messages[lang];
     </main>
     <script>
       import "../../scripts/dynamic-vessel";
+      import "../../scripts/photo-gallery";
     </script>
+    <PhotoLightbox {lang} />
   </body>
 </html>

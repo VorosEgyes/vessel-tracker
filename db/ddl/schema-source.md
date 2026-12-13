@@ -749,17 +749,23 @@ CREATE INDEX vessel_service_period_vessel_idx ON vessel_service_period (vessel_i
 ```
 
 ```sql
--- A **szerkesztoi fenykep** (a `0034` migracio) -> **hajonkent egy
--- kep** (a `vessel_id` a PRIMARY KEY) -> **a hajo torlesekor a kep is
--- torlodik** (a `ON DELETE CASCADE`).
+-- A **szerkesztoi fenykep** (a `0034` migracio, a `0039` bovites) ->
+-- **hajonkent legfeljebb harom kep** (a `position` 1-3, a
+-- `(vessel_id, position)` egyedi) -> **az 1-es pozicio a FO KEP** (a
+-- hero) -> **a 2-es es a 3-as a galeria** -> **a sajat `id` a
+-- primary key** (a `vessel_id` csak az osszekoteles) -> **a hajo
+-- torlesekor a kepek is torlodnek** (a `ON DELETE CASCADE`).
 CREATE TABLE vessel_photo (
-    vessel_id   bigint PRIMARY KEY REFERENCES vessel(id) ON DELETE CASCADE,
+    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    vessel_id   bigint NOT NULL REFERENCES vessel(id) ON DELETE CASCADE,
+    position    smallint NOT NULL CHECK (position BETWEEN 1 AND 3),
     content     bytea NOT NULL CHECK (octet_length(content) BETWEEN 1 AND 5000000),
     media_type  text NOT NULL CHECK (media_type IN ('image/jpeg', 'image/png', 'image/webp')),
     source      text NOT NULL CHECK (length(trim(source)) BETWEEN 1 AND 500),
     rights      text NOT NULL CHECK (length(trim(rights)) BETWEEN 1 AND 500),
     uploaded_by bigint NOT NULL REFERENCES app_user(id),
-    updated_at  timestamptz NOT NULL DEFAULT now()
+    updated_at  timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (vessel_id, position)
 );
 ```
 
@@ -2573,10 +2579,11 @@ GRANT SELECT ON vessel_identifier TO public_api;
 -- `public_api` a `vessel` SELECT-jogát a `vessel` GRANT-ból kapja**
 -- -> **a `position` SELECT-jog megszűnt.**
 
--- **A hajofenykep** (a `0034` migracio) -> **a publikus API a kepet
+-- **A hajofenykep** (a `0034` migracio, a `0039` bovites) -> **a publikus API a kepet
 -- olvashatja, de a `uploaded_by`-t nem** (az a feltolto belepett
--- felhasznaloja).
-GRANT SELECT (vessel_id, content, media_type, source, rights, updated_at)
+-- felhasznaloja) -> **a `position` is kell** (a fo kep es a galeria
+-- megkulonboztetese).
+GRANT SELECT (id, vessel_id, position, content, media_type, source, rights, updated_at)
     ON public.vessel_photo TO public_api;
 
 -- Az `anon` **csak** a visszajelzést írhatja (F-DET-11).

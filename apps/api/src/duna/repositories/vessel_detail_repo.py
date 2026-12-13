@@ -162,13 +162,23 @@ async def get_vessel_detail(
 
     origins = await list_data_origins(session, vessel_id)
     ownership = await list_ownership(session, vessel_id, lang)
-    photo = (
+    # **A KEPEK LISTAJA** (a `0039` bovites) -> **legfeljebb harom** ->
+    # **a `position` szerint rendezve** (a fo kep elso) -> **a reszletes
+    # adatlap egy helyen mutatja a fo kepet es a galeriat is**.
+    photos = (
         await session.execute(
-            select(VesselPhoto.source, VesselPhoto.rights, VesselPhoto.updated_at)
+            select(
+                VesselPhoto.id,
+                VesselPhoto.position,
+                VesselPhoto.source,
+                VesselPhoto.rights,
+                VesselPhoto.updated_at,
+            )
             .join(Vessel, Vessel.id == VesselPhoto.vessel_id)
             .where((VesselPhoto.vessel_id == vessel_id) & (Vessel.operating_area == PUBLISHED_AREA))
+            .order_by(VesselPhoto.position)
         )
-    ).one_or_none()
+    ).all()
     location_text = None
     location_parts: list[LocationPart] = []
     if row.last_position_ts is not None:
@@ -250,9 +260,16 @@ async def get_vessel_detail(
 
     detail = VesselDetail(
         id=row.id,
-        photo=VesselPhotoInfo(source=photo.source, rights=photo.rights, updated_at=photo.updated_at)
-        if photo
-        else None,
+        photos=[
+            VesselPhotoInfo(
+                id=photo.id,
+                position=photo.position,
+                source=photo.source,
+                rights=photo.rights,
+                updated_at=photo.updated_at,
+            )
+            for photo in photos
+        ],
         name=row.name,
         slug=row.slug,
         verification_level=row.computed_verification_level,

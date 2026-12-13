@@ -1,0 +1,57 @@
+---
+/**
+ * A **kép-néző** (a lightbox) -> **a képekre kattintva nyílik meg** ->
+ * **a három kép lapozással nézhető** -> **a natív `<dialog>` elem**
+ * (a fókusz csapda, az `Esc` és a háttér zuhanása ingyen adott).
+ *
+ * **A `0039` bővítés:** a hajónként legfeljebb három kép (a pozíció 1
+ * a fő kép, a 2-3 a galéria) -> a fő oldalon a fő kép és két galéria
+ * bélyegkép -> **a lightbox mindegyiken lapozhat**.
+ */
+import { type Language } from "../lib/catalog";
+import { vesselMessages } from "../lib/vessel";
+
+interface Props {
+  lang: Language;
+}
+
+const { lang } = Astro.props;
+const labels = vesselMessages[lang];
+---
+
+<dialog
+  class="photo-lightbox"
+  data-photo-lightbox
+  data-photo-lang={lang}
+  aria-label={labels.photoGallery}
+>
+  <div class="photo-lightbox__bar">
+    <p class="photo-lightbox__counter" data-lightbox-counter></p>
+    <button
+      type="button"
+      class="photo-lightbox__close"
+      data-lightbox-close
+      aria-label={labels.photoClose}
+    >
+      ×
+    </button>
+  </div>
+  <img class="photo-lightbox__image" data-lightbox-image alt="" />
+  <p class="photo-lightbox__caption" data-lightbox-caption></p>
+  <button
+    type="button"
+    class="photo-lightbox__nav photo-lightbox__nav--prev"
+    data-lightbox-prev
+    aria-label={labels.photoPrevious}
+  >
+    ‹
+  </button>
+  <button
+    type="button"
+    class="photo-lightbox__nav photo-lightbox__nav--next"
+    data-lightbox-next
+    aria-label={labels.photoNext}
+  >
+    ›
+  </button>
+</dialog>

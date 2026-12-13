@@ -4,8 +4,11 @@ import { renderAisObservations } from "../lib/ais-observations";
 import {
   formatTimestamp,
   originLabel,
+  photoParts,
   photoSourceParts,
   renderPositionRows,
+  renderPhotoThumbs,
+  splitPhotos,
   vesselMessages,
 } from "../lib/vessel";
 import { setupVesselCorrection } from "./vessel-correction";
@@ -116,27 +119,51 @@ async function load() {
     identity.append(heading);
     const media = document.createElement("div");
     media.className = "vessel-hero__media";
-    if (vessel.photo) {
+    // **A KEPEK** (a `0039` bovites) -> **a pozicio 1 a FO KEP** (a
+    // hero) -> **a 2-3 a galeria** -> **a lightbox mindegyiken
+    // lapozhat** -> **a dinamikus nezet ugyanaz, mint a static**.
+    const apiBase = root!.dataset.apiBase || "";
+    const { main, gallery } = splitPhotos(vessel.photos);
+    const photoList = [...(main ? [main] : []), ...gallery].map((photo) =>
+      photoParts(apiBase, id, photo),
+    );
+    media.dataset.photoGallery = "";
+    media.dataset.photoName = vessel.name;
+    media.dataset.photos = JSON.stringify(photoList);
+    if (main) {
       const figure = document.createElement("figure");
       figure.className = "vessel-photo";
+      const open = document.createElement("button");
+      open.type = "button";
+      open.className = "vessel-photo__open";
+      open.dataset.photoOpen = "0";
+      open.setAttribute("aria-haspopup", "dialog");
       const image = document.createElement("img");
-      image.src = `${root!.dataset.apiBase || ""}/api/v1/vessels/${id}/photo?v=${encodeURIComponent(vessel.photo.updated_at)}`;
+      image.src = photoList[0]!.src;
       image.alt = vessel.name;
       image.loading = "eager";
+      open.append(image);
       // **A FORRAS LINK** -> **a nyers URL nem szoveg** (a
       // 2026-12-13-i adatlap-egyszerusites).
-      const parts = photoSourceParts(vessel.photo.source);
+      const parts = photoSourceParts(main.source);
       const source = document.createElement("span");
       const sourceLink = document.createElement("a");
       sourceLink.textContent = parts.label;
       if (parts.url) sourceLink.href = parts.url;
       source.append(`${labels.source}: `, sourceLink);
       const rights = document.createElement("span");
-      rights.textContent = `${labels.photoRights}: ${vessel.photo.rights}`;
+      rights.textContent = `${labels.photoRights}: ${main.rights}`;
       const caption = document.createElement("figcaption");
       caption.append(source, rights);
-      figure.append(image, caption);
+      figure.append(open, caption);
       media.append(figure);
+      if (gallery.length) {
+        const thumbs = document.createElement("ul");
+        thumbs.className = "vessel-gallery";
+        thumbs.dataset.photoThumbs = "";
+        renderPhotoThumbs(thumbs, photoList, 1, labels.photoOpen);
+        media.append(thumbs);
+      }
     } else {
       const placeholder = document.createElement("div");
       placeholder.className = "vessel-placeholder";

@@ -99,6 +99,12 @@ pedig a teljes forráslistasor (a forrás szerinti érték, a forrás neve, a
 megfigyelés ideje, a forrás megbízhatósága) — **a mező neve helyett a lap
 címkéje** („Hajónév", „ENI").
 
+**A képek (a 2026-12-13-i galéria):** hajónként **legfeljebb három kép** —
+**a fő kép** (a hero-ban) és **két galéria kép** (a bélyegképek a fő oldalon)
+→ **a képekre kattintva megnyílik a kép-néző**, ahol **lapozással** (a
+nyílbillentyűkkel vagy a gombokkal) mindhárom kép megtekinthető → **a kép
+forrása link**, a felhasználási jog a képalatt marad.
+
 > **A részletes hájóadatlap-szerkezet:**
 > [hajóadatlap-terv](hajoadatlap-terv.md)
 
@@ -109,6 +115,9 @@ címkéje** („Hajónév", „ENI").
 - A szerkesztő **képet tölthet fel és távolíthat el**; a kép **forrását és
   felhasználási jogosultságát kötelező** megadni, a módosítás auditált, a
   nyilvános adatlapon megjelenik.
+- **A három képhely kezelhető** (a fő kép, a két galéria helye) → **a
+  feltöltés a kiválasztott helyen lévő korábbi képet cseréli le** → **a
+  helyek listája mutatja, mi van betöltve**.
 - A **CSV-import** megmarad: a hibás sorok kimaradnak és felsorolódnak, a
   jólvalid sorok bekerülnek.
 - A **nem szükséges felületeket elrejtjük, az adataikat nem töröljük.**

@@ -431,7 +431,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/admin/v1/vessels/{vessel_id}/photo": {
+    "/api/admin/v1/vessels/{vessel_id}/photos/{position}": {
         parameters: {
             query?: never;
             header?: never;
@@ -439,11 +439,20 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Upload Vessel Photo */
-        put: operations["upload_vessel_photo_api_admin_v1_vessels__vessel_id__photo_put"];
+        /**
+         * Upload Vessel Photo
+         * @description A kep feltoltese a megadott helyre (a `0039` bovites).
+         *
+         *     **A `position` 1 a FO KEP**, **a 2-3 a galeria** -> **a feltoltes a
+         *     helyet foglalja el** (a regi kep lecserelodik).
+         */
+        put: operations["upload_vessel_photo_api_admin_v1_vessels__vessel_id__photos__position__put"];
         post?: never;
-        /** Delete Vessel Photo */
-        delete: operations["delete_vessel_photo_api_admin_v1_vessels__vessel_id__photo_delete"];
+        /**
+         * Delete Vessel Photo
+         * @description A kep torlese a megadott helyrol.
+         */
+        delete: operations["delete_vessel_photo_api_admin_v1_vessels__vessel_id__photos__position__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -955,15 +964,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/vessels/{id}/photo": {
+    "/api/v1/vessels/{id}/photos/{photo_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** Get Vessel Photo */
-        get: operations["get_vessel_photo_api_v1_vessels__id__photo_get"];
+        /**
+         * Get Vessel Photo
+         * @description A hajo egyik kepe (a `0039` bovites: hajonkent legfeljebb harom).
+         *
+         *     **A kep az IDJEGYE SORA** -> **a kepnek a hajohoz kell tartoznia**
+         *     (a `vessel_id` a szurok) -> **a hajonak a kozzetett teruleten kell
+         *     lennie** (a `PUBLISHED_AREA`).
+         */
+        get: operations["get_vessel_photo_api_v1_vessels__id__photos__photo_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2323,7 +2339,11 @@ export interface components {
             ownership?: components["schemas"]["OwnershipPeriod"][];
             /** Passenger Capacity */
             passenger_capacity?: number | null;
-            photo?: components["schemas"]["VesselPhotoInfo"] | null;
+            /**
+             * Photos
+             * @description a hajo kepei (a pozicio 1 a fo kep, a 2-3 a galeria)
+             */
+            photos?: components["schemas"]["VesselPhotoInfo"][];
             /**
              * Power Kw
              * @description teljesítmény kW-ban
@@ -2399,6 +2419,11 @@ export interface components {
              * @description a mezonkenti eredet (F-DET-15)
              */
             origins?: components["schemas"]["FieldOrigin"][];
+            /**
+             * Photos
+             * @description a hajo kepei (a pozicio 1 a fo kep, a 2-3 a galeria)
+             */
+            photos?: components["schemas"]["VesselPhotoInfo"][];
             /** Slug */
             slug: string;
             /** Status */
@@ -2640,8 +2665,16 @@ export interface components {
         /**
          * VesselPhotoInfo
          * @description A közzétett kép forrása és felhasználási joga.
+         *
+         *     **A `position` a hely** (1-3) → **az 1-es a fő kép** (a hero) →
+         *     **a 2-es és a 3-as a galéria** → **a `position` szerint rendezve
+         *     jönnek** (a `VesselDetail.photos`).
          */
         VesselPhotoInfo: {
+            /** Id */
+            id: number;
+            /** Position */
+            position: number;
             /** Rights */
             rights: string;
             /** Source */
@@ -4147,7 +4180,7 @@ export interface operations {
             };
         };
     };
-    upload_vessel_photo_api_admin_v1_vessels__vessel_id__photo_put: {
+    upload_vessel_photo_api_admin_v1_vessels__vessel_id__photos__position__put: {
         parameters: {
             query?: never;
             header?: {
@@ -4155,6 +4188,7 @@ export interface operations {
             };
             path: {
                 vessel_id: number;
+                position: number;
             };
             cookie?: {
                 vt_session?: string | null;
@@ -4224,7 +4258,7 @@ export interface operations {
             };
         };
     };
-    delete_vessel_photo_api_admin_v1_vessels__vessel_id__photo_delete: {
+    delete_vessel_photo_api_admin_v1_vessels__vessel_id__photos__position__delete: {
         parameters: {
             query?: never;
             header?: {
@@ -4232,6 +4266,7 @@ export interface operations {
             };
             path: {
                 vessel_id: number;
+                position: number;
             };
             cookie?: {
                 vt_session?: string | null;
@@ -5208,12 +5243,13 @@ export interface operations {
             };
         };
     };
-    get_vessel_photo_api_v1_vessels__id__photo_get: {
+    get_vessel_photo_api_v1_vessels__id__photos__photo_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 id: number;
+                photo_id: number;
             };
             cookie?: never;
         };

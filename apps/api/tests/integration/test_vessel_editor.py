@@ -166,24 +166,31 @@ def test_vessel_photo_upload_publication_replacement_and_removal(vessel):
         "source": " Fotós ",
         "rights": " Engedéllyel ",
     }
-    url = f"/api/admin/v1/vessels/{vessel_id}/photo"
+    # **a FŐ KÉP** (a pozíció 1) -> **a galéria a 2-3**.
+    url = f"/api/admin/v1/vessels/{vessel_id}/photos/1"
     assert client.put(url, json=body).status_code == 401
     assert client.put(url, json=body, headers={"cookie": f"vt_session={token}"}).status_code == 403
     result = client.put(url, json=body, headers=headers)
     assert result.status_code == 204, result.text
     detail = client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]
-    assert detail["photo"]["source"] == "Fotós"
-    assert detail["photo"]["rights"] == "Engedéllyel"
-    photo = client.get(f"/api/v1/vessels/{vessel_id}/photo")
+    assert len(detail["photos"]) == 1
+    assert detail["photos"][0]["position"] == 1
+    assert detail["photos"][0]["source"] == "Fotós"
+    assert detail["photos"][0]["rights"] == "Engedéllyel"
+    photo_id = detail["photos"][0]["id"]
+    photo = client.get(f"/api/v1/vessels/{vessel_id}/photos/{photo_id}")
     assert photo.content == content
     assert photo.headers["content-type"] == "image/png"
     assert photo.headers["x-content-type-options"] == "nosniff"
     assert photo.headers["cache-control"] == "no-store"
+    # **a kep a masik hajohoz nem tartozhat** -> **a szuro a hajon van**.
+    assert client.get(f"/api/v1/vessels/{vessel_id + 1}/photos/{photo_id}").status_code == 404
     with owner.begin() as conn:
         conn.exec_driver_sql("SET LOCAL ROLE public_api")
         assert (
             conn.scalar(
-                sa.text("SELECT source FROM vessel_photo WHERE vessel_id = :id"), {"id": vessel_id}
+                sa.text("SELECT source FROM vessel_photo WHERE vessel_id = :id AND position = 1"),
+                {"id": vessel_id},
             )
             == "Fotós"
         )
@@ -191,13 +198,51 @@ def test_vessel_photo_upload_publication_replacement_and_removal(vessel):
     assert client.put(url, json=bad, headers=headers).status_code == 422
     assert client.put(url, json={**body, "rights": "  "}, headers=headers).status_code == 422
     assert client.put(url, content=b"x" * 6_680_001, headers=headers).status_code == 413
-    assert client.get(f"/api/v1/vessels/{vessel_id}/photo").content == content
-    assert client.put(url, json={**body, "source": "Másik"}, headers=headers).status_code == 204
+    assert client.get(f"/api/v1/vessels/{vessel_id}/photos/{photo_id}").content == content
+    # **a pozíción kívüli hely elutasítva** -> **legfeljebb három kép**.
+    assert (
+        client.put(
+            f"/api/admin/v1/vessels/{vessel_id}/photos/4", json=body, headers=headers
+        ).status_code
+        == 422
+    )
+    # **a GALÉRIA** (a 2-es és a 3-as hely) -> **a fő kép megmarad**.
+    for position in (2, 3):
+        gallery_url = f"/api/admin/v1/vessels/{vessel_id}/photos/{position}"
+        assert client.put(gallery_url, json=body, headers=headers).status_code == 204
+    detail = client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]
+    assert [photo["position"] for photo in detail["photos"]] == [1, 2, 3]
+    gallery_id = detail["photos"][1]["id"]
+    # **a feltöltés a HELYET foglalja el** -> **a galéria nem nő**.
+    assert (
+        client.put(
+            f"/api/admin/v1/vessels/{vessel_id}/photos/2",
+            json={**body, "source": "Másik"},
+            headers=headers,
+        ).status_code
+        == 204
+    )
+    detail = client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]
+    assert len(detail["photos"]) == 3
+    assert detail["photos"][1]["source"] == "Másik"
+    # **a hely üresen marad a törlés után** -> **a többi kép megmarad**.
     assert client.delete(url, headers={"cookie": f"vt_session={token}"}).status_code == 403
+    assert (
+        client.delete(f"/api/admin/v1/vessels/{vessel_id}/photos/2", headers=headers).status_code
+        == 204
+    )
+    assert (
+        client.delete(f"/api/admin/v1/vessels/{vessel_id}/photos/2", headers=headers).status_code
+        == 404
+    )
+    detail = client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]
+    assert [photo["position"] for photo in detail["photos"]] == [1, 3]
+    assert client.get(f"/api/v1/vessels/{vessel_id}/photos/{gallery_id}").status_code == 404
+    # **a FŐ KÉP törlése** -> **a maradék galéria kép megmarad**.
     assert client.delete(url, headers=headers).status_code == 204
-    assert client.delete(url, headers=headers).status_code == 404
-    assert client.get(f"/api/v1/vessels/{vessel_id}/photo").status_code == 404
-    assert client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]["photo"] is None
+    detail = client.get(f"/api/v1/vessels/{vessel_id}").json()["data"]
+    assert [photo["position"] for photo in detail["photos"]] == [3]
+    assert client.get(f"/api/v1/vessels/{vessel_id}/photos/{photo_id}").status_code == 404
     with owner.connect() as conn:
         audits = conn.execute(
             sa.text("""
@@ -211,6 +256,9 @@ def test_vessel_photo_upload_publication_replacement_and_removal(vessel):
     assert [row.after["operation"] for row in audits] == [
         "photo_upload",
         "photo_upload",
+        "photo_upload",
+        "photo_upload",
+        "photo_remove",
         "photo_remove",
     ]
     assert all(row.actor_id == editor_id and "content" not in row.after for row in audits)

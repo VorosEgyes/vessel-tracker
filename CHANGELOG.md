@@ -4,6 +4,38 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ## [UNRELEASED] — 2026-12-12
 
+### Hozzáadt (added)
+
+- **A képgaléria: hajónként három kép (egy fő kép + két galéria kép), a
+  képekre kattintva lapozással nézhető.** A felhasználó kérése (2026-12-13):
+  „van egy fő kép, de legyen meg két galériaképként a fő oldalon;
+  képekre kattintva új ablakban lapozással nézhető a 3 kép".
+  - **a séma** → **a `vessel_photo` a `0039` migrációban átalakul** →
+    **a sajt `id` a primary key** (a `vessel_id` csak az összekötés) →
+    **a `position` (1-3) a hely** → **a `(vessel_id, position)` egyedi** →
+    **legfeljebb három kép hajónként** → **a meglévő képek a fő kép
+    helyére kerülnek** (a `position` 1) → **a kanonikus sémaforrás
+    (`db/ddl/schema-source.md`) és a generált DDL egyezik**;
+  - **a publikus API** → **a `VesselDetail.photos` lista** (a pozíció
+    szerint rendezve) a `photo` helyett → **a kép tartalma a
+    `GET /api/v1/vessels/{id}/photos/{photo_id}` végpontról jön** (a kép
+    a saját azonosítójával kérdeződik le) → **a képnek a hajóhoz kell
+    tartoznia**;
+  - **a szerkesztő** → **a három képhely** (a fő kép, a két galéria
+    helye) → **a feltöltés a kiválasztott helyet foglalja el**
+    (`PUT /api/admin/v1/vessels/{id}/photos/{position}`) → **a törlés
+    helyenként** (`DELETE .../photos/{position}`) → **a helyek listája
+    mutatja, mi van betöltve**;
+  - **a nyilvános oldal** → **a hero-ban a fő kép** (a pozíció 1) →
+    **a fő oldalon a két galéria bélyegképe** → **a képekre kattintva a
+    kép-néző megnyílik** (a natív `<dialog>`) → **a három kép lapozással
+    nézhető** (a gombokkal és a nyílbillentyűkkel) → **a forrás link**, a
+    felhasználási jog a képalatt → **a bélyegkép gombjának neve van**
+    (a kép dekoratív, a gomb nevezi meg);
+  - **a dinamikus nézet** (`/{lang}/hajoadatlap/?id=N`) **ugyanazt a
+    hero-t és galériát mutatja** → **az élő frissítő a galériát is
+    újrarajzolja**.
+
 ### Megváltozott (changed)
 
 - **A hajóadatlap egyszerűsítése: az üres blokkok kiesnek, a források
