@@ -16,6 +16,10 @@ dist/
 build/
 npm-debug.log*
 apps/web/test-results/
+# **A Playwright artifactum** (a gyokerbol is keletkezhet, ha a
+# teszt a repo gyokerbol indul) -> **nem kerul a repoba**.
+test-results/
+playwright-report/
 
 # Python
 __pycache__/
