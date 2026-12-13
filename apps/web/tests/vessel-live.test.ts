@@ -9,16 +9,36 @@ function createElement(tag: string) {
     textContent: string;
     lang: string;
     className: string;
+    type: string;
+    src: string;
+    alt: string;
+    loading: string;
+    dataset: Record<string, string>;
+    attributes: Record<string, string>;
     children: { textContent: string }[];
     append: (...nodes: { textContent: string }[]) => void;
+    replaceChildren: () => void;
+    setAttribute: (name: string, value: string) => void;
   } = {
     tagName: tag,
     textContent: "",
     lang: "",
     className: "",
+    type: "",
+    src: "",
+    alt: "",
+    loading: "",
+    dataset: {},
+    attributes: {},
     children: [],
     append: (...nodes: { textContent: string }[]) => {
       element.children.push(...nodes);
+    },
+    replaceChildren: () => {
+      element.children = [];
+    },
+    setAttribute: (name: string, value: string) => {
+      element.attributes[name] = value;
     },
   };
   return element;
@@ -213,6 +233,110 @@ it("refreshes the last position and allows retry after a failure", async () => {
     }),
   );
   expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+it("creates the gallery list when the page was built without one", async () => {
+  const root = { dataset: { vesselId: "7", detailLang: "hu", apiBase: "" } };
+  const status = { textContent: "", hidden: false };
+  const panelNodes: Record<string, object> = {
+    "[data-ais-position]": { textContent: "" },
+    "[data-ais-position-data]": { replaceChildren: vi.fn(), append: vi.fn() },
+    "[data-ais-status]": status,
+    "[data-ais-retry]": { addEventListener: vi.fn() },
+  };
+  const photo = {
+    hidden: true,
+    querySelector: (selector: string) =>
+      ({
+        "[data-photo-image]": { src: "", removeAttribute: vi.fn() },
+        "[data-photo-source]": {
+          textContent: "",
+          href: "",
+          removeAttribute: vi.fn(),
+        },
+        "[data-photo-rights]": { textContent: "" },
+      })[selector],
+  };
+  const photoPlaceholder = { hidden: false };
+  // **A HERO-MEDIA KONTÉNER** -> **a lapot galéria nélkül építettük** ->
+  // **a `[data-photo-thumbs]` lista nem létezik** -> **a live frissítés
+  // létrehozza** -> **a feltöltött galéria kép azonnal látszik**.
+  const container = {
+    dataset: {} as Record<string, string>,
+    querySelector: (selector: string) =>
+      selector === "[data-photo-placeholder]" ? photoPlaceholder : null,
+    insertBefore: vi.fn(),
+    append: vi.fn(),
+  };
+  vi.stubGlobal("window", { location: { origin: "https://example.test" } });
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => createElement(tag),
+    querySelector: (selector: string) =>
+      ({
+        "[data-vessel-id]": root,
+        "#live-ais": {
+          querySelector: (inner: string) => panelNodes[inner],
+        },
+        "#vessel-photo": photo,
+        "[data-ais-location]": {
+          textContent: "",
+          replaceChildren: vi.fn(),
+          append: vi.fn(),
+        },
+        "[data-ais-location-row]": { hidden: true },
+        "[data-photo-placeholder]": photoPlaceholder,
+        "[data-photo-gallery]": container,
+      })[selector],
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      Response.json({
+        data: {
+          id: 7,
+          last_position_ts: "2026-11-30T12:00:00Z",
+          last_position_lat_e7: 475000000,
+          last_position_lon_e7: 190000000,
+          location_text: null,
+          location_parts: [],
+          origins: [],
+          photos: [
+            {
+              id: 21,
+              position: 1,
+              source: "Fotós",
+              rights: "Engedéllyel",
+              updated_at: "2026-11-30T12:00:00Z",
+            },
+            {
+              id: 22,
+              position: 2,
+              source: "Másik fotós",
+              rights: "Másik engedéllyel",
+              updated_at: "2026-11-30T12:00:00Z",
+            },
+          ],
+        },
+      }),
+    ),
+  );
+  await import("../src/scripts/vessel-live");
+  await vi.waitFor(() => expect(status.hidden).toBe(true));
+  // **A LISTA LÉTREJÖTT** -> **a helyőrző monogram elé** -> **a galéria
+  // egy bélyegképet tartalmaz** (a fő kép a hero-ban van).
+  expect(container.insertBefore).toHaveBeenCalled();
+  const list = container.insertBefore.mock.calls[0]?.[0] as {
+    className: string;
+    hidden: boolean;
+    children: { children: { dataset: Record<string, string> }[] }[];
+  };
+  expect(list.className).toBe("vessel-gallery");
+  expect(list.hidden).toBe(false);
+  expect(list.children).toHaveLength(1);
+  expect(list.children[0]!.children[0]!.dataset.photoOpen).toBe("1");
+  // **A LIGHTBOX LISTÁJA** -> **a mindig aktuális** (a három kép a
+  // lapozáshoz).
+  expect(container.dataset.photos).toContain('"position":2');
 });
 
 it("keeps working when the optional raw AIS panel is missing", async () => {

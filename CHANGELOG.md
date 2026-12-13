@@ -34,7 +34,9 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
     (a kép dekoratív, a gomb nevezi meg);
   - **a dinamikus nézet** (`/{lang}/hajoadatlap/?id=N`) **ugyanazt a
     hero-t és galériát mutatja** → **az élő frissítő a galériát is
-    újrarajzolja**.
+    újrarajzolja** → **a galéria-lista akkor is létrejön, ha a lapot
+    még galéria nélkül építettük** (a szerkesztőben utólag feltöltött
+    kép nem vár a következő buildre).
 
 ### Megváltozott (changed)
 

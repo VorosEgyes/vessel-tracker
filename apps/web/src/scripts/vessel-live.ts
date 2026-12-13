@@ -39,7 +39,10 @@ const photoPlaceholder = document.querySelector<HTMLElement>(
 const galleryContainer = document.querySelector<HTMLElement>(
   "[data-photo-gallery]",
 );
-const thumbs = document.querySelector<HTMLElement>("[data-photo-thumbs]");
+// **A LISTA HIANYZIK**, ha a lapot **galeria nelkul** epitettuk (a
+// szerkesztoben utolag feltoltott kep) -> **a live frissites
+// letrehozza** -> **a galeria nem var a kovetkezones buildre**.
+let thumbs = document.querySelector<HTMLElement>("[data-photo-thumbs]");
 // **A Nyers AIS panel OPSZIONÁLIS** (a 2026-12-13-i
 // adatlap-egyszerusites: **az ures blokk kiesik**) -> **a hajonak
 // lehet nincs nyers AIS-merese** -> **a script ekkor is mukodik**.
@@ -75,6 +78,23 @@ const id = Number(root!.dataset.vesselId);
 if (!selectedLanguage || !Number.isSafeInteger(id) || id < 1)
   throw new Error("Invalid AIS detail identity");
 const lang = selectedLanguage;
+/** **A GALÉRIA LISTÁJA** -> **ha nincs, meg kell teremteni** (a lap
+ * galéria nélkül épült) -> **a hero-media konténer után** (a helyőrző
+ * monogram elé) -> **a sorrend a statikus oldallal egyezik**. */
+function ensureThumbs(): HTMLElement | null {
+  if (thumbs) return thumbs;
+  if (!galleryContainer) return null;
+  const list = document.createElement("ul");
+  list.className = "vessel-gallery";
+  list.dataset.photoThumbs = "";
+  const placeholder = galleryContainer.querySelector(
+    "[data-photo-placeholder]",
+  );
+  if (placeholder) galleryContainer.insertBefore(list, placeholder);
+  else galleryContainer.append(list);
+  thumbs = list;
+  return list;
+}
 const client = createApiClient({
   baseUrl: root!.dataset.apiBase || window.location.origin,
   fetch: (input: Request) => fetch(input, { cache: "no-store" }),
@@ -150,10 +170,13 @@ async function refresh() {
       photoImage!.removeAttribute("src");
     }
     // **A GALÉRIA** -> **a live frissites ujrarajzolja** -> **a kesztyu
-    // a valtozasokat is**.
-    if (thumbs) {
-      renderPhotoThumbs(thumbs, parts, 1, vesselMessages[lang].photoOpen);
-      thumbs.hidden = parts.length < 2;
+    // a valtozasokat is** -> **ha a lapot galeria nelkul epitettuk, a
+    // lista nem letezik** -> **a `ensureThumbs` letrehozza** -> **a
+    // feltoltott galeriakep azonnal lathato**.
+    const list = ensureThumbs();
+    if (list) {
+      renderPhotoThumbs(list, parts, 1, vesselMessages[lang].photoOpen);
+      list.hidden = parts.length < 2;
     }
     // **A LIGHTBOX LISTÁJA** -> **a mindig aktualis** -> **a lapozás a
     // valós képeken megy**.

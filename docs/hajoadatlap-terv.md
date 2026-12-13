@@ -226,6 +226,13 @@ visszafordítható.
 `/hajoadatlap/?id=N`) → **a közös `photoParts`/`renderPhotoThumbs` helper**
 → **az élő frissítő is a galériát újrarajzolja**.
 
+**AZ ÉLŐ FRISSÍTŐ A LISTÁT IS LÉTREHOZZA:** a statikus lapot **galéria
+nélkül** építhettük (a szerkesztőben utólag jött a második kép) → **a
+`[data-photo-thumbs]` lista ekkor nem létezik a HTML-ben** → **a live
+frissítő (`ensureThumbs`) létrehozza** (a helyőrző monogram elé) →
+**a feltöltött galéria kép azonnal látszik**, nem kell rá a következő
+buildre.
+
 ---
 
 ## 4. A megvalósítás lépései (mindegyik külön commit)
