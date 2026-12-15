@@ -128,6 +128,19 @@ def test_the_production_has_its_own_proxy_project():
     assert "name: duna-production" in PROXY_PRODUCTION.read_text()
 
 
+def test_the_wal_directory_gets_the_postgres_ownership():
+    """**A WAL archívumot a postgres felhasználó írja** -> **a friss
+    környezetben a könyvtár root:root maradna** -> **a deploy rootként
+    fut -> a `chown` a javítás** -> **nem kell kézi beállítás**.
+    """
+    source = DEPLOY.read_text()
+    assert 'POSTGRES_UID=$(docker run --rm --pull never' in source
+    assert 'chown "${POSTGRES_UID}" "$WAL_DIR"' in source
+    # **a hibaüzenet a UID-et mutatja** (a régi üzenet egy újabb
+    # `docker run`-t indított volna)
+    assert 'a `postgres` UID-je: ${POSTGRES_UID:-nincs}' in source
+
+
 def test_the_production_deploy_script_builds_the_web_image_locally():
     """**A production web image a NAS-on épül** (a valós DB ellen) ->
     **a registrybeli seedelt image nem futhat**.

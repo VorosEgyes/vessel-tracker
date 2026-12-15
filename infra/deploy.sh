@@ -220,11 +220,22 @@ WAL_DIR="${BACKUP_DIR}/wal"
 # **a deploy letrehozza, ha meg nincs** (a `09` §3.1: az archivum a
 # gazda lemezen van) -> **a hiba nem a gamesultsag, hanem a hiany**.
 mkdir -p "$WAL_DIR"
+# **A KONYVTAR A POSTGRES USER MODELLJENE KELL** -> **a UID az
+# image-ből jon** (a `postgres` felhasznalo a custom image-ben 999) ->
+# **a friss kornyezetben a konyvtar root:root maradna** ->
+# **a deploy rootkent fut -> a chown a javitas** (nem kell kezi
+# beallitas) -> **a staging beallitasa utan a chown no-op**.
+POSTGRES_UID=$(docker run --rm --pull never \
+  "${REGISTRY}/vorosegyes/vessel-tracker-postgres:${IMAGE_TAG}" id -u postgres 2>/dev/null || echo "")
+if [ -n "$POSTGRES_UID" ] && [ "$(id -u)" = "0" ]; then
+  chown "${POSTGRES_UID}" "$WAL_DIR" 2>/dev/null || true
+  chmod 700 "$WAL_DIR" 2>/dev/null || true
+fi
 if ! docker run --rm --pull never --user postgres \
     --entrypoint /bin/sh --mount "type=bind,src=${WAL_DIR},dst=/wal" \
     "${REGISTRY}/vorosegyes/vessel-tracker-postgres:${IMAGE_TAG}" -c 'test -w /wal'; then
   echo "HIBA: a WAL archivum nem irhato a postgres felhasznalo szamara: ${WAL_DIR}" >&2
-  echo "     (a `postgres` UID-je: $(docker run --rm --pull never "${REGISTRY}/vorosegyes/vessel-tracker-postgres:${IMAGE_TAG}" id -u postgres 2>/dev/null || echo 'nincs'))" >&2
+  echo "     (a `postgres` UID-je: ${POSTGRES_UID:-nincs})" >&2
   exit 1
 fi
 
