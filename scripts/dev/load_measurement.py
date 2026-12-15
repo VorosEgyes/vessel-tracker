@@ -93,6 +93,25 @@ def parse_seed(plan: pathlib.Path) -> dict[int, str]:
     return codes
 
 
+def _decoder_error_detail(ais_type: int) -> str:
+    """**A dekódolási hiba `detail`-je az AIS-üzenet TÍPUSA szerint.**
+
+    **UGYANAZ az üzenet több betöltő-úton is dekódolódik** (a
+    type=8-as a belvízi azonosító úton ÉS a megfigyelések útján, a
+    type=24-es a nevek/hívójelek útján ÉS a megfigyelések útján) ->
+    **a `detail` a hiba OKÁT mondja, nem azt, melyik úton találtuk
+    meg** -> **a `data_quality_event` dedup kulcsa
+    (`entity_id` + `detail`) így EGY eseményt hagy ugyanarra az
+    üzenetre** (különben ugyanazt a hibás AIS-üzenet kétszer
+    rögzítjük, a `watchdog` pedig hamis dupla hibát lát).
+    """
+    if ais_type == 5:
+        return "decoder_error: invalid static AIS payload"
+    if ais_type == 8:
+        return "decoder_error: invalid inland AIS payload"
+    return f"decoder_error: invalid AIS {ais_type} payload"
+
+
 def _record_quality_events(conn: Connection, events: list[Mapping[str, int | str]]) -> None:
     """Persist the current batch's deduplicated data-quality events."""
     if not events:
@@ -832,7 +851,10 @@ def _load_ais_observations(
                     )
         except ValueError:
             events.append(
-                {"entity_id": int(row["id"]), "detail": "decoder_error: invalid AIS payload"}
+                {
+                    "entity_id": int(row["id"]),
+                    "detail": _decoder_error_detail(int(row["type"])),
+                }
             )
             continue
         _record_ais_observations(
@@ -1049,7 +1071,10 @@ def _load_inland_identifiers(
             report = decode_inland_static(frame.payload, frame.fill_bits, physical=True)
         except ValueError:
             events.append(
-                {"entity_id": int(row["id"]), "detail": "decoder_error: invalid inland AIS payload"}
+                {
+                    "entity_id": int(row["id"]),
+                    "detail": _decoder_error_detail(int(row["type"])),
+                }
             )
             continue
         if row["mmsi"] is None:
@@ -1229,11 +1254,7 @@ def _load_ais_names_and_callsigns(
             events.append(
                 {
                     "entity_id": int(row["id"]),
-                    "detail": (
-                        "decoder_error: invalid static AIS payload"
-                        if row["type"] == 5
-                        else f"decoder_error: invalid AIS {row['type']} payload"
-                    ),
+                    "detail": _decoder_error_detail(int(row["type"])),
                 }
             )
             continue

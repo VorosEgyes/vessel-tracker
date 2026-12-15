@@ -328,6 +328,122 @@ def test_inland_only_vessel_is_created(
     )
 
 
+def test_broken_inland_message_records_one_quality_event_per_message(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**Egy hibás belvízi (8-as) üzenet -> EGY minőségi esemény.**
+
+    **A BETÖLTŐ KÉT HELYEN dekódolja a 8-as üzenetet** (a
+    `_load_inland_identifiers` ÉS a `_load_ais_observations`) ->
+    **mindkettő ugyanazt az üzenetet találja hibásnak** ->
+    **a `detail` TÍPUSONKÉTI** (nem az útvonalat mondja) ->
+    **a dedup (`entity_id` + `detail`) EGY SORBA vonja a kettőt**.
+
+    **A RÉGI viselkedés:** a `_load_ais_observations` a generikus
+    `"decoder_error: invalid AIS payload"` szöveget írta -> **a
+    `detail` a kulcs része** -> **két külön sor maradt** ugyanarról
+    az üzenetről (a production DB 32 098 sora 16 049 hibás üzenetet
+    jelentett).
+
+    **A KÉT KÜLÖNBÖZŐ ÜZENET -> KÉT KÜLÖNBÖZŐ esemény** (az
+    `entity_id` a kulcs másik része).
+    """
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(820000000, 820000099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    assert mmsi is not None
+    # **a hajót ELŐBB meg kell írni** -> **a `_load_ais_observations`
+    # a hajó-id nélkül kihagyja az üzenetet** -> **a decoder-hiba
+    # nem kerülne eseményként a táblába** (a productionben a hajó már
+    # létezik, ezért mindkét út hibát jelez).
+    loader._write_static_vessel(
+        db, mmsi=mmsi, name=f"broken {uuid4().hex}", callsign=None, type_code="ERI_8000"
+    )
+
+    def broken_message() -> str:
+        """**A hibás ENI** (a `decode_inland_static` eldobja) ->
+        **mindkét betöltő-út ide jut**."""
+        return "\n".join(
+            pyais.encode_msg(
+                MessageType8Dac200Fid10(
+                    msg_type=8,
+                    repeat=0,
+                    mmsi=mmsi,
+                    spare_1=b"",
+                    dac=200,
+                    fid=10,
+                    vin="ABCDEFGH",
+                    length=100,
+                    beam=10,
+                    shiptype=8010,
+                    hazard=5,
+                    draught=2,
+                    loaded=0,
+                    speed_q=False,
+                    course_q=False,
+                    heading_q=False,
+                    spare=b"",
+                )
+            )
+        )
+
+    database = tmp_path / "broken-inland.db"
+    with sqlite3.connect(database) as source:
+        source.execute(
+            "CREATE TABLE ais_state (mmsi, shiptype, imo, destination, draught, lat, lon)"
+        )
+        source.execute("CREATE TABLE ais_message (id, mmsi, type, nmea, received_at)")
+        source.executemany(
+            "INSERT INTO ais_message VALUES (?, ?, 8, ?, ?)",
+            [
+                (1, mmsi, broken_message(), "2026-11-30 12:00:00"),
+                (2, mmsi, broken_message(), "2026-11-30 12:05:00"),
+            ],
+        )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda _url: SimpleNamespace(begin=lambda: nullcontext(db), dispose=lambda: None),
+    )
+    monkeypatch.setattr(loader, "load_positions", lambda *_: 0)
+    loader.load_measurement(database, "postgresql://test")
+
+    rows = db.execute(
+        sa.text("""
+            SELECT entity_id, detail, severity, resolved_at
+              FROM data_quality_event
+             WHERE entity_type = 'ais_message' AND entity_id IN (1, 2)
+             ORDER BY entity_id
+        """)
+    ).all()
+    # **KÉT üzenet -> KÉT esemény** (mindkettő a TÍPUSONKÉTI
+    # `detail`-lel) -> **NEM NÉGY** (a generikus szöveg duplázta
+    # volna mindkettőt).
+    assert rows == [
+        (1, "decoder_error: invalid inland AIS payload", "warning", None),
+        (2, "decoder_error: invalid inland AIS payload", "warning", None),
+    ]
+    # **a GENERIKUS szöveg egyáltalán nem keletkezik** -> **a
+    # `detail` a hibát mondja, nem azt, melyik úton találtuk meg.**
+    assert (
+        db.scalar(
+            sa.text("""
+                SELECT count(*) FROM data_quality_event
+                WHERE detail = 'decoder_error: invalid AIS payload'
+            """)
+        )
+        == 0
+    )
+
+
 def test_class_b_parts_are_imported_without_replacing_curated_values(
     db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
