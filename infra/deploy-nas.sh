@@ -32,6 +32,13 @@ KEY="${DEPLOY_SSH_KEY_FILE:-$HOME/.ssh/duna_ci_deploy}"
 # **A DEPLOYOLANDÓ COMMIT** -> **a default a helyi HEAD** (a `main`-en
 # vagy a friss feature-ágon) -> **a `DEPLOY_SHA` felülírhatja**.
 SHA="${DEPLOY_SHA:-$(git -C "$REPO_ROOT" rev-parse HEAD)}"
+# **A SHA ELLENŐRZÉSE** -> **a SHA az SSH parancs szövegébe kerül** ->
+# **egy oda nem tartozó érték shell parancsként futna a NAS-on** ->
+# **csak a teljes 40 karakteres hexa SHA megengedett**.
+if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "HIBA: a DEPLOY_SHA egy 40 karakteres hexa SHA kell legyen (nem: ${SHA})" >&2
+  exit 1
+fi
 
 case "$ENVIRONMENT" in
   staging)
@@ -71,6 +78,22 @@ case "$ENVIRONMENT" in
     exit 1
     ;;
 esac
+
+# **A BRANCH ELLENŐRZÉSE** -> **a branch az SSH parancs szövegébe kerül**
+# -> **a `git check-ref-format` a `;`-t megengedi** (az érvényes ref
+# névekben lehet) -> **az engedélyezett karakterlista kell** ->
+# **szóköz, `;`, `$` és visszaperjel nélkül**.
+if ! [[ "$REMOTE_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$REMOTE_BRANCH" == *".."* ]]; then
+  echo "HIBA: a branch neve ervenytelen: ${REMOTE_BRANCH}" >&2
+  exit 1
+fi
+# **A HOST ÉS A FELHASZNÁLÓ** -> **az SSH célargumentumai** ->
+# **az engedélyezett karakterlista kell** (a szóköz egy második
+# argumentumot hozna létre).
+if ! [[ "$HOST" =~ ^[A-Za-z0-9._:-]+$ ]] || ! [[ "$USER_NAME" =~ ^[A-Za-z0-9._-]+$ ]]; then
+  echo "HIBA: a hosz vagy a felhasznalo neve ervenytelen (${HOST} / ${USER_NAME})" >&2
+  exit 1
+fi
 
 if [ ! -f "$KEY" ]; then
   echo "HIBA: a deploy kulcs nem ltezik: ${KEY}" >&2

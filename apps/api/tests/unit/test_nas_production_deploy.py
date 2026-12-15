@@ -163,6 +163,19 @@ def test_the_checkout_overwrites_a_conflicting_untracked_file():
     assert "git checkout --force --quiet ${SHA}" in source
 
 
+def test_the_deploy_values_are_validated_before_the_ssh_command():
+    """**A SHA és a branch az SSH parancs szövegébe kerül** -> **egy
+    oda nem tartozó érték shell parancsként futna a NAS-on** ->
+    **a SHA csak hexa, a branch csak az engedélyezett karaktereket
+    tartalmazhatja**.
+    """
+    source = DEPLOY_NAS.read_text()
+    assert '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]]' in source
+    assert '[[ "$REMOTE_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]' in source
+    assert '[[ "$HOST" =~ ^[A-Za-z0-9._:-]+$ ]]' in source
+    assert '[[ "$USER_NAME" =~ ^[A-Za-z0-9._-]+$ ]]' in source
+
+
 def test_the_approval_check_uses_the_production_environment():
     """**A jóváhagyás a `production` environment deploymentjeiben van** ->
     **a staging deploymentjei nem számítanak**.
