@@ -47,8 +47,10 @@ def _manifest_entries(manifest_path: Path) -> list[dict]:
 
 async def load_photos(entries: list[dict], url: str, actor_id: int, dry_run: bool) -> int:
     """Load every manifest entry; return the number of failures."""
+    from sqlalchemy.exc import SQLAlchemyError
+
     from duna.db.session import create_session_factory, create_vessel_editor_engine
-    from duna.services.vessel_photo import decode_photo, save_photo
+    from duna.services.vessel_photo import InvalidPhotoError, decode_photo, save_photo
 
     engine = create_vessel_editor_engine(url)
     factory = create_session_factory(engine)
@@ -80,16 +82,30 @@ async def load_photos(entries: list[dict], url: str, actor_id: int, dry_run: boo
                     f"{len(content)} bájt | {source} | {rights}"
                 )
                 continue
-            saved = await save_photo(
-                factory,
-                vessel_id=vessel_id,
-                actor_id=actor_id,
-                content=content,
-                media_type=media_type,
-                source=source,
-                rights=rights,
-                position=position,
-            )
+            try:
+                saved = await save_photo(
+                    factory,
+                    vessel_id=vessel_id,
+                    actor_id=actor_id,
+                    content=content,
+                    media_type=media_type,
+                    source=source,
+                    rights=rights,
+                    position=position,
+                )
+            except (SQLAlchemyError, InvalidPhotoError) as error:
+                # **A BETÖLTÉS NE ÁLLJON MEG EGY SOR MIATT** -> a DB
+                # megszorítása (pl. a `vessel_photo_source_check` 500
+                # karakteres korlátja) vagy egy hibás manifest-mező nem
+                # buktathatja el a teljes feltöltést -> a hiba megjelenik,
+                # a hibás sor kiesik, a többi kép betöltődik.
+                print(
+                    f"HIBA: a kép betöltése nem sikerült (hajó {vessel_id}, "
+                    f"{position}. hely): {str(error).splitlines()[0][:200]}",
+                    file=sys.stderr,
+                )
+                failures += 1
+                continue
             if not saved:
                 print(f"HIBA: a hajó nem létezik: {vessel_id}", file=sys.stderr)
                 failures += 1
