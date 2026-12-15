@@ -41,6 +41,29 @@ if [ -z "${DEPLOY_SHA:-}" ]; then
 fi
 export IMAGE_TAG="${DEPLOY_SHA}"
 
+echo "==> a DB és az API (a bootstrap)"
+# **A WEB IMAGE-EK A HELYES WEB IMAGE-EK ELLENŐRZÉSE ELŐTT KELL
+# LENNIEK** -> **a registrybeli seedelt (1 hajós) image nem használható**
+# -> **a web image a valós DB-vel épül** -> **a DB-nek és az API-nak
+# előbb fel kell állnia** -> **a `--api-only` csak a DB-t és az API-t
+# állítja fel** (a `deploy.sh` 07 §6.1) -> **a web image hiánya nem
+# akadályozza a migrációt**.
+deploy ./infra/deploy.sh production --api-only
+
+echo "==> a katalógus ellenőrzése (a web image buildnek nem lehet üresnek lennie)"
+# **A KATALÓGUS A VALÓS API-BÓL** -> **a build a valós DB-t látja** ->
+# **a statikus oldal a valós hajószámot tartalmazza**.
+CATALOGUE=$(curl -fsS "http://127.0.0.1:${API_PORT}/api/v1/vessels?area=duna&per_page=1" \
+  | jq -r '.meta.total // 0' 2> /dev/null || echo 0)
+echo "    a katalógusban ${CATALOGUE} hajó van"
+if [ "${CATALOGUE:-0}" -lt 1 ]; then
+  # **AZ ÜRES KATALÓGUS A FRISS DB JELZŐJE** -> **a napi CSV
+  # betöltése kell** (a `infra/load-state.sh` a konténerben fut) ->
+  # **a production a staging mellett indul -> **a DB a CSV-ből épül**.
+  echo "==> a napi adat betöltése (a CSV-ből) -> a katalógus nem lehet üres"
+  DUNA_ENVIRONMENT=production deploy ./infra/load-state.sh
+fi
+
 echo "==> a web image buildje (a NAS-on, a valós API-hoz csatlakozva)"
 deploy python3 scripts/ci/build_web_image.py \
   --tag "ghcr.io/vorosegyes/vessel-tracker-web:production-${IMAGE_TAG}" \

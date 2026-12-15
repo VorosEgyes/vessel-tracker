@@ -139,6 +139,21 @@ def test_the_production_deploy_script_builds_the_web_image_locally():
     assert "DUNA_WEB_IMAGE_SOURCE=local" in source
 
 
+def test_the_production_deploy_bootstraps_the_api_before_the_web_build():
+    """**A web image buildnek futó API kell** -> **a production DB
+    friss** -> **a `--api-only` deploy hozza fel a DB-t és az API-t** ->
+    **a build a valós (a betöltött) katalógust látja** ->
+    **a `build_web_image.py` üres katalógusnál elbukik**.
+    """
+    source = DEPLOY_PRODUCTION.read_text()
+    api_only = source.index("deploy.sh production --api-only")
+    web_build = source.index("build_web_image.py")
+    assert api_only < web_build
+    # **az üres katalógus betöltést igényel** -> **a CSV betöltő a
+    # production DB-be töltsön** (a `DUNA_ENVIRONMENT` a helperen át)
+    assert "DUNA_ENVIRONMENT=production deploy ./infra/load-state.sh" in source
+
+
 def test_the_lan_deploy_supports_the_production_with_the_approval_gate():
     """**A production deploy a LAN-on fut** -> **a jóváhagyást (a
     GitHub environment reviewer) a LAN-on futó deploynek is ellenőriznie
