@@ -78,7 +78,15 @@ if [ ! -f "$KEY" ]; then
 fi
 
 echo "==> a ${ENVIRONMENT} deploy (${HOST}, ${SHA})"
+# **A `--force` KELL** -> **a NAS-on untracked segédfájlok vannak**
+# (`nas-env.sh`, `nas-production-env.sh`, a fázis-scriptek) -> **ha a
+# checkout egy untracked fájlt felülírna** (a repóban is van ilyen,
+# pl. a `scripts/ci/report_missing_vessel_data.py` egy régi másolata)
+# -> **a checkout MEGÁLLNA** ("untracked working tree files would be
+# overwritten") -> **a deploy nem indulna el** -> **a `--force` az
+# ütköző untracked fájlt felülírja a commit változatával**, a többi
+# untracked fájl (a NAS env fájljai) érintetlen marad.
 ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
   "${USER_NAME}@${HOST}" \
-  "cd /opt/duna && git fetch --quiet origin ${REMOTE_BRANCH} && git checkout -- . && git checkout --quiet ${SHA} && DEPLOY_SHA=${SHA} bash ${REMOTE_SCRIPT}"
+  "cd /opt/duna && git fetch --quiet origin ${REMOTE_BRANCH} && git checkout -- . && git checkout --force --quiet ${SHA} && DEPLOY_SHA=${SHA} bash ${REMOTE_SCRIPT}"
 echo "==> a ${ENVIRONMENT} deploy kesz (${SHA})"

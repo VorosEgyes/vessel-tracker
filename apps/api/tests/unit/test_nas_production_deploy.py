@@ -152,6 +152,17 @@ def test_the_lan_deploy_supports_the_production_with_the_approval_gate():
     assert "release/" in source
 
 
+def test_the_checkout_overwrites_a_conflicting_untracked_file():
+    """**A NAS-on untracked segédfájlok vannak** (a `nas-env.sh`, a
+    fázis-scriptek) -> **ha a checkout egy untracked fájlt felülírna**,
+    **a checkout megállna** -> **a deploy nem indulna el** ->
+    **a `--force` csak az ütköző fájlt írja felül**, a NAS env fájljai
+    érintetlenek maradnak.
+    """
+    source = DEPLOY_NAS.read_text()
+    assert "git checkout --force --quiet ${SHA}" in source
+
+
 def test_the_approval_check_uses_the_production_environment():
     """**A jóváhagyás a `production` environment deploymentjeiben van** ->
     **a staging deploymentjei nem számítanak**.
