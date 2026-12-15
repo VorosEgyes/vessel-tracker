@@ -1,0 +1,161 @@
+"""A NAS-on futó staging + production elkülönítése.
+
+**A staging és a production UGYANAZON A NAS-on fut** -> **a megosztott
+állapot (a cron-fájl, a `.env`, a portok) ütközne** ->
+**a production deploy felülírná a staging cronját** -> **a staging napi
+betöltése a production DB-jébe menne** -> **környezetenként külön
+cron-fájl és külön `.env` kell**.
+
+**A WEB IMAGE** -> **a registryben lévő image a seedelt (1 hajós)
+DB-vel épül** -> **a productionben nem futhat** -> **a web image a
+gazdán épül** (a valós API ellen) -> **a `pull` a webet nem érinti**.
+"""
+
+from __future__ import annotations
+
+import pathlib
+import re
+import subprocess
+
+ROOT = pathlib.Path(__file__).resolve().parents[4]
+DEPLOY = ROOT / "infra/deploy.sh"
+DEPLOY_NAS = ROOT / "infra/deploy-nas.sh"
+DEPLOY_PRODUCTION = ROOT / "infra/deploy-production.sh"
+PROXY_STAGING = ROOT / "infra/compose/nas-proxy.yml"
+PROXY_PRODUCTION = ROOT / "infra/compose/nas-proxy-production.yml"
+
+
+def _install_crontab(environment: str, cron_dir: pathlib.Path) -> None:
+    """Az `install_crontab` függvényt futtatja egy ideiglenes könyvtárban.
+
+    **A `DUNA_CRON_DIR`** a `/etc/cron.d` helyett egy ideiglenes
+    könyvtárba irányítja a telepítést -> **a teszt nem érinti a gazdát**.
+    """
+    source = DEPLOY.read_text()
+    match = re.search(r"^install_crontab\(\) \{.*?^\}", source, re.S | re.M)
+    assert match, "az install_crontab függvény nem található a deploy.sh-ban"
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            f"ENVIRONMENT={environment}",
+            "DUNA_ENV_FILE=/srv/app/production.env",
+            "BACKUP_DIR=/srv/app/backups-production",
+            "POSTGRES_PORT=55433",
+            "API_PORT=8002",
+            "WEB_PORT=8083",
+            "DATA_DIR=/srv/app/data-production",
+            f"DUNA_CRON_DIR={cron_dir}",
+            match.group(0),
+            "install_crontab",
+        ]
+    )
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+
+
+def test_the_production_does_not_overwrite_the_staging_crontab(tmp_path):
+    """**A production cronja külön fájlba kerül** -> **a staging cronja
+    érintetlen marad** (a `09` §3.1 heti mentése és a napi betöltés).
+    """
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir()
+
+    _install_crontab("staging", cron_dir)
+    staging_file = cron_dir / "duna-ops"
+    assert staging_file.exists()
+    staging_content = staging_file.read_text()
+
+    _install_crontab("production", cron_dir)
+    assert staging_file.read_text() == staging_content
+    assert (cron_dir / "duna-ops-production").exists()
+
+
+def test_the_production_crontab_carries_the_production_values(tmp_path):
+    """**A cron sorai a production portjait és fájljait hordozzák** ->
+    **a watchdog és a betöltő a production környezetben dolgozik**.
+    """
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir()
+    _install_crontab("production", cron_dir)
+
+    content = (cron_dir / "duna-ops-production").read_text()
+    assert "DUNA_ENVIRONMENT=production" in content
+    assert "DUNA_ENV_FILE=/srv/app/production.env" in content
+    assert "POSTGRES_PORT=55433" in content
+    assert "API_PORT=8002" in content
+    assert "WEB_PORT=8083" in content
+    assert "/var/log/duna-production-backup.log" in content
+    assert "/var/log/duna-production-load-state.log" in content
+    assert "/var/log/duna-production-watchdog.log" in content
+
+
+def test_the_staging_crontab_keeps_its_own_log_files(tmp_path):
+    """**A staging naplói a régi nevűek maradnak** -> **a production
+    nem írja felül a staging naplóját**.
+    """
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir()
+    _install_crontab("staging", cron_dir)
+
+    content = (cron_dir / "duna-ops").read_text()
+    assert "/var/log/duna-backup.log" in content
+    assert "/var/log/duna-load-state.log" in content
+    assert "/var/log/duna-watchdog.log" in content
+
+
+def test_the_web_image_is_not_pulled_from_the_registry():
+    """**A registryben lévő web image a seedelt (1 hajós) DB-vel épül** ->
+    **a productionben nem futhat** -> **a `pull` csak a postgres-t és az
+    api-t érinti** -> **a helyi (a valós DB-vel épített) image marad**.
+    """
+    source = DEPLOY.read_text()
+    assert 'WEB_IMAGE_SOURCE="${DUNA_WEB_IMAGE_SOURCE:-local}"' in source
+    assert 'elif [ "$WEB_IMAGE_SOURCE" = "local" ]; then' in source
+    # **a `local` ágban a pull csak a postgres-re és az api-ra fut**
+    local_branch = source.split('elif [ "$WEB_IMAGE_SOURCE" = "local" ]; then', 1)[1]
+    local_branch = local_branch.split("\nelse", 1)[0]
+    assert "pull" in local_branch
+    assert "postgres api" in local_branch
+    assert 'pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}"\n' not in local_branch
+
+
+def test_the_production_has_its_own_proxy_project():
+    """**A két proxy külön compose projekt** -> **a staging proxyja és a
+    production proxyja nem ütközik** (a `name:` a compose projekt neve) ->
+    **a production a `duna-production` projekthez csatlakozik**.
+    """
+    assert "name: duna-staging" in PROXY_STAGING.read_text()
+    assert "name: duna-production" in PROXY_PRODUCTION.read_text()
+
+
+def test_the_production_deploy_script_builds_the_web_image_locally():
+    """**A production web image a NAS-on épül** (a valós DB ellen) ->
+    **a registrybeli seedelt image nem futhat**.
+    """
+    source = DEPLOY_PRODUCTION.read_text()
+    assert "nas-production-env.sh" in source
+    assert "vessel-tracker-web:production-${IMAGE_TAG}" in source
+    assert "infra/compose/nas-proxy-production.yml" in source
+    assert "DUNA_WEB_IMAGE_SOURCE=local" in source
+
+
+def test_the_lan_deploy_supports_the_production_with_the_approval_gate():
+    """**A production deploy a LAN-on fut** -> **a jóváhagyást (a
+    GitHub environment reviewer) a LAN-on futó deploynek is ellenőriznie
+    kell** -> **a jóváhagyott commitot a deployment-mentés tartalmazza**.
+    """
+    source = DEPLOY_NAS.read_text()
+    assert 'case "$ENVIRONMENT" in' in source
+    assert "check-production-approval.sh" in source
+    assert "infra/deploy-production.sh" in source
+    # **a release branch kötelező** (a `release-terv` 9.)
+    assert "release/" in source
+
+
+def test_the_approval_check_uses_the_production_environment():
+    """**A jóváhagyás a `production` environment deploymentjeiben van** ->
+    **a staging deploymentjei nem számítanak**.
+    """
+    source = (ROOT / "infra/check-production-approval.sh").read_text()
+    assert "deployments?environment=production" in source
+    assert 'state // "none"' in source

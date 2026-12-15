@@ -128,6 +128,30 @@ ellenőrzött vagy kódolvasással igazolt:
 > nem található, a deploy figyelmeztet (az `up -d` a registryből
 > húzná a seedelt image-et).
 >
+> **A PRODUCTION A NAS-ON VAN (2026-12-15):** a staging mellett, ugyanazon
+> a gépen → **a production web image-et is a NAS-on kell építeni**
+> (ugyanaz a seedelt-image korlát) → **a `deploy.sh` a web image-et
+> mostantól `DUNA_WEB_IMAGE_SOURCE=local` mellett NEM húzza** (a
+> korábbi staging-kivétel általános szabály lett) → **a
+> `DUNA_WEB_IMAGE_SOURCE=registry` a régi, VPS-es viselkedés**.
+>
+> **A MEGOSZTOTT ÁLLAPOT KÖRNYEZETENKÉNT (2026-12-15):** a staging és a
+> production ugyanazon a NAS-on fut → **a közös `/etc/cron.d/duna-ops`
+> cron-fájlt a production felülírná** → **a staging napi betöltése a
+> production DB-jébe menne** → **a cron-fájl most környezetenként külön**
+> (`duna-ops` = staging, `duna-ops-production` = production) → **a napló
+> neve is környezetenként külön** (`duna-*.log` vs `duna-production-*.log`)
+> → **a `.env` is külön** (`/srv/app/.env` = staging,
+> `/srv/app/production.env` = production) → **a portok is külön**
+> (55433/8002/8083/9446 a productioné) → **a compose projekt is külön**
+> (`duna-production`) → **a proxy is külön**
+> (`infra/compose/nas-proxy-production.yml`).
+>
+> **A LEMEZ (2026-12-15):** a NAS gyökérpartíciója **7,9 GB**
+> (a rendszerpartíció, a `docker` a `/volume1`-en van) → **a production
+> `BACKUP_DIR` és `DATA_DIR` a `/volume1/docker/duna-production/` alatt
+> van** → **a gyökérpartíció nem fogy el**.
+>
 > **A WEB IMAGE A CACHE-BEN ELAVUL (2026-12-12):** a statikus build a
 > **célkörnyezet DB-jéből olvas** (a `getStaticPaths` a build időben hívja
 > az API-t) → **a Docker cache a kódon belül számít** → **a DB változását
@@ -213,6 +237,34 @@ just deploy-staging        # a helyi HEAD commitja (vagy DEPLOY_SHA=<sha>)
 > a web image buildje, a migráció, a konténerek, a cron, a smoke teszt,
 > a proxy) -> **a CI zöld runja a stagingot nem érinti** (a workflow
 > figyelmeztetést ad, ha a hosz nem elérhető).
+
+**0.b. A production deploy (a LAN-on lévő NAS-ra):**
+
+```bash
+# 1. a release branch (a main-bol indult) a GitHubon
+gh workflow run deploy-production.yml \
+  -f release_branch=release/<nev> -f image_tag=<a release branch teljes SHA-ja>
+# -> a jóváhagyás a `production` environment reviewer (VorosEgyes)
+
+# 2. a deploy a LAN-on (a GitHub-hosted runner nem éri el a NAS-t)
+PRODUCTION_BRANCH=release/<nev> DEPLOY_SHA=<sha> just deploy-production
+```
+
+> **A PRODUCTION IS A NAS-on van** (a staging mellett) -> **a
+> GitHub-hosted runner nem éri el** -> **a `deploy-production.yml` a
+> hálózati elérést ellenőrzi, és ha nem érhető el, `::warning::`-dal
+> kihagyja a deployot** (nem egy csendes zöld run) -> **a tényleges
+> deployt a `just deploy-production` végzi** (a LAN-on lévő gépről) ->
+> **a jóváhagyás a GitHub environment reviewer marad** ->
+> **a LAN-on futó deploy a `infra/check-production-approval.sh`-szal
+> ellenőrzi, hogy a deployolt commit a jóváhagyott release** (a
+> `production` environment sikeres deploymentje) -> **jóváhagyás nélkül
+> a production deploy nem indulhat el**.
+>
+> **A `deploy-production.yml` a release branch szabályait ellenőrzi**
+> (a `release/*` név, a közös ős a `main`-nel, az `image_tag` = a
+> release branch HEAD teljes SHA-ja) -> **a hibás input a kapunál bukik
+> el**, nem a NAS-on.
 
 **1. A `0035` migrációt a betöltő újrafuttatása előtt kell futtatni:**
 

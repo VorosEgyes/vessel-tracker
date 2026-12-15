@@ -1,0 +1,51 @@
+# **A NAS PROXY (a production compose-hoz csatlakozva)** ->
+# **a `duna-production` PROJEKTHEZ tartozik** (a `name:` ugyanaz) ->
+# **a `web` es az `api` service nevei a kozos halozaton elerhetoek**.
+#
+# **A staging proxy (`nas-proxy.yml`) a `duna-staging` projekthez tartozik**
+# -> **a ketto kulon kontener** -> **a ketto kulon porton hallgat** ->
+# **a staging proxy nem foglalja a production portjat** ->
+# **a productionnel kulon Caddyfile NEM kell** (a `infra/docker/caddy/Caddyfile`
+# a `VT_SITE_ADDRESS` es a `VT_SITE_HOST` env-ekbol olvas) ->
+# **a ketto ugyanazt a Caddyfile-t mountolja, kulonbozo env-ekkel**.
+#
+# **A CEL:** a `LOGIN_ORIGINS` csak HTTPS lehet (a `editor_login.py`
+# indulaskorlata) -> **a NAS-on nincs domain** -> **a Caddy a SAJAT CA-val
+# (a `tls internal`) oldja meg** -> **a bongeszo figyelmeztet a nem ismert
+# CA miatt** (a keszoleget el kell fogadni) -> **a productionben a
+# domainhez tartozo valodi tanusitvanyt az operator adja** -> **ez a komponens a NAS-probAHoz valo**.
+
+name: duna-production
+
+services:
+  proxy:
+    image: caddy:2-alpine
+    # **A Caddyfile a repoban** (a `infra/docker/caddy/Caddyfile`) ->
+    # **a reverse proxy a projekt halozaton** ->
+    # **a `web` es az `api` a service neveivel elerheto**.
+    volumes:
+      - ../docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    environment:
+      # **A SITE ADDRESS** (a host:port) -> **a Caddy a sajt CA-val
+      # erre a cimre ad tanusitvanyt** -> **a `LOGIN_ORIGINS` es a
+      # `CORS_ORIGINS` UGYANAZ a cim legyen** (a `deployment-first-run.md`).
+      VT_SITE_ADDRESS: ${VT_SITE_ADDRESS:?a VT_SITE_ADDRESS kotelezo}
+      # **A HOSTNEV (a port nelkul)** -> **a Caddy `default_sni`-je**
+      # (a `Caddyfile`) -> **a bongeszo IP-cimre nem kuld SNI-t** ->
+      # **a `default_sni` nelkul a TLS kezdes elbukik** -> **ez a
+      # staging bongeszoben nem nyithato meg**. A productionben a
+      # domainnev es a cim ugyanaz.
+      VT_SITE_HOST: ${VT_SITE_HOST:?a VT_SITE_HOST kotelezo (a hostnev a port nelkul)}
+    ports:
+      # **UGYANAZ A PORT** -> **a Caddy a site address portjan hallgat**
+      # (a `VT_SITE_ADDRESS`-ben) -> **a `443`-ra mapelt kontenerben a
+      # Caddy a `9446`-on hallgatna** -> **a TLS kezdes elbukna**.
+      - "${PROXY_PORT:-8443}:${PROXY_PORT:-8443}"
+    # **A `depends_on` NEM lehet** -> **a `web` es az `api` a MASIK
+    # compose fajlban van** -> **a compose a sajat fajljan beluli
+    # service-eket ellenorzi** -> **"depends on undefined service"**
+    # -> **a Caddy a halozaton nezni fogja a neveket** -> **a masik
+    # compose project tagjai (`web`, `api`) a kozos halozaton vannak**
+    # -> **a Caddy a proxy indulasa utan is csatlakozik, ha a cel
+    # kesobb all**.
+    restart: unless-stopped

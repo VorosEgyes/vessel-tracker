@@ -359,9 +359,69 @@ docker compose -f infra/compose/nas-proxy.yml up -d
 >    "incompatible server version" hibával elbukik** → **a VPS-en a
 >    kliens a DB image verziójával telepítendő**.
 
+### 3.8 A production a NAS-on (a staging mellett)
+
+**A production a NAS-on fut** (a staging mellett, ugyanazon a gépen) ->
+**a GitHub-hosted runner nem éri el a privát LAN-címet** -> **a deploy
+a LAN-on lévő gépről indul** (a `just deploy-production`) -> **a
+jóváhagyás a GitHub environment reviewer marad** (a `production`
+environment) -> **a LAN-on futó deploy ellenőrzi, hogy a deployolt
+commit jóváhagyott release**.
+
+**A KÖRNYEZETENKÉNT KÜLÖN ÁLLAPOT** (a staging és a production egy gépen):
+
+| Állapot | Staging | Production |
+|---|---|---|
+| **a compose projekt** | `duna-staging` | `duna-production` |
+| **a `.env`** | `/srv/app/.env` | `/srv/app/production.env` |
+| **a DB portja** | `55432` | `55433` |
+| **az API portja** | `8001` | `8002` |
+| **a web portja** | `8082` | `8083` |
+| **a proxy portja** | `9443` | `9446` |
+| **a cron-fájl** | `/etc/cron.d/duna-ops` | `/etc/cron.d/duna-ops-production` |
+| **a naplók** | `/var/log/duna-*.log` | `/var/log/duna-production-*.log` |
+| **a proxy compose** | `infra/compose/nas-proxy.yml` | `infra/compose/nas-proxy-production.yml` |
+| **a NAS env fájl** | `/opt/duna/nas-env.sh` | `/opt/duna/nas-production-env.sh` |
+| **a mentés és az adat** | `/srv/app/backups`, `/srv/app/data` | `/volume1/docker/duna-production/{backups,data}` |
+
+> **A KÜLÖN CRON-FÁJL KÖTELEZŐ:** a közös `/etc/cron.d/duna-ops` fájlban
+> a production deploy felülírná a staging sorait -> **a staging napi
+> betöltése a production DB-jébe menne** -> **a `deploy.sh` most
+> környezetenként külön cron-fájlt telepít**.
+>
+> **A `BACKUP_DIR` A `/volume1`-EN:** a NAS gyökérpartíciója **7,9 GB**
+> (a rendszerpartíció; a `docker` a `/volume1`-en van) -> **a
+> production mentései és a WAL archivum a `/volume1`-en vannak** ->
+> **a gyökérpartíció nem fogy el**.
+>
+> **A WEB IMAGE A NAS-ON ÉPÜL:** a registryben lévő web image a
+> seedelt (1 hajós) DB-vel épül -> **a productionben nem futhat** ->
+> **a `deploy.sh` a web image-et nem húzza**
+> (`DUNA_WEB_IMAGE_SOURCE=local`) -> **a `production-<sha>` tag a
+> NAS-on épül, a valós production API ellen**.
+
+**A NAS-oldali env fájl** (`/opt/duna/nas-production-env.sh`) ->
+**a staging `nas-env.sh` mintája** (a portok, a `DUNA_ENV_FILE`, a
+`BACKUP_DIR`, a `DATA_DIR`, a `deploy()` függvény a `sudo env`-vel) ->
+**a `deploy()` a `DUNA_WEB_IMAGE_SOURCE`-ot is átadja**.
+
+**A SORREND** (a LAN-on lévő gépről):
+
+```bash
+# 1. a release branch a GitHubon (a main-bol indult) + a jóváhagyás
+gh workflow run deploy-production.yml \
+  -f release_branch=release/<nev> -f image_tag=<a release branch teljes SHA-ja>
+
+# 2. a deploy (a NAS-on épül a web image, a migráció, a konténerek,
+#    a cron, a smoke teszt, a proxy)
+PRODUCTION_BRANCH=release/<nev> DEPLOY_SHA=<sha> just deploy-production
+
+# 3. a napi betöltés (a CSV-ből) -> **a production DB először üres**
+DUNA_ENVIRONMENT=production ... infra/load-state.sh
+```
+
 ---
 
-## 4. A tesztkörnyezet (staging) — a VPS létezése után
 
 ### 4.1 A VPS-en
 

@@ -1,12 +1,21 @@
-# A production deploy 
+# A production deploy
 #
 # **MANUALIS, JOVAHAGYASSAL** (a `workflow_dispatch` + a GitHub
 # environment) -> a `release-terv` 9. szerint a release branch a
 # main-bol indul, es **csak bugfix megy ra** -> a deploy NEM minden
 # pushra megy.
 #
-# A `release-terv` 9.: a production-on a `main` nincs kozvetlenul ->
+# The `release-terv` 9.: a production-on a `main` nincs kozvetlenul ->
 # a release branch-rol deployolunk.
+#
+# **A PRODUCTION A NAS-on VAN** (a staging mellett) -> **a GitHub-hosted
+# runner NEM ERIA EL a privat LAN-cimet** -> **a deploy innen nem
+# mukodhet** -> **a hatos kornyezetben a kihagyas LATHATOAN** (nem egy
+# csendes zold runkent) -> **a productiont a `just deploy-production`
+# script deployolja** (a LAN-on levo geprol) -> **a jovahagyas a
+# GitHub environment reviewer marad** (a `production` environment) ->
+# **a LAN-on futo deploy a `infra/check-production-approval.sh`-szal
+# ellenorzi, hogy a deployolt commit a jovahagyott release**.
 name: Deploy production
 
 on:
@@ -32,9 +41,10 @@ jobs:
     # maintainert) -> a production deploy soha nem megy automatikusan
     environment:
       name: production
-      url: https://vessel-tracker.example
+      url: https://192.168.0.207:9446
     permissions:
       contents: read
+      actions: read
       packages: write
     steps:
       - name: a release branch nevenek ellenorzese
@@ -87,12 +97,13 @@ jobs:
       - run: if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; else echo "a frontend meg nincs a repoban -> a pnpm install kihagyva"; fi
       - run: uv sync --frozen --extra dev
 
-      - name: a deploy a production VPS-re
+      - name: a deploy a production NAS-ra
         env:
           DEPLOY_HOST: ${{ vars.PRODUCTION_HOST }}
           DEPLOY_USER: ${{ vars.PRODUCTION_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           IMAGE_TAG: ${{ steps.release.outputs.sha }}
+          RELEASE_BRANCH: ${{ inputs.release_branch }}
         run: |
           set -euo pipefail
           # **A PRODUCTION KORNYEZET NINCS BEALLITVA** -> a deploy
@@ -102,34 +113,61 @@ jobs:
             echo "a production kornyezet nincs beallitva (a DEPLOY_HOST / DEPLOY_SSH_KEY hianyzik) -> a deploy kihagyva"
             exit 0
           fi
+          # **A PRODUCTION A LAN-ON VAN** (a privát NAS-cím) -> **a
+          # GitHub-hosted runner NEM ERIA EL** -> **a deploy innen nem
+          # mukodhet** -> **a hálózati elérés ellenorizve, a kihagyas
+          # LATHATOAN** (nem egy csendes zold run) -> **a productiont a
+          # `just deploy-production` script deployolja** (a LAN-on levo
+          # geprol).
+          if ! ssh -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=no \
+            "${DEPLOY_USER}@${DEPLOY_HOST}" true > /dev/null 2>&1; then
+            echo "::warning::a production hosz (${DEPLOY_HOST}) NEM elerheto a runnerrol -> a deploy kihagyva -> a productiont a 'just deploy-production' script deployolja (a LAN-on)"
+            echo "::notice::a LAN-on: PRODUCTION_BRANCH=${RELEASE_BRANCH} DEPLOY_SHA=${IMAGE_TAG} just deploy-production"
+            exit 0
+          fi
+          # **A KÉPEK A REGISTRYBEN KELLENEK LEGYENEK** -> **a release
+          # branch buildje meg kell legyen** (a `build.yml` a
+          # release/* refeket a `production` environment alatt epiti) ->
+          # **a build megvarasa** (a staging mintaja) -> **a hiba itt
+          # derul ki, nem a NAS-on**.
+          for attempt in $(seq 1 180); do
+            result=$(gh run list --workflow build.yml --branch "$RELEASE_BRANCH" --commit "$IMAGE_TAG" --limit 1 \
+              --json status,conclusion --jq '.[] | "\(.status):\(.conclusion)"')
+            case "$result" in
+              completed:success) break ;;
+              completed:*) echo "HIBA: a Build workflow sikertelen: $result"; exit 1 ;;
+            esac
+            if [ "$attempt" -eq 180 ]; then
+              echo "HIBA: a Build workflow nem fejezodott be idoben"
+              exit 1
+            fi
+            sleep 10
+          done
+          # a kulcs a runner idejere kerul (a 0600 a kovetelmeny)
+          # **a `~/.ssh` konyvtar a GitHub runneren NEM ltezik** ->
+          # **a `install` celhelye nelkul elbukik** -> **a konyvtarat
+          # el kell kesziteni** (a 0700 a kulcs kovetelmenye is).
+          mkdir -p ~/.ssh && chmod 700 ~/.ssh
           install -m 600 /dev/null ~/.ssh/deploy_key
           echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          # a host kulcs ellenorzes: a known_hosts-bol, ne a StrictHostKeyChecking=no
+          # (a host azonositasa kovetelmeny)
           ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-          # A deploy script: a migracio , a crontabat
-          # , a smoke teszt , a rollback
-          # 
-          # **A KOD FRISSITESE A VPS-EN** -> **a `IMAGE_TAG` a
+          # **A KOD FRISSITESE A NAS-EN** -> **a `IMAGE_TAG` a
           # `github.sha`** -> **a checkout a DEPLOY-CSOMAGBAN** ->
           # **kulonben a regi kod futna az uj image-ekkel**.
-          # A deploy rootkent olvassa a vedett /srv/app/.env fajlt.
+          # A deploy rootkent olvassa a vedett .env fajlt.
+          #
+          # **A WEB IMAGE A NAS-ON EPUL** (a GitHub-hosted runner nem
+          # eri el a LAN-cimet) -> **a build a valos API-hoz csatlakozik**
+          # (a `build_web_image.py` a katalogust ellenorzi) -> **a
+          # registryben levo seedelt (1 hajos) image NEM hasznalhato** ->
+          # **a build a deploy ELOTT** (a deploy leallitja az API-t).
           ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
             "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && git fetch --quiet origin && git checkout --quiet ${IMAGE_TAG} && sudo -n env IMAGE_TAG=${IMAGE_TAG} ./infra/deploy.sh production"
-          rm -f ~/.ssh/deploy_key
-
-      # A deploy utan a smoke teszt a VPS-en futott (a deploy.sh
-      # reszeben) -> itt csak a vegallapot ellenorzese
-      - name: a smoke teszt eredmenye
-        env:
-          DEPLOY_HOST: ${{ vars.PRODUCTION_HOST }}
-          DEPLOY_USER: ${{ vars.PRODUCTION_USER }}
-          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          install -m 600 /dev/null ~/.ssh/deploy_key
-          echo "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
-            "${DEPLOY_USER}@${DEPLOY_HOST}" \
-            "cd /opt/duna && sudo -n ./infra/smoke.sh production"
+            "cd /opt/duna \
+             && git fetch --quiet origin ${RELEASE_BRANCH} \
+             && git checkout -- . \
+             && git checkout --quiet ${IMAGE_TAG} \
+             && DEPLOY_SHA=${IMAGE_TAG} bash infra/deploy-production.sh"
           rm -f ~/.ssh/deploy_key

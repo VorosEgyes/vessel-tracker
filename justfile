@@ -313,4 +313,20 @@ check-type-case:
 # **A DEPLOYOLANDÓ COMMIT** -> **a default a helyi HEAD** ->
 # `DEPLOY_SHA=<sha> just deploy-staging` a régebbi commitra.
 deploy-staging:
-    bash infra/deploy-nas.sh
+    bash infra/deploy-nas.sh staging
+
+# a production deploy a NAS-ra (a LAN-on lévő hoszton)
+#
+# **A CI NEM ÉRI EL A NAS-T** -> **a deploy innen fut** -> **a jóváhagyás
+# a GitHub environment reviewer marad** (a `production` environment) ->
+# **a deploy a jóváhagyott release branch commitját ellenőrzi** (a
+# `infra/check-production-approval.sh`).
+#
+# **A RELEASE BRANCH** -> **a default a helyi repo release branchje, ami
+# tartalmazza a deployolt commitot** -> **a `PRODUCTION_BRANCH`
+# felülírhatja**.
+#
+# **A DEPLOYOLANDÓ COMMIT** -> **a default a helyi HEAD** ->
+# `DEPLOY_SHA=<sha> just deploy-production`.
+deploy-production:
+    bash infra/deploy-nas.sh production

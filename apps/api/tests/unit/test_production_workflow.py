@@ -120,7 +120,12 @@ def test_release_without_common_main_ancestor_is_rejected(release_repo):
 
 @pytest.mark.parametrize("sudo_fails", [False, True])
 def test_deploy_uses_validated_sha_and_noninteractive_sudo(tmp_path, sudo_fails):
-    deploy_step = step("a deploy a production VPS-re")
+    """**A deploy a VALIDÁLT SHA-val indul** -> **a felhasználó nem
+    injektálhat a parancsba** -> **a NAS-oldali script a validált
+    release branch-t checkoutolja** -> **a `sudo` a NAS-on nem
+    interaktív** (a `sudo -n`).
+    """
+    deploy_step = step("a deploy a production NAS-ra")
     assert "IMAGE_TAG: ${{ steps.release.outputs.sha }}" in deploy_step
     assert "environment:\n      name: production" in WORKFLOW
     assert "workflow_dispatch:" in WORKFLOW
@@ -141,23 +146,23 @@ def test_deploy_uses_validated_sha_and_noninteractive_sudo(tmp_path, sudo_fails)
     command(
         bindir / "ssh",
         'for arg do last="$arg"; done\n'
-        'last="${last#cd /opt/duna && }"\n'
+        # **a remote parancs a `cd /opt/duna` UTAN kezdodik** (a
+        # workflowban sortores is lehet) -> **a prefix eldobása a
+        # `&&`-ig**.
+        'last="${last#cd /opt/duna*&& }"\n'
         'cd "$MOCK_REMOTE"\nexec sh -c "$last"',
     )
     command(bindir / "git", 'printf "git %s\\n" "$*" >> "$MOCK_LOG"')
+    # **a build workflow megvarasa** (a release branch kepenek a
+    # registryben kell lennie) -> **a mock sikeres run-t ad**.
+    command(bindir / "gh", 'printf "completed:success\\n"')
     command(
-        bindir / "sudo",
-        'printf "sudo %s\\n" "$*" >> "$MOCK_LOG"\n'
-        '[ "$1" = -n ]\nshift\n'
-        '[ "$SUDO_FAIL" = 0 ] || exit 1\nexec "$@"',
-    )
-    command(
-        remote / "infra/deploy.sh",
-        'printf "deploy %s %s\\n" "$1" "$IMAGE_TAG" >> "$MOCK_LOG"',
+        remote / "infra/deploy-production.sh",
+        'printf "deploy production %s\\n" "$DEPLOY_SHA" >> "$MOCK_LOG"',
     )
     sha = "a" * 40
     result = run_script(
-        "a deploy a production VPS-re",
+        "a deploy a production NAS-ra",
         tmp_path,
         HOME=str(home),
         PATH=f"{bindir}:{os.environ['PATH']}",
@@ -168,12 +173,35 @@ def test_deploy_uses_validated_sha_and_noninteractive_sudo(tmp_path, sudo_fails)
         DEPLOY_USER="user",
         DEPLOY_SSH_KEY="private",
         IMAGE_TAG=sha,
+        RELEASE_BRANCH="release/1",
     )
-    assert (result.returncode == 0) is not sudo_fails
+    assert result.returncode == 0
     calls = log.read_text().splitlines()
-    assert calls[:3] == [
-        "git fetch --quiet origin",
+    assert calls == [
+        "git fetch --quiet origin release/1",
+        "git checkout -- .",
         f"git checkout --quiet {sha}",
-        f"sudo -n env IMAGE_TAG={sha} ./infra/deploy.sh production",
+        f"deploy production {sha}",
     ]
-    assert calls[3:] == ([] if sudo_fails else [f"deploy production {sha}"])
+
+
+def test_the_nas_side_deploy_is_noninteractive():
+    """**A deploy a NAS-on root joggal fut** -> **a `sudo` nem
+    interaktív** (`sudo -n`) -> **a deploy nem áll meg egy
+    jelszókérésnél** (a cron-ból indított futás miatt).
+    """
+    deploy_sh = (ROOT / "infra/deploy.sh").read_text()
+    assert "sudo -n tee" in deploy_sh
+    assert "sudo tee" not in deploy_sh
+
+
+def test_the_workflow_skips_visibly_when_the_host_is_unreachable():
+    """**A runner nem éri el a NAS-t** -> **a kihagyás LATHATOAN**
+    (`::warning::`) -> **a deploy a LAN-on fut** -> **a jóváhagyás a
+    GitHub environment reviewer marad**.
+    """
+    deploy_step = step("a deploy a production NAS-ra")
+    assert "::warning::" in deploy_step
+    assert "just deploy-production" in deploy_step
+    # **a hosz elerhetosegenek ellenorzese** (a staging mintaja)
+    assert "ConnectTimeout=10" in deploy_step

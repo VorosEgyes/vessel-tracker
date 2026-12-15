@@ -45,6 +45,18 @@ def test_the_placeholders_are_substituted():
     assert "CRON_CONTENT=${CRON_CONTENT//@@BACKUP_DIR@@/${BACKUP_DIR}}" in source
 
 
+def test_the_log_prefix_is_substituted():
+    """**A naplo neve kornyezetenkent kulonbozo** -> **a production nem
+    ir a staging naplojaba** -> **a helyettesites a `@@LOG_PREFIX@@`** ->
+    **a staging `duna`, a production `duna-production`**.
+    """
+    source = DEPLOY.read_text()
+    assert "CRON_CONTENT=${CRON_CONTENT//@@LOG_PREFIX@@/${LOG_PREFIX}}" in source
+    assert "@@LOG_PREFIX@@-backup.log" in source
+    assert "@@LOG_PREFIX@@-load-state.log" in source
+    assert "@@LOG_PREFIX@@-watchdog.log" in source
+
+
 def test_the_watchdog_selects_the_compose_by_the_environment():
     """**A `watchdog.sh` a `DUNA_ENVIRONMENT`-bol olvas** -> **a cron
     sorának meg kell adnia** -> **kulonben a production compose-t

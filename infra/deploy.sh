@@ -90,7 +90,22 @@ fi
 # a `sudo` kell** -> **ha nincs `sudo`, figyelmeztetunk** (a manuális
 # telepites nem maradhat elcsuszva -> **a deploy inkabb jelez**).
 install_crontab() {
-  local CRON_FILE=/etc/cron.d/duna-ops
+  # **A CRON FÁJL KÖRNYEZETENKÉNT KÜLÖN** -> **a staging és a production
+  # UGYANAZON A NAS-on fut** -> **a közös `/etc/cron.d/duna-ops` fájlt a
+  # production felülírná** -> **a staging cronja (a heti mentés, a napi
+  # betöltés, a watchdog) a production portjaival indulna** -> **a
+  # staging betöltése a production DB-jébe menne** ->
+  # **környezetenként külön fájl kell** (a `duna-ops` a stagingé marad).
+  # **A `DUNA_CRON_DIR` a teszt miatt van** (a `/etc/cron.d` helyett egy
+  # ideiglenes könyvtár) -> **a viselkedés változatlan**.
+  local CRON_DIR="${DUNA_CRON_DIR:-/etc/cron.d}"
+  local CRON_FILE
+  local LOG_PREFIX
+  case "$ENVIRONMENT" in
+    staging) CRON_FILE="${CRON_DIR}/duna-ops"; LOG_PREFIX=duna ;;
+    production) CRON_FILE="${CRON_DIR}/duna-ops-production"; LOG_PREFIX=duna-production ;;
+    *) CRON_FILE="${CRON_DIR}/duna-ops-${ENVIRONMENT}"; LOG_PREFIX="duna-${ENVIRONMENT}" ;;
+  esac
   local CRON_CONTENT
   CRON_CONTENT=$(cat <<'CRON'
 # a Duna hajokoveto uzemeltetesi feladatai (a 09 — uzemeteles terv)
@@ -98,14 +113,14 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 
 # a heti teljes mentes (a 09 §3.1) — vasarnap 03:00 (a hetfoi lehuzas ELOTT)
-17 3 * * 0 root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/backup.sh >> /var/log/duna-backup.log 2>&1
+17 3 * * 0 root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/backup.sh >> /var/log/@@LOG_PREFIX@@-backup.log 2>&1
 
 # **A NAPI BETOLTES** (a `docs/adatbetoltes-utmutato.md` 4. pontja) ->
 # **a Pi 04:17-kor teszi a CSV-t a NAS-ra** -> **a betoltes egy oraval
 # kesobb** -> **a `job_run` a `watchdog` A10 checke is ezt figyeli**
 # ("24 ora alatt nem futott egyetlen job_run sem") -> **a kimaradas a
 # riasztasban jelenik meg**.
-17 5 * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ POSTGRES_PORT=@@POSTGRES_PORT@@ API_PORT=@@API_PORT@@ WEB_PORT=@@WEB_PORT@@ DATA_DIR=@@DATA_DIR@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/load-state.sh >> /var/log/duna-load-state.log 2>&1
+17 5 * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ POSTGRES_PORT=@@POSTGRES_PORT@@ API_PORT=@@API_PORT@@ WEB_PORT=@@WEB_PORT@@ DATA_DIR=@@DATA_DIR@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/load-state.sh >> /var/log/@@LOG_PREFIX@@-load-state.log 2>&1
 
 # **A visszaallitasi proba** (a `09` §3.2) -> **JELENLEG BLOKKOLVA**
 # (a `infra/restore-drill.sh` a `staging` helyreallit utvonalat varja) ->
@@ -117,12 +132,13 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
 # (a `09` §5.1: az `asyncpg` ott van) -> **a riasztas a NAPLOBA megy**
 # (a `stderr` -> a `/var/log/duna-watchdog.log`).
-23 * * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/watchdog/watchdog.sh >> /var/log/duna-watchdog.log 2>&1
+23 * * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/watchdog/watchdog.sh >> /var/log/@@LOG_PREFIX@@-watchdog.log 2>&1
 CRON
   )
   # **A HEREDOK IDEZOJELES** -> **a valtozok NEM bonthatoak ki** ->
   # **a helyettesites utag tortenik** (a `@@...@@` jeloles).
   CRON_CONTENT=${CRON_CONTENT//@@ENVIRONMENT@@/${ENVIRONMENT}}
+  CRON_CONTENT=${CRON_CONTENT//@@LOG_PREFIX@@/${LOG_PREFIX}}
   CRON_CONTENT=${CRON_CONTENT//@@ENV_FILE@@/${DUNA_ENV_FILE}}
   CRON_CONTENT=${CRON_CONTENT//@@BACKUP_DIR@@/${BACKUP_DIR}}
   CRON_CONTENT=${CRON_CONTENT//@@POSTGRES_PORT@@/${POSTGRES_PORT}}
@@ -132,7 +148,10 @@ CRON
   if [ -w "$(dirname "$CRON_FILE")" ]; then
     printf '%s\n' "$CRON_CONTENT" > "$CRON_FILE"
   elif command -v sudo > /dev/null 2>&1; then
-    printf '%s\n' "$CRON_CONTENT" | sudo tee "$CRON_FILE" > /dev/null
+    # **A `-n` KÖTELEZŐ** -> **a deploy nem állhat meg egy
+    # jelszókérésnél** (a cron-ból indított deploy futhat) -> **a hiba
+    # azonnal a hiba**, nem egy feltétlen felhasználó.
+    printf '%s\n' "$CRON_CONTENT" | sudo -n tee "$CRON_FILE" > /dev/null
   else
     echo "HIBA: a cron telepitese nem lehetséges (nincs jogosultság a ${CRON_FILE}-hoz és nincs sudo) -> a kezi telepites kotelezo."
     return 1
@@ -169,15 +188,25 @@ if [ "${DUNA_PULL_POLICY:-always}" = "ignore-failures" ]; then
   PULL_FLAGS=(--ignore-pull-failures)
   echo "    (a húzási hibák elnyelve -> a helyi image-ek megmaradnak)"
 fi
+# **A WEB IMAGE FORRASA** -> **a registryben levo web image MINDIG a
+# seedelt (1 hajos) DB-vel epul** (a `build.yml` a
+# `seed_build_catalogue.py`-t futtatja) -> **az egy hajos oldalt
+# mutatna** -> **valos kornyezetben NEM hasznalhato** -> **a web image a
+# gazdan epul** (a NAS-on, a valos API ellen: az
+# `infra/deploy-staging.sh` es az `infra/deploy-production.sh`) ->
+# **a `pull` a webet NEM erinti** -> **a helyi image marad** ->
+# **a `DUNA_WEB_IMAGE_SOURCE=registry` a regi viselkedes** (az a
+# VPS-es ut, ahol a CI image-e megfelel).
+WEB_IMAGE_SOURCE="${DUNA_WEB_IMAGE_SOURCE:-local}"
 if [ "$API_ONLY" = "--api-only" ]; then
   docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}" postgres api
-elif [ "$ENVIRONMENT" = "staging" ]; then
-  # **A STAGING WEB IMAGE NEM A REGISTRYBŐL JÖN** -> **a CI a seedelt
+elif [ "$WEB_IMAGE_SOURCE" = "local" ]; then
+  # **A WEB IMAGE NEM A REGISTRYBŐL JÖN** -> **a CI a seedelt
   # (1 hajós) DB-vel építi és `staging-<sha>` néven publikálja** -> **a
   # staging web image a valódi DB-vel a NAS-on épül** (a `release-terv`
   # 4. pontja) -> **a `pull` a webet NEM érintheti** -> **a helyi image
   # marad**.
-  echo "    (staging: a web image-et nem húzzuk -> a NAS-on épült helyi image marad)"
+  echo "    (a web image-et nem húzzuk -> a gazdán épült helyi image marad)"
   if ! docker image inspect "${REGISTRY}/vorosegyes/vessel-tracker-web:${WEB_IMAGE_TAG}" > /dev/null 2>&1; then
     echo "FIGYELEM: a helyi web image (${WEB_IMAGE_TAG}) nem található -> az 'up -d' a registryből húzná a seedelt image-et" >&2
   fi
