@@ -134,11 +134,11 @@ def test_the_wal_directory_gets_the_postgres_ownership():
     fut -> a `chown` a javítás** -> **nem kell kézi beállítás**.
     """
     source = DEPLOY.read_text()
-    assert 'POSTGRES_UID=$(docker run --rm --pull never' in source
+    assert "POSTGRES_UID=$(docker run --rm --pull never" in source
     assert 'chown "${POSTGRES_UID}" "$WAL_DIR"' in source
     # **a hibaüzenet a UID-et mutatja** (a régi üzenet egy újabb
     # `docker run`-t indított volna)
-    assert 'a `postgres` UID-je: ${POSTGRES_UID:-nincs}' in source
+    assert "a `postgres` UID-je: ${POSTGRES_UID:-nincs}" in source
 
 
 def test_the_production_deploy_script_builds_the_web_image_locally():
