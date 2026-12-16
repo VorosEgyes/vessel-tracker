@@ -71,6 +71,13 @@ def test_the_unreliable_csv_fields_are_never_written() -> None:
     assert loader._ais_static_origins({"shipname": "ONLY NAME"}) == {"ais.5.name": "ONLY NAME"}
 
 
+def test_the_corrupted_ais_shipname_is_not_written_as_origin() -> None:
+    """A sérült AIS-név nem kerülhet a nyers megfigyelések közé."""
+    assert loader._ais_static_origins({"shipname": 'CSANAD"'}) == {}
+    assert loader._ais_static_origins({"shipname": "I +O#SBKSSPK:HLGWP:"}) == {}
+    assert loader._ais_static_origins({"shipname": "L'EUROPE"}) == {"ais.5.name": "L'EUROPE"}
+
+
 def test_the_canonical_dimensions_come_from_the_hull_measurements() -> None:
     """**A kanonikus hossz/szélesség a hajótest mérete** (a `to_bow` +
     a `to_stern`, a `to_port` + a `to_starboard`) -> **a heti dekóder

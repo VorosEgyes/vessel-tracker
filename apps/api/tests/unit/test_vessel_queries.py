@@ -431,22 +431,19 @@ async def test_catalogue_wildcards_are_literal_with_filters_and_paging(session):
 
 
 @pytest.mark.asyncio
-async def test_the_catalogue_orders_the_named_vessels_first(session):
-    """**A NEVETELEN HAJOK A LISTA ELEJEN JOTTEN** -> **a `sort_name`
-    ures string** -> **az ures string az ABC elejen van** -> **a
-    katalogus 50 eleme mind "MMSI xxxxx" nevet mutatott** ->
-    **a rendezesnek a MEGJELENITETT NEVRE kell szamitnia** (a
-    `vessel_display_name` fallbackje) -> **a nevetelen hajok az
-    MMSI-juk szerinti sorrendbe kerulnek** (a nevszerinti sorrend
-    vege) -> **a lista elejen az igazi nevek vannak**.
+async def test_the_catalogue_hides_unnamed_vessels(session):
+    """**A NEVETELEN HAJOK ("MMSI ..." fallback) NEM KERULNEK A LISTABA.**
+
+    A `vessel_display_name` fallbackje a "MMSI " + mmsi -> ha nincs
+    i18n nev es a `sort_name` is ures, a sor nem jelenik meg sem a
+    kataloguslistaban, sem a keresesi talalatok kozott.
     """
     # **A 2. HAJO NEVTELEN** (a `vessel_i18n` torolve, a `sort_name`
-    # uresre) -> **a megjelenitett neve a "MMSI " + mmsi fallback**.
+    # uresre) -> **nem szabad megjelennie a listaban**.
     await session.execute(text("DELETE FROM vessel_i18n WHERE vessel_id = 2"))
     await session.execute(text("UPDATE vessel SET sort_name = '', mmsi = 243000002 WHERE id = 2"))
     # **A 3. HAJO A BALATON TERULETEN VAN** -> **nem a duna
-    # katalogusban** -> **egy negyedik, dunai hajot kell** ->
-    # **a MMSI-je nagyobb (a fallback szerint a 2. UTAN van)**.
+    # katalogusban** -> **egy negyedik, dunai nevetelen hajot kell**.
     await session.execute(
         text(
             "INSERT INTO vessel (id, slug, sort_name, vessel_type_code,"
@@ -458,18 +455,11 @@ async def test_the_catalogue_orders_the_named_vessels_first(session):
     )
     await session.execute(text("INSERT INTO vessel_verification VALUES (4, 'name_only', 0)"))
 
-    items, _, _ = await list_vessels(session, VesselFilters(area="duna", lang="hu"))
+    items, total, _ = await list_vessels(session, VesselFilters(area="duna", lang="hu"))
 
-    # **A NEVTELEN HAJOK A LISTA VEGEEN** -> **az 1. (a neve "TESZTHAJÓ
-    # A") elol van**.
-    assert next(item.id for item in items) == 1
-    # **A ket nevetelen hajo MMSI szerint** -> **a 3. elobb a 2.-nel**
-    # (a fixtureben a 2. MMSI-je kisebb -> **a sorrend a MMSI szerint**).
-    ids = [item.id for item in items]
-    assert ids.index(2) < ids.index(4)
-    # **A MEGJELENITETT NEV A FALLBACK** -> **a "MMSI " prefix**.
-    unnamed = [item for item in items if item.id in (2, 4)]
-    assert all(item.name.startswith("MMSI ") for item in unnamed)
+    # **Csak az 1. (a neve "TESZTHAJÓ A") marad a listaban.**
+    assert total == 1
+    assert [item.id for item in items] == [1]
 
 
 @pytest.mark.asyncio

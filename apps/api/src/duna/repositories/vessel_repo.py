@@ -173,7 +173,17 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         # terület-szivárgás volt:** a másik terület hajója (a balatoni) a
         # duna katalógusban jelent meg, területjelölés nélkül -> **a
         # funkcióleírás szerint a balatoni adatok NEM publikálódnak.**
-        .where(Vessel.operating_area == filters.area),
+        #
+        # **A NEVETELEN HAJOK NEM KERULNEK A LISTABA** (a felhasznaloi
+        # visszajelzes): a `vessel_display_name` fallbackje a "MMSI ..."
+        # string -> **ha nincs neve (sem i18n nev, sem sort_name), a
+        # sor nem jelenik meg** -> **a lista nem mutat MMSI-azonositos
+        # helyettesito sorokat**. A reszletes oldal tovabbra is elerheto
+        # az azonosito alapjan.
+        .where(
+            Vessel.operating_area == filters.area,
+            or_(name.is_not(None), Vessel.sort_name != ""),
+        ),
     )
 
     if filters.type_code:
@@ -290,18 +300,10 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
 
     # **a rendezés** (a F-CAT-02: a hajónév az alapértelmezett)
     #
-    # **A NEVETELEN HAJOK A LISTA ELEJEN JOTTEN** -> **a `sort_name`
-    # ures string** -> **az ures string az ABC elejen van** ->
-    # **a katalogus 50 eleme mind "MMSI xxxxx" nevet mutatott** ->
-    # **a rendezésnek a MEGJELENITETT NEVRE kell szamitnia** ->
-    # **a `vessel_display_name` fallbackje (a "MMSI " + mmsi)** ->
-    # **a nevetelen hajok az MMSI-juk szerinti sorrendbe kerulnek**
-    # (a nevszerinti sorrend vege) -> **a lista elejen az igazi nevek
-    # vannak**.
-    # **A NEVETELEN HAJOK A LISTA VEGEEN** -> **a rendezes kulcsa
-    # elobb a "van neve?" flag** -> **a nevetelen hajok (a "MMSI xxxxx"
-    # fallback) a nevszerinti sorrend UTAN kerulnek** -> **a lista
-    # elejen az igazi nevek vannak**.
+    # **A NEVETELEN HAJOK MAR NINCSENEK A LISTABAN** (a fenti szuro) ->
+    # a csak `sort_name`-nel rendelkezo sorok a "van neve?" flag miatt
+    # a nevszerinti sorrend UTAN kerulnek.** A lista elejen az igazi
+    # nevek vannak.
     has_name = case(
         (vessel_name(filters.lang).is_not(None), 0),
         else_=1,

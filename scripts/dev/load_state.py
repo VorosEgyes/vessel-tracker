@@ -183,9 +183,11 @@ def _ais_static_origins(row: Mapping[str, str]) -> dict[str, str]:
     szélesség a `_ais_dimensions` számítása** (a dekóder
     `length_m`/`beam_m` tulajdonságával azonosan, 0 összegnél nincs érték).
     """
+    from duna.domain.text import is_valid_ais_name
+
     values: dict[str, str] = {}
     name = (row.get("shipname") or "").strip()
-    if name:
+    if name and is_valid_ais_name(name):
         values["ais.5.name"] = name
     callsign = (row.get("callsign") or "").strip()
     if callsign:
@@ -405,6 +407,8 @@ def load_state(
     sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
 
+    from duna.domain.text import is_valid_ais_name
+
     plan = REPO_ROOT / "db" / "ddl" / "schema-source.md"
     type_by_ais_code = _load_vessel_type_codes(plan)
 
@@ -461,6 +465,8 @@ def load_state(
                     continue
 
                 name = (row.get("shipname") or "").strip() or None
+                if name and not is_valid_ais_name(name):
+                    name = None
                 callsign = (row.get("callsign") or "").strip() or None
                 # **AZ IMO NEM A CSV-BŐL JÖN** -> **a vevő
                 # `ais_state.imo` mezője SZÁM**, és a 9 jegyű érték az

@@ -718,6 +718,7 @@ def _load_ais_observations(
 ) -> None:
     """Keep received AIS values distinct from curated vessel characteristics."""
 
+    from duna.domain.text import is_valid_ais_name
     from duna.ingest.decoder import (
         bits_to_int,
         decode_class_b_extended,
@@ -857,6 +858,10 @@ def _load_ais_observations(
                 }
             )
             continue
+        for name_field in ("ais.5.name", "ais.19.name", "ais.24.name"):
+            name_value = values.get(name_field)
+            if name_value is not None and not is_valid_ais_name(str(name_value)):
+                values.pop(name_field)
         _record_ais_observations(
             conn,
             pending,
@@ -1183,7 +1188,7 @@ def _load_ais_names_and_callsigns(
     """Import the latest AIS name and Class B callsign without replacing existing data."""
     import sqlalchemy as sa
 
-    from duna.domain.text import normalize_search_text
+    from duna.domain.text import is_valid_ais_name, normalize_search_text
     from duna.ingest.decoder import decode_class_b_extended, decode_class_b_static, decode_static
     from duna.ingest.frames import assemble_frames
 
@@ -1259,6 +1264,14 @@ def _load_ais_names_and_callsigns(
             )
             continue
         if not value or (mmsi, part) in seen:
+            continue
+        if part == 0 and not is_valid_ais_name(value):
+            events.append(
+                {
+                    "entity_id": int(row["id"]),
+                    "detail": f"invalid AIS {row['type']} name",
+                }
+            )
             continue
         seen.add((mmsi, part))
         vessel_id = vessel_ids.get(mmsi)
@@ -1458,6 +1471,7 @@ def load_measurement(
 
     from duna.ingest.decoder import decode_static
     from duna.ingest.frames import assemble_frames
+    from duna.domain.text import is_valid_ais_name
 
     seen: set[int] = set()
     invalid_frames = 0
@@ -1522,7 +1536,8 @@ def load_measurement(
                             }
                         )
                         continue
-                    name = report.shipname.strip()
+                    raw_name = report.shipname.strip()
+                    name = raw_name if raw_name and is_valid_ais_name(raw_name) else ""
                     # **a hajótípus a névtől függetlenül ismert lehet**
                     # -> **a névnélküli üzenet is hordozhatja** ->
                     # **a `vessel_type_code`-ot így nem dobjuk el.**

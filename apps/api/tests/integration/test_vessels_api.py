@@ -1270,7 +1270,9 @@ async def test_catalog_and_search_return_selected_vessel_name_language(seeded_ve
 
 
 @pytest.mark.asyncio
-async def test_unnamed_vessel_uses_mmsi_in_catalog_search_and_detail(seeded_vessel: int):
+async def test_unnamed_vessel_is_hidden_from_catalog_and_search_but_detail_uses_mmsi(
+    seeded_vessel: int,
+):
     from duna.repositories.search_repo import SearchParams, search
     from duna.repositories.vessel_detail_repo import get_vessel_detail
     from duna.repositories.vessel_repo import VesselFilters, list_vessels
@@ -1306,12 +1308,7 @@ async def test_unnamed_vessel_uses_mmsi_in_catalog_search_and_detail(seeded_vess
                         session, SearchParams(area="duna", lang="hu", q="87654321")
                     )
                     for results in (items, matches):
-                        item = next(item for item in results if item.id == seeded_vessel)
-                        assert (item.name, item.name_language, item.available_languages) == (
-                            "MMSI 243070510",
-                            None,
-                            [],
-                        )
+                        assert all(item.id != seeded_vessel for item in results)
                     detail = await get_vessel_detail(session, seeded_vessel, "hu")
                     assert detail is not None
                     assert detail.data.name == "MMSI 243070510"

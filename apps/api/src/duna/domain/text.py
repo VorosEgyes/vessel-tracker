@@ -125,3 +125,25 @@ def is_identifier_like(value: str) -> bool:
     (`HGXC`) nem az** → **a hívójell a név-egyezésre kerül.**
     """
     return bool(value) and value.isdigit()
+
+
+_AIS_NAME_PUNCTUATION = frozenset(" .'&+/-")
+
+
+def is_valid_ais_name(value: str) -> bool:
+    """Az AIS-ból származó hajónév ellenőrzése.
+
+    A vevő az AIS szövegmezőket nyers 6 bites kódolásból dekódolja; egyes
+    hibás/sérült adókészülékek értelmetlen karaktereket küldenek (pl.
+    ``CSANAD"``, ``I +O#...``, ``PALN;.AA``). Az ilyen érték nem hajónév:
+    a betöltők nem írhatják be a `vessel_i18n`-be, és nem generálhatnak
+    belőle slugot/sort_name-et.
+
+    Az elfogadott karakterek: betűk, számjegyek, szóköz, valamint a
+    gyakori névjelölők (`.`, `-`, `'`, `&`, `+`, `/`); legalább két
+    betű/számjegy kell.
+    """
+    name = value.strip()
+    if sum(ch.isalnum() for ch in name) < 2:
+        return False
+    return all(ch.isalnum() or ch in _AIS_NAME_PUNCTUATION for ch in name)
