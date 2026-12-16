@@ -24,7 +24,7 @@ def test_a_valodi_hajonevek_atmennek(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        'PALN;.AA',
+        "PALN;.AA",
         "MER!KN",
         "I +O#SBKSSPK:HLGWP:",
         "L +#[CG[KLAG4X6'8",

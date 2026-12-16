@@ -1469,9 +1469,9 @@ def load_measurement(
           ORDER BY m.id DESC
     """
 
+    from duna.domain.text import is_valid_ais_name
     from duna.ingest.decoder import decode_static
     from duna.ingest.frames import assemble_frames
-    from duna.domain.text import is_valid_ais_name
 
     seen: set[int] = set()
     invalid_frames = 0
