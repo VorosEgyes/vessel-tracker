@@ -404,6 +404,16 @@ td {
   gap: 0.8rem;
   margin-top: 1rem;
 }
+.pagination-pages {
+  display: inline-flex;
+  gap: 0.3rem;
+}
+.pagination-pages:empty {
+  display: none;
+}
+.pagination-pages button {
+  padding: 0.45rem 0.7rem;
+}
 .notice,
 #feedback,
 #empty {

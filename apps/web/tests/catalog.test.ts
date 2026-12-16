@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  catalogPaginationPages,
   fetchCatalog,
   fetchCatalogOptions,
   liveVesselPath,
@@ -33,6 +34,21 @@ import {
 } from "../src/lib/ports";
 
 describe("catalogue", () => {
+  it("shows up to three pages on each side of the current one", () => {
+    expect(catalogPaginationPages(5, 50, 833, true)).toEqual([
+      2, 3, 4, 5, 6, 7, 8,
+    ]);
+    expect(catalogPaginationPages(1, 50, 833, true)).toEqual([1, 2, 3, 4]);
+    expect(catalogPaginationPages(17, 50, 833, false)).toEqual([
+      14, 15, 16, 17,
+    ]);
+    expect(catalogPaginationPages(3, 50, 200, true)).toEqual([1, 2, 3, 4]);
+    // **A `q`-keresésnél a `total` `null`** -> **csak a `has_more`-ból
+    // ismert következő oldal jelenhet meg**.
+    expect(catalogPaginationPages(4, 50, null, true)).toEqual([1, 2, 3, 4, 5]);
+    expect(catalogPaginationPages(4, 50, null, false)).toEqual([1, 2, 3, 4]);
+    expect(catalogPaginationPages(1, 50, 0, false)).toEqual([1]);
+  });
   it("provides an API-backed detail path for a vessel not present in the build", () => {
     expect(liveVesselPath("hu", 123)).toBe("/hu/hajoadatlap/?id=123");
     expect(() => liveVesselPath("hu", 0)).toThrow();

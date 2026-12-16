@@ -1,5 +1,6 @@
 import {
   CatalogRequestError,
+  catalogPaginationPages,
   fetchCatalog,
   liveVesselPath,
   catalogFormFields,
@@ -37,6 +38,8 @@ const empty = document.querySelector<HTMLElement>("#empty");
 const previous = document.querySelector<HTMLButtonElement>("#previous");
 const next = document.querySelector<HTMLButtonElement>("#next");
 const pageLabel = document.querySelector<HTMLElement>("#page-label");
+const previousPages = document.querySelector<HTMLElement>("#previous-pages");
+const nextPages = document.querySelector<HTMLElement>("#next-pages");
 
 if (
   !root ||
@@ -49,7 +52,9 @@ if (
   !empty ||
   !previous ||
   !next ||
-  !pageLabel
+  !pageLabel ||
+  !previousPages ||
+  !nextPages
 ) {
   throw new Error("Catalogue page is missing required elements");
 }
@@ -104,6 +109,39 @@ function render(catalog: Catalog, paths: Set<string> | null) {
   previous!.disabled = catalog.meta.page <= 1;
   next!.disabled = !catalog.meta.has_more;
   pageLabel!.textContent = `${t.page} ${catalog.meta.page}`;
+  const pages = catalogPaginationPages(
+    catalog.meta.page,
+    catalog.meta.per_page,
+    catalog.meta.total,
+    catalog.meta.has_more,
+  );
+  renderPageLinks(
+    previousPages!,
+    pages.filter((page) => page < catalog.meta.page),
+  );
+  renderPageLinks(
+    nextPages!,
+    pages.filter((page) => page > catalog.meta.page),
+  );
+}
+
+function renderPageLinks(container: HTMLElement, pages: number[]) {
+  container.replaceChildren();
+  for (const page of pages) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = String(page);
+    button.dataset.page = String(page);
+    button.setAttribute("aria-label", `${t.page} ${page}`);
+    button.addEventListener("click", () => goToPage(page));
+    container.append(button);
+  }
+}
+
+function goToPage(page: number) {
+  const params = new URLSearchParams(window.location.search);
+  params.set("page", String(Math.max(1, page)));
+  navigate(params);
 }
 
 function updateLanguageLinks() {
@@ -139,6 +177,8 @@ async function load() {
   empty!.hidden = true;
   previous!.disabled = true;
   next!.disabled = true;
+  previousPages!.replaceChildren();
+  nextPages!.replaceChildren();
   try {
     const query = parseQuery(params, area, lang);
     if (query.status || query.verification || query.moving !== undefined) {
@@ -240,8 +280,7 @@ for (const [button, direction] of [
   button.addEventListener("click", () => {
     const params = new URLSearchParams(window.location.search);
     const page = parseQuery(params, area, lang).page ?? 1;
-    params.set("page", String(Math.max(1, page + direction)));
-    navigate(params);
+    goToPage(page + direction);
   });
 }
 window.addEventListener("popstate", () => void load());

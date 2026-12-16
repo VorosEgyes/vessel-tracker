@@ -273,7 +273,9 @@ const alternatePaths = Object.fromEntries(
         <p id="empty" hidden={catalog.data.length > 0}>{t.empty}</p>
         <nav class="pagination" aria-label={t.page}>
           <button id="previous" type="button" disabled>{t.previous}</button>
+          <span id="previous-pages" class="pagination-pages"></span>
           <span id="page-label">{t.page} {catalog.meta.page}</span>
+          <span id="next-pages" class="pagination-pages"></span>
           <button id="next" type="button" disabled={!catalog.meta.has_more}
             >{t.next}</button
           >

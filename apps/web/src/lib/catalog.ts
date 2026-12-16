@@ -438,6 +438,35 @@ export function renderVesselOperator(
   cell.append(name, vesselOperatorLabel(vessel, lang).slice(value.length));
 }
 
+/** **A LAPOZÓ OLDALSZÁMAI** -> az aktuális oldal mellett legfeljebb az
+ * előző 3 és a következő 3 oldal (ha van) -> **az API `meta.total`-ja
+ * adja az utolsó oldalt** -> **a `q`-keresésnél a `total` `null`** ->
+ * olyankor csak a `has_more`-t tudjuk, ezért legfeljebb a következő oldal
+ * jelenik meg. Az aktuális oldal nem szerepel a listában (azt a
+ * `#page-label` mutatja). */
+export function catalogPaginationPages(
+  page: number,
+  perPage: number,
+  total: number | null | undefined,
+  hasMore: boolean,
+): number[] {
+  const lastPage =
+    total !== null && total !== undefined
+      ? Math.max(1, Math.ceil(total / perPage))
+      : hasMore
+        ? page + 1
+        : page;
+  const pages: number[] = [];
+  for (
+    let current = Math.max(1, page - 3);
+    current <= Math.min(lastPage, page + 3);
+    current++
+  ) {
+    pages.push(current);
+  }
+  return pages;
+}
+
 export function parseQuery(
   params: URLSearchParams,
   area: PublicArea,
