@@ -43,11 +43,11 @@ test("port connection pages survive history and language changes independently",
 test("invalid port connection pages reset only the affected list", async ({
   page,
 }) => {
-  await page.goto("/hu/hajos/browser-test-vessel/");
+  // **A MINIMAL ADATLAPON NINCS KIKOTO-LINK** (a 2026-12-13-i keres) ->
+  // **a kikotoadatlap a kikoto-katalgusrol nyilik**.
+  await page.goto("/hu/kikotok/?area=duna&q=BROWSER-PORT-1");
   await page
-    .locator(".detail-panel a")
-    .filter({ hasText: "Duna port BROWSER-PORT-1" })
-    .first()
+    .getByRole("link", { name: "Duna port BROWSER-PORT-1", exact: true })
     .click();
   const url = new URL(page.url());
   url.searchParams.set("vessels_page", "0");
@@ -91,11 +91,9 @@ test("a late port connection response cannot replace the history selection", asy
     await route.fulfill({ response, json: body });
     if (requestedPage === 2) completed();
   });
-  await page.goto("/hu/hajos/browser-test-vessel/");
+  await page.goto("/hu/kikotok/?area=duna&q=BROWSER-PORT-1");
   await page
-    .locator(".detail-panel a")
-    .filter({ hasText: "Duna port BROWSER-PORT-1" })
-    .first()
+    .getByRole("link", { name: "Duna port BROWSER-PORT-1", exact: true })
     .click();
   await page.locator("#port-vessels-next").click();
   await requestStarted;

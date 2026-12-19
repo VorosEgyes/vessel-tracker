@@ -3,11 +3,12 @@ import { expect, test } from "@playwright/test";
 test("port vessels link only to matching built vessel pages", async ({
   page,
 }) => {
-  await page.goto("/de/hajos/browser-test-vessel/");
+  // **A MINIMAL ADATLAPON NINCS KIKOTO-LINK** (a 2026-12-13-i keres) ->
+  // **a kikotoadatlap a kikoto-katalgusrol nyilik** -> **a magyar
+  // katalgus a magyar kikotoadatlapra visz**.
+  await page.goto("/hu/kikotok/?area=duna&q=BROWSER-PORT-1");
   await page
-    .locator(".detail-panel a")
-    .filter({ hasText: "Duna port BROWSER-PORT-1" })
-    .first()
+    .getByRole("link", { name: "Duna port BROWSER-PORT-1", exact: true })
     .click();
   const vessels = page.locator("#port-vessels-results");
   await expect(

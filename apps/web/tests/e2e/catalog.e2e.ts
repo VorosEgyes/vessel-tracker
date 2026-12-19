@@ -1,5 +1,33 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+/** **A MINIMAL ADATLAPON NINCS KORREKCIOS URLAP** (a 2026-12-13-i
+ * keres) -> **a javitas- es visszajelzes-tesztek az API-altalan
+ * kiszolgalo dinamikus adatlapot hasznaljak** -> **az URLAPOT a
+ * `dynamic-vessel.ts` tolti fel** -> **a manifestet ki kell kapcsolni,
+ * hogy a katalgus a dinamikus linket adja**. */
+async function openDynamicVessel(page: Page) {
+  await page.route("**/vessel-paths.json", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.goto("/hu/duna/hajok/?q=87654321");
+  const link = page.locator("#results .vessel-name a").first();
+  await expect(link).toHaveAttribute("href", /^\/hu\/hajoadatlap\/\?id=/);
+  await link.click();
+  await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
+  await expect(page.locator("[data-vessel-correction]")).toBeVisible();
+}
+
+/** **A MINIMAL ADATLAPON NINCS KIKOTO-LINK** (a 2026-12-13-i keres) ->
+ * **a kikotoadatlapot a kikoto-katalguson keresztul nyitjuk meg** ->
+ * **a `q` szures a kodra is illeszkedik** -> **a pontos nevre
+ * kattintunk**. */
+async function openPortFromCatalogue(page: Page, code: string) {
+  await page.goto(`/hu/kikotok/?area=duna&q=${code}`);
+  await page
+    .getByRole("link", { name: `Duna port ${code}`, exact: true })
+    .click();
+}
 
 test("lock lists and return links work in all languages without JavaScript", async ({
   browser,
@@ -509,7 +537,10 @@ test("catalogue search combines exact identifiers with area and operator filters
   await page.locator("#filters").getByRole("button").click();
   await expect(page.locator("#results a")).toHaveCount(0);
   await expect(page.locator("#empty")).toBeVisible();
-  await page.locator('#filters input[name="q"]').fill("zzq9z");
+  // **A CELKIKOTO UN/LOCODE-JA NEM SZURO** (a 2026-12-19-i DB-tisztitas
+  // -> `destination_port_id` torolve) -> **a nev-szures az operatorral
+  // kombinalva megmarad**.
+  await page.locator('#filters input[name="q"]').fill("DUNA TEST");
   await page.locator("#filters").getByRole("button").click();
   await expect(page.locator("#results a")).toHaveCount(1);
   await expect(page.locator("#results")).toContainText("DUNA TEST");
@@ -829,16 +860,13 @@ test("the German detail has canonical metadata and is indexable", async ({
   expect(await sitemap.text()).toContain("/de/hajos/browser-test-vessel/");
 });
 
-test("additional vessel records are collapsed but remain accessible", async ({
+test("the minimal detail shows the hero identifiers without the removed panels", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
-  const details = page.locator(".additional-details");
-  await expect(details).not.toHaveAttribute("open");
   // **AZ AZONOSITOK A HAJONEV MELLETT** (a 2026-12-13-i keres) ->
-  // **a "Nyilvantrott azonositok" panel MEGSZUNT** -> **a tipus, az
-  // ertek es az ervenyesség a hero-ban van** -> **a forras nem
-  // latszik**.
+  // **a "Nyilvantrott azonositok" panel MEGSZUNT** -> **a tipus es az
+  // ertek a hero-ban van** -> **a forras nem latszik**.
   await expect(
     page.getByRole("heading", { name: "Nyilvántartott azonosítók" }),
   ).toHaveCount(0);
@@ -846,24 +874,19 @@ test("additional vessel records are collapsed but remain accessible", async ({
   await expect(identifiers).toBeVisible();
   await expect(identifiers).toContainText("ENI");
   await expect(identifiers).toContainText("87654321");
-  // **AZ URES BLOKKOK NEM LATSZANAK** (a 2026-12-13-i
-  // adatlap-egyszerusites) -> **a hajonak nincs tanusitvanya es nincs
-  // korabi neve** -> **az "Engedelyek" es a "Hajotortenet" panel nincs
-  // a lapon** -> **a reszletekben csak a valós tartalom van**.
-  await expect(
-    details.getByRole("heading", { name: "Engedélyek" }),
-  ).toHaveCount(0);
-  await expect(
-    details.getByRole("heading", { name: "Hajótörténet" }),
-  ).toHaveCount(0);
-  // **A NYOMTATAS NINCS A HAJOADATLAPON** -> **nincs `beforeprint`
-  // nyomtatasi kinyitas** -> **a reszletek nyitasa a summary
-  // kattintasra mukodik** (a `details` tovabbra is osszecsukott
-  // allapotban van az oldal betolteskor).
-  await details.locator("summary").click();
-  await expect(
-    details.getByRole("heading", { name: "A mezők forrásai" }),
-  ).toBeVisible();
+  // **A MINIMAL ADATLAP** (a 2026-12-13-i keres) -> **a "Tovabbi
+  // hajoadatok" reszletek, az "Engedelyek", a "Hajotortenet", a
+  // "Mezok forrasai" es a "Nyers AIS-meresek" panel MEGSZUNT** ->
+  // **a lap a hero, a kepek, a pozicio es a 7 mezos muszaki lista**.
+  await expect(page.locator(".additional-details")).toHaveCount(0);
+  for (const heading of [
+    "Engedélyek",
+    "Hajótörténet",
+    "A mezők forrásai",
+    "Nyers AIS-mérések",
+    "Javító észrevétel",
+  ])
+    await expect(page.getByRole("heading", { name: heading })).toHaveCount(0);
 });
 
 test("the detail shows the new technical rows in the requested order", async ({
@@ -871,8 +894,10 @@ test("the detail shows the new technical rows in the requested order", async ({
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
   // **A FRISSESSFIGYELMEZTETES KIESIK A FELULETRROL** (a 2026-12-13-i
-  // keres) -> **a bizonyossag sorban nincs figyelmeztetes**.
-  await expect(page.locator(".vessel-meta")).not.toContainText(
+  // keres) -> **a bizonyossag sor (`.vessel-meta`) maga is megszunt**
+  // -> **a figyelmeztetes sehol sem lehet a lapon**.
+  await expect(page.locator(".vessel-meta")).toHaveCount(0);
+  await expect(page.locator("main")).not.toContainText(
     "Az eltárolt szint eltér",
   );
   const technical = page
@@ -902,15 +927,19 @@ test("the detail shows the new technical rows in the requested order", async ({
   await expect(technical).toContainText("190 fő");
 });
 
-test("the detail shows the actual draught reference and AIS dimension warning", async ({
+test("the minimal detail omits the draught reference, AIS dimension warning and destination fields", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
   const technical = page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Műszaki adatok" }) });
-  await expect(technical).toContainText("Merülés referenciája: RNW");
-  await expect(technical).toContainText(
+  // **A MINIMAL ADATLAP** (a 2026-12-13-i keres) -> **a muszaki lista
+  // csak a 7 mezot mutatja** -> **a merules referencianak es az
+  // AIS-meret figyelmeztetesnek nincs sora**.
+  await expect(technical).toContainText("2,50 m");
+  await expect(technical).not.toContainText("Merülés referenciája");
+  await expect(technical).not.toContainText(
     "Az AIS-forrású méret konvojméretet is jelenthet.",
   );
   // **A VARHATO ERKEZES NEM JELENIK MEG A HAJOADATLAPON** (a
@@ -921,21 +950,18 @@ test("the detail shows the actual draught reference and AIS dimension warning", 
   );
   await expect(page.locator("dt", { hasText: "Célállomás" })).toHaveCount(0);
   await expect(page.locator("dt", { hasText: "Célkikötő" })).toHaveCount(0);
+  // **A NEM KERT BLOKKOK** -> **a zsilip, a kikotoi kapcsolat, a forras
+  // es az uzemelteto orszaga sem jelenik meg a minimal lapon**.
+  await expect(page.locator("main")).not.toContainText("Böngészős zsilip");
   await page.goto("/de/hajos/browser-test-vessel/");
-  await page.locator(".additional-details summary").click();
-  await expect(
-    page.getByRole("link", { name: "Böngészős zsilip" }),
-  ).toHaveAttribute("href", /^\/hu\/zsilipek\/z-\d+\/$/);
-  await expect(
-    page.getByText("Die Hafenzuordnung belegt", { exact: false }),
-  ).toBeVisible();
-  await expect(page.locator("main")).toContainText("Tiefgangsbezug: RNW");
-  await expect(page.locator("main")).toContainText(
+  const german = page.locator("main");
+  await expect(german).not.toContainText("Tiefgangsbezug: RNW");
+  await expect(german).not.toContainText(
     "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
   );
-  await expect(page.locator("main")).toContainText("Land des Betreibers");
-  await expect(page.locator("main")).toContainText("Deutschland (DE)");
-  await expect(page.locator("main")).toContainText("Ungarn (HU)");
+  await expect(german).not.toContainText("Land des Betreibers");
+  await expect(german).not.toContainText("Deutschland (DE)");
+  await expect(german).not.toContainText("Ungarn (HU)");
 });
 
 test("x-default targets the first available vessel language", async ({
@@ -967,7 +993,7 @@ test("correction feedback is saved and rate limiting is reported", async ({
   await expect(page.locator("#search-correction-status")).toHaveText(
     "Köszönjük, az észrevételt rögzítettük.",
   );
-  await page.goto("/hu/hajos/browser-test-vessel/");
+  await openDynamicVessel(page);
   const body = page.locator("#correction-body");
   const submit = page.locator("#send-correction");
   const status = page.locator("#correction-status");
@@ -1306,7 +1332,7 @@ test("correction feedback failures preserve the user's text", async ({
   await page.route(/\/api\/v1\/feedback$/, (route) =>
     route.fulfill({ status: 503, body: "unavailable" }),
   );
-  await page.goto("/hu/hajos/browser-test-vessel/");
+  await openDynamicVessel(page);
   await page.locator("#correction-body").fill("Unsaved suggestion");
   await page.locator("#send-correction").click();
   await expect(page.locator("#correction-status")).toHaveText(
@@ -1328,7 +1354,7 @@ test("feedback requires a valid creation response and preserves later edits", as
     await pending;
     await route.fulfill({ status: 201, json: { id: 1, status: "new" } });
   });
-  await page.goto("/hu/hajos/browser-test-vessel/");
+  await openDynamicVessel(page);
   const body = page.locator("#correction-body");
   await body.fill("First suggestion");
   await page.locator("#send-correction").click();
@@ -1510,7 +1536,7 @@ test("the vessel page sends the corrected field values with the claim", async ({
     payload = route.request().postDataJSON();
     await route.fulfill({ status: 201, json: { id: 1, status: "new" } });
   });
-  await page.goto("/hu/hajos/browser-test-vessel/");
+  await openDynamicVessel(page);
   await expect(page.locator("#claim-length")).toHaveValue("85.50");
   await page.locator("#correction-body").fill("A hossz rossz");
   await page.locator("#claim-length").fill("91.25");
@@ -1753,33 +1779,28 @@ test("port detail search uses the port's waterway", async ({ page }) => {
   }
 });
 
-test("vessel home port links to the available translated detail", async ({
+test("port detail shows the translated vessel and operator connections", async ({
   page,
 }) => {
+  // **A MINIMAL ADATLAPON NINCS KIKOTO-LINK** (a 2026-12-13-i keres) ->
+  // **a kikotoadatlap a kikoto-katalgusrol nyilik** -> **a
+  // celkikoto-relacio a `destination_port_id` torlese utan megszunt**
+  // -> **minden kapcsolat a honos kikoto**.
   await page.goto("/de/hajos/browser-test-vessel/");
-  const link = page
-    .locator(".detail-panel a")
-    .filter({ hasText: "Duna port BROWSER-PORT-1" })
-    .first();
-  // **A CELKIKOTO NEM JELENIK MEG A HAJOADATLAPON** (a
-  // 2026-12-08-i keres) -> **a kikoto link a HAJOADATLAPON csak
-  // egyszer van** (a honos kikoto) -> **a celkikoto masodik link
-  // megszunt**.
   await expect(
-    page
-      .locator(".detail-panel a")
-      .filter({ hasText: "Duna port BROWSER-PORT-1" }),
-  ).toHaveCount(1);
-  await expect(link).toHaveAttribute("href", /^\/hu\/kikotok\/p-\d+\/$/);
-  await expect(link).toHaveAttribute("hreflang", "hu");
-  await link.click();
+    page.locator(".detail-panel a").filter({ hasText: "Duna port" }),
+  ).toHaveCount(0);
+  await openPortFromCatalogue(page, "BROWSER-PORT-1");
   await expect(page.locator("h1")).toHaveText("Duna port BROWSER-PORT-1");
   await expect(page.locator("#port-operators-results li")).toHaveCount(1);
   await expect(page.locator("#port-operators-results")).toContainText(
     "Browser test operator",
   );
   await expect(page.locator("#port-operators-results")).toContainText(
-    "Hazai kikötő, Célkikötő",
+    "Hazai kikötő",
+  );
+  await expect(page.locator("#port-operators-results")).not.toContainText(
+    "Célkikötő",
   );
   await expect(page.locator("#port-operators")).toContainText(
     "ez nem tényleges kikötői forgalom",
@@ -1788,7 +1809,10 @@ test("vessel home port links to the available translated detail", async ({
     "DUNA TEST",
   );
   await expect(page.locator("#port-vessels-results")).toContainText(
-    "Hazai kikötő, Célkikötő",
+    "Hazai kikötő",
+  );
+  await expect(page.locator("#port-vessels-results")).not.toContainText(
+    "Célkikötő",
   );
   await expect(page.locator("#port-vessels")).toContainText(
     "ez nem tényleges kikötői forgalom",
@@ -1843,12 +1867,7 @@ test("port vessel pagination, untrusted names, and identity errors", async ({
     };
     await route.fulfill({ response, json: body });
   });
-  await page.goto("/hu/hajos/browser-test-vessel/");
-  await page
-    .locator(".detail-panel a")
-    .filter({ hasText: "Duna port BROWSER-PORT-1" })
-    .first()
-    .click();
+  await openPortFromCatalogue(page, "BROWSER-PORT-1");
   await expect(page.locator("#port-vessels-results")).toContainText(
     "<img src=x>",
   );
@@ -1918,12 +1937,7 @@ test("port operator pagination and API errors remain distinct", async ({
     };
     await route.fulfill({ response, json: body });
   });
-  await page.goto("/hu/hajos/browser-test-vessel/");
-  await page
-    .locator(".detail-panel a")
-    .filter({ hasText: "Duna port BROWSER-PORT-1" })
-    .first()
-    .click();
+  await openPortFromCatalogue(page, "BROWSER-PORT-1");
   await expect(page.locator("#port-operators-results")).toContainText(
     "<img src=x>",
   );

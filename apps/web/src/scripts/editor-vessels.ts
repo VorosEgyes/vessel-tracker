@@ -94,11 +94,7 @@ const TEXT_FIELDS = [
   // forma** (a pl. "2x1544 LE") -> **a "Teljesitmeny" sor ezt mutatja**.
   "engine_description",
 ] as const;
-const NUMBER_FIELDS = [
-  "power_kw",
-  "passenger_capacity",
-  "build_year",
-] as const;
+const NUMBER_FIELDS = ["power_kw", "passenger_capacity", "build_year"] as const;
 let page = 1;
 let hasMore = false;
 let requestId = 0;
