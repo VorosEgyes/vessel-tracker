@@ -36,6 +36,13 @@ if [ -z "${DEPLOY_SHA:-}" ]; then
 fi
 export IMAGE_TAG="${DEPLOY_SHA}"
 
+echo "==> a DB és az API (a bootstrap)"
+# **A DB-NEK ÉS AZ API-NAK ELŐBB FEL KELL ÁLLNIA** -> **a web image a
+# valós API ellen épül** -> **ha az API régi kódot futtat, a build az
+# új végpontparaméterekre 422-t kap** (a production deploy ugyanezt a
+# `--api-only` lépést használja) -> **előbb az API-t frissítjük**.
+deploy ./infra/deploy.sh staging --api-only
+
 echo "==> a web image buildje (a NAS-on, a valós API-hoz csatlakozva)"
 deploy python3 scripts/ci/build_web_image.py \
   --tag "ghcr.io/vorosegyes/vessel-tracker-web:staging-${IMAGE_TAG}" \
