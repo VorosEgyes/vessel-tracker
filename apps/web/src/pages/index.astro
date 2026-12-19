@@ -9,7 +9,7 @@ const canonical = site ? new URL("/", site).href : "";
 const siteJsonLd = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "WebSite",
-  name: "Vessel Tracker",
+  name: "dunaihajok.hu",
   url: site ? site.origin : "",
   potentialAction: {
     "@type": "SearchAction",
@@ -26,7 +26,7 @@ const siteJsonLd = JSON.stringify({
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Vessel Tracker</title>
+    <title>dunaihajok.hu</title>
     <meta
       name="description"
       content="A vevő által észlelt hajók katalógusa három nyelven."
@@ -45,10 +45,10 @@ const siteJsonLd = JSON.stringify({
   </head>
   <body>
     <header class="site-header">
-      <span class="brand">VESSEL <span>TRACKER</span></span>
+      <span class="brand">dunaihajok<span>.hu</span></span>
     </header>
     <main>
-      <h1>Vessel Tracker</h1>
+      <h1>dunaihajok.hu</h1>
       <p>Válassz nyelvet · Choose a language · Sprache wählen</p>
       <p id="language-preference" hidden></p>
       <ul data-language-choices>

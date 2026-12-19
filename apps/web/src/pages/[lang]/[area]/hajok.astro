@@ -3,14 +3,13 @@ import {
   publicAreas,
   fetchCatalog,
   fetchCatalogOptions,
+  formatAisDate,
   languages,
   messages,
   referenceOptionLabel,
-  translatedValue,
   vesselStatuses,
   verificationLevels,
   vesselPathForLanguages,
-  vesselTypeLabel,
   vesselOperatorLabel,
   vesselNameLabel,
   type Area,
@@ -54,7 +53,7 @@ const alternatePaths = Object.fromEntries(
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{t.title} · {t[area]}</title>
-    <meta name="description" content={t.subtitle} />
+    <meta name="description" content={`${t.title} · ${t[area]}`} />
     <link rel="canonical" href={canonical} />
     {
       languages.map((language) => (
@@ -70,7 +69,7 @@ const alternatePaths = Object.fromEntries(
   <body>
     <header class="site-header">
       <a class="brand" href={`/${lang}/duna/hajok/`}
-        >VESSEL <span>TRACKER</span></a
+        >dunaihajok<span>.hu</span></a
       >
       <SearchBar {lang} {area} />
       <nav class="languages" aria-label={t.languages}>
@@ -94,9 +93,8 @@ const alternatePaths = Object.fromEntries(
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
     >
       <section class="intro">
-        <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
+        <p class="eyebrow">dunaihajok.hu / {t[area].toUpperCase()}</p>
         <h1>{t.title}</h1>
-        <p>{t.subtitle}</p>
       </section>
       <section class="catalog-panel" aria-label={t.title}>
         <form id="filters" class="filters" action="">
@@ -205,10 +203,10 @@ const alternatePaths = Object.fromEntries(
           <table>
             <thead
               ><tr
-                ><th scope="col">{t.name}</th><th scope="col">{t.type}</th><th
-                  scope="col">{t.identifier}</th
-                ><th scope="col">{t.operator}</th><th scope="col">{t.status}</th
-                ><th scope="col">{t.verification}</th></tr
+                ><th scope="col">{t.name}</th><th scope="col">{t.identifier}</th
+                ><th scope="col">{t.operator}</th><th scope="col"
+                  >{t.lastAisDate}</th
+                ></tr
               ></thead
             >
             <tbody id="results">
@@ -239,16 +237,6 @@ const alternatePaths = Object.fromEntries(
                         vessel.name_language !== null &&
                         ` · ${searchMessages[lang].unavailable}`}
                     </td>
-                    <td>
-                      <span
-                        lang={vessel.vessel_type_name_language ?? undefined}
-                      >
-                        {vessel.vessel_type_name}
-                      </span>
-                      {vesselTypeLabel(vessel, lang).slice(
-                        vessel.vessel_type_name.length,
-                      )}
-                    </td>
                     <td>{vessel.identifier ?? t.missing}</td>
                     <td>
                       <span
@@ -262,8 +250,7 @@ const alternatePaths = Object.fromEntries(
                         (vessel.operator_name ?? t.missing).length,
                       )}
                     </td>
-                    <td>{translatedValue(lang, vessel.status)}</td>
-                    <td>{translatedValue(lang, vessel.verification_level)}</td>
+                    <td>{formatAisDate(vessel.last_ais_received_at, lang)}</td>
                   </tr>
                 ))
               }

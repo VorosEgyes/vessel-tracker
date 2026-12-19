@@ -1086,6 +1086,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         editorial: "Szerkesztői adat",
         aisMeasurement: "AIS szerint",
         vesselName: "Hajónév",
+        identifierLabel: "ENI azonosító",
+        lastAisDate: "Utolsó AIS adat dátuma",
         print: "Adatlap nyomtatása / mentése PDF-ként",
         date1980: "1980. jan. 1.",
         date2000: "2000. jan. 1.",
@@ -1145,6 +1147,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         editorial: "Editorial",
         aisMeasurement: "According to AIS",
         vesselName: "Vessel name",
+        identifierLabel: "ENI identifier",
+        lastAisDate: "Last AIS data date",
         print: "Print / save as PDF",
         date1980: "1 Jan 1980",
         date2000: "1 Jan 2000",
@@ -1205,6 +1209,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         editorial: "Redaktionelle Angabe",
         aisMeasurement: "Laut AIS",
         vesselName: "Schiffsname",
+        identifierLabel: "ENI-Kennung",
+        lastAisDate: "Datum der letzten AIS-Daten",
         print: "Datenblatt drucken / als PDF speichern",
         date1980: "1. Jan. 1980",
         date2000: "1. Jan. 2000",
@@ -1231,17 +1237,18 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         "utf8",
       );
       expect(html).toContain('<select name="status">');
-      expect(html).toContain('<span lang="en"> Ship </span>');
+      expect(html).toContain(
+        `<thead><tr><th scope="col">${expected.vesselName}</th><th scope="col">${expected.identifierLabel}</th><th scope="col">${expected.operatorLabel}</th><th scope="col">${expected.lastAisDate}</th></tr></thead>`,
+      );
       expect(html).toContain('<span lang="en"> Operator </span>');
-      for (const name of ["Ship", "Operator"]) {
-        const cell = html.match(
-          new RegExp(`<td>\\s*<span lang="en"> ${name} </span>(.*?)</td>`),
-        );
-        expect(cell).not.toBeNull();
-        expect(cell![1].trim()).toBe(
-          language === "en" ? "" : `· ${expected.fallbackLanguage}: EN`,
-        );
-      }
+      const operatorCell = html.match(
+        /<td>\s*<span lang="en"> Operator <\/span>(.*?)<\/td>/,
+      );
+      expect(operatorCell).not.toBeNull();
+      expect(operatorCell![1].trim()).toBe(
+        language === "en" ? "" : `· ${expected.fallbackLanguage}: EN`,
+      );
+      expect(html).not.toContain('<span lang="en"> Ship </span>');
       expect(html).toContain(
         `<option value="type-1"> Type &lt;1&gt; ${language} </option>`,
       );

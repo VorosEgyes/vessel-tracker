@@ -3,6 +3,7 @@ import {
   catalogPaginationPages,
   fetchCatalog,
   fetchCatalogOptions,
+  formatAisDate,
   liveVesselPath,
   messages,
   parseQuery,
@@ -592,6 +593,9 @@ describe("catalogue query and translations", () => {
       );
       expect(url.searchParams.get("lang")).toBe("de");
       expect(url.searchParams.get("per_page")).toBe("200");
+      expect(url.searchParams.get("has_vessels")).toBe(
+        url.pathname.endsWith("operators") ? "true" : null,
+      );
       const page = Number(url.searchParams.get("page"));
       return Response.json({
         data: [
@@ -700,6 +704,15 @@ describe("catalogue query and translations", () => {
       order: "asc",
       page: 1,
     });
+  });
+
+  it("formats the last AIS date per language and hides missing values", () => {
+    expect(formatAisDate("2026-12-19T03:16:40Z", "hu")).toBe("2026. dec. 19.");
+    expect(formatAisDate("2026-12-19T03:16:40Z", "en")).toBe("19 Dec 2026");
+    expect(formatAisDate("2026-12-19T03:16:40Z", "de")).toBe("19.12.2026");
+    expect(formatAisDate(null, "hu")).toBe("Nincs adat");
+    expect(formatAisDate(undefined, "en")).toBe("No data");
+    expect(formatAisDate("not-a-date", "de")).toBe("Keine Daten");
   });
 
   it("fetches with typed query parameters and propagates HTTP and network errors", async () => {

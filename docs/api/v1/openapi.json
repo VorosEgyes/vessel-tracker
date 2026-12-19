@@ -4135,6 +4135,32 @@
             "description": "'eni' | 'national_reg_no' | 'callsign' | ...",
             "title": "Identifier Type"
           },
+          "last_ais_received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "az utolsó AIS-üzenet vételének időpontja",
+            "title": "Last Ais Received At"
+          },
+          "last_position_ts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "az utolsó pozíció időbélyege",
+            "title": "Last Position Ts"
+          },
           "name": {
             "description": "a kért vagy fallback nyelven visszaadott hajónév",
             "title": "Name",
@@ -7494,6 +7520,16 @@
               "minimum": 1,
               "title": "Per Page",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_vessels",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Vessels",
+              "type": "boolean"
             }
           }
         ],

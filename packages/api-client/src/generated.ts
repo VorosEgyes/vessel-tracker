@@ -2482,6 +2482,16 @@ export interface components {
              */
             identifier_type?: string | null;
             /**
+             * Last Ais Received At
+             * @description az utolsó AIS-üzenet vételének időpontja
+             */
+            last_ais_received_at?: string | null;
+            /**
+             * Last Position Ts
+             * @description az utolsó pozíció időbélyege
+             */
+            last_position_ts?: string | null;
+            /**
              * Name
              * @description a kért vagy fallback nyelven visszaadott hajónév
              */
@@ -4585,6 +4595,7 @@ export interface operations {
                 lang?: string;
                 page?: number;
                 per_page?: number;
+                has_vessels?: boolean;
             };
             header?: never;
             path?: never;

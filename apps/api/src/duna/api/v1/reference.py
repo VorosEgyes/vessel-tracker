@@ -181,10 +181,20 @@ async def vessel_types(
 
 @router.get("/operators", response_model=Page[Operator])
 async def operators(
-    session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
+    session: Session,
+    lang: Language = "hu",
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
+    has_vessels: bool = False,
 ) -> Page[Operator]:
     validate_page_offset(page, per_page)
-    return await reference_service.list_items(session, "operators", Operator, lang, page, per_page)
+    # **A HAS_VESSELS A KATALOGUS LEGORDULOJEHOZ** -> **csak a
+    # publikalt teruleten hajoval rendelkezo operatorok** (a
+    # `has_vessels` nelkul minden operator, a korabbi viselkedes).
+    filters = {"has_vessels": True} if has_vessels else None
+    return await reference_service.list_items(
+        session, "operators", Operator, lang, page, per_page, filters=filters
+    )
 
 
 @router.get("/routes", response_model=Page[Route])

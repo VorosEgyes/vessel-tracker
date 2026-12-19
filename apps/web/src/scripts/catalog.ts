@@ -2,14 +2,13 @@ import {
   CatalogRequestError,
   catalogPaginationPages,
   fetchCatalog,
+  formatAisDate,
   liveVesselPath,
   catalogFormFields,
   messages,
   parseQuery,
-  renderVesselType,
   renderVesselOperator,
   renderVesselName,
-  translatedValue,
   type Area,
   type Catalog,
   type Language,
@@ -73,11 +72,9 @@ function render(catalog: Catalog, paths: Set<string> | null) {
     const row = document.createElement("tr");
     const values = [
       vessel.name,
-      vessel.vessel_type_name,
       vessel.identifier ?? t.missing,
       vessel.operator_name ?? t.missing,
-      translatedValue(lang, vessel.status),
-      translatedValue(lang, vessel.verification_level),
+      formatAisDate(vessel.last_ais_received_at, lang),
     ];
     for (const [index, value] of values.entries()) {
       const cell = document.createElement("td");
@@ -94,9 +91,7 @@ function render(catalog: Catalog, paths: Set<string> | null) {
             ? vesselPathWithCatalog(path, area, window.location.search)
             : liveVesselPath(lang, vessel.id),
         );
-      } else if (index === 1) {
-        renderVesselType(cell, vessel, lang);
-      } else if (index === 3) {
+      } else if (index === 2) {
         renderVesselOperator(cell, vessel, lang);
       } else {
         cell.textContent = value;

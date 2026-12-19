@@ -111,6 +111,19 @@ def test_reference_endpoints_and_pagination(client, path):
     assert body["meta"]["has_more"] == (body["meta"]["total"] > 1)
 
 
+def test_operators_has_vessels_filters_to_the_published_area(client):
+    all_operators = client.get("/api/v1/operators", params={"lang": "en"})
+    assert all_operators.status_code == 200
+    assert {item["id"] for item in all_operators.json()["data"]} == {1, 2}
+    # **A 2-es operator csak balatoni hajoval rendelkezik** -> **a
+    # publikalt teruletes szuro kizarja** -> **csak az 1-es marad**.
+    filtered = client.get("/api/v1/operators", params={"lang": "en", "has_vessels": "true"})
+    assert filtered.status_code == 200
+    assert [item["id"] for item in filtered.json()["data"]] == [1]
+    assert filtered.json()["meta"]["total"] == 1
+    assert client.get("/api/v1/operators", params={"has_vessels": "maybe"}).status_code == 422
+
+
 def test_port_filters_fallback_and_literal_search(client):
     response = client.get(
         "/api/v1/ports",

@@ -57,6 +57,12 @@ class VesselListItem(BaseModel):
         default="computed",
         description="a badge forrasa; a 'stored_stale' az elterest jelzi",
     )
+    last_position_ts: datetime | None = Field(
+        default=None, description="az utolsó pozíció időbélyege"
+    )
+    last_ais_received_at: datetime | None = Field(
+        default=None, description="az utolsó AIS-üzenet vételének időpontja"
+    )
 
 
 class FieldOrigin(BaseModel):

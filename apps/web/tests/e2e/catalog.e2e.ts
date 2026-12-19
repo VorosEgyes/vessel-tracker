@@ -1387,9 +1387,9 @@ test("feedback requires a valid creation response and preserves later edits", as
 test("live catalogue and search mark type and operator translations", async ({
   page,
 }) => {
-  for (const [path, selector] of [
-    ["/api/v1/vessels?", "#results"],
-    ["/api/v1/search?", "#search-results"],
+  for (const [path, selector, hasTypeColumn] of [
+    ["/api/v1/vessels?", "#results", false],
+    ["/api/v1/search?", "#search-results", true],
   ] as const) {
     let missing = false;
     let noOperator = false;
@@ -1419,16 +1419,23 @@ test("live catalogue and search mark type and operator translations", async ({
       ? "/hu/duna/kereses/?q=87654321"
       : "/hu/duna/hajok/?q=87654321";
     await page.goto(url);
-    const cell = page.locator(`${selector} tr td:nth-child(2)`).first();
-    await expect(cell.locator("span")).toHaveAttribute("lang", "en");
-    await expect(cell).toContainText("Ship · Más nyelven: EN");
-    const operator = page.locator(`${selector} tr td:nth-child(4)`).first();
+    if (hasTypeColumn) {
+      const cell = page.locator(`${selector} tr td:nth-child(2)`).first();
+      await expect(cell.locator("span")).toHaveAttribute("lang", "en");
+      await expect(cell).toContainText("Ship · Más nyelven: EN");
+    }
+    const operator = page
+      .locator(`${selector} tr td:nth-child(${hasTypeColumn ? 4 : 3})`)
+      .first();
     await expect(operator.locator("span")).toHaveAttribute("lang", "en");
     await expect(operator).toContainText("Operator · Más nyelven: EN");
     missing = true;
     await page.reload();
-    await expect(cell).toContainText("SHIP · Nincs fordítás");
-    await expect(cell.locator("span")).not.toHaveAttribute("lang");
+    if (hasTypeColumn) {
+      const cell = page.locator(`${selector} tr td:nth-child(2)`).first();
+      await expect(cell).toContainText("SHIP · Nincs fordítás");
+      await expect(cell.locator("span")).not.toHaveAttribute("lang");
+    }
     await expect(operator).toContainText("Nincs adat · Nincs fordítás");
     await expect(operator.locator("span")).not.toHaveAttribute("lang");
     noOperator = true;

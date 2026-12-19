@@ -148,7 +148,13 @@ async def list_reference(
     filters: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     filters = filters or {}
-    allowed = {"waterway_id", "port_type", "country_code", "q"} if kind == "ports" else set()
+    allowed = (
+        {"waterway_id", "port_type", "country_code", "q"}
+        if kind == "ports"
+        else {"has_vessels"}
+        if kind == "operators"
+        else set()
+    )
     if set(filters) - allowed:
         raise ValueError("Unsupported reference filters")
     clauses = [
@@ -156,6 +162,14 @@ async def list_reference(
         for key in ("waterway_id", "port_type", "country_code")
         if key in filters
     ]
+    # **A HAS_VESSELS SZURO** (a katalogus operator-legordulojen) ->
+    # **csak azok az operatorok, amelyekhez a publikalt teruleten van
+    # hajo** -> **a hajo nelkuli referencia-sorok nem jelennek meg**.
+    if filters.get("has_vessels"):
+        clauses.append(
+            "EXISTS (SELECT 1 FROM vessel v WHERE v.operator_id = r.id"
+            " AND v.operating_area = :published_area)"
+        )
     if "q" in filters:
         clauses.append(
             "(lower(r.code) LIKE :q ESCAPE '!' OR lower(COALESCE(r.unlocode, '')) LIKE :q ESCAPE '!'"
@@ -169,6 +183,7 @@ async def list_reference(
         limit=per_page,
         offset=(page - 1) * per_page,
         name_whitespace=NAME_WHITESPACE,
+        published_area=PUBLISHED_AREA,
     )
     if "q" in filters:
         value = (

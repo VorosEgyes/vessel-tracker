@@ -124,7 +124,6 @@ export const messages = {
     languages: "Nyelvek",
     duna: "Duna",
     balaton: "Balaton",
-    subtitle: "Fedezd fel a vízi utak hajóit.",
     search:
       "Keresés hajónévre, pontos azonosítóra vagy célkikötő UN/LOCODE-jára",
     searchButton: "Keresés",
@@ -133,8 +132,9 @@ export const messages = {
     sort: "Rendezés",
     name: "Hajónév",
     type: "Típus",
-    identifier: "Azonosító",
+    identifier: "ENI azonosító",
     operator: "Üzemeltető",
+    lastAisDate: "Utolsó AIS adat dátuma",
     minPassengers: "Minimum utaskapacitás (fő)",
     maxPassengers: "Maximum utaskapacitás (fő)",
     enclosedDeck: "Zárt fedélzet",
@@ -196,7 +196,6 @@ export const messages = {
     languages: "Languages",
     duna: "Danube",
     balaton: "Lake Balaton",
-    subtitle: "Explore vessels on our waterways.",
     search:
       "Search vessel names, exact identifiers or destination port UN/LOCODE",
     searchButton: "Search",
@@ -205,8 +204,9 @@ export const messages = {
     sort: "Sort by",
     name: "Vessel name",
     type: "Type",
-    identifier: "Identifier",
+    identifier: "ENI identifier",
     operator: "Operator",
+    lastAisDate: "Last AIS data date",
     minPassengers: "Minimum passenger capacity",
     maxPassengers: "Maximum passenger capacity",
     enclosedDeck: "Enclosed deck",
@@ -267,7 +267,6 @@ export const messages = {
     languages: "Sprachen",
     duna: "Donau",
     balaton: "Balaton",
-    subtitle: "Entdecken Sie Schiffe auf unseren Gewässern.",
     search:
       "Schiffsnamen, genaue Kennungen oder UN/LOCODE des Zielhafens suchen",
     searchButton: "Suchen",
@@ -276,8 +275,9 @@ export const messages = {
     sort: "Sortieren nach",
     name: "Schiffsname",
     type: "Typ",
-    identifier: "Kennung",
+    identifier: "ENI-Kennung",
     operator: "Betreiber",
+    lastAisDate: "Datum der letzten AIS-Daten",
     minPassengers: "Minimale Fahrgastkapazität",
     maxPassengers: "Maximale Fahrgastkapazität",
     enclosedDeck: "Geschlossenes Deck",
@@ -438,6 +438,23 @@ export function renderVesselOperator(
   cell.append(name, vesselOperatorLabel(vessel, lang).slice(value.length));
 }
 
+/** **AZ UTOLSO AIS ADAT DATUMA** -> **a kataloguslista negyedik
+ * oszlopa** -> **napkori pontossaggal, UTC-ben** (a datum a
+ * felhasznaloi elvaras szerint datum, nem idobelyeg) -> **hianyzo
+ * erteknel a "Nincs adat"** (a `messages[lang].missing`). */
+export function formatAisDate(
+  value: string | null | undefined,
+  lang: Language,
+): string {
+  if (!value) return messages[lang].missing;
+  const date = new Date(value);
+  if (Number.isNaN(date.valueOf())) return messages[lang].missing;
+  return new Intl.DateTimeFormat(locales[lang], {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(date);
+}
+
 /** **A LAPOZÓ OLDALSZÁMAI** -> az aktuális oldal mellett legfeljebb az
  * előző 3 és a következő 3 oldal (ha van) -> **az API `meta.total`-ja
  * adja az utolsó oldalt** -> **a `q`-keresésnél a `total` `null`** ->
@@ -542,7 +559,7 @@ export async function fetchCatalogOptions(
       (item: components["schemas"]["Operator"]) => item.id,
       (page) =>
         client.GET("/api/v1/operators", {
-          params: { query: { lang, page, per_page: 200 } },
+          params: { query: { lang, page, per_page: 200, has_vessels: true } },
         }),
     ),
     collectReferencePages(

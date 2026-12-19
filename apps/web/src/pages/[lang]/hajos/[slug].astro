@@ -190,7 +190,7 @@ const vesselJsonLd = JSON.stringify({
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{vessel.name} · VESSEL TRACKER</title>
+    <title>{vessel.name} · dunaihajok.hu</title>
     <meta
       name="description"
       content={`${vessel.name} · ${detail.location}: ${value(vessel.location_text)}`}
@@ -215,7 +215,7 @@ const vesselJsonLd = JSON.stringify({
   <body>
     <header class="site-header">
       <a class="brand" href={`/${lang}/duna/hajok/`}
-        >VESSEL <span>TRACKER</span></a
+        >dunaihajok<span>.hu</span></a
       >
       <SearchBar {lang} {area} />
       <nav class="languages" aria-label={t.languages}>
@@ -241,7 +241,7 @@ const vesselJsonLd = JSON.stringify({
       <a class="back-link" href={`/${lang}/duna/hajok/`}>← {detail.back}</a>
       <section class="vessel-hero">
         <div class="vessel-hero__identity">
-          <p class="eyebrow">VESSEL TRACKER / {t[area].toUpperCase()}</p>
+          <p class="eyebrow">dunaihajok.hu / {t[area].toUpperCase()}</p>
           <h1 class="vessel-hero__name">{vessel.name}</h1>
           <ul class="vessel-traits">
             <li class="trait trait--type">
