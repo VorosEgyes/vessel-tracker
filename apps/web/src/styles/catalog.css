@@ -724,83 +724,25 @@ td {
 .photo-lightbox__caption a {
   color: #8fe0cd;
 }
-/* **A MŰSZAKI ADATLAP RÁCSA** -> **a mérőszám a címke fölött, alatta
-   az érték** -> **a hiányzó érték halvány** -> **a forrásblokk a
-   csempe alatt marad**. */
-.detail-panel .spec-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
-  gap: 0.7rem;
-  margin: 0;
-}
-.detail-panel .spec-grid > div {
-  display: block;
-  padding: 0.75rem 0.85rem 0.8rem;
-  background: #f5f9f8;
-  border: 1px solid #e3ecea;
-  border-radius: 0.7rem;
-}
-.detail-panel .spec-grid dt {
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-  /* **A KONTRASZT** -> a csempe hatteren (#f5f9f8) is 4.5:1 feletti
-     kontrasztot ad. */
-  color: #4f6a78;
-}
-.detail-panel .spec-grid dd {
-  margin: 0.3rem 0 0;
-  text-align: left;
-  font-size: 1.15rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.detail-panel .spec-grid dd p {
-  margin: 0.4rem 0 0;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #357769;
-}
-/* **A FORRÁSBLOKK A CSEMPÉBEN** -> **kompakt, egy soros forrás** ->
-   **a csempe nem nő a szövegtől**. */
-.detail-panel .spec-grid .field-origins {
-  margin-top: 0.55rem;
-  font-size: 0.71rem;
-  line-height: 1.35;
-  /* **A KONTRASZT** -> a forrasblokk sajat hatteren (#f4f7f6) is
-     megfelel a WCAG AA-nak. */
-  color: #4f6a78;
-}
-.detail-panel .spec-grid .field-origins > li {
-  padding: 0.25rem 0 0 0.55rem;
-  background: transparent;
-  border-left: 2px solid #a8d1c9;
-}
-.detail-panel .spec-grid .field-origins > li + li {
-  margin-top: 0.45rem;
-}
 /* **A KOMPAKT FORRASJELZO** (a 2026-12-13-i adatlap-egyszerusites) ->
-   **a csempében csak a "honnan" + a "mikor"** ->
-   **a reszletes forraslista egyetlen panelben van** ->
-   **a csempe igy egy soros marad**. */
+   **csak a "honnan" + a "mikor"** ->
+   **a reszletes forraslista egyetlen panelben van**. */
 .field-origins--compact {
   margin-top: 0.45rem;
   font-size: 0.72rem;
   line-height: 1.35;
   color: #4f6a78;
 }
-.field-origins--compact > li,
-.detail-panel .spec-grid .field-origins--compact > li {
+.field-origins--compact > li {
   padding: 0;
   background: transparent;
   border-left: 0;
 }
-.field-origins--compact > li + li,
-.detail-panel .spec-grid .field-origins--compact > li + li {
+.field-origins--compact > li + li {
   margin-top: 0.25rem;
 }
-/* **A FORRAS NELKULI ERTEK** -> **a figyelmeztetes a csempében** ->
-   **a kontraszt a csempe hatteren is megfelel a WCAG AA-nak**. */
+/* **A FORRAS NELKULI ERTEK** -> **a figyelmeztetes a sorban** ->
+   **a vilagos hatteren is megfelel a WCAG AA-nak**. */
 .field-origin--missing {
   margin: 0.45rem 0 0;
   font-size: 0.72rem;

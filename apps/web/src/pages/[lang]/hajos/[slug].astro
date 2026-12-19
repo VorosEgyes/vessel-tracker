@@ -760,7 +760,7 @@ const vesselJsonLd = JSON.stringify({
               {group.spec && hasAisDimensionField && (
                 <p>{detail.aisDimensionWarning}</p>
               )}
-              <dl class={group.spec ? "spec-grid" : undefined}>
+              <dl>
                 {group.items.map((item) => (
                   <div>
                     <dt>{item.label}</dt>
@@ -794,7 +794,7 @@ const vesselJsonLd = JSON.stringify({
                           {lang}
                         />
                       )}
-                      {/** **A CSEMPE FORRASA** -> **a kompakt jelzo** ->
+                      {/** **A SOR FORRASA** -> **a kompakt jelzo** ->
                        * **egy sor: "honnan" + "mikor"** -> **a reszletes
                        * forraslista a "Tovabi hajoadatok" alatt van**
                        * (a 2026-12-13-i adatlap-egyszerusites). */}
