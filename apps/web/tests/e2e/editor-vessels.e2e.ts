@@ -139,19 +139,10 @@ async function setup(page: Page) {
           length_m: "85.50",
           beam_m: null,
           draught_max_m: "2.50",
-          gross_tonnage: null,
-          deadweight_t: null,
           power_kw: null,
-          teu: null,
           passenger_capacity: null,
           build_year: null,
-          has_enclosed_deck: null,
-          has_toilet: null,
-          has_restaurant: null,
-          destination: null,
-          destination_eta: null,
           draught_reference: null,
-          draught_reference_text: null,
         },
         translations: { hu: { name: "TESZTHAJÓ", description: null } },
         certificates: state.certificates,
@@ -225,7 +216,6 @@ test("the editor saves the corrected fields with the CSRF token", async ({
   await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
   await expect(page.locator("#vessel-length")).toHaveValue("85.50");
   await page.locator("#vessel-length").fill("91.25");
-  await page.locator("#vessel-toilet").selectOption("true");
   // **A MOTOR LEIRASA** (a `0040` bovites) -> **a szoveges mezo**.
   await page.locator("#vessel-engine").fill("2x1544 LE");
   await page.locator("#vessel-fields-save").click();
@@ -235,7 +225,6 @@ test("the editor saves the corrected fields with the CSRF token", async ({
   expect(state.savedFields).toBe(1);
   expect(state.lastFields).toMatchObject({
     length_m: "91.25",
-    has_toilet: true,
     beam_m: null,
     engine_description: "2x1544 LE",
   });

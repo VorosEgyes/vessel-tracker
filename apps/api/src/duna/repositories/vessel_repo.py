@@ -27,7 +27,6 @@ from sqlalchemy.sql import Select
 from sqlalchemy.sql.elements import ColumnElement
 
 from duna.db.models import (
-    Port,
     Vessel,
     VesselI18n,
     VesselIdentifier,
@@ -92,10 +91,6 @@ class VesselFilters:
     home_basin: int | None = None
     min_passengers: int | None = None
     max_passengers: int | None = None
-    has_enclosed_deck: bool | None = None
-    has_toilet: bool | None = None
-    has_restaurant: bool | None = None
-    has_reported_accessibility: bool | None = None
     moving: bool | None = None
     sort: str = "name"
     order: str = "asc"
@@ -206,14 +201,6 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         stmt = stmt.where(Vessel.passenger_capacity >= filters.min_passengers)
     if filters.max_passengers is not None:
         stmt = stmt.where(Vessel.passenger_capacity <= filters.max_passengers)
-    if filters.has_enclosed_deck is not None:
-        stmt = stmt.where(Vessel.has_enclosed_deck == filters.has_enclosed_deck)
-    if filters.has_toilet is not None:
-        stmt = stmt.where(Vessel.has_toilet == filters.has_toilet)
-    if filters.has_restaurant is not None:
-        stmt = stmt.where(Vessel.has_restaurant == filters.has_restaurant)
-    if filters.has_reported_accessibility is not None:
-        stmt = stmt.where(Vessel.has_reported_accessibility == filters.has_reported_accessibility)
     if filters.moving is not None:
         moving = func.coalesce(
             (Vessel.status == "active")
@@ -278,15 +265,6 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             )
         else:
             matches = [*exact, name.icontains(raw, autoescape=True)]
-            if len(raw) == 5 and raw.isascii() and raw[:2].isalpha() and raw[2:].isalnum():
-                matches.append(
-                    exists(
-                        select(1).where(
-                            Port.id == Vessel.destination_port_id,
-                            Port.unlocode == raw.upper(),
-                        )
-                    )
-                )
             if raw.isascii() and len(raw) == 9 and raw.isdigit() and raw[0] != "0":
                 matches.append(Vessel.mmsi == int(raw))
             if normalized_q:

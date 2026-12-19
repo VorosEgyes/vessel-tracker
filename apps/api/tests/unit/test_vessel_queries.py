@@ -23,19 +23,15 @@ def session():
         """CREATE TABLE vessel (
             id INTEGER PRIMARY KEY, slug TEXT, sort_name TEXT, vessel_type_code TEXT,
             operating_area TEXT, status TEXT, verification_level TEXT, operator_id INTEGER,
-            home_port_id INTEGER, destination_port_id INTEGER, home_river_section_id INTEGER, home_basin_id INTEGER,
+            home_port_id INTEGER, home_river_section_id INTEGER, home_basin_id INTEGER,
             last_position_ts TEXT, last_ais_received_at TEXT,
             last_lat_e7 INTEGER, last_lon_e7 INTEGER, last_sog_mps NUMERIC,
             last_cog_deg NUMERIC, last_heading_deg NUMERIC, last_river_km NUMERIC,
             flag_country_code TEXT, length_m NUMERIC, updated_at TEXT,
             mmsi INTEGER, imo TEXT, callsign TEXT, build_year INTEGER,
             beam_m NUMERIC, draught_max_m NUMERIC, draught_reference TEXT,
-            draught_reference_text TEXT, gross_tonnage NUMERIC,
-            deadweight_t NUMERIC, power_kw INTEGER, engine_description TEXT,
-            teu INTEGER, passenger_capacity INTEGER,
-            has_enclosed_deck BOOLEAN, has_toilet BOOLEAN, has_restaurant BOOLEAN,
-            has_reported_accessibility BOOLEAN,
-            is_passenger_certified BOOLEAN, destination TEXT, destination_eta TIMESTAMP
+            power_kw INTEGER, engine_description TEXT,
+            passenger_capacity INTEGER
         )""",
         "CREATE TABLE vessel_i18n (vessel_id INTEGER, lang TEXT, name TEXT)",
         "CREATE TABLE vessel_type (code TEXT PRIMARY KEY, is_self_propelled BOOLEAN)",
@@ -85,10 +81,10 @@ def session():
         "CREATE TABLE basin (id INTEGER, waterway_id INTEGER)",
         "CREATE TABLE basin_i18n (basin_id INTEGER, lang TEXT, name TEXT)",
         """INSERT INTO vessel (id, slug, sort_name, vessel_type_code, operating_area, status,
-             verification_level, operator_id, flag_country_code, is_passenger_certified, updated_at, power_kw, engine_description)
-             VALUES (1, 'a', 'teszthajo a', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', 0, '2x1544 LE'),
-                    (2, 'b', 'teszthajo b', 'ship', 'duna', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL, NULL),
-                    (3, 'c', 'balaton', 'ship', 'balaton', 'active', 'name_only', 1, 'HU', 0, '2026-01-01 12:00:00', NULL, NULL)""",
+             verification_level, operator_id, flag_country_code, updated_at, power_kw, engine_description)
+             VALUES (1, 'a', 'teszthajo a', 'ship', 'duna', 'active', 'name_only', 1, 'HU', '2026-01-01 12:00:00', 0, '2x1544 LE'),
+                    (2, 'b', 'teszthajo b', 'ship', 'duna', 'active', 'name_only', 1, 'HU', '2026-01-01 12:00:00', NULL, NULL),
+                    (3, 'c', 'balaton', 'ship', 'balaton', 'active', 'name_only', 1, 'HU', '2026-01-01 12:00:00', NULL, NULL)""",
         "INSERT INTO vessel_i18n VALUES "
         "(1, 'hu', 'TESZTHAJÓ A'), (2, 'hu', 'TESZTHAJÓ B'), (3, 'hu', 'BALATON')",
         "INSERT INTO vessel_type_i18n VALUES ('ship', 'hu', 'Hajó'), ('ship', 'en', 'Ship')",
@@ -448,9 +444,9 @@ async def test_the_catalogue_hides_unnamed_vessels(session):
         text(
             "INSERT INTO vessel (id, slug, sort_name, vessel_type_code,"
             " operating_area, status, verification_level, operator_id,"
-            " flag_country_code, is_passenger_certified, updated_at, mmsi)"
+            " flag_country_code, updated_at, mmsi)"
             " VALUES (4, 'd', '', 'ship', 'duna', 'active', 'name_only', 1,"
-            " 'HU', 0, '2026-01-01 12:00:00', 243000004)"
+            " 'HU', '2026-01-01 12:00:00', 243000004)"
         )
     )
     await session.execute(text("INSERT INTO vessel_verification VALUES (4, 'name_only', 0)"))
@@ -479,28 +475,6 @@ async def test_catalogue_literal_search_uses_sort_name_only_without_a_name(sessi
             session, VesselFilters(area="duna", q="abc%def", lang=lang)
         )
         assert [item.id for item in items] == [1]
-
-
-@pytest.mark.asyncio
-async def test_catalog_searches_destination_unlocode_not_home_port(session):
-    await session.execute(text("INSERT INTO port VALUES (1, 'HUBUD'), (2, 'SKBTS')"))
-    await session.execute(
-        text("UPDATE vessel SET destination_port_id = 1, home_port_id = 2 WHERE id = 1")
-    )
-    await session.execute(text("UPDATE vessel SET destination_port_id = 1 WHERE id = 3"))
-    for query in ("HUBUD", "hubud", " HuBuD "):
-        items, total, _ = await list_vessels(
-            session, VesselFilters(area="duna", q=query, operator_id=1)
-        )
-        assert [item.id for item in items] == [1]
-        assert total is None
-    for query in ("HUBU", "SKBTS", "HUBUDX"):
-        items, _, _ = await list_vessels(session, VesselFilters(area="duna", q=query))
-        assert items == []
-    items, _, _ = await list_vessels(session, VesselFilters(area="duna", q="HUBUD", operator_id=2))
-    assert items == []
-    items, _, _ = await list_vessels(session, VesselFilters(area="balaton", q="HUBUD"))
-    assert [item.id for item in items] == [3]
 
 
 @pytest.mark.asyncio
@@ -566,78 +540,6 @@ async def test_balaton_passenger_capacity_range_is_inclusive_and_excludes_unknow
     assert total == 4
     zero, _, _ = await list_vessels(session, VesselFilters(area="balaton", max_passengers=0))
     assert zero == []
-
-
-@pytest.mark.asyncio
-async def test_balaton_amenities_distinguish_unknown_and_combine_with_capacity(session):
-    await session.execute(
-        text(
-            "UPDATE vessel SET passenger_capacity = 100, has_enclosed_deck = 1, has_toilet = 1 WHERE id = 3"
-        )
-    )
-    await session.execute(
-        text("""
-            INSERT INTO vessel (id, slug, sort_name, vessel_type_code, operating_area, status,
-                                verification_level, passenger_capacity, has_enclosed_deck, has_toilet)
-            VALUES (4, 'four', 'four', 'ship', 'balaton', 'active', 'name_only', 100, 1, 0),
-                   (5, 'five', 'five', 'ship', 'balaton', 'active', 'name_only', 100, 1, NULL),
-                   (6, 'six', 'six', 'ship', 'balaton', 'active', 'name_only', 79, 1, 1),
-                   (7, 'seven', 'seven', 'ship', 'balaton', 'active', 'name_only', 100, NULL, 1)
-        """)
-    )
-    await session.execute(
-        text("""
-            INSERT INTO vessel_verification VALUES
-                (4, 'name_only', 0), (5, 'name_only', 0),
-                (6, 'name_only', 0), (7, 'name_only', 0)
-        """)
-    )
-    for toilet, expected in ((True, {3}), (False, {4})):
-        items, total, _ = await list_vessels(
-            session,
-            VesselFilters(
-                area="balaton",
-                min_passengers=80,
-                max_passengers=120,
-                has_enclosed_deck=True,
-                has_toilet=toilet,
-            ),
-        )
-        assert {item.id for item in items} == expected
-        assert total == len(expected)
-    items, total, _ = await list_vessels(session, VesselFilters(area="balaton"))
-    assert {item.id for item in items} == {3, 4, 5, 6, 7}
-    assert total == 5
-
-
-@pytest.mark.asyncio
-async def test_balaton_restaurant_filter_excludes_unknown_and_combines_filters(session):
-    await session.execute(
-        text("UPDATE vessel SET passenger_capacity = 100, has_restaurant = 1 WHERE id = 3")
-    )
-    await session.execute(
-        text("""
-            INSERT INTO vessel (id, slug, sort_name, vessel_type_code, operating_area, status,
-                                verification_level, passenger_capacity, has_restaurant)
-            VALUES (4, 'four', 'four', 'ship', 'balaton', 'active', 'name_only', 100, 0),
-                   (5, 'five', 'five', 'ship', 'balaton', 'active', 'name_only', 100, NULL),
-                   (6, 'six', 'six', 'ship', 'balaton', 'active', 'name_only', 79, 1)
-        """)
-    )
-    await session.execute(
-        text(
-            "INSERT INTO vessel_verification VALUES (4, 'name_only', 0), (5, 'name_only', 0), (6, 'name_only', 0)"
-        )
-    )
-    for restaurant, expected in ((True, {3}), (False, {4})):
-        items, total, _ = await list_vessels(
-            session, VesselFilters(area="balaton", min_passengers=80, has_restaurant=restaurant)
-        )
-        assert {item.id for item in items} == expected
-        assert total == 1
-    unfiltered, total, _ = await list_vessels(session, VesselFilters(area="balaton"))
-    assert {item.id for item in unfiltered} == {3, 4, 5, 6}
-    assert total == 4
 
 
 @pytest.mark.asyncio
@@ -723,8 +625,6 @@ async def test_detail_language_fallback_and_location(session):
     # reszletes adatlapon** -> **a szam (a power_kw) mellett**.
     assert detail.data.engine_description == "2x1544 LE"
     assert detail.data.draught_reference is None
-    assert detail.data.draught_reference_text is None
-    assert detail.data.destination_eta is None
     assert detail.data.is_self_propelled is True
     assert detail.data.updated_at.isoformat() == "2026-01-01T12:00:00"
     assert detail.data.location_text == "Danube, 1642 km, Szob–Budapest"
@@ -787,11 +687,8 @@ async def test_detail_preserves_draught_reference(session, reference):
 
 @pytest.mark.asyncio
 async def test_detail_translation_metadata_matches_selected_values(session):
-    await session.execute(
-        text("UPDATE vessel SET home_port_id = 5, destination_port_id = 6 WHERE id = 1")
-    )
+    await session.execute(text("UPDATE vessel SET home_port_id = 5 WHERE id = 1"))
     await session.execute(text("INSERT INTO port_i18n VALUES (5, 'hu', 'Kikötő')"))
-    await session.execute(text("INSERT INTO port_i18n VALUES (6, 'en', 'Destination port')"))
     await session.execute(
         text("INSERT INTO port_i18n VALUES (5, 'de', :blank)"),
         {"blank": "\t\u00a0"},
@@ -814,9 +711,6 @@ async def test_detail_translation_metadata_matches_selected_values(session):
     assert detail.data.home_port_name == "Kikötő"
     assert detail.data.home_port_id == 5
     assert detail.meta.translation_fallback["home_port_name"].used == "hu"
-    assert detail.data.destination_port_id == 6
-    assert detail.data.destination_port_name == "Destination port"
-    assert detail.meta.translation_fallback["destination_port_name"].used == "en"
     await session.execute(text("UPDATE operator_i18n SET display_name = NULL WHERE lang = 'hu'"))
     nullable = await get_vessel_detail(session, 1, "hu")
     assert nullable is not None and nullable.meta.translation_fallback is not None

@@ -471,21 +471,6 @@ CREATE TABLE vessel (
     flag_country_code       char(2) REFERENCES country(code), -- NULL = nem ismert
     operator_id             bigint REFERENCES operator(id),
     home_port_id            bigint REFERENCES port(id),
-    -- A CELALLOMAS (a bori reviewer B-C-3 findingje — a blackboard
-    -- szerint a 02 v1.6 es a 03 v0.4 feladata):
-    -- a funkcioleiras US-04-je ("a folyamatban levo utjat es varhato
-    -- erkezeset akarom latni") a CELALLOMAS az egyik fo kerdes.
-    -- A meresben 100%-ban URES (a 04 v1.0 szerint a FI 10-bol jonne,
-    -- de a magyar szakaszon a fairway-mezo ures) → **a keszitok adja
-    -- meg kezzel** (a 06 §4.2).
-    destination             text,
-    -- A CELALLOMAS KIKOTOJE (a F-CNT-07 szerint: "a kikotoadatlap
-    -- megmutatja, mely hajok erintik" — a funkcioleiras 6.1 szerint
-    -- az "erintett kikotok" forrasa az "AIS - cel UN/LOCODE")
-    -- -> a hajo celallomasanak UN/LOCODE-ja a `port` tabla egy sora
-    destination_port_id     bigint REFERENCES port(id),
-    -- A VARHATO ERKEZES (a FI 10 `eta` mezeje — a 04 v1.0 §4.5)
-    destination_eta         timestamptz,
     build_year              smallint,
     length_m                numeric(6,2),
     beam_m                  numeric(5,2),
@@ -494,17 +479,12 @@ CREATE TABLE vessel (
                             -- 'RNW' (a Duna szabályos alacsony vízállása),
                             -- 'lake_operator' (a Balaton: az üzemeltető adata),
                             -- 'unknown' (a forras nem ad meg referenciat)
-    draught_reference_text  text,       -- a referencia szovegesen (a UI-hoz)
-    gross_tonnage           numeric(10,2),
-    deadweight_t            numeric(10,2),
-    teu                     integer,
     power_kw                integer,
     -- **A MOTOR LEIRASA** (a pl. "2x1544 LE") -> **a szabad szoveges
     -- forma** -> **a szamitos `power_kw` MELLETT** (a szam a szuresre
     -- es az osszehasonlitasra, a szoveg a megjelenitesre) -> **a UI a
     -- szoveget mutatja, ha van, egyebkent a kW-ot**.
     engine_description      text,
-    ais_class               char(1) CHECK (ais_class IN ('A','B','C')),
     status                  text NOT NULL DEFAULT 'active'
                             CHECK (status IN
                               ('active','excluded','inactive','scrapped')),
@@ -520,25 +500,13 @@ CREATE TABLE vessel (
                               ('ais_identified','ais_partial',
                                'operator_claimed','name_only',
                                'unverified')),
-    is_passenger_certified  boolean NOT NULL DEFAULT false,
     passenger_capacity      integer,
-    has_enclosed_deck       boolean, -- NULL = nem ismert
-    has_toilet              boolean, -- NULL = nem ismert
-    has_restaurant          boolean, -- NULL = nem ismert
-    has_reported_accessibility boolean, -- forrás által jelzett; NULL = nem ismert
-    source_id               bigint REFERENCES data_source(id),
-    valid_from              date,
-    valid_to                date,
     created_at              timestamptz NOT NULL DEFAULT now(),
     updated_at              timestamptz NOT NULL DEFAULT now(),
     -- **Az utolso AIS-vetel idopontja** (a `0033` migracio adja hozza)
     -- -> **a poziciotol fuggetlenul** (a hajo akkor is "friss", ha
     -- nincs uj pozicioja) -> **NULL = nem ismert**.
     last_ais_received_at    timestamptz,
-    CHECK (valid_to IS NULL OR valid_from IS NULL OR valid_to >= valid_from),
-    -- A F-NF-20 a Dunara vonatkozik (RNW); a Balatoni hajonak nincs
-    -- RNW-je, ezert a 'lake_operator' es az 'unknown' is ertekes
-    -- (H-8) — a UI a `draught_reference_text`-bol olvassa a jelolest.
     CHECK (draught_reference IS NULL OR draught_reference IN
            ('RNW','lake_operator','unknown'))
 );
@@ -2230,22 +2198,18 @@ BEGIN
 END;
 $$;
 GRANT USAGE ON SCHEMA public TO vt_vessel_editor;
-GRANT SELECT (id, length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
-              power_kw, engine_description, teu, passenger_capacity, build_year,
-              has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
-              is_passenger_certified, destination, destination_eta,
-              draught_reference, draught_reference_text, sort_name,
+GRANT SELECT (id, length_m, beam_m, draught_max_m,
+              power_kw, engine_description, passenger_capacity, build_year,
+              draught_reference, sort_name,
               slug, status, mmsi, eni, imo, callsign),
       -- **a `mmsi`/`eni`/`imo`/`callsign` a `vessel_identifier` kanonikus
       -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
       -- **a triggerhoz kell a jog**, de az erteket a trigger irja felul.
       -- **A `vessel.eni` OSZLOP NEM LEPTEG** (a `0037` utan) -> **a
       -- GRANT nem hivatkozhat ra**.
-      UPDATE (length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
-              power_kw, engine_description, teu, passenger_capacity, build_year,
-              has_enclosed_deck, has_toilet, has_restaurant, has_reported_accessibility,
-              is_passenger_certified, destination, destination_eta,
-              draught_reference, draught_reference_text,
+      UPDATE (length_m, beam_m, draught_max_m,
+              power_kw, engine_description, passenger_capacity, build_year,
+              draught_reference,
               mmsi, eni, imo, callsign, sort_name)
     ON vessel TO vt_vessel_editor;
 -- **A `callsign` UPDATE JOG** (a `0037` migracio utan) -> **a javított
@@ -2286,8 +2250,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.vessel_photo TO vt_vessel_editor;
 -- eredetet mutatja**, a dontes az `is_current` jelolest allitja ->
 -- **a `vessel` oszlopra a gyoztes ertek kerul** (a parameter tipusat
 -- a PostgreSQL az oszlop tipusa szerint vezeti le).
-GRANT SELECT (id, operator_id, home_port_id, destination_port_id),
-      UPDATE (operator_id, home_port_id, destination_port_id)
+GRANT SELECT (id, operator_id, home_port_id),
+      UPDATE (operator_id, home_port_id)
     ON vessel TO vt_vessel_editor;
 GRANT UPDATE (is_current)
     ON vessel_data_origin TO vt_vessel_editor;

@@ -90,22 +90,14 @@ const TEXT_FIELDS = [
   "length_m",
   "beam_m",
   "draught_max_m",
-  "gross_tonnage",
-  "deadweight_t",
   // **A MOTOR LEIRASA** (a 2026-12-13-i bovites) -> **a szoveges
   // forma** (a pl. "2x1544 LE") -> **a "Teljesitmeny" sor ezt mutatja**.
   "engine_description",
 ] as const;
 const NUMBER_FIELDS = [
   "power_kw",
-  "teu",
   "passenger_capacity",
   "build_year",
-] as const;
-const CHOICE_FIELDS = [
-  "has_enclosed_deck",
-  "has_toilet",
-  "has_restaurant",
 ] as const;
 let page = 1;
 let hasMore = false;
@@ -121,14 +113,6 @@ function fieldValue(name: string): string | null {
   if (!input) return null;
   const value = input.value.trim();
   return value === "" ? null : value;
-}
-
-function choiceValue(name: string): boolean | null {
-  const input = fieldsForm!.querySelector<HTMLSelectElement>(
-    `[name="${name}"]`,
-  );
-  if (!input || input.value === "") return null;
-  return input.value === "true";
 }
 
 function setField(name: string, value: string | null) {
@@ -280,11 +264,6 @@ async function openEditor(vesselId: number, message?: string) {
     editing = view;
     for (const name of TEXT_FIELDS) setField(name, view.fields[name] ?? null);
     for (const name of NUMBER_FIELDS) setField(name, view.fields[name] ?? null);
-    for (const name of CHOICE_FIELDS) {
-      const value = view.fields[name];
-      setField(name, value === null || value === undefined ? null : value);
-    }
-    setField("destination", view.fields.destination ?? null);
     renderCertificates(view.certificates ?? []);
     renderPhotoSlots(view.photos ?? []);
     renderOrigins(view.origins);
@@ -466,12 +445,7 @@ function renderChanges() {
   if (!editing) return;
   const rows = document.createDocumentFragment();
   let count = 0;
-  for (const name of [
-    ...TEXT_FIELDS,
-    ...NUMBER_FIELDS,
-    ...CHOICE_FIELDS,
-    "destination",
-  ]) {
+  for (const name of [...TEXT_FIELDS, ...NUMBER_FIELDS]) {
     const current = currentValue(name);
     const original = editing.fields[name] ?? null;
     const before = original === null ? "nincs érték" : String(original);
@@ -488,14 +462,7 @@ function renderChanges() {
 
 /** A mezok aktualis erteke a formbol (a tipus szerint). */
 function currentValue(name: string): string | null {
-  if (
-    name === "destination" ||
-    (TEXT_FIELDS as readonly string[]).includes(name) ||
-    (NUMBER_FIELDS as readonly string[]).includes(name)
-  )
-    return fieldValue(name);
-  const value = choiceValue(name);
-  return value === null ? null : String(value);
+  return fieldValue(name);
 }
 
 async function saveFields() {
@@ -506,8 +473,6 @@ async function saveFields() {
     const value = fieldValue(name);
     body[name] = value === null ? null : Number(value);
   }
-  for (const name of CHOICE_FIELDS) body[name] = choiceValue(name);
-  body.destination = fieldValue("destination");
   const token = await csrfToken();
   if (!token) {
     fieldsMessage!.textContent = "A biztonsági token nem érhető el.";

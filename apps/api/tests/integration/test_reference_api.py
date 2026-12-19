@@ -161,9 +161,9 @@ async def test_public_role_can_read_grouped_port_operators():
                         sa.text("""
                             INSERT INTO vessel
                                 (slug, vessel_type_code, flag_country_code, operator_id,
-                                 home_port_id, destination_port_id)
+                                 home_port_id)
                             VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'HU',
-                                    :operator, :port, :port)
+                                    :operator, :port)
                             RETURNING id
                         """),
                         {"slug": f"ref-{uuid4().hex}", "operator": operator_id, "port": port_id},
@@ -183,7 +183,7 @@ async def test_public_role_can_read_grouped_port_operators():
                     assert identity["waterway_id"] is not None
                     assert items[0]["name"] == "English operator"
                     assert items[0]["name_language"] == "en"
-                    assert items[0]["relations"] == ["home", "destination"]
+                    assert items[0]["relations"] == ["home"]
                     vessels = await list_port_vessels(session, port_id, "de", 1, 50)
                     assert vessels is not None
                     vessel_items, vessel_total, vessel_identity = vessels
@@ -191,7 +191,7 @@ async def test_public_role_can_read_grouped_port_operators():
                     assert vessel_items[0]["id"] == vessel_id
                     assert vessel_items[0]["name"] == "English ship"
                     assert vessel_items[0]["name_language"] == "en"
-                    assert vessel_items[0]["relations"] == ["home", "destination"]
+                    assert vessel_items[0]["relations"] == ["home"]
             finally:
                 await transaction.rollback()
     finally:
@@ -232,9 +232,9 @@ async def test_a_balatoni_hajo_nem_szivarog_a_kikoton_keresztul():
                         sa.text("""
                             INSERT INTO vessel
                                 (slug, vessel_type_code, flag_country_code, operator_id,
-                                 home_port_id, destination_port_id, operating_area)
+                                 home_port_id, operating_area)
                             VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'HU',
-                                    :operator, :port, :port, 'balaton')
+                                    :operator, :port, 'balaton')
                             RETURNING id
                         """),
                         {"slug": f"area-{uuid4().hex}", "operator": operator_id, "port": port_id},

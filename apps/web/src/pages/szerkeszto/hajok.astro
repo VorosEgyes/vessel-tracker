@@ -112,20 +112,6 @@ import "../../styles/catalog.css";
             type="text"
             inputmode="decimal"
           />
-          <label for="vessel-gross">Bruttó űrtartalom</label>
-          <input
-            id="vessel-gross"
-            name="gross_tonnage"
-            type="text"
-            inputmode="decimal"
-          />
-          <label for="vessel-deadweight">Teherkapacitás</label>
-          <input
-            id="vessel-deadweight"
-            name="deadweight_t"
-            type="text"
-            inputmode="decimal"
-          />
           <label for="vessel-power">Teljesítmény (kW)</label>
           <input id="vessel-power" name="power_kw" type="number" />
           <label for="vessel-engine">Motor leírása</label>
@@ -136,8 +122,6 @@ import "../../styles/catalog.css";
             maxlength="500"
             placeholder="2x1544 LE"
           />
-          <label for="vessel-teu">TEU</label>
-          <input id="vessel-teu" name="teu" type="number" />
           <label for="vessel-passengers">Utasszállító kapacitás</label>
           <input
             id="vessel-passengers"
@@ -146,31 +130,6 @@ import "../../styles/catalog.css";
           />
           <label for="vessel-build-year">Építési év</label>
           <input id="vessel-build-year" name="build_year" type="number" />
-          <label for="vessel-destination">Célállomás</label>
-          <input
-            id="vessel-destination"
-            name="destination"
-            type="text"
-            maxlength="500"
-          />
-          <label for="vessel-enclosed-deck">Zárt fedélzet</label>
-          <select id="vessel-enclosed-deck" name="has_enclosed_deck">
-            <option value="">Ismeretlen</option>
-            <option value="true">Igen</option>
-            <option value="false">Nem</option>
-          </select>
-          <label for="vessel-toilet">WC</label>
-          <select id="vessel-toilet" name="has_toilet">
-            <option value="">Ismeretlen</option>
-            <option value="true">Igen</option>
-            <option value="false">Nem</option>
-          </select>
-          <label for="vessel-restaurant">Étterem</label>
-          <select id="vessel-restaurant" name="has_restaurant">
-            <option value="">Ismeretlen</option>
-            <option value="true">Igen</option>
-            <option value="false">Nem</option>
-          </select>
           <button id="vessel-fields-save" type="submit">Mezők mentése</button>
           <p id="vessel-fields-message" role="status" aria-live="polite"></p>
         </form>

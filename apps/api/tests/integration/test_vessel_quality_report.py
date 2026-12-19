@@ -660,10 +660,9 @@ def test_core_origin_gaps_distinguish_missing_data_and_missing_sources():
             vessel_id = conn.scalar(
                 sa.text("""
                     INSERT INTO vessel
-                        (slug, vessel_type_code, operating_area, status, destination,
-                         draught_reference, is_passenger_certified)
+                        (slug, vessel_type_code, operating_area, status, draught_reference)
                     VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'balaton',
-                            'inactive', '   ', 'unknown', false)
+                            'inactive', 'unknown')
                     RETURNING id
                 """),
                 {"slug": f"core-origin-{uuid4().hex}"},
@@ -684,8 +683,7 @@ def test_core_origin_gaps_distinguish_missing_data_and_missing_sources():
                 sa.text("""
                     INSERT INTO vessel_data_origin
                         (vessel_id, field_name, origin, source_id, is_current)
-                    VALUES (:vessel, 'operating_area', 'official', :source, true),
-                           (:vessel, 'is_passenger_certified', 'official', :source, false)
+                    VALUES (:vessel, 'operating_area', 'official', :source, true)
                 """),
                 {"vessel": vessel_id, "source": source_id},
             )
@@ -695,12 +693,6 @@ def test_core_origin_gaps_distinguish_missing_data_and_missing_sources():
                 if row["vessel_id"] == vessel_id
             ]
             assert gaps == [
-                {
-                    "vessel_id": vessel_id,
-                    "field": "is_passenger_certified",
-                    "origin_id": None,
-                    "issue": "missing_current_origin",
-                },
                 {
                     "vessel_id": vessel_id,
                     "field": "status",
@@ -791,10 +783,10 @@ def test_technical_origin_gaps_include_zero_and_false_without_exposing_values():
             vessel_id = conn.scalar(
                 sa.text("""
                     INSERT INTO vessel
-                        (slug, vessel_type_code, operating_area, status, power_kw, teu,
-                         has_toilet, has_enclosed_deck, passenger_capacity)
+                        (slug, vessel_type_code, operating_area, status, power_kw,
+                         passenger_capacity, build_year)
                     VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), 'balaton', 'inactive',
-                            0, 0, false, true, NULL)
+                            0, 100, 1985)
                     RETURNING id
                 """),
                 {"slug": f"technical-origin-{uuid4().hex}"},
@@ -806,7 +798,7 @@ def test_technical_origin_gaps_include_zero_and_false_without_exposing_values():
                 sa.text("""
                     INSERT INTO vessel_data_origin
                         (vessel_id, field_name, origin, source_id, is_current, value_snapshot)
-                    VALUES (:vessel, 'teu', 'official', NULL, true, 'PRIVATE')
+                    VALUES (:vessel, 'passenger_capacity', 'official', NULL, true, 'PRIVATE')
                     RETURNING id
                 """),
                 {"vessel": vessel_id},
@@ -815,9 +807,8 @@ def test_technical_origin_gaps_include_zero_and_false_without_exposing_values():
                 sa.text("""
                     INSERT INTO vessel_data_origin
                         (vessel_id, field_name, origin, source_id, is_current, value_snapshot)
-                    VALUES (:vessel, 'has_toilet', 'official', :source, true, 'PRIVATE'),
-                           (:vessel, 'power_kw', 'ais', :source, false, 'PRIVATE'),
-                           (:vessel, 'passenger_capacity', 'ais', NULL, true, 'PRIVATE')
+                    VALUES (:vessel, 'build_year', 'official', :source, true, 'PRIVATE'),
+                           (:vessel, 'power_kw', 'ais', :source, false, 'PRIVATE')
                 """),
                 {"vessel": vessel_id, "source": source_id},
             )
@@ -826,21 +817,15 @@ def test_technical_origin_gaps_include_zero_and_false_without_exposing_values():
             assert gaps == [
                 {
                     "vessel_id": vessel_id,
-                    "field": "has_enclosed_deck",
-                    "origin_id": None,
-                    "issue": "missing_current_origin",
+                    "field": "passenger_capacity",
+                    "origin_id": missing_source_id,
+                    "issue": "current_origin_missing_source",
                 },
                 {
                     "vessel_id": vessel_id,
                     "field": "power_kw",
                     "origin_id": None,
                     "issue": "missing_current_origin",
-                },
-                {
-                    "vessel_id": vessel_id,
-                    "field": "teu",
-                    "origin_id": missing_source_id,
-                    "issue": "current_origin_missing_source",
                 },
             ]
             assert "PRIVATE" not in json.dumps(gaps)

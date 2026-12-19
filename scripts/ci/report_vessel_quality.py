@@ -200,16 +200,9 @@ def vessel_quality(conn: Connection) -> dict[str, object]:
                         ELSE 'current_origin_missing_source' END AS issue
             FROM vessel v
             CROSS JOIN LATERAL (VALUES
-                ('gross_tonnage', v.gross_tonnage IS NOT NULL),
-                ('deadweight_t', v.deadweight_t IS NOT NULL),
                 ('power_kw', v.power_kw IS NOT NULL),
-                ('teu', v.teu IS NOT NULL),
                 ('passenger_capacity', v.passenger_capacity IS NOT NULL),
-                ('build_year', v.build_year IS NOT NULL),
-                ('has_enclosed_deck', v.has_enclosed_deck IS NOT NULL),
-                ('has_toilet', v.has_toilet IS NOT NULL),
-                ('has_restaurant', v.has_restaurant IS NOT NULL),
-                ('has_reported_accessibility', v.has_reported_accessibility IS NOT NULL)
+                ('build_year', v.build_year IS NOT NULL)
             ) AS technical(field, present)
             LEFT JOIN vessel_data_origin origin
                 ON origin.vessel_id = v.id AND origin.field_name = technical.field
@@ -228,17 +221,11 @@ def vessel_quality(conn: Connection) -> dict[str, object]:
                 ('operating_area', true),
                 ('vessel_type_code', btrim(v.vessel_type_code, :space) <> ''),
                 ('status', true),
-                ('is_passenger_certified', v.is_passenger_certified IS NOT NULL),
                 ('flag_country_code', v.flag_country_code IS NOT NULL),
                 ('operator_id', v.operator_id IS NOT NULL),
                 ('home_port_id', v.home_port_id IS NOT NULL),
-                ('destination_port_id', v.destination_port_id IS NOT NULL),
-                ('destination', NULLIF(btrim(v.destination, :space), '') IS NOT NULL),
-                ('destination_eta', v.destination_eta IS NOT NULL),
                 ('draught_reference', v.draught_reference IS NOT NULL
-                                      AND v.draught_reference <> 'unknown'),
-                ('draught_reference_text',
-                 NULLIF(btrim(v.draught_reference_text, :space), '') IS NOT NULL)
+                                      AND v.draught_reference <> 'unknown')
             ) AS core(field, present)
             LEFT JOIN vessel_data_origin origin
                 ON origin.vessel_id = v.id AND origin.field_name = core.field

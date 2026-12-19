@@ -3366,66 +3366,6 @@
             ],
             "title": "Build Year"
           },
-          "deadweight_t": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deadweight T"
-          },
-          "destination": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a hajó célállomása; None, ha még nincs megadva",
-            "title": "Destination"
-          },
-          "destination_eta": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a várható érkezés (a FI 10 `eta` mezője)",
-            "title": "Destination Eta"
-          },
-          "destination_port_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a célkikötő azonosítója",
-            "title": "Destination Port Id"
-          },
-          "destination_port_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a célkikötő neve (fordul), a szöveges célállomástól külön",
-            "title": "Destination Port Name"
-          },
           "draught_max_m": {
             "anyOf": [
               {
@@ -3452,18 +3392,6 @@
               }
             ],
             "title": "Draught Reference"
-          },
-          "draught_reference_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "a merülés referenciájának nyilvántartott szövege",
-            "title": "Draught Reference Text"
           },
           "engine_description": {
             "anyOf": [
@@ -3501,65 +3429,6 @@
             "description": "a zászlóország neve",
             "title": "Flag Country Name"
           },
-          "gross_tonnage": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gross Tonnage"
-          },
-          "has_enclosed_deck": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "zárt fedélzet; null, ha ismeretlen",
-            "title": "Has Enclosed Deck"
-          },
-          "has_reported_accessibility": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "forrás által jelzett általános akadálymentesség; null, ha ismeretlen",
-            "title": "Has Reported Accessibility"
-          },
-          "has_restaurant": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "étterem; null, ha ismeretlen",
-            "title": "Has Restaurant"
-          },
-          "has_toilet": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "WC; null, ha ismeretlen",
-            "title": "Has Toilet"
-          },
           "home_port_id": {
             "anyOf": [
               {
@@ -3587,11 +3456,6 @@
           "id": {
             "title": "Id",
             "type": "integer"
-          },
-          "is_passenger_certified": {
-            "default": false,
-            "title": "Is Passenger Certified",
-            "type": "boolean"
           },
           "is_self_propelled": {
             "description": "a hajótípus jelzése alapján önjáró-e a hajó",
@@ -3844,17 +3708,6 @@
             "title": "Status",
             "type": "string"
           },
-          "teu": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Teu"
-          },
           "updated_at": {
             "description": "a vessel törzsadat rekordjának utolsó módosítása, nem a teljes adatlap frissessége",
             "format": "date-time",
@@ -4052,54 +3905,6 @@
             ],
             "title": "Build Year"
           },
-          "deadweight_t": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Deadweight T"
-          },
-          "destination": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Destination"
-          },
-          "destination_eta": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Destination Eta"
-          },
-          "destination_port_id": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Destination Port Id"
-          },
           "draught_max_m": {
             "anyOf": [
               {
@@ -4128,18 +3933,6 @@
             ],
             "title": "Draught Reference"
           },
-          "draught_reference_text": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Draught Reference Text"
-          },
           "engine_description": {
             "anyOf": [
               {
@@ -4152,62 +3945,6 @@
             ],
             "title": "Engine Description"
           },
-          "gross_tonnage": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Gross Tonnage"
-          },
-          "has_enclosed_deck": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Has Enclosed Deck"
-          },
-          "has_reported_accessibility": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Has Reported Accessibility"
-          },
-          "has_restaurant": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Has Restaurant"
-          },
-          "has_toilet": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Has Toilet"
-          },
           "home_port_id": {
             "anyOf": [
               {
@@ -4219,17 +3956,6 @@
               }
             ],
             "title": "Home Port Id"
-          },
-          "is_passenger_certified": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Passenger Certified"
           },
           "length_m": {
             "anyOf": [
@@ -4276,17 +4002,6 @@
               }
             ],
             "title": "Power Kw"
-          },
-          "teu": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Teu"
           }
         },
         "title": "VesselFieldUpdate",

@@ -203,7 +203,7 @@ def test_port_operators_group_relations_and_paginate(client):
             "name": "English Shipping",
             "name_language": "en",
             "name_fallback": True,
-            "relations": ["home", "destination"],
+            "relations": ["home"],
         }
     ]
     assert (
@@ -253,7 +253,7 @@ def test_port_vessels_are_deduplicated_localized_and_paginated(client):
         "name": "English ship",
         "name_language": "en",
         "name_fallback": True,
-        "relations": ["home", "destination"],
+        "relations": ["home"],
     }
     second = client.get(
         "/api/v1/ports/1/vessels", params={"lang": "hu", "per_page": 1, "page": 2}

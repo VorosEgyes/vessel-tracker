@@ -252,9 +252,9 @@ async def list_port_operators(
     grouped = """
         SELECT v.operator_id,
                MAX(CASE WHEN v.home_port_id = :id THEN 1 ELSE 0 END) AS is_home,
-               MAX(CASE WHEN v.destination_port_id = :id THEN 1 ELSE 0 END) AS is_destination
+               0 AS is_destination
         FROM vessel v
-        WHERE (v.home_port_id = :id OR v.destination_port_id = :id)
+        WHERE v.home_port_id = :id
           AND v.operating_area = :area
         GROUP BY v.operator_id
     """
@@ -336,9 +336,9 @@ async def list_port_vessels(
         WITH matching AS (
             SELECT id, slug, sort_name, operating_area,
                    CASE WHEN home_port_id = :id THEN 1 ELSE 0 END AS is_home,
-                   CASE WHEN destination_port_id = :id THEN 1 ELSE 0 END AS is_destination
+                   0 AS is_destination
             FROM vessel
-            WHERE (home_port_id = :id OR destination_port_id = :id)
+            WHERE home_port_id = :id
               AND operating_area = :area
         ),
         page AS (SELECT * FROM matching ORDER BY id LIMIT :limit OFFSET :offset)

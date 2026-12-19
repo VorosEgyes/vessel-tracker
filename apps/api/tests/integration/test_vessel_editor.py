@@ -275,13 +275,13 @@ def test_an_editor_corrects_a_field_and_the_origin_is_recorded(vessel):
     client, owner, vessel_id, editor_id, token = vessel
     csrf = csrf_token(client, token)
     response = patch_vessel(
-        client, token, vessel_id, {"length_m": "88.25", "destination": "Budapest"}, csrf
+        client, token, vessel_id, {"length_m": "88.25", "beam_m": "11.50"}, csrf
     )
     assert response.status_code == 204, response.text
     assert response.headers["cache-control"] == "no-store"
     with owner.connect() as conn:
         row = conn.execute(
-            sa.text("SELECT length_m, destination FROM vessel WHERE id = :id"),
+            sa.text("SELECT length_m, beam_m FROM vessel WHERE id = :id"),
             {"id": vessel_id},
         ).one()
         origins = conn.execute(
@@ -306,9 +306,9 @@ def test_an_editor_corrects_a_field_and_the_origin_is_recorded(vessel):
             {"id": vessel_id},
         ).scalar()
     assert str(row[0]) == "88.25"
-    assert row[1] == "Budapest"
+    assert str(row[1]) == "11.50"
     assert origins == [
-        ("destination", "editorial", "Budapest", 1.0, True),
+        ("beam_m", "editorial", "11.50", 1.0, True),
         ("length_m", "editorial", "88.25", 1.0, True),
     ]
     # The trigger writes a trail row for the insert and for the update, and the
@@ -320,7 +320,7 @@ def test_an_editor_corrects_a_field_and_the_origin_is_recorded(vessel):
             "UPDATE",
             {
                 "operation": "editorial_field_update",
-                "fields": {"destination": "Budapest", "length_m": "88.25"},
+                "fields": {"beam_m": "11.50", "length_m": "88.25"},
             },
         )
     ]
@@ -726,34 +726,34 @@ def test_the_row_level_audit_carries_the_editor(vessel):
     assert actors == [editor_id]
 
 
-def test_a_boolean_conflict_can_be_decided(vessel):
-    """**A boolean mező konfliktusa is oldható** -> **a snapshot (egy
-    string) a DB oldalon castolódik** -> **a `has_toilet` a kivont
+def test_an_integer_conflict_can_be_decided(vessel):
+    """**A szám mező konfliktusa is oldható** -> **a snapshot (egy
+    string) a DB oldalon castolódik** -> **a `power_kw` a kivont
     erteket veszi fel** (a `07` §3.1).
     """
     client, owner, vessel_id, _editor_id, token = vessel
     csrf = csrf_token(client, token)
-    assert patch_vessel(client, token, vessel_id, {"has_toilet": True}, csrf).status_code == 204
+    assert patch_vessel(client, token, vessel_id, {"power_kw": 1200}, csrf).status_code == 204
     with owner.begin() as conn:
         conn.execute(
             sa.text("""
                 INSERT INTO vessel_data_origin
                     (vessel_id, field_name, origin, value_snapshot, confidence, is_current)
-                VALUES (:vessel_id, 'has_toilet', 'operator_claimed', 'false', 0.9, true)
+                VALUES (:vessel_id, 'power_kw', 'operator_claimed', '1000', 0.9, true)
             """),
             {"vessel_id": vessel_id},
         )
     response = client.post(
-        f"/api/admin/v1/conflicts/{vessel_id}/has_toilet",
+        f"/api/admin/v1/conflicts/{vessel_id}/power_kw",
         json={"decision": "operator_claimed"},
         headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
     )
     assert response.status_code == 204, response.text
     with owner.connect() as conn:
         value = conn.execute(
-            sa.text("SELECT has_toilet FROM vessel WHERE id = :id"), {"id": vessel_id}
+            sa.text("SELECT power_kw FROM vessel WHERE id = :id"), {"id": vessel_id}
         ).one()[0]
-    assert value is False
+    assert value == 1000
 
 
 def test_a_value_out_of_range_is_rejected(vessel):

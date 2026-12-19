@@ -142,18 +142,6 @@ def _run(*, browser: bool, moving: bool = False) -> int:
                     FROM vessel WHERE slug = 'perf-vessel-1'
                 """)
             )
-            conn.execute(
-                sa.text("""
-                    WITH destination AS (
-                        INSERT INTO port (code, unlocode, port_type, waterway_id, country_code)
-                        VALUES ('PERF-DESTINATION', 'ZZQ9Z', 'public_port',
-                                (SELECT id FROM waterway WHERE code = 'DUNA'), 'HU')
-                        RETURNING id
-                    )
-                    UPDATE vessel SET destination_port_id = (SELECT id FROM destination)
-                    WHERE slug = 'perf-vessel-1'
-                """)
-            )
             if moving:
                 conn.execute(
                     sa.text("""

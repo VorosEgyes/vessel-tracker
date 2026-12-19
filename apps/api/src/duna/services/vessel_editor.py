@@ -33,34 +33,18 @@ NUMERIC_FIELDS = (
     "length_m",
     "beam_m",
     "draught_max_m",
-    "gross_tonnage",
-    "deadweight_t",
 )
-INTEGER_FIELDS = ("power_kw", "teu", "passenger_capacity", "build_year")
-BOOLEAN_FIELDS = (
-    "has_enclosed_deck",
-    "has_toilet",
-    "has_restaurant",
-    "has_reported_accessibility",
-    "is_passenger_certified",
-)
-TEXT_FIELDS = ("destination", "draught_reference_text", "engine_description")
-REFERENCE_FIELDS = ("draught_reference", "destination_eta")
+INTEGER_FIELDS = ("power_kw", "passenger_capacity", "build_year")
+TEXT_FIELDS = ("engine_description",)
+REFERENCE_FIELDS = ("draught_reference",)
 # **A kapcsolatok** (az operator es a kikotok) -> **a F-ADM-01 a
 # "uzemelteto" javitasat is kozvetlen ulvonja** -> **ezek is
 # szerkeszthetok.**
-RELATION_FIELDS = ("operator_id", "home_port_id", "destination_port_id")
+RELATION_FIELDS = ("operator_id", "home_port_id")
 # **A fordulhato mezok** (a `vessel_i18n` oszlopai) -> **a neve nem
 # torolhato** (a `NOT NULL` miatt), a leirasa igen.
 TRANSLATABLE_FIELDS = ("name", "description")
-EDITABLE_FIELDS = (
-    NUMERIC_FIELDS
-    + INTEGER_FIELDS
-    + BOOLEAN_FIELDS
-    + TEXT_FIELDS
-    + REFERENCE_FIELDS
-    + RELATION_FIELDS
-)
+EDITABLE_FIELDS = NUMERIC_FIELDS + INTEGER_FIELDS + TEXT_FIELDS + REFERENCE_FIELDS + RELATION_FIELDS
 
 # **A MEZOK TARTOMANYAI** (a `02` §5.1 oszloptipusai szerint) ->
 # **a CSV-validator (`domain/csv_vessels.py`) ugyanezeket ellenorzi**
@@ -69,12 +53,9 @@ NUMERIC_MAXIMA = {
     "length_m": Decimal("9999.99"),
     "beam_m": Decimal("999.99"),
     "draught_max_m": Decimal("99.99"),
-    "gross_tonnage": Decimal("99999999.99"),
-    "deadweight_t": Decimal("99999999.99"),
 }
 INTEGER_MAXIMA = {
     "build_year": 9999,
-    "teu": 100000,
     "power_kw": 100000,
     "passenger_capacity": 100000,
 }
@@ -92,10 +73,8 @@ FIELD_CASTS: dict[str, str] = {
     **dict.fromkeys(NUMERIC_FIELDS, "numeric"),
     **{name: "integer" for name in INTEGER_FIELDS if name != "build_year"},
     "build_year": "smallint",
-    **dict.fromkeys(BOOLEAN_FIELDS, "boolean"),
     **dict.fromkeys(TEXT_FIELDS, "text"),
     "draught_reference": "text",
-    "destination_eta": "timestamptz",
     **dict.fromkeys(RELATION_FIELDS, "bigint"),
 }
 
@@ -145,15 +124,9 @@ def _normalize(name: str, value: object) -> object:
         if integer_maximum is not None and value > integer_maximum:
             raise InvalidFieldValueError(f"{name} is out of range")
         return value
-    if name in BOOLEAN_FIELDS:
-        if not isinstance(value, bool):
-            raise InvalidFieldValueError(f"{name} must be a boolean")
-        return value
     if name == "draught_reference":
         if value not in DRAUGHT_REFERENCES:
             raise InvalidFieldValueError("draught_reference is not a known reference")
-        return value
-    if name == "destination_eta":
         return value
     if not isinstance(value, str):
         raise InvalidFieldValueError(f"{name} must be text")
@@ -392,12 +365,9 @@ async def read_vessel_editing_view(
                 await session.execute(
                     text("""
                         SELECT id, slug, status, mmsi, eni, imo,
-                               length_m, beam_m, draught_max_m, gross_tonnage, deadweight_t,
-                               power_kw, engine_description, teu, passenger_capacity, build_year,
-                               has_enclosed_deck, has_toilet, has_restaurant,
-                               has_reported_accessibility, is_passenger_certified,
-                               destination, destination_eta,
-                               draught_reference, draught_reference_text
+                               length_m, beam_m, draught_max_m,
+                               power_kw, engine_description, passenger_capacity, build_year,
+                               draught_reference
                         FROM public.vessel WHERE id = :vessel_id
                     """),
                     {"vessel_id": vessel_id},

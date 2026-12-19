@@ -75,13 +75,13 @@ def _run() -> int:
                         INSERT INTO vessel
                             (slug, sort_name, eni, vessel_type_code, flag_country_code,
                              home_river_section_id, length_m, beam_m, draught_max_m,
-                             draught_reference, destination_eta, operator_id, build_year,
+                             draught_reference, operator_id, build_year,
                              passenger_capacity, engine_description)
                         VALUES ('browser-test-vessel', 'DUNA TEST', '87654321',
                                 (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
                                 'HU',
                                 (SELECT id FROM river_section WHERE code = 'DUNA-01'),
-                                85.5, 12.5, 2.5, 'RNW', '2026-12-01 10:30:00+00', :operator_id,
+                                85.5, 12.5, 2.5, 'RNW', :operator_id,
                                 1985, 190, '2x1544 LE')
                         RETURNING id
                     )
@@ -144,12 +144,11 @@ def _run() -> int:
                     WITH inserted AS (
                         INSERT INTO vessel
                             (slug, sort_name, operating_area, vessel_type_code, flag_country_code,
-                             home_basin_id, passenger_capacity, has_enclosed_deck, has_toilet,
-                             has_restaurant, has_reported_accessibility)
+                             home_basin_id, passenger_capacity)
                         VALUES ('balaton-registry-vessel', 'REGISTRY TEST', 'balaton',
                                 (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
                                 (SELECT code FROM country LIMIT 1),
-                                (SELECT id FROM basin WHERE code = 'BALATON'), 100, true, false, true, true)
+                                (SELECT id FROM basin WHERE code = 'BALATON'), 100)
                         RETURNING id
                     )
                     INSERT INTO vessel_i18n (vessel_id, lang, name)
@@ -161,13 +160,7 @@ def _run() -> int:
             conn.execute(
                 sa.text("""
                     INSERT INTO vessel_data_origin (vessel_id, field_name, origin, value_snapshot)
-                    SELECT id, 'has_toilet', 'operator_claimed', 'false'
-                    FROM vessel WHERE slug = 'balaton-registry-vessel'
-                    UNION ALL
-                    SELECT id, 'has_restaurant', 'operator_claimed', 'true'
-                    FROM vessel WHERE slug = 'balaton-registry-vessel'
-                    UNION ALL
-                    SELECT id, 'has_reported_accessibility', 'operator_claimed', 'true'
+                    SELECT id, 'length_m', 'operator_claimed', '85.50'
                     FROM vessel WHERE slug = 'balaton-registry-vessel'
                 """)
             )
@@ -175,11 +168,10 @@ def _run() -> int:
                 sa.text("""
                     WITH inserted AS (
                         INSERT INTO vessel
-                            (slug, sort_name, operating_area, vessel_type_code, flag_country_code,
-                             has_restaurant, has_reported_accessibility)
+                            (slug, sort_name, operating_area, vessel_type_code, flag_country_code)
                         VALUES ('balaton-unassigned-vessel', 'OTHER BALATON', 'balaton',
                                 (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
-                                (SELECT code FROM country LIMIT 1), false, false)
+                                (SELECT code FROM country LIMIT 1))
                         RETURNING id
                     )
                     INSERT INTO vessel_i18n (vessel_id, lang, name)
@@ -295,8 +287,7 @@ def _run() -> int:
             conn.execute(
                 sa.text("""
                     UPDATE vessel
-                    SET home_port_id = (SELECT id FROM port WHERE code = 'BROWSER-PORT-1'),
-                        destination_port_id = (SELECT id FROM port WHERE code = 'BROWSER-PORT-1')
+                    SET home_port_id = (SELECT id FROM port WHERE code = 'BROWSER-PORT-1')
                     WHERE slug = 'browser-test-vessel'
                 """)
             )

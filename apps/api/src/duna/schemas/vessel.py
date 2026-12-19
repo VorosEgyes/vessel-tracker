@@ -178,10 +178,6 @@ class VesselDetail(BaseModel):
     )
     home_port_id: int | None = Field(default=None, description="a hazai kikötő azonosítója")
     home_port_name: str | None = Field(default=None, description="a hazai kikötő neve (fordul)")
-    destination_port_id: int | None = Field(default=None, description="a célkikötő azonosítója")
-    destination_port_name: str | None = Field(
-        default=None, description="a célkikötő neve (fordul), a szöveges célállomástól külön"
-    )
     flag_country_code: str | None = Field(
         default=None, description="a hajó lobogójának kétbetűs országkódja"
     )
@@ -193,28 +189,12 @@ class VesselDetail(BaseModel):
     beam_m: str | None = None
     draught_max_m: str | None = None
     draught_reference: Literal["RNW", "lake_operator", "unknown"] | None = None
-    draught_reference_text: str | None = Field(
-        default=None, description="a merülés referenciájának nyilvántartott szövege"
-    )
-    gross_tonnage: str | None = None
-    deadweight_t: str | None = None
     power_kw: int | None = Field(default=None, description="teljesítmény kW-ban")
     engine_description: str | None = Field(
         default=None,
         description="a motor leírása (a pl. „2x1544 LE”); a szám a power_kw-ban marad",
     )
-    teu: int | None = None
     passenger_capacity: int | None = None
-    has_enclosed_deck: bool | None = Field(
-        default=None, description="zárt fedélzet; null, ha ismeretlen"
-    )
-    has_toilet: bool | None = Field(default=None, description="WC; null, ha ismeretlen")
-    has_restaurant: bool | None = Field(default=None, description="étterem; null, ha ismeretlen")
-    has_reported_accessibility: bool | None = Field(
-        default=None,
-        description="forrás által jelzett általános akadálymentesség; null, ha ismeretlen",
-    )
-    is_passenger_certified: bool = False
 
     # **A szöveges „hol van"** (a F-DET-06, R1-ben szövegesen) →
     # **a `vessel_last_position` nézetből + a szakasz- és a
@@ -248,16 +228,6 @@ class VesselDetail(BaseModel):
         default=None, description="az utolsó AIS-üzenet vételének időpontja"
     )
     last_river_km: str | None = Field(default=None, description="az utolsó folyó-kilométer")
-
-    # **A CÉLÁLLOMÁS** (a `bori` reviewer B-C-3 findingje) → **a
-    # mérésben 100%-ban üres** → **a szerkesztő adja meg kézzel**
-    destination: str | None = Field(
-        default=None,
-        description="a hajó célállomása; None, ha még nincs megadva",
-    )
-    destination_eta: datetime | None = Field(
-        default=None, description="a várható érkezés (a FI 10 `eta` mezője)"
-    )
 
     # **A mezőnkénti eredet** (a F-DET-15) → **a `vessel_data_origin`**
     origins: list[FieldOrigin] = Field(

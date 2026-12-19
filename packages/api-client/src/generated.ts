@@ -2163,37 +2163,10 @@ export interface components {
             beam_m?: string | null;
             /** Build Year */
             build_year?: number | null;
-            /** Deadweight T */
-            deadweight_t?: string | null;
-            /**
-             * Destination
-             * @description a hajó célállomása; None, ha még nincs megadva
-             */
-            destination?: string | null;
-            /**
-             * Destination Eta
-             * @description a várható érkezés (a FI 10 `eta` mezője)
-             */
-            destination_eta?: string | null;
-            /**
-             * Destination Port Id
-             * @description a célkikötő azonosítója
-             */
-            destination_port_id?: number | null;
-            /**
-             * Destination Port Name
-             * @description a célkikötő neve (fordul), a szöveges célállomástól külön
-             */
-            destination_port_name?: string | null;
             /** Draught Max M */
             draught_max_m?: string | null;
             /** Draught Reference */
             draught_reference?: ("RNW" | "lake_operator" | "unknown") | null;
-            /**
-             * Draught Reference Text
-             * @description a merülés referenciájának nyilvántartott szövege
-             */
-            draught_reference_text?: string | null;
             /**
              * Engine Description
              * @description a motor leírása (a pl. „2x1544 LE”); a szám a power_kw-ban marad
@@ -2209,28 +2182,6 @@ export interface components {
              * @description a zászlóország neve
              */
             flag_country_name?: string | null;
-            /** Gross Tonnage */
-            gross_tonnage?: string | null;
-            /**
-             * Has Enclosed Deck
-             * @description zárt fedélzet; null, ha ismeretlen
-             */
-            has_enclosed_deck?: boolean | null;
-            /**
-             * Has Reported Accessibility
-             * @description forrás által jelzett általános akadálymentesség; null, ha ismeretlen
-             */
-            has_reported_accessibility?: boolean | null;
-            /**
-             * Has Restaurant
-             * @description étterem; null, ha ismeretlen
-             */
-            has_restaurant?: boolean | null;
-            /**
-             * Has Toilet
-             * @description WC; null, ha ismeretlen
-             */
-            has_toilet?: boolean | null;
             /**
              * Home Port Id
              * @description a hazai kikötő azonosítója
@@ -2243,11 +2194,6 @@ export interface components {
             home_port_name?: string | null;
             /** Id */
             id: number;
-            /**
-             * Is Passenger Certified
-             * @default false
-             */
-            is_passenger_certified: boolean;
             /**
              * Is Self Propelled
              * @description a hajótípus jelzése alapján önjáró-e a hajó
@@ -2358,8 +2304,6 @@ export interface components {
             slug: string;
             /** Status */
             status: string;
-            /** Teu */
-            teu?: number | null;
             /**
              * Updated At
              * Format: date-time
@@ -2452,36 +2396,14 @@ export interface components {
             beam_m?: string | null;
             /** Build Year */
             build_year?: number | null;
-            /** Deadweight T */
-            deadweight_t?: string | null;
-            /** Destination */
-            destination?: string | null;
-            /** Destination Eta */
-            destination_eta?: string | null;
-            /** Destination Port Id */
-            destination_port_id?: number | null;
             /** Draught Max M */
             draught_max_m?: string | null;
             /** Draught Reference */
             draught_reference?: ("RNW" | "lake_operator" | "unknown") | null;
-            /** Draught Reference Text */
-            draught_reference_text?: string | null;
             /** Engine Description */
             engine_description?: string | null;
-            /** Gross Tonnage */
-            gross_tonnage?: string | null;
-            /** Has Enclosed Deck */
-            has_enclosed_deck?: boolean | null;
-            /** Has Reported Accessibility */
-            has_reported_accessibility?: boolean | null;
-            /** Has Restaurant */
-            has_restaurant?: boolean | null;
-            /** Has Toilet */
-            has_toilet?: boolean | null;
             /** Home Port Id */
             home_port_id?: number | null;
-            /** Is Passenger Certified */
-            is_passenger_certified?: boolean | null;
             /** Length M */
             length_m?: string | null;
             /** Operator Id */
@@ -2490,8 +2412,6 @@ export interface components {
             passenger_capacity?: number | null;
             /** Power Kw */
             power_kw?: number | null;
-            /** Teu */
-            teu?: number | null;
         };
         /**
          * VesselIdentifierDetail

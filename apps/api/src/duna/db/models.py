@@ -229,36 +229,19 @@ class Vessel(Base):
     last_cog_deg: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     last_heading_deg: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     last_nav_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    destination: Mapped[str | None] = mapped_column(String, nullable=True)
-    destination_port_id: Mapped[int | None] = mapped_column(
-        BigInteger, ForeignKey("port.id"), nullable=True
-    )
-    destination_eta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     build_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     length_m: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
     beam_m: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     draught_max_m: Mapped[Decimal | None] = mapped_column(Numeric(4, 2), nullable=True)
     draught_reference: Mapped[str | None] = mapped_column(String, nullable=True)
-    draught_reference_text: Mapped[str | None] = mapped_column(String, nullable=True)
-    gross_tonnage: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
-    deadweight_t: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
-    teu: Mapped[int | None] = mapped_column(Integer, nullable=True)
     power_kw: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # **A MOTOR LEIRASA** (a pl. "2x1544 LE") -> **a szam a
     # `power_kw` marad** (a szuresre) -> **a szoveg a
     # megjelenitesre** (a "Teljesitmeny" sor).
     engine_description: Mapped[str | None] = mapped_column(Text, nullable=True)
-    ais_class: Mapped[str | None] = mapped_column(CHAR(1), nullable=True)
     status: Mapped[str] = mapped_column(String, default="active")
     verification_level: Mapped[str] = mapped_column(String, default="name_only")
-    is_passenger_certified: Mapped[bool] = mapped_column(Boolean, default=False)
     passenger_capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    has_enclosed_deck: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_toilet: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_restaurant: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    has_reported_accessibility: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
-    valid_from: Mapped[date | None] = mapped_column(Date, nullable=True)
-    valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

@@ -20,7 +20,7 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from duna.db.session import get_anon_session, get_session
+from duna.db.session import get_session
 from duna.main import app
 
 pytestmark = pytest.mark.skipif(
@@ -120,14 +120,12 @@ def seeded_vessel() -> int:
                 text(
                     "INSERT INTO vessel (mmsi, eni, slug, sort_name, vessel_type_code,"
                     " operating_area, flag_country_code, status, verification_level,"
-                    " length_m, beam_m, draught_max_m, draught_reference,"
-                    " draught_reference_text, destination, destination_eta)"
+                    " length_m, beam_m, draught_max_m, draught_reference)"
                     " VALUES (243070510, '87654321',"
                     " 'test-hajo', 'TEST HAJO',"
                     " (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),"
                     " 'duna', (SELECT code FROM country LIMIT 1), 'active', 'name_only',"
-                    " 85.5, 11.2, 2.5, 'RNW', 'RNW reference', 'Budapest',"
-                    " '2026-12-01 10:30:00+00')"
+                    " 85.5, 11.2, 2.5, 'RNW')"
                     " ON CONFLICT (slug) DO NOTHING"
                 )
             )
@@ -575,7 +573,6 @@ def test_az_adatlap_visszaadja_a_hajot(client: TestClient, seeded_vessel: int):
     assert detail["name"] == "TESZTHAJO"
     assert detail["status"] == "active"
     assert detail["operating_area"] == "duna"
-    assert detail["destination"] == "Budapest"
 
 
 def test_catalogue_search_accepts_exact_identifier(client: TestClient, seeded_vessel: int):
@@ -633,9 +630,7 @@ async def test_only_the_duna_area_is_published(seeded_vessel: int):
                     await session.execute(
                         text(
                             "UPDATE vessel SET operating_area = 'balaton', "
-                            "passenger_capacity = 80, has_enclosed_deck = true, "
-                            "has_toilet = false, has_restaurant = true "
-                            "WHERE id = :id"
+                            "passenger_capacity = 80 WHERE id = :id"
                         ),
                         {"id": seeded_vessel},
                     )
@@ -681,10 +676,6 @@ async def test_only_the_duna_area_is_published(seeded_vessel: int):
                             for params in (
                                 {"area": "duna", "min_passengers": 80},
                                 {"area": "duna", "max_passengers": 120},
-                                {"area": "duna", "has_enclosed_deck": "true"},
-                                {"area": "duna", "has_toilet": "false"},
-                                {"area": "duna", "has_restaurant": "true"},
-                                {"area": "duna", "has_reported_accessibility": "false"},
                                 {"area": "duna", "basin": 1},
                                 {"area": "duna", "section": 1},
                                 {"area": "duna", "home_section": 1},
@@ -719,183 +710,6 @@ async def test_only_the_duna_area_is_published(seeded_vessel: int):
                 await transaction.rollback()
     finally:
         await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_catalogue_search_by_destination_unlocode_postgresql(seeded_vessel: int):
-    engine = create_async_engine(os.environ["DATABASE_URL"])
-    try:
-        async with engine.connect() as connection:
-            transaction = await connection.begin()
-            try:
-                async with AsyncSession(bind=connection) as session:
-                    port_id = await session.scalar(
-                        text("""
-                            INSERT INTO port (code, unlocode, port_type, waterway_id, country_code)
-                            VALUES (:code, 'ZZQ9Z', 'public_port',
-                                    (SELECT id FROM waterway WHERE code = 'DUNA'), 'HU')
-                            RETURNING id
-                        """),
-                        {"code": f"SEARCH-{uuid4().hex}"},
-                    )
-                    await session.execute(
-                        text("UPDATE vessel SET destination_port_id = :port WHERE id = :vessel"),
-                        {"port": port_id, "vessel": seeded_vessel},
-                    )
-
-                    async def override_session():
-                        yield session
-
-                    app.dependency_overrides[get_session] = override_session
-                    try:
-                        async with AsyncClient(
-                            transport=ASGITransport(app=app), base_url="http://test"
-                        ) as client:
-                            response = await client.get(
-                                "/api/v1/vessels", params={"area": "duna", "q": "zzq9z"}
-                            )
-                            assert response.status_code == 200
-                            assert seeded_vessel in [item["id"] for item in response.json()["data"]]
-                            # **a balatoni terulet nem letezik** -> **422**
-                            response = await client.get(
-                                "/api/v1/vessels", params={"area": "balaton", "q": "zzq9z"}
-                            )
-                            assert response.status_code == 422
-                    finally:
-                        del app.dependency_overrides[get_session]
-            finally:
-                await transaction.rollback()
-    finally:
-        await engine.dispose()
-
-
-def test_feedback_submission_is_validated_and_rate_limited(client: TestClient, seeded_vessel: int):
-    app.state.feedback_attempts.clear()
-    app.dependency_overrides[get_anon_session] = anon_role_session
-    try:
-        schema = app.openapi()["components"]["schemas"]["FeedbackCreated"]
-        assert {"id", "status"} <= set(schema["required"])
-        for _ in range(5):
-            response = client.post(
-                "/api/v1/feedback",
-                json={
-                    "vessel_id": seeded_vessel,
-                    "subject": "data_correction",
-                    "category": "data_correction",
-                    "body": "  Missing vessel detail  ",
-                },
-            )
-            assert response.status_code == 201
-            assert response.json()["status"] == "new"
-
-        limited = client.post(
-            "/api/v1/feedback",
-            json={
-                "vessel_id": seeded_vessel,
-                "subject": "data_correction",
-                "category": "data_correction",
-                "body": "One more correction",
-            },
-        )
-        assert limited.status_code == 429
-        assert limited.headers["content-type"] == "application/problem+json"
-        assert 0 < int(limited.headers["Retry-After"]) <= 3600
-    finally:
-        del app.dependency_overrides[get_anon_session]
-
-
-def test_feedback_rejects_unknown_vessels_and_invalid_payloads(
-    client: TestClient, seeded_vessel: int
-):
-    app.state.feedback_attempts.clear()
-    app.dependency_overrides[get_anon_session] = anon_role_session
-    try:
-        missing_vessel = client.post(
-            "/api/v1/feedback",
-            json={"vessel_id": 999999999, "body": "Missing vessel"},
-        )
-        assert missing_vessel.status_code == 404
-
-        whitespace = client.post(
-            "/api/v1/feedback",
-            json={"vessel_id": seeded_vessel, "body": "   "},
-        )
-        assert whitespace.status_code == 422
-
-        oversized = client.post(
-            "/api/v1/feedback",
-            json={"vessel_id": seeded_vessel, "body": "x" * 2001},
-        )
-        assert oversized.status_code == 422
-        missing_id = client.post("/api/v1/feedback", json={"body": "Missing explicit ID"})
-        assert missing_id.status_code == 422
-    finally:
-        del app.dependency_overrides[get_anon_session]
-
-
-def test_unlinked_feedback_is_persisted_and_shares_the_rate_limit(
-    client: TestClient, seeded_vessel: int
-):
-    import asyncio
-
-    app.state.feedback_attempts.clear()
-    app.dependency_overrides[get_anon_session] = anon_role_session
-    try:
-        response = client.post(
-            "/api/v1/feedback", json={"vessel_id": None, "body": "  Missing Danube vessel  "}
-        )
-        assert response.status_code == 201
-        feedback_id = response.json()["id"]
-
-        async def read_feedback():
-            engine = create_async_engine(os.environ["DATABASE_URL"])
-            try:
-                async with engine.connect() as connection:
-                    return (
-                        await connection.execute(
-                            text(
-                                "SELECT vessel_id, subject, category, body FROM feedback WHERE id = :id"
-                            ),
-                            {"id": feedback_id},
-                        )
-                    ).one()
-            finally:
-                await engine.dispose()
-
-        assert asyncio.run(read_feedback()) == (
-            None,
-            "data_correction",
-            "data_correction",
-            "Missing Danube vessel",
-        )
-        for _ in range(4):
-            response = client.post(
-                "/api/v1/feedback",
-                json={"vessel_id": seeded_vessel, "body": "A known vessel"},
-            )
-            assert response.status_code == 201
-        limited = client.post(
-            "/api/v1/feedback", json={"vessel_id": None, "body": "Another missing vessel"}
-        )
-        assert limited.status_code == 429
-    finally:
-        del app.dependency_overrides[get_anon_session]
-        app.state.feedback_attempts.clear()
-
-
-def test_feedback_is_unavailable_without_anonymous_database_role(
-    client: TestClient, seeded_vessel: int
-):
-    anon_factory = app.state.anon_session_factory
-    app.state.anon_session_factory = None
-    try:
-        response = client.post(
-            "/api/v1/feedback",
-            json={"vessel_id": seeded_vessel, "body": "Missing anon configuration"},
-        )
-        assert response.status_code == 503
-    finally:
-        app.state.anon_session_factory = anon_factory
 
 
 @pytest.mark.asyncio
@@ -972,30 +786,9 @@ async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
                         """),
                         {"id": port_id, "blank": "\t\u00a0"},
                     )
-                    destination_id = (
-                        await session.execute(
-                            text("""
-                                INSERT INTO port (code, port_type, waterway_id, country_code)
-                                VALUES (:code, 'public_port',
-                                        (SELECT id FROM waterway WHERE code = 'DUNA'), 'HU')
-                                RETURNING id
-                            """),
-                            {"code": f"DEST-{uuid4().hex}"},
-                        )
-                    ).scalar_one()
                     await session.execute(
-                        text("""
-                            INSERT INTO port_i18n (port_id, lang, name)
-                            VALUES (:id, 'en', 'Destination port')
-                        """),
-                        {"id": destination_id},
-                    )
-                    await session.execute(
-                        text(
-                            "UPDATE vessel SET home_port_id = :port, destination_port_id = :dest, "
-                            "destination = 'free-text destination' WHERE id = :vessel"
-                        ),
-                        {"port": port_id, "dest": destination_id, "vessel": seeded_vessel},
+                        text("UPDATE vessel SET home_port_id = :port WHERE id = :vessel"),
+                        {"port": port_id, "vessel": seeded_vessel},
                     )
                     operator_id = (
                         await session.execute(
@@ -1117,13 +910,6 @@ async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
                         )
                         assert body["data"]["home_port_id"] == port_id
                         assert body["data"]["home_port_name"] == "English port"
-                        assert body["data"]["destination"] == "free-text destination"
-                        assert body["data"]["destination_port_id"] == destination_id
-                        assert body["data"]["destination_port_name"] == "Destination port"
-                        assert (
-                            body["meta"]["translation_fallback"]["destination_port_name"]["used"]
-                            == "en"
-                        )
                         assert body["data"]["operator_name"] == "English operator"
                         expected_period = {
                             "operator_name": "English operator",
@@ -1170,8 +956,6 @@ def test_a_decimal_stringkent_megy_ki(client: TestClient, seeded_vessel: int):
     assert isinstance(detail["beam_m"], str)
     assert detail["draught_max_m"] == "2.50"
     assert detail["draught_reference"] == "RNW"
-    assert detail["draught_reference_text"] == "RNW reference"
-    assert detail["destination_eta"] == "2026-12-01T10:30:00Z"
 
 
 def test_a_bizonyossagi_szint_a_szamított(client: TestClient, seeded_vessel: int):

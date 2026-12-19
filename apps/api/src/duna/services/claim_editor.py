@@ -104,9 +104,8 @@ async def read_claim(
                 await session.execute(
                     text("""
                         SELECT id, slug, length_m, beam_m, draught_max_m,
-                               gross_tonnage, deadweight_t, power_kw, teu,
-                               passenger_capacity, build_year, destination,
-                               operator_id, home_port_id, destination_port_id
+                               power_kw, passenger_capacity, build_year,
+                               operator_id, home_port_id
                         FROM public.vessel WHERE id = :vessel_id
                     """),
                     {"vessel_id": claim["vessel_id"]},

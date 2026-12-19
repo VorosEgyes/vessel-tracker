@@ -99,27 +99,15 @@ class VesselFieldUpdate(BaseModel):
     length_m: str | None = Field(default=None, max_length=64)
     beam_m: str | None = Field(default=None, max_length=64)
     draught_max_m: str | None = Field(default=None, max_length=64)
-    gross_tonnage: str | None = Field(default=None, max_length=64)
-    deadweight_t: str | None = Field(default=None, max_length=64)
     power_kw: int | None = None
     engine_description: str | None = Field(default=None, max_length=500)
-    teu: int | None = None
     passenger_capacity: int | None = None
     build_year: int | None = None
-    has_enclosed_deck: bool | None = None
-    has_toilet: bool | None = None
-    has_restaurant: bool | None = None
-    has_reported_accessibility: bool | None = None
-    is_passenger_certified: bool | None = None
-    destination: str | None = Field(default=None, max_length=500)
-    draught_reference_text: str | None = Field(default=None, max_length=500)
     draught_reference: Literal["RNW", "lake_operator", "unknown"] | None = None
-    destination_eta: datetime | None = None
     # **A kapcsolatok** (az uzemetleto es a kikotok) -> **a F-ADM-01
     # a "uzemelteto" javitasat is kozvetlen ulvonja.**
     operator_id: int | None = Field(default=None, ge=0)
     home_port_id: int | None = Field(default=None, ge=0)
-    destination_port_id: int | None = Field(default=None, ge=0)
 
 
 def get_vessel_editor_factory(request: Request) -> async_sessionmaker[AsyncSession]:
