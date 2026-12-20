@@ -527,6 +527,7 @@ describe("catalogue query and translations", () => {
       expect(url.searchParams.get("status")).toBe("inactive");
       expect(url.searchParams.get("verification")).toBe("ais_partial");
       expect(url.searchParams.get("page")).toBe("3");
+      expect(url.searchParams.get("category")).toBe("cruise_ship");
       expect(url.searchParams.get("type")).toBe("cargo");
       expect(url.searchParams.get("operator")).toBe("7");
       expect(url.searchParams.get("moving")).toBe("false");
@@ -541,7 +542,7 @@ describe("catalogue query and translations", () => {
       "duna",
       "hu",
       new URLSearchParams(
-        "status=inactive&verification=ais_partial&page=3&type=cargo&operator=7&moving=false&section=5",
+        "status=inactive&verification=ais_partial&page=3&category=cruise_ship&type=cargo&operator=7&moving=false&section=5",
       ),
       fetcher,
     );
@@ -594,7 +595,11 @@ describe("catalogue query and translations", () => {
       expect(url.searchParams.get("lang")).toBe("de");
       expect(url.searchParams.get("per_page")).toBe("200");
       expect(url.searchParams.get("has_vessels")).toBe(
-        url.pathname.endsWith("operators") ? "true" : null,
+        url.pathname.endsWith("vessel-types") ||
+          url.pathname.endsWith("vessel-categories") ||
+          url.pathname.endsWith("operators")
+          ? "true"
+          : null,
       );
       const page = Number(url.searchParams.get("page"));
       return Response.json({
@@ -608,9 +613,15 @@ describe("catalogue query and translations", () => {
             : url.pathname.endsWith("river-sections") ||
                 url.pathname.endsWith("basins")
               ? { id: page, waterway_id: page, name: `location ${page}` }
-              : url.pathname.endsWith("operators")
-                ? { id: page, name: `operator ${page}` }
-                : { code: `type-${page}`, name: `type ${page}` },
+              : url.pathname.endsWith("vessel-categories")
+                ? {
+                    code: `cat-${page}`,
+                    sort_order: page,
+                    name: `category ${page}`,
+                  }
+                : url.pathname.endsWith("operators")
+                  ? { id: page, name: `operator ${page}` }
+                  : { code: `type-${page}`, name: `type ${page}` },
         ],
         meta: { page, has_more: page === 1 },
       });
@@ -624,6 +635,10 @@ describe("catalogue query and translations", () => {
     expect(options.types.map((item) => item.code)).toEqual([
       "type-1",
       "type-2",
+    ]);
+    expect(options.categories.map((item) => item.code)).toEqual([
+      "cat-1",
+      "cat-2",
     ]);
     expect(options.operators.map((item) => item.id)).toEqual([1, 2]);
     expect(options.locations.map((item) => item.id)).toEqual([1]);
@@ -663,7 +678,12 @@ describe("catalogue query and translations", () => {
         });
       },
     );
-    expect(empty).toEqual({ types: [], operators: [], locations: [] });
+    expect(empty).toEqual({
+      types: [],
+      categories: [],
+      operators: [],
+      locations: [],
+    });
     await expect(
       fetchCatalogOptions("https://example.test", "hu", "duna", async () =>
         Response.json({ data: [], meta: { page: 2, has_more: false } }),

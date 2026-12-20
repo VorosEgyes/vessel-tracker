@@ -16,6 +16,7 @@ ReferenceKind = Literal[
     "river-sections",
     "basins",
     "vessel-types",
+    "vessel-categories",
     "operators",
     "routes",
     "cargo-types",
@@ -31,6 +32,7 @@ class ReferenceQuery:
     translation_key: str
     name_column: str = "name"
     fallback_column: str = "code"
+    order_by: str = ""
 
 
 QUERIES: dict[ReferenceKind, ReferenceQuery] = {
@@ -66,9 +68,18 @@ QUERIES: dict[ReferenceKind, ReferenceQuery] = {
     "vessel-types": ReferenceQuery(
         "vessel_type",
         "code",
-        "code, un_code_28, ais_type_code, cargo_category, is_self_propelled, operating_area",
+        "code, un_code_28, ais_type_code, cargo_category, is_self_propelled,"
+        " operating_area, category_code",
         "vessel_type_i18n",
         "vessel_type_code",
+    ),
+    "vessel-categories": ReferenceQuery(
+        "vessel_category",
+        "code",
+        "code, sort_order",
+        "vessel_category_i18n",
+        "category_code",
+        order_by="r.sort_order, r.code",
     ),
     "operators": ReferenceQuery(
         "operator",
@@ -101,7 +112,7 @@ def _base_query(kind: ReferenceKind) -> str:
     # Identifiers here come exclusively from the static QUERIES map.
     nonblank = (
         "AND trim(t.name, :name_whitespace) <> '' "
-        if kind in {"ports", "locks", "vessel-types"}
+        if kind in {"ports", "locks", "vessel-types", "vessel-categories"}
         else ""
     )
     translation = (
@@ -152,7 +163,7 @@ async def list_reference(
         {"waterway_id", "port_type", "country_code", "q"}
         if kind == "ports"
         else {"has_vessels"}
-        if kind == "operators"
+        if kind in {"operators", "vessel-types", "vessel-categories"}
         else set()
     )
     if set(filters) - allowed:
@@ -166,10 +177,29 @@ async def list_reference(
     # **csak azok az operatorok, amelyekhez a publikalt teruleten van
     # hajo** -> **a hajo nelkuli referencia-sorok nem jelennek meg**.
     if filters.get("has_vessels"):
-        clauses.append(
-            "EXISTS (SELECT 1 FROM vessel v WHERE v.operator_id = r.id"
-            " AND v.operating_area = :published_area)"
-        )
+        if kind == "operators":
+            clauses.append(
+                "EXISTS (SELECT 1 FROM vessel v WHERE v.operator_id = r.id"
+                " AND v.operating_area = :published_area)"
+            )
+        else:
+            # **A KATALÓGUSBAN LÁTHATÓ (NEVVEL BÍRÓ) HAJÓK** ->
+            # **a típus- és a kategória-legördülő csak a használt
+            # értékeket mutatja**.
+            effective_type = (
+                "v.vessel_type_code = r.code"
+                if kind == "vessel-types"
+                else "COALESCE(v.category_code, vt.category_code) = r.code"
+            )
+            join_type = (
+                "" if kind == "vessel-types" else " JOIN vessel_type vt ON vt.code = v.vessel_type_code"
+            )
+            clauses.append(
+                f"EXISTS (SELECT 1 FROM vessel v{join_type} WHERE {effective_type}"
+                " AND v.operating_area = :published_area"
+                " AND (v.sort_name <> '' OR EXISTS (SELECT 1 FROM vessel_i18n vi"
+                " WHERE vi.vessel_id = v.id AND trim(vi.name, :name_whitespace) <> '')))"
+            )
     if "q" in filters:
         clauses.append(
             "(lower(r.code) LIKE :q ESCAPE '!' OR lower(COALESCE(r.unlocode, '')) LIKE :q ESCAPE '!'"
@@ -199,7 +229,8 @@ async def list_reference(
     total = (
         await session.execute(text(f"SELECT count(*) FROM {spec.table} r{where}"), params)
     ).scalar_one()
-    sql = f"{_base_query(kind)}{where} ORDER BY r.{spec.key} LIMIT :limit OFFSET :offset"
+    order_by = spec.order_by or f"r.{spec.key}"
+    sql = f"{_base_query(kind)}{where} ORDER BY {order_by} LIMIT :limit OFFSET :offset"
     rows = (await session.execute(text(sql), params)).mappings().all()
     items = [_localized_item(row, kind, lang) for row in rows]
     if kind == "routes" and items:

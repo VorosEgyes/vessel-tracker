@@ -364,6 +364,7 @@ const server = createServer((request, response) => {
   }
   if (
     url.pathname === "/api/v1/vessel-types" ||
+    url.pathname === "/api/v1/vessel-categories" ||
     url.pathname === "/api/v1/operators"
   ) {
     if (failEndpoint === url.pathname) {
@@ -373,6 +374,8 @@ const server = createServer((request, response) => {
     }
     const page = Number(url.searchParams.get("page") ?? 1);
     const lang = url.searchParams.get("lang");
+    const isTypes = url.pathname.endsWith("vessel-types");
+    const isCategories = url.pathname.endsWith("vessel-categories");
     const nameLanguage =
       page === 1
         ? lang
@@ -384,10 +387,11 @@ const server = createServer((request, response) => {
               ? "<x&>"
               : "hu";
     const nameFallback = page > 2 || (page === 2 && lang !== "en");
-    const data = url.pathname.endsWith("vessel-types")
+    const data = isTypes
       ? [
           {
             code: page === 5 ? "" : page === 6 ? " type /+ " : `type-${page}`,
+            category_code: "cat-1",
             name: `Type <${page}> ${lang}`,
             name_language: nameLanguage,
             name_fallback: page > 4 ? lang !== "hu" : nameFallback,
@@ -402,29 +406,34 @@ const server = createServer((request, response) => {
             cargo_category: null,
           },
         ]
-      : [
-          {
-            id: page,
-            name: page === 5 ? " \t" : `Operator <${page}> ${lang}`,
-            legal_name: `Legal <${page}>`,
-            name_language: nameLanguage,
-            name_fallback: nameFallback,
-          },
-        ];
+      : isCategories
+        ? [
+            {
+              code: `cat-${page}`,
+              sort_order: page,
+              name: `Category <${page}> ${lang}`,
+              name_language: nameLanguage,
+              name_fallback: nameFallback,
+            },
+          ]
+        : [
+            {
+              id: page,
+              name: page === 5 ? " \t" : `Operator <${page}> ${lang}`,
+              legal_name: `Legal <${page}>`,
+              name_language: nameLanguage,
+              name_fallback: nameFallback,
+            },
+          ];
+    const totalPages = isTypes || isCategories ? 6 : lang === "en" ? 4 : 5;
     response.end(
       JSON.stringify({
         data,
         meta: {
           page,
           per_page: 1,
-          total: url.pathname.endsWith("vessel-types")
-            ? 6
-            : lang === "en"
-              ? 4
-              : 5,
-          has_more:
-            page <
-            (url.pathname.endsWith("vessel-types") ? 6 : lang === "en" ? 4 : 5),
+          total: totalPages,
+          has_more: page < totalPages,
         },
       }),
     );
@@ -468,6 +477,11 @@ const server = createServer((request, response) => {
             vessel_type_name: "Ship",
             vessel_type_name_language: "en",
             vessel_type_name_fallback: url.searchParams.get("lang") !== "en",
+            vessel_category_code: "cat-1",
+            vessel_category_name: "Category <1>",
+            vessel_category_name_language: "en",
+            vessel_category_name_fallback:
+              url.searchParams.get("lang") !== "en",
             operator_name: "Operator",
             operator_name_translation: {
               requested: url.searchParams.get("lang"),
@@ -623,6 +637,9 @@ const server = createServer((request, response) => {
             : `${vessel.name} ${url.searchParams.get("lang")}`,
         vessel_type_code: vessel.id === 1 ? "type-2" : "missing-type",
         vessel_type_name: vessel.id === 1 ? "Type <2> en" : "Ship",
+        vessel_category_code: vessel.id === 1 ? "cat-2" : "cat-1",
+        vessel_category_name:
+          vessel.id === 1 ? "Category <2> en" : "Category <1>",
         operator_id: vessel.id === 1 ? 2 : null,
         operator_name: vessel.id === 1 ? "Test operator" : null,
         operator_country_code: vessel.id === 1 ? "DE" : null,
@@ -927,6 +944,12 @@ const server = createServer((request, response) => {
             fallback: url.searchParams.get("lang") !== "en",
             missing: false,
           },
+          vessel_category_name: {
+            requested: url.searchParams.get("lang"),
+            used: "en",
+            fallback: url.searchParams.get("lang") !== "en",
+            missing: false,
+          },
           operator_name: {
             requested: url.searchParams.get("lang"),
             used: null,
@@ -995,12 +1018,21 @@ async function expectTrailingSlashedLinks(dir: string): Promise<void> {
   expect(offenders).toEqual([]);
 }
 
-it("keeps arbitrary type codes in safe, distinct, bounded route segments", () => {
-  const slugs = ["", ".", "..", "a/b", " a/b ", "a".repeat(1000)].map(
-    vesselTypeSlug,
-  );
-  expect(new Set(slugs).size).toBe(slugs.length);
-  for (const slug of slugs) expect(slug).toMatch(/^t-[a-f0-9]{64}$/);
+it("builds readable, safe, bounded type slugs with a code fallback", () => {
+  expect(vesselTypeSlug("Szállodahajó", "ERI_8443")).toBe("szallodahajo");
+  expect(vesselTypeSlug(" type /+ ", "X")).toBe("type");
+  expect(vesselTypeSlug(undefined, "")).toBe("tipus");
+  const slugs = [
+    vesselTypeSlug(undefined, "ERI_8443"),
+    vesselTypeSlug(undefined, "SOLAS_60"),
+    vesselTypeSlug(undefined, "a/b"),
+    vesselTypeSlug("a".repeat(1000), "X"),
+  ];
+  expect(slugs.slice(0, 3)).toEqual(["eri-8443", "solas-60", "a-b"]);
+  for (const slug of slugs) {
+    expect(slug).toMatch(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
+    expect(slug.length).toBeLessThanOrEqual(80);
+  }
 });
 
 it("builds localized catalogues and every detail page, failing on API errors", async () => {
@@ -1043,6 +1075,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         missing: "Nincs adat",
         stale: "Az eltárolt szint eltér",
         technical: "Műszaki adatok",
+        aisType: "AIS hajótípus",
         built: "Épült",
         passengerCapacity: "Befogadó képesség",
         passengerUnit: "fő",
@@ -1086,6 +1119,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         editorial: "Szerkesztői adat",
         aisMeasurement: "AIS szerint",
         vesselName: "Hajónév",
+        typeLabel: "Típus",
         identifierLabel: "ENI azonosító",
         lastAisDate: "Utolsó AIS adat dátuma",
         print: "Adatlap nyomtatása / mentése PDF-ként",
@@ -1104,6 +1138,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         missing: "No data",
         stale: "Stored verification differs",
         technical: "Technical details",
+        aisType: "AIS vessel type",
         built: "Built",
         passengerCapacity: "Passenger capacity",
         passengerUnit: "persons",
@@ -1147,6 +1182,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         editorial: "Editorial",
         aisMeasurement: "According to AIS",
         vesselName: "Vessel name",
+        typeLabel: "Type",
         identifierLabel: "ENI identifier",
         lastAisDate: "Last AIS data date",
         print: "Print / save as PDF",
@@ -1165,6 +1201,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         missing: "Keine Daten",
         stale: "Gespeicherte Bewertung abweichend",
         technical: "Technische Daten",
+        aisType: "AIS-Schiffstyp",
         built: "Gebaut",
         passengerCapacity: "Passengerkapazität",
         passengerUnit: "Pers.",
@@ -1209,6 +1246,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         editorial: "Redaktionelle Angabe",
         aisMeasurement: "Laut AIS",
         vesselName: "Schiffsname",
+        typeLabel: "Typ",
         identifierLabel: "ENI-Kennung",
         lastAisDate: "Datum der letzten AIS-Daten",
         print: "Datenblatt drucken / als PDF speichern",
@@ -1238,7 +1276,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       );
       expect(html).toContain('<select name="status">');
       expect(html).toContain(
-        `<thead><tr><th scope="col">${expected.vesselName}</th><th scope="col">${expected.identifierLabel}</th><th scope="col">${expected.operatorLabel}</th><th scope="col">${expected.lastAisDate}</th></tr></thead>`,
+        `<thead><tr><th scope="col">${expected.vesselName}</th><th scope="col">${expected.typeLabel}</th><th scope="col">${expected.identifierLabel}</th><th scope="col">${expected.operatorLabel}</th><th scope="col">${expected.lastAisDate}</th></tr></thead>`,
       );
       expect(html).toContain('<span lang="en"> Operator </span>');
       const operatorCell = html.match(
@@ -1403,6 +1441,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expected.beam,
         expected.draught,
         expected.passengerCapacity,
+        expected.aisType,
       ];
       const labelPositions = wantedLabels
         .map((label) => technicalLabels.indexOf(label))
@@ -1643,10 +1682,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(detail).toContain(`action="/${language}/duna/kereses/"`);
     }
   }
-  const firstType = vesselTypeSlug("type-1");
-  const englishType = vesselTypeSlug("type-2");
-  const specialType = vesselTypeSlug(" type /+ ");
-  const emptyType = vesselTypeSlug("");
+  const firstType = vesselTypeSlug("Type <1> hu", "type-1");
+  const englishType = vesselTypeSlug("Type <2> en", "type-2");
+  const specialType = vesselTypeSlug("Type <6> hu", " type /+ ");
+  const emptyType = vesselTypeSlug("Type <5> hu", "");
   const typeDetail = await readFile(
     join(output, `hu/hajotipusok/${specialType}/index.html`),
     "utf8",

@@ -30,6 +30,7 @@ from duna.db.models import (
     Vessel,
     VesselI18n,
     VesselIdentifier,
+    VesselType,
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
 from duna.domain.areas import PUBLISHED_AREA
@@ -43,6 +44,8 @@ from duna.repositories.expressions import (
     active_identifier_match,
     display_identifier_id,
     operator_name,
+    vessel_category_code,
+    vessel_category_name,
     vessel_display_name,
     vessel_name,
     vessel_type_name,
@@ -82,6 +85,7 @@ class VesselFilters:
     lang: str = "hu"
     q: str | None = None
     type_code: str | None = None
+    category_code: str | None = None
     operator_id: int | None = None
     status: str | None = None
     verification: str | None = None
@@ -111,6 +115,8 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
     """
     name = vessel_name(filters.lang)
     type_name = func.coalesce(vessel_type_name(filters.lang), Vessel.vessel_type_code)
+    category_code = vessel_category_code()
+    category_name = func.coalesce(vessel_category_name(filters.lang), category_code)
     operator = operator_name(filters.lang)
     stmt = cast(
         Select[Any],
@@ -131,6 +137,11 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             ),
             type_name.label("vessel_type_name"),
             vessel_type_name(filters.lang, return_language=True).label("vessel_type_language"),
+            category_code.label("vessel_category_code"),
+            category_name.label("vessel_category_name"),
+            vessel_category_name(filters.lang, return_language=True).label(
+                "vessel_category_language"
+            ),
             VesselIdentifier.value.label("identifier"),
             VesselIdentifier.identifier_type.label("identifier_type"),
             operator.label("operator_name"),
@@ -160,6 +171,7 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             VESSEL_VERIFICATION,
             VESSEL_VERIFICATION.c.vessel_id == Vessel.id,
         )
+        .join(VesselType, VesselType.code == Vessel.vessel_type_code)
         # **A TERÜLET SZERINTI SZŰRÉS** (a `operating_area` a séma szerint
         # `NOT NULL DEFAULT 'duna'`, és csak `'duna'`/`'balaton'` lehet) ->
         # **a duna katalógusban csak a duna hajói vannak.**
@@ -183,6 +195,8 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
 
     if filters.type_code:
         stmt = stmt.where(Vessel.vessel_type_code == filters.type_code)
+    if filters.category_code:
+        stmt = stmt.where(category_code == filters.category_code)
     if filters.operator_id is not None:
         stmt = stmt.where(Vessel.operator_id == filters.operator_id)
     if filters.status:
@@ -290,7 +304,7 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         ColumnElement[Any],
         {
             "name": vessel_display_name(filters.lang),
-            "type": type_name,
+            "type": category_name,
             "operator": operator,
             "length": Vessel.length_m,
             "updated_at": Vessel.updated_at,
@@ -319,6 +333,10 @@ def vessel_list_item(row: Row[Any], lang: str) -> VesselListItem:
         vessel_type_name=row.vessel_type_name,
         vessel_type_name_language=row.vessel_type_language,
         vessel_type_name_fallback=row.vessel_type_language != lang,
+        vessel_category_code=row.vessel_category_code,
+        vessel_category_name=row.vessel_category_name,
+        vessel_category_name_language=row.vessel_category_language,
+        vessel_category_name_fallback=row.vessel_category_language != lang,
         identifier=row.identifier,
         identifier_type=row.identifier_type,
         operator_name=row.operator_name,

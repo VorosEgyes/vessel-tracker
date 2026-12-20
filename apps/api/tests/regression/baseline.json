@@ -43,13 +43,21 @@
     "checksum": "1e2a65a2a50810ef3c5d7dca539479fa",
     "rows": 22
   },
+  "vessel_category": {
+    "checksum": "0ce49a9c0913fd98d11a5814f6ccfb91",
+    "rows": 13
+  },
+  "vessel_category_i18n": {
+    "checksum": "e66ac7a851d33741b41558cf9ba0345d",
+    "rows": 39
+  },
   "vessel_type": {
-    "checksum": "cdd538e9109c260a1e481afc730ef740",
+    "checksum": "f8080c8511efd209a0f4c67d6e5de4eb",
     "rows": 93
   },
   "vessel_type_i18n": {
-    "checksum": "88a62de9fabe37d4d2b29080a2e96a1d",
-    "rows": 186
+    "checksum": "d3fd327c175b7598d5ccf1b0d4531cb9",
+    "rows": 279
   },
   "waterway": {
     "checksum": "8c443ee71c126f5966bd439345be0ce7",

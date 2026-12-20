@@ -36,7 +36,7 @@ NUMERIC_FIELDS = (
 )
 INTEGER_FIELDS = ("power_kw", "passenger_capacity", "build_year")
 TEXT_FIELDS = ("engine_description",)
-REFERENCE_FIELDS = ("draught_reference",)
+REFERENCE_FIELDS = ("draught_reference", "category_code")
 # **A kapcsolatok** (az operator es a kikotok) -> **a F-ADM-01 a
 # "uzemelteto" javitasat is kozvetlen ulvonja** -> **ezek is
 # szerkeszthetok.**
@@ -63,6 +63,25 @@ INTEGER_MAXIMA = {
 # **A `draught_reference` értékei** (a `02` §5.1 szerint).
 DRAUGHT_REFERENCES = ("RNW", "lake_operator", "unknown")
 
+# **A megjelenítési hajókategóriák** (a `0043` migráció seedje) ->
+# **a szerkesztői hajófajta csak ezek közül választható** -> **NULL =
+# a típusból számított kategória**.
+VESSEL_CATEGORIES = (
+    "cruise_ship",
+    "passenger_ship",
+    "ferry",
+    "cargo_ship",
+    "tanker",
+    "tug",
+    "pusher",
+    "barge",
+    "service_ship",
+    "fishing_ship",
+    "pleasure_craft",
+    "floating_object",
+    "unknown",
+)
+
 # **A MEZOK OSZLOPTIPUSAI** (a `02` §5.1 szerint) -> **a konfliktusoldas
 # a `value_snapshot`-et (egy TEXT oszlopbol) ezzel a tipussal castolja** ->
 # **a stringet a PostgreSQL konvertalja** (a `boolean`/`timestamptz` eseten
@@ -75,6 +94,7 @@ FIELD_CASTS: dict[str, str] = {
     "build_year": "smallint",
     **dict.fromkeys(TEXT_FIELDS, "text"),
     "draught_reference": "text",
+    "category_code": "text",
     **dict.fromkeys(RELATION_FIELDS, "bigint"),
 }
 
@@ -127,6 +147,10 @@ def _normalize(name: str, value: object) -> object:
     if name == "draught_reference":
         if value not in DRAUGHT_REFERENCES:
             raise InvalidFieldValueError("draught_reference is not a known reference")
+        return value
+    if name == "category_code":
+        if value not in VESSEL_CATEGORIES:
+            raise InvalidFieldValueError("category_code is not a known vessel category")
         return value
     if not isinstance(value, str):
         raise InvalidFieldValueError(f"{name} must be text")
@@ -367,7 +391,7 @@ async def read_vessel_editing_view(
                         SELECT id, slug, status, mmsi, eni, imo,
                                length_m, beam_m, draught_max_m,
                                power_kw, engine_description, passenger_capacity, build_year,
-                               draught_reference
+                               draught_reference, category_code
                         FROM public.vessel WHERE id = :vessel_id
                     """),
                     {"vessel_id": vessel_id},

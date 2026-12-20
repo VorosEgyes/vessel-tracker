@@ -505,6 +505,7 @@ def test_a_nagyon_nagy_lapszam_elfogadhato_keres(client: TestClient, seeded_vess
         "/api/v1/river-sections",
         "/api/v1/basins",
         "/api/v1/vessel-types",
+        "/api/v1/vessel-categories",
         "/api/v1/operators",
         "/api/v1/routes",
         "/api/v1/cargo-types",

@@ -129,7 +129,7 @@ async function load() {
       const row = document.createElement("tr");
       const values = [
         vessel.name,
-        vessel.vessel_type_name,
+        vessel.vessel_category_name,
         vessel.identifier ?? messages[lang].missing,
         vessel.operator_name ?? messages[lang].missing,
         messages[lang][area],

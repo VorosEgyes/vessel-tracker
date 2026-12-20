@@ -33,6 +33,8 @@ from duna.domain.text import NAME_WHITESPACE
 from duna.repositories.expressions import (
     operator_name,
     port_name,
+    vessel_category_code,
+    vessel_category_name,
     vessel_display_name,
     vessel_type_name,
 )
@@ -78,6 +80,11 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             func.coalesce(vessel_type_name(lang), Vessel.vessel_type_code).label(
                 "vessel_type_name"
             ),
+            vessel_category_code().label("vessel_category_code"),
+            func.coalesce(
+                vessel_category_name(lang), vessel_category_code()
+            ).label("vessel_category_name"),
+            vessel_category_name(lang, return_language=True).label("vessel_category_language"),
             operator_name(lang).label("operator_name"),
             Operator.country_code.label("operator_country_code"),
             port_name(lang, Vessel.home_port_id).label("home_port_name"),
@@ -265,6 +272,8 @@ async def get_vessel_detail(
         is_self_propelled=row.is_self_propelled,
         vessel_type_code=row.vessel_type_code,
         vessel_type_name=row.vessel_type_name,
+        vessel_category_code=row.vessel_category_code,
+        vessel_category_name=row.vessel_category_name,
         operator_id=row.operator_id,
         operator_name=row.operator_name,
         operator_country_code=row.operator_country_code,
@@ -294,7 +303,10 @@ async def get_vessel_detail(
         origins=origins,
         ownership=ownership,
     )
-    languages = {"vessel_type_name": row.vessel_type_language}
+    languages = {
+        "vessel_type_name": row.vessel_type_language,
+        "vessel_category_name": row.vessel_category_language,
+    }
     if row.operator_id is not None:
         languages["operator_name"] = row.operator_language
     if row.home_port_id is not None:

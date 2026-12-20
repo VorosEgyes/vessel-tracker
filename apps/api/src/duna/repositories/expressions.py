@@ -8,8 +8,10 @@ from duna.db.models import (
     OperatorI18n,
     PortI18n,
     Vessel,
+    VesselCategoryI18n,
     VesselI18n,
     VesselIdentifier,
+    VesselType,
     VesselTypeI18n,
 )
 from duna.domain.text import NAME_WHITESPACE
@@ -65,6 +67,26 @@ def vessel_type_name(lang: str, *, return_language: bool = False) -> ColumnEleme
         .order_by(language_order(lang, VesselTypeI18n.lang), VesselTypeI18n.lang)
         .limit(1)
         .correlate(Vessel)
+        .scalar_subquery()
+    )
+
+
+def vessel_category_code() -> ColumnElement[str]:
+    """A hajó megjelenítési kategóriájának kódja (a szerkesztői felülírás vagy a típusból)."""
+    return func.coalesce(Vessel.category_code, VesselType.category_code)
+
+
+def vessel_category_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
+    return (
+        select(VesselCategoryI18n.lang if return_language else VesselCategoryI18n.name)
+        .where(
+            VesselCategoryI18n.category_code == vessel_category_code(),
+            VesselCategoryI18n.lang.in_((lang, "en", "hu")),
+            func.trim(VesselCategoryI18n.name, NAME_WHITESPACE) != "",
+        )
+        .order_by(language_order(lang, VesselCategoryI18n.lang), VesselCategoryI18n.lang)
+        .limit(1)
+        .correlate(Vessel, VesselType)
         .scalar_subquery()
     )
 

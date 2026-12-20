@@ -203,17 +203,34 @@ def test_reference_report_includes_missing_and_blank_names_for_all_r1_languages(
     url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql+psycopg://")
     engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
     suffix = uuid4().hex
-    type_code, port_code, lock_code = (
+    type_code, port_code, lock_code, category_code = (
         f"TYPE-{suffix}",
         f"PORT-{suffix}",
         f"LOCK-{suffix}",
+        f"CAT-{suffix}",
     )
     second_type_code = f"{type_code}-Z"
     try:
         with engine.connect() as conn, conn.begin() as transaction:
             conn.execute(
-                sa.text("INSERT INTO vessel_type (code) VALUES (:code), (:second)"),
+                sa.text(
+                    "INSERT INTO vessel_type (code, category_code) "
+                    "VALUES (:code, 'unknown'), (:second, 'unknown')"
+                ),
                 {"code": type_code, "second": second_type_code},
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO vessel_category (code) VALUES (:code)"
+                ),
+                {"code": category_code},
+            )
+            conn.execute(
+                sa.text(
+                    "INSERT INTO vessel_category_i18n (category_code, lang, name) "
+                    "VALUES (:code, 'hu', 'Name'), (:code, 'de', :blank)"
+                ),
+                {"code": category_code, "blank": "\u00a0 \n"},
             )
             port_id = conn.scalar(
                 sa.text("""
@@ -252,13 +269,25 @@ def test_reference_report_includes_missing_and_blank_names_for_all_r1_languages(
             actual = [
                 row
                 for row in reference_report.translation_gaps(conn)
-                if row["code"] in (type_code, second_type_code, port_code, lock_code)
+                if row["code"] in (type_code, second_type_code, port_code, lock_code, category_code)
             ]
             assert actual == [
                 {"kind": "lock", "code": lock_code, "lang": "de", "issue": "empty"},
                 {"kind": "lock", "code": lock_code, "lang": "en", "issue": "missing"},
                 {"kind": "port", "code": port_code, "lang": "en", "issue": "missing"},
                 {"kind": "port", "code": port_code, "lang": "hu", "issue": "empty"},
+                {
+                    "kind": "vessel_category",
+                    "code": category_code,
+                    "lang": "de",
+                    "issue": "empty",
+                },
+                {
+                    "kind": "vessel_category",
+                    "code": category_code,
+                    "lang": "en",
+                    "issue": "missing",
+                },
                 {"kind": "vessel_type", "code": type_code, "lang": "de", "issue": "empty"},
                 {"kind": "vessel_type", "code": type_code, "lang": "en", "issue": "missing"},
                 {"kind": "vessel_type", "code": second_type_code, "lang": "en", "issue": "missing"},

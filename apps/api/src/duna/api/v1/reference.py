@@ -23,6 +23,7 @@ from duna.schemas.reference import (
     PortVesselPage,
     RiverSection,
     Route,
+    VesselCategory,
     VesselType,
     Waterway,
 )
@@ -171,11 +172,34 @@ async def basins(
 
 @router.get("/vessel-types", response_model=Page[VesselType])
 async def vessel_types(
-    session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
+    session: Session,
+    lang: Language = "hu",
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
+    has_vessels: bool = False,
 ) -> Page[VesselType]:
     validate_page_offset(page, per_page)
+    # **A HAS_VESSELS A KATALÓGUS TÍPUSLEGÖRDÜLŐJÉHEZ** -> **csak a
+    # katalógusban látható hajóval rendelkező típusok** (a
+    # `has_vessels` nélkül minden típus, a korábbi viselkedés).
+    filters = {"has_vessels": True} if has_vessels else None
     return await reference_service.list_items(
-        session, "vessel-types", VesselType, lang, page, per_page
+        session, "vessel-types", VesselType, lang, page, per_page, filters=filters
+    )
+
+
+@router.get("/vessel-categories", response_model=Page[VesselCategory])
+async def vessel_categories(
+    session: Session,
+    lang: Language = "hu",
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
+    has_vessels: bool = False,
+) -> Page[VesselCategory]:
+    validate_page_offset(page, per_page)
+    filters = {"has_vessels": True} if has_vessels else None
+    return await reference_service.list_items(
+        session, "vessel-categories", VesselCategory, lang, page, per_page, filters=filters
     )
 
 

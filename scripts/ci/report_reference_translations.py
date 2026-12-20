@@ -22,6 +22,11 @@ def translation_gaps(conn: Connection) -> list[dict[str, object]]:
                 FROM vessel_type v CROSS JOIN languages l
                 LEFT JOIN vessel_type_i18n t ON t.vessel_type_code = v.code AND t.lang = l.lang
                 UNION ALL
+                SELECT 'vessel_category', c.code, l.lang, t.lang IS NULL, t.name
+                FROM vessel_category c CROSS JOIN languages l
+                LEFT JOIN vessel_category_i18n t
+                  ON t.category_code = c.code AND t.lang = l.lang
+                UNION ALL
                 SELECT 'port', p.code, l.lang, t.lang IS NULL, t.name
                 FROM port p CROSS JOIN languages l
                 LEFT JOIN port_i18n t ON t.port_id = p.id AND t.lang = l.lang

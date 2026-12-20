@@ -62,7 +62,11 @@ async function load() {
     heading.textContent = vessel.name;
     const list = document.createElement("dl");
     const rows: [string, string | number | null | undefined][] = [
-      [t.type, vessel.vessel_type_name],
+      [t.type, vessel.vessel_category_name],
+      [
+        labels.aisType,
+        `${vessel.vessel_type_name ?? vessel.vessel_type_code} (${vessel.vessel_type_code})`,
+      ],
       [
         labels.positionTime,
         vessel.last_position_ts

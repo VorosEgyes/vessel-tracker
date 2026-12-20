@@ -68,9 +68,13 @@ if (
 const typeLink =
   typeLanguage &&
   vessel.vessel_type_name?.trim() &&
-  builtType?.names[typeLanguage]
-    ? vesselTypePath(typeLanguage, vessel.vessel_type_code)
+  builtType?.names[typeLanguage] &&
+  builtType.slugs[typeLanguage]
+    ? vesselTypePath(typeLanguage, builtType.slugs[typeLanguage]!)
     : null;
+const categoryLink = vessel.vessel_category_code
+  ? `/${lang}/${vessel.operating_area}/hajok/?category=${encodeURIComponent(vessel.vessel_category_code)}`
+  : null;
 const availableLanguages = Astro.props.availableLanguages as Language[];
 if (
   vessel.slug !== slug ||
@@ -96,11 +100,13 @@ const fieldItem = (
   label: string,
   raw: string | number | null | undefined,
   render: (raw: string | number) => string = (raw) => `${raw}`,
+  href: string | null = null,
 ) => ({
   key,
   label,
   empty: raw == null || raw === "",
   text: raw == null || raw === "" ? t.missing : render(raw),
+  href,
 });
 const numberItem = (
   key: string | null,
@@ -146,6 +152,17 @@ const fields = [
         vessel.passenger_capacity,
         ` ${detail.passengerUnit}`,
       ),
+      {
+        key: null,
+        label: detail.aisType,
+        empty: false,
+        text: `${vessel.vessel_type_name ?? vessel.vessel_type_code} (${vessel.vessel_type_code}) · ${
+          vessel.is_self_propelled
+            ? detail.selfPropelled
+            : detail.notSelfPropelled
+        }`,
+        href: typeLink,
+      },
     ],
   },
 ];
@@ -245,16 +262,21 @@ const vesselJsonLd = JSON.stringify({
           <h1 class="vessel-hero__name">{vessel.name}</h1>
           <ul class="vessel-traits">
             <li class="trait trait--type">
-              <span lang={translations.vessel_type_name?.used ?? undefined}>
+              <span lang={translations.vessel_category_name?.used ?? undefined}>
                 {
-                  typeLink ? (
-                    <a href={typeLink}>{value(vessel.vessel_type_name)}</a>
+                  categoryLink ? (
+                    <a href={categoryLink}>
+                      {value(vessel.vessel_category_name)}
+                    </a>
                   ) : (
-                    value(vessel.vessel_type_name)
+                    value(vessel.vessel_category_name)
                   )
                 }
               </span>
-              <TranslationNotice info={translations.vessel_type_name} {lang} />
+              <TranslationNotice
+                info={translations.vessel_category_name}
+                {lang}
+              />
             </li>
             <li class="trait">{translatedValue(lang, vessel.status)}</li>
           </ul>
@@ -406,7 +428,19 @@ const vesselJsonLd = JSON.stringify({
                   <div>
                     <dt>{item.label}</dt>
                     <dd>
-                      {item.key === "operator_name" && operatorLink ? (
+                      {item.href ? (
+                        <a href={item.href}>
+                          <span
+                            lang={
+                              item.key
+                                ? (translations[item.key]?.used ?? undefined)
+                                : undefined
+                            }
+                          >
+                            {item.text}
+                          </span>
+                        </a>
+                      ) : item.key === "operator_name" && operatorLink ? (
                         <a href={operatorLink}>
                           <span
                             lang={translations.operator_name?.used ?? undefined}

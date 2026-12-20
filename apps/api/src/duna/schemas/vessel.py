@@ -34,6 +34,16 @@ class VesselListItem(BaseModel):
     vessel_type_name: str = Field(description="a tipus neve (fordul)")
     vessel_type_name_language: str | None = Field(description="a megjelenített típusnév nyelve")
     vessel_type_name_fallback: bool = Field(description="a típusnév más nyelvű vagy hiányzik")
+    vessel_category_code: str = Field(
+        description="a megjelenítési kategória kódja (a szerkesztői hajófajta vagy a típusból számított)"
+    )
+    vessel_category_name: str = Field(description="a megjelenítési kategória neve (fordul)")
+    vessel_category_name_language: str | None = Field(
+        description="a megjelenített kategórianév nyelve"
+    )
+    vessel_category_name_fallback: bool = Field(
+        description="a kategórianév más nyelvű vagy hiányzik"
+    )
     identifier: str | None = Field(
         default=None,
         description=(
@@ -177,6 +187,10 @@ class VesselDetail(BaseModel):
     is_self_propelled: bool = Field(description="a hajótípus jelzése alapján önjáró-e a hajó")
     vessel_type_code: str = Field(description="a hajótípus pontos azonosítója")
     vessel_type_name: str | None = Field(default=None, description="a típus neve (fordul)")
+    vessel_category_code: str = Field(description="a megjelenítési kategória kódja")
+    vessel_category_name: str | None = Field(
+        default=None, description="a megjelenítési kategória neve (fordul)"
+    )
     operator_id: int | None = Field(default=None, description="a jelenlegi üzemeltető azonosítója")
     operator_name: str | None = Field(default=None, description="az üzemeltető neve (fordul)")
     operator_country_code: str | None = Field(

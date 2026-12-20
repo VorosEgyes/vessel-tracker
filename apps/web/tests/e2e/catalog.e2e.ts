@@ -642,13 +642,17 @@ test("vessel detail links to the matching translated vessel type", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
-  // **A HERO** (a 2026-12-12-i ujrarajzolas: a `.vessel-hero` a
-  // `.intro` helyett) -> **a tipus-link a cimpen belul van**.
-  const typeLink = page.locator('main .vessel-traits a[href*="/hajotipusok/"]');
+  // **A HERO A MEGJELENITESI KATEGORIAT MUTATJA** -> **a link a
+  // katalogus kategori szurojere mutat** -> **a pontos AIS-tipus
+  // linkje a MUSZAKI ADATOKBAN van** (a "AIS hajotipus" sor).
+  const categoryLink = page.locator("main .vessel-traits a");
+  await expect(categoryLink).toHaveCount(1);
+  await expect(categoryLink).toHaveAttribute("href", /category=/);
+  const typeLink = page.locator('main a[href*="/hajotipusok/"]');
   await expect(typeLink).toHaveCount(1);
-  const name = await typeLink.textContent();
+  const text = await typeLink.textContent();
   await typeLink.click();
-  await expect(page.locator("h1")).toHaveText(name!);
+  await expect(page.locator("h1")).toHaveText(text!.split(" (")[0]!);
 });
 
 test("operator directory links to the Danube catalogue", async ({ page }) => {
@@ -1387,9 +1391,9 @@ test("feedback requires a valid creation response and preserves later edits", as
 test("live catalogue and search mark type and operator translations", async ({
   page,
 }) => {
-  for (const [path, selector, hasTypeColumn] of [
-    ["/api/v1/vessels?", "#results", false],
-    ["/api/v1/search?", "#search-results", true],
+  for (const [path, selector] of [
+    ["/api/v1/vessels?", "#results"],
+    ["/api/v1/search?", "#search-results"],
   ] as const) {
     let missing = false;
     let noOperator = false;
@@ -1399,9 +1403,9 @@ test("live catalogue and search mark type and operator translations", async ({
         const response = await route.fetch();
         const body = await response.json();
         for (const vessel of body.data) {
-          vessel.vessel_type_name = missing ? "SHIP" : "Ship";
-          vessel.vessel_type_name_language = missing ? null : "en";
-          vessel.vessel_type_name_fallback = true;
+          vessel.vessel_category_name = missing ? "SHIP" : "Ship";
+          vessel.vessel_category_name_language = missing ? null : "en";
+          vessel.vessel_category_name_fallback = true;
           vessel.operator_name = missing ? null : "Operator";
           vessel.operator_name_translation = noOperator
             ? null
@@ -1419,23 +1423,18 @@ test("live catalogue and search mark type and operator translations", async ({
       ? "/hu/duna/kereses/?q=87654321"
       : "/hu/duna/hajok/?q=87654321";
     await page.goto(url);
-    if (hasTypeColumn) {
-      const cell = page.locator(`${selector} tr td:nth-child(2)`).first();
-      await expect(cell.locator("span")).toHaveAttribute("lang", "en");
-      await expect(cell).toContainText("Ship · Más nyelven: EN");
-    }
-    const operator = page
-      .locator(`${selector} tr td:nth-child(${hasTypeColumn ? 4 : 3})`)
-      .first();
+    // **A TIPUS OSZLOP A 2.** (a katalogusban es a keresoben is) ->
+    // **az Operator a 4.**
+    const cell = page.locator(`${selector} tr td:nth-child(2)`).first();
+    await expect(cell.locator("span")).toHaveAttribute("lang", "en");
+    await expect(cell).toContainText("Ship · Más nyelven: EN");
+    const operator = page.locator(`${selector} tr td:nth-child(4)`).first();
     await expect(operator.locator("span")).toHaveAttribute("lang", "en");
     await expect(operator).toContainText("Operator · Más nyelven: EN");
     missing = true;
     await page.reload();
-    if (hasTypeColumn) {
-      const cell = page.locator(`${selector} tr td:nth-child(2)`).first();
-      await expect(cell).toContainText("SHIP · Nincs fordítás");
-      await expect(cell.locator("span")).not.toHaveAttribute("lang");
-    }
+    await expect(cell).toContainText("SHIP · Nincs fordítás");
+    await expect(cell.locator("span")).not.toHaveAttribute("lang");
     await expect(operator).toContainText("Nincs adat · Nincs fordítás");
     await expect(operator.locator("span")).not.toHaveAttribute("lang");
     noOperator = true;

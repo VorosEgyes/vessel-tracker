@@ -782,6 +782,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/vessel-categories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Vessel Categories */
+        get: operations["vessel_categories_api_v1_vessel_categories_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vessel-types": {
         parameters: {
             query?: never;
@@ -1732,6 +1749,12 @@ export interface components {
             data: components["schemas"]["VesselAlias"][];
             meta: components["schemas"]["PageMeta"];
         };
+        /** Page[VesselCategory] */
+        Page_VesselCategory_: {
+            /** Data */
+            data: components["schemas"]["VesselCategory"][];
+            meta: components["schemas"]["PageMeta"];
+        };
         /** Page[VesselCertDetail] */
         Page_VesselCertDetail_: {
             /** Data */
@@ -2092,6 +2115,19 @@ export interface components {
             /** Valid To */
             valid_to?: string | null;
         };
+        /** VesselCategory */
+        VesselCategory: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Name Fallback */
+            name_fallback: boolean;
+            /** Name Language */
+            name_language: string | null;
+            /** Sort Order */
+            sort_order: number;
+        };
         /**
          * VesselCertDetail
          * @description A hajó engedélye (a F-DET-02).
@@ -2323,6 +2359,16 @@ export interface components {
              */
             verification_source: "computed" | "stored_stale";
             /**
+             * Vessel Category Code
+             * @description a megjelenítési kategória kódja
+             */
+            vessel_category_code: string;
+            /**
+             * Vessel Category Name
+             * @description a megjelenítési kategória neve (fordul)
+             */
+            vessel_category_name?: string | null;
+            /**
              * Vessel Type Code
              * @description a hajótípus pontos azonosítója
              */
@@ -2396,6 +2442,8 @@ export interface components {
             beam_m?: string | null;
             /** Build Year */
             build_year?: number | null;
+            /** Category Code */
+            category_code?: string | null;
             /** Draught Max M */
             draught_max_m?: string | null;
             /** Draught Reference */
@@ -2538,6 +2586,26 @@ export interface components {
              */
             verification_source: "computed" | "stored_stale";
             /**
+             * Vessel Category Code
+             * @description a megjelenítési kategória kódja (a szerkesztői hajófajta vagy a típusból számított)
+             */
+            vessel_category_code: string;
+            /**
+             * Vessel Category Name
+             * @description a megjelenítési kategória neve (fordul)
+             */
+            vessel_category_name: string;
+            /**
+             * Vessel Category Name Fallback
+             * @description a kategórianév más nyelvű vagy hiányzik
+             */
+            vessel_category_name_fallback: boolean;
+            /**
+             * Vessel Category Name Language
+             * @description a megjelenített kategórianév nyelve
+             */
+            vessel_category_name_language: string | null;
+            /**
              * Vessel Type Name
              * @description a tipus neve (fordul)
              */
@@ -2640,6 +2708,8 @@ export interface components {
             ais_type_code: number | null;
             /** Cargo Category */
             cargo_category: string | null;
+            /** Category Code */
+            category_code: string;
             /** Code */
             code: string;
             /** Is Self Propelled */
@@ -4866,12 +4936,47 @@ export interface operations {
             };
         };
     };
+    vessel_categories_api_v1_vessel_categories_get: {
+        parameters: {
+            query?: {
+                lang?: string;
+                page?: number;
+                per_page?: number;
+                has_vessels?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_VesselCategory_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     vessel_types_api_v1_vessel_types_get: {
         parameters: {
             query?: {
                 lang?: string;
                 page?: number;
                 per_page?: number;
+                has_vessels?: boolean;
             };
             header?: never;
             path?: never;
@@ -4909,6 +5014,7 @@ export interface operations {
                 /** @description a kereso */
                 q?: string | null;
                 type?: string | null;
+                category?: string | null;
                 operator?: number | null;
                 status?: string | null;
                 verification?: string | null;

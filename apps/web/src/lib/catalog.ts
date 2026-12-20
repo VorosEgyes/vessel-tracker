@@ -31,6 +31,7 @@ export const catalogFormFields = [
   "status",
   "verification",
   "moving",
+  "category",
   "type",
   "operator",
 ] as const;
@@ -132,6 +133,8 @@ export const messages = {
     sort: "Rendezés",
     name: "Hajónév",
     type: "Típus",
+    category: "Kategória",
+    detailedType: "Részletes típus",
     identifier: "ENI azonosító",
     operator: "Üzemeltető",
     lastAisDate: "Utolsó AIS adat dátuma",
@@ -204,6 +207,8 @@ export const messages = {
     sort: "Sort by",
     name: "Vessel name",
     type: "Type",
+    category: "Category",
+    detailedType: "Detailed type",
     identifier: "ENI identifier",
     operator: "Operator",
     lastAisDate: "Last AIS data date",
@@ -275,6 +280,8 @@ export const messages = {
     sort: "Sortieren nach",
     name: "Schiffsname",
     type: "Typ",
+    category: "Kategorie",
+    detailedType: "Detaillierter Typ",
     identifier: "ENI-Kennung",
     operator: "Betreiber",
     lastAisDate: "Datum der letzten AIS-Daten",
@@ -351,15 +358,18 @@ export function referenceOptionLabel(
   return `${item.name} · ${notice}`;
 }
 
+/** **A MEGJELENÍTÉSI KATEGÓRIA** -> **a szerkesztői hajófajta, ha
+ * van, különben a típusból számított gyűjtőkategória** -> **a
+ * pontos AIS-típus a műszaki adatokban marad**. */
 export function vesselTypeLabel(
   vessel: components["schemas"]["VesselListItem"],
   lang: Language,
 ): string {
   return referenceOptionLabel(
     {
-      name: vessel.vessel_type_name,
-      name_language: vessel.vessel_type_name_language,
-      name_fallback: vessel.vessel_type_name_fallback,
+      name: vessel.vessel_category_name,
+      name_language: vessel.vessel_category_name_language,
+      name_fallback: vessel.vessel_category_name_fallback,
     },
     lang,
   );
@@ -398,12 +408,12 @@ export function renderVesselType(
   lang: Language,
 ): void {
   const name = document.createElement("span");
-  name.textContent = vessel.vessel_type_name;
-  if (vessel.vessel_type_name_language)
-    name.lang = vessel.vessel_type_name_language;
+  name.textContent = vessel.vessel_category_name;
+  if (vessel.vessel_category_name_language)
+    name.lang = vessel.vessel_category_name_language;
   cell.append(
     name,
-    vesselTypeLabel(vessel, lang).slice(vessel.vessel_type_name.length),
+    vesselTypeLabel(vessel, lang).slice(vessel.vessel_category_name.length),
   );
 }
 
@@ -498,6 +508,7 @@ export function parseQuery(
     (value) => value === params.get("verification"),
   );
   const type = params.get("type");
+  const category = params.get("category")?.trim();
   const rawOperator = params.get("operator") ?? "";
   const operator = /^[1-9]\d*$/.test(rawOperator) ? Number(rawOperator) : 0;
   const moving = params.get("moving");
@@ -516,6 +527,7 @@ export function parseQuery(
     ...(moving === "true" || moving === "false"
       ? { moving: moving === "true" }
       : {}),
+    ...(category ? { category } : {}),
     ...(type ? { type } : {}),
     ...(Number.isSafeInteger(operator) && operator > 0 ? { operator } : {}),
     sort:
@@ -535,6 +547,7 @@ export async function fetchCatalogOptions(
   fetcher?: typeof fetch,
 ): Promise<{
   types: components["schemas"]["VesselType"][];
+  categories: components["schemas"]["VesselCategory"][];
   operators: components["schemas"]["Operator"][];
   locations: (
     | components["schemas"]["RiverSection"]
@@ -545,53 +558,67 @@ export async function fetchCatalogOptions(
     baseUrl,
     ...(fetcher ? { fetch: fetcher } : {}),
   });
-  const [types, operators, waterways, locations] = await Promise.all([
-    collectReferencePages(
-      "vessel types",
-      (item: components["schemas"]["VesselType"]) => item.code,
-      (page) =>
-        client.GET("/api/v1/vessel-types", {
-          params: { query: { lang, page, per_page: 200 } },
-        }),
-    ),
-    collectReferencePages(
-      "operators",
-      (item: components["schemas"]["Operator"]) => item.id,
-      (page) =>
-        client.GET("/api/v1/operators", {
-          params: { query: { lang, page, per_page: 200, has_vessels: true } },
-        }),
-    ),
-    collectReferencePages(
-      "waterways",
-      (item: components["schemas"]["Waterway"]) => item.id,
-      (page) =>
-        client.GET("/api/v1/waterways", {
-          params: { query: { lang, page, per_page: 200 } },
-        }),
-    ),
-    area === "duna"
-      ? collectReferencePages(
-          "river sections",
-          (item: components["schemas"]["RiverSection"]) => item.id,
-          (page) =>
-            client.GET("/api/v1/river-sections", {
-              params: { query: { lang, page, per_page: 200 } },
-            }),
-        )
-      : collectReferencePages(
-          "basins",
-          (item: components["schemas"]["Basin"]) => item.id,
-          (page) =>
-            client.GET("/api/v1/basins", {
-              params: { query: { lang, page, per_page: 200 } },
-            }),
-        ),
-  ]);
+  const [types, categories, operators, waterways, locations] =
+    await Promise.all([
+      collectReferencePages(
+        "vessel types",
+        (item: components["schemas"]["VesselType"]) => item.code,
+        (page) =>
+          client.GET("/api/v1/vessel-types", {
+            params: {
+              query: { lang, page, per_page: 200, has_vessels: true },
+            },
+          }),
+      ),
+      collectReferencePages(
+        "vessel categories",
+        (item: components["schemas"]["VesselCategory"]) => item.code,
+        (page) =>
+          client.GET("/api/v1/vessel-categories", {
+            params: {
+              query: { lang, page, per_page: 200, has_vessels: true },
+            },
+          }),
+      ),
+      collectReferencePages(
+        "operators",
+        (item: components["schemas"]["Operator"]) => item.id,
+        (page) =>
+          client.GET("/api/v1/operators", {
+            params: { query: { lang, page, per_page: 200, has_vessels: true } },
+          }),
+      ),
+      collectReferencePages(
+        "waterways",
+        (item: components["schemas"]["Waterway"]) => item.id,
+        (page) =>
+          client.GET("/api/v1/waterways", {
+            params: { query: { lang, page, per_page: 200 } },
+          }),
+      ),
+      area === "duna"
+        ? collectReferencePages(
+            "river sections",
+            (item: components["schemas"]["RiverSection"]) => item.id,
+            (page) =>
+              client.GET("/api/v1/river-sections", {
+                params: { query: { lang, page, per_page: 200 } },
+              }),
+          )
+        : collectReferencePages(
+            "basins",
+            (item: components["schemas"]["Basin"]) => item.id,
+            (page) =>
+              client.GET("/api/v1/basins", {
+                params: { query: { lang, page, per_page: 200 } },
+              }),
+          ),
+    ]);
   const waterway = waterways.find((item) => item.code === area.toUpperCase());
   if (!waterway) throw new Error(`Missing waterway: ${area}`);
   return {
     types,
+    categories,
     operators,
     locations: locations.filter((item) => item.waterway_id === waterway.id),
   };

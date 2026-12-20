@@ -104,6 +104,7 @@ class VesselFieldUpdate(BaseModel):
     passenger_capacity: int | None = None
     build_year: int | None = None
     draught_reference: Literal["RNW", "lake_operator", "unknown"] | None = None
+    category_code: str | None = Field(default=None, max_length=64)
     # **A kapcsolatok** (az uzemetleto es a kikotok) -> **a F-ADM-01
     # a "uzemelteto" javitasat is kozvetlen ulvonja.**
     operator_id: int | None = Field(default=None, ge=0)

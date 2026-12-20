@@ -9,7 +9,6 @@ import {
   listVesselTypesForBuild,
   vesselTypeMessages,
   vesselTypePath,
-  vesselTypeSlug,
 } from "../../../lib/vessel-types";
 import { vesselMessages } from "../../../lib/vessel";
 import "../../../styles/catalog.css";
@@ -22,22 +21,24 @@ export async function getStaticPaths() {
     throw new Error("API_BASE_URL is required to build vessel types");
   return (await listVesselTypesForBuild(apiUrl)).flatMap((snapshot) =>
     languages
-      .filter((lang) => snapshot.names[lang])
+      .filter((lang) => snapshot.names[lang] && snapshot.slugs[lang])
       .map((lang) => ({
-        params: { lang, code: vesselTypeSlug(snapshot.type.code) },
+        params: { lang, code: snapshot.slugs[lang]! },
         props: snapshot,
       })),
   );
 }
 
 const lang = Astro.params.lang as Language;
-const { type, names } = Astro.props;
-const available = languages.filter((language) => names[language]);
+const { type, names, slugs } = Astro.props;
+const available = languages.filter(
+  (language) => names[language] && slugs[language],
+);
 const site = Astro.site;
 if (!site) throw new Error("SITE_URL is required to build SEO metadata");
 const t = messages[lang];
 const labels = vesselTypeMessages[lang];
-const canonical = new URL(vesselTypePath(lang, type.code), site).href;
+const canonical = new URL(vesselTypePath(lang, slugs[lang]!), site).href;
 const filter = new URLSearchParams({ type: type.code }).toString();
 ---
 
@@ -53,14 +54,15 @@ const filter = new URLSearchParams({ type: type.code }).toString();
         <link
           rel="alternate"
           hreflang={language}
-          href={new URL(vesselTypePath(language, type.code), site).href}
+          href={new URL(vesselTypePath(language, slugs[language]!), site).href}
         />
       ))
     }
     <link
       rel="alternate"
       hreflang="x-default"
-      href={new URL(vesselTypePath(available[0]!, type.code), site).href}
+      href={new URL(vesselTypePath(available[0]!, slugs[available[0]!]!), site)
+        .href}
     />
   </head>
   <body>
@@ -73,7 +75,7 @@ const filter = new URLSearchParams({ type: type.code }).toString();
         {
           available.map((language) => (
             <a
-              href={vesselTypePath(language, type.code)}
+              href={vesselTypePath(language, slugs[language]!)}
               lang={language}
               aria-current={language === lang ? "page" : undefined}
             >

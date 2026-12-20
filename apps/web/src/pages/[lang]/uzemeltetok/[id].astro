@@ -173,12 +173,14 @@ const nameLabel = referenceOptionLabel(operator, lang);
                         </td>
                         <td>
                           <span
-                            lang={vessel.vessel_type_name_language ?? undefined}
+                            lang={
+                              vessel.vessel_category_name_language ?? undefined
+                            }
                           >
-                            {vessel.vessel_type_name}
+                            {vessel.vessel_category_name}
                           </span>
                           {vesselTypeLabel(vessel, lang).slice(
-                            vessel.vessel_type_name.length,
+                            vessel.vessel_category_name.length,
                           )}
                         </td>
                         <td>{vessel.identifier ?? t.missing}</td>

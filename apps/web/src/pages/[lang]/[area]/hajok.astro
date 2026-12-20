@@ -12,6 +12,7 @@ import {
   vesselPathForLanguages,
   vesselOperatorLabel,
   vesselNameLabel,
+  vesselTypeLabel,
   type Area,
   type Language,
   type PublicArea,
@@ -36,6 +37,19 @@ const [catalog, options] = await Promise.all([
   fetchCatalog(apiUrl, area, lang, new URLSearchParams()),
   fetchCatalogOptions(apiUrl, lang, area),
 ]);
+// **A RÉSZLETES TÍPUSOK KATEGÓRIÁK SZERINT CSOPORTOSÍTVA** -> **a
+// legördülő csak a használt típusokat mutatja** (`has_vessels=true`) ->
+// **kategóriánként `<optgroup>`**.
+const typeGroups = options.categories
+  .map((category) => ({
+    category,
+    types: options.types
+      .filter(
+        (item) => item.code !== "" && item.category_code === category.code,
+      )
+      .sort((left, right) => left.name.localeCompare(right.name, lang)),
+  }))
+  .filter((group) => group.types.length > 0);
 const site = Astro.site;
 if (!site) throw new Error("SITE_URL is required to build SEO metadata");
 const canonical = new URL(Astro.url.pathname, site).href;
@@ -106,17 +120,32 @@ const alternatePaths = Object.fromEntries(
             /></label
           >
           <label
-            >{t.type}
+            >{t.category}
+            <select name="category">
+              <option value="">{t.all}</option>
+              {
+                options.categories.map((item) => (
+                  <option value={item.code}>
+                    {referenceOptionLabel(item, lang)}
+                  </option>
+                ))
+              }
+            </select>
+          </label>
+          <label
+            >{t.detailedType}
             <select name="type">
               <option value="">{t.all}</option>
               {
-                options.types
-                  .filter((item) => item.code !== "")
-                  .map((item) => (
-                    <option value={item.code}>
-                      {referenceOptionLabel(item, lang)}
-                    </option>
-                  ))
+                typeGroups.map((group) => (
+                  <optgroup label={referenceOptionLabel(group.category, lang)}>
+                    {group.types.map((item) => (
+                      <option value={item.code}>
+                        {referenceOptionLabel(item, lang)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
               }
             </select>
           </label>
@@ -203,7 +232,8 @@ const alternatePaths = Object.fromEntries(
           <table>
             <thead
               ><tr
-                ><th scope="col">{t.name}</th><th scope="col">{t.identifier}</th
+                ><th scope="col">{t.name}</th><th scope="col">{t.type}</th><th
+                  scope="col">{t.identifier}</th
                 ><th scope="col">{t.operator}</th><th scope="col"
                   >{t.lastAisDate}</th
                 ></tr
@@ -236,6 +266,16 @@ const alternatePaths = Object.fromEntries(
                       {!vessel.available_languages.length &&
                         vessel.name_language !== null &&
                         ` · ${searchMessages[lang].unavailable}`}
+                    </td>
+                    <td>
+                      <span
+                        lang={vessel.vessel_category_name_language ?? undefined}
+                      >
+                        {vessel.vessel_category_name}
+                      </span>
+                      {vesselTypeLabel(vessel, lang).slice(
+                        vessel.vessel_category_name.length,
+                      )}
                     </td>
                     <td>{vessel.identifier ?? t.missing}</td>
                     <td>

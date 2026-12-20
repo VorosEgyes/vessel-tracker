@@ -130,6 +130,10 @@ import "../../styles/catalog.css";
           />
           <label for="vessel-build-year">Építési év</label>
           <input id="vessel-build-year" name="build_year" type="number" />
+          <label for="vessel-category">Hajófajta (megjelenítés)</label>
+          <select id="vessel-category" name="category_code">
+            <option value="">A típusból számított</option>
+          </select>
           <button id="vessel-fields-save" type="submit">Mezők mentése</button>
           <p id="vessel-fields-message" role="status" aria-live="polite"></p>
         </form>

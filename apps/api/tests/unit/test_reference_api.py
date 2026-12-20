@@ -26,11 +26,13 @@ def client():
         "CREATE TABLE river_section_i18n (river_section_id INTEGER, lang TEXT, name TEXT)",
         "CREATE TABLE basin (id INTEGER, code TEXT, waterway_id INTEGER)",
         "CREATE TABLE basin_i18n (basin_id INTEGER, lang TEXT, name TEXT)",
-        "CREATE TABLE vessel_type (code TEXT, un_code_28 TEXT, ais_type_code INTEGER, cargo_category TEXT, is_self_propelled BOOLEAN, operating_area TEXT)",
+        "CREATE TABLE vessel_type (code TEXT, un_code_28 TEXT, ais_type_code INTEGER, cargo_category TEXT, is_self_propelled BOOLEAN, operating_area TEXT, category_code TEXT)",
         "CREATE TABLE vessel_type_i18n (vessel_type_code TEXT, lang TEXT, name TEXT)",
+        "CREATE TABLE vessel_category (code TEXT, sort_order INTEGER)",
+        "CREATE TABLE vessel_category_i18n (category_code TEXT, lang TEXT, name TEXT)",
         "CREATE TABLE operator (id INTEGER, legal_name TEXT, country_code TEXT, website TEXT, founded INTEGER)",
         "CREATE TABLE operator_i18n (operator_id INTEGER, lang TEXT, display_name TEXT)",
-        "CREATE TABLE vessel (id INTEGER, operator_id INTEGER, home_port_id INTEGER, destination_port_id INTEGER, slug TEXT, sort_name TEXT, operating_area TEXT)",
+        "CREATE TABLE vessel (id INTEGER, operator_id INTEGER, home_port_id INTEGER, destination_port_id INTEGER, slug TEXT, sort_name TEXT, operating_area TEXT, vessel_type_code TEXT, category_code TEXT)",
         "CREATE TABLE vessel_i18n (vessel_id INTEGER, lang TEXT, name TEXT)",
         "CREATE TABLE route (id INTEGER, code TEXT, origin_port_id INTEGER, dest_port_id INTEGER, distance_km NUMERIC, typical_duration_h NUMERIC, cargo_types TEXT)",
         "CREATE TABLE route_i18n (route_id INTEGER, lang TEXT, name TEXT)",
@@ -48,10 +50,12 @@ def client():
         "INSERT INTO waterway_i18n VALUES (1, 'hu', 'Duna'), (1, 'en', 'Danube')",
         "INSERT INTO river_section VALUES (1, 'SEC', 1, 'HU', 1600, 1700, 'low', NULL, NULL)",
         "INSERT INTO basin VALUES (1, 'WEST', 1)",
-        "INSERT INTO vessel_type VALUES ('SHIP', NULL, 60, NULL, 1, 'duna')",
+        "INSERT INTO vessel_type VALUES ('SHIP', NULL, 60, NULL, 1, 'duna', 'passenger_ship')",
+        "INSERT INTO vessel_category VALUES ('passenger_ship', 10), ('cargo_ship', 20)",
+        "INSERT INTO vessel_category_i18n VALUES ('passenger_ship', 'en', 'Passenger ship'), ('cargo_ship', 'de', 'Frachtschiff')",
         "INSERT INTO operator VALUES (1, 'Shipping Ltd', 'HU', NULL, NULL), (2, 'Other Ltd', 'HU', NULL, NULL)",
         "INSERT INTO operator_i18n VALUES (1, 'en', 'English Shipping'), (1, 'hu', ' '), (2, 'de', 'Deutscher Betreiber')",
-        "INSERT INTO vessel VALUES (1, 1, 1, 1, 'ship-one', 'Ship One', 'duna'), (2, 1, 1, NULL, 'ship-two', 'Ship Two', 'duna'), (3, 2, NULL, 1, 'ship-three', 'Ship Three', 'balaton'), (4, NULL, 1, NULL, 'ship-four', 'Ship Four', 'duna')",
+        "INSERT INTO vessel VALUES (1, 1, 1, 1, 'ship-one', 'Ship One', 'duna', 'SHIP', NULL), (2, 1, 1, NULL, 'ship-two', 'Ship Two', 'duna', 'SHIP', NULL), (3, 2, NULL, 1, 'ship-three', 'Ship Three', 'balaton', 'SHIP', NULL), (4, NULL, 1, NULL, 'ship-four', 'Ship Four', 'duna', 'SHIP', 'cargo_ship')",
         "INSERT INTO vessel_i18n VALUES (1, 'hu', 'Magyar hajó'), (1, 'en', 'English ship'), (2, 'de', 'Deutsches Schiff')",
         "INSERT INTO route VALUES (1, 'R1', 1, 2, 100, 4, NULL)",
         "INSERT INTO route_stop VALUES (1, 2, 2, 4), (1, 1, 1, 0)",
@@ -95,6 +99,7 @@ def client():
         "river-sections",
         "basins",
         "vessel-types",
+        "vessel-categories",
         "operators",
         "routes",
         "cargo-types",
@@ -182,6 +187,35 @@ def test_blank_port_names_are_not_translations_or_fallbacks(client):
     detail = client.get("/api/v1/ports/4", params={"lang": "de"}).json()["data"]
     assert detail["name"] == "Hafen"
     assert detail["available_languages"] == ["de"]
+
+
+def test_vessel_type_and_category_has_vessels_filters_to_the_published_area(client):
+    all_types = client.get("/api/v1/vessel-types", params={"lang": "en"})
+    assert all_types.status_code == 200
+    assert all_types.json()["data"][0]["category_code"] == "passenger_ship"
+    filtered = client.get(
+        "/api/v1/vessel-types", params={"lang": "en", "has_vessels": "true"}
+    )
+    assert filtered.status_code == 200
+    assert [item["code"] for item in filtered.json()["data"]] == ["SHIP"]
+    # **A kategória-szűrő az effektív kategóriát (a szerkesztői
+    # felülírással) nézi** -> **a 4-es hajó felülírása miatt a
+    # `cargo_ship` is használt** -> **a `passenger_ship` a balatoni
+    # nélkül is látható**.
+    categories = client.get(
+        "/api/v1/vessel-categories", params={"lang": "de", "has_vessels": "true"}
+    )
+    assert categories.status_code == 200
+    body = categories.json()
+    assert [item["code"] for item in body["data"]] == ["passenger_ship", "cargo_ship"]
+    assert body["data"][0]["name"] == "Passenger ship"
+    assert body["data"][0]["name_language"] == "en"
+    assert body["data"][0]["name_fallback"]
+    assert body["data"][1]["name"] == "Frachtschiff"
+    assert not body["data"][1]["name_fallback"]
+    assert client.get(
+        "/api/v1/vessel-categories", params={"has_vessels": "maybe"}
+    ).status_code == 422
 
 
 def test_vessel_type_blank_name_falls_back_to_nonempty_translation(client):

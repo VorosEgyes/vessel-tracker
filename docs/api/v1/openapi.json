@@ -2038,6 +2038,26 @@
         "title": "Page[VesselAlias]",
         "type": "object"
       },
+      "Page_VesselCategory_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/VesselCategory"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[VesselCategory]",
+        "type": "object"
+      },
       "Page_VesselCertDetail_": {
         "properties": {
           "data": {
@@ -3157,6 +3177,46 @@
         "title": "VesselAlias",
         "type": "object"
       },
+      "VesselCategory": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "name_fallback": {
+            "title": "Name Fallback",
+            "type": "boolean"
+          },
+          "name_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name Language"
+          },
+          "sort_order": {
+            "title": "Sort Order",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "name_language",
+          "name_fallback",
+          "code",
+          "sort_order"
+        ],
+        "title": "VesselCategory",
+        "type": "object"
+      },
       "VesselCertDetail": {
         "description": "A hajó engedélye (a F-DET-02).",
         "properties": {
@@ -3729,6 +3789,23 @@
             "title": "Verification Source",
             "type": "string"
           },
+          "vessel_category_code": {
+            "description": "a megjelenítési kategória kódja",
+            "title": "Vessel Category Code",
+            "type": "string"
+          },
+          "vessel_category_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a megjelenítési kategória neve (fordul)",
+            "title": "Vessel Category Name"
+          },
           "vessel_type_code": {
             "description": "a hajótípus pontos azonosítója",
             "title": "Vessel Type Code",
@@ -3757,6 +3834,7 @@
           "updated_at",
           "is_self_propelled",
           "vessel_type_code",
+          "vessel_category_code",
           "location_parts"
         ],
         "title": "VesselDetail",
@@ -3904,6 +3982,18 @@
               }
             ],
             "title": "Build Year"
+          },
+          "category_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Code"
           },
           "draught_max_m": {
             "anyOf": [
@@ -4235,6 +4325,33 @@
             "title": "Verification Source",
             "type": "string"
           },
+          "vessel_category_code": {
+            "description": "a megjelenítési kategória kódja (a szerkesztői hajófajta vagy a típusból számított)",
+            "title": "Vessel Category Code",
+            "type": "string"
+          },
+          "vessel_category_name": {
+            "description": "a megjelenítési kategória neve (fordul)",
+            "title": "Vessel Category Name",
+            "type": "string"
+          },
+          "vessel_category_name_fallback": {
+            "description": "a kategórianév más nyelvű vagy hiányzik",
+            "title": "Vessel Category Name Fallback",
+            "type": "boolean"
+          },
+          "vessel_category_name_language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a megjelenített kategórianév nyelve",
+            "title": "Vessel Category Name Language"
+          },
           "vessel_type_name": {
             "description": "a tipus neve (fordul)",
             "title": "Vessel Type Name",
@@ -4268,6 +4385,10 @@
           "vessel_type_name",
           "vessel_type_name_language",
           "vessel_type_name_fallback",
+          "vessel_category_code",
+          "vessel_category_name",
+          "vessel_category_name_language",
+          "vessel_category_name_fallback",
           "operator_name_translation",
           "operating_area",
           "status",
@@ -4484,6 +4605,10 @@
             ],
             "title": "Cargo Category"
           },
+          "category_code": {
+            "title": "Category Code",
+            "type": "string"
+          },
           "code": {
             "title": "Code",
             "type": "string"
@@ -4536,7 +4661,8 @@
           "ais_type_code",
           "cargo_category",
           "is_self_propelled",
-          "operating_area"
+          "operating_area",
+          "category_code"
         ],
         "title": "VesselType",
         "type": "object"
@@ -8127,6 +8253,84 @@
         ]
       }
     },
+    "/api/v1/vessel-categories": {
+      "get": {
+        "operationId": "vessel_categories_api_v1_vessel_categories_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "maxLength": 2,
+              "minLength": 2,
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_vessels",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Vessels",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_VesselCategory_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Vessel Categories",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
     "/api/v1/vessel-types": {
       "get": {
         "operationId": "vessel_types_api_v1_vessel_types_get",
@@ -8164,6 +8368,16 @@
               "minimum": 1,
               "title": "Per Page",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_vessels",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Has Vessels",
+              "type": "boolean"
             }
           }
         ],
@@ -8256,6 +8470,22 @@
                 }
               ],
               "title": "Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
             }
           },
           {

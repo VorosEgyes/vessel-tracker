@@ -9,6 +9,7 @@ import {
   parseQuery,
   renderVesselOperator,
   renderVesselName,
+  renderVesselType,
   type Area,
   type Catalog,
   type Language,
@@ -72,6 +73,7 @@ function render(catalog: Catalog, paths: Set<string> | null) {
     const row = document.createElement("tr");
     const values = [
       vessel.name,
+      vessel.vessel_category_name,
       vessel.identifier ?? t.missing,
       vessel.operator_name ?? t.missing,
       formatAisDate(vessel.last_ais_received_at, lang),
@@ -91,7 +93,9 @@ function render(catalog: Catalog, paths: Set<string> | null) {
             ? vesselPathWithCatalog(path, area, window.location.search)
             : liveVesselPath(lang, vessel.id),
         );
-      } else if (index === 2) {
+      } else if (index === 1) {
+        renderVesselType(cell, vessel, lang);
+      } else if (index === 3) {
         renderVesselOperator(cell, vessel, lang);
       } else {
         cell.textContent = value;
@@ -188,7 +192,7 @@ async function load() {
         const selected = String(query[name] ?? "");
         if (
           field instanceof HTMLSelectElement &&
-          (name === "type" || name === "operator")
+          (name === "type" || name === "category" || name === "operator")
         ) {
           field.querySelector("option[data-unlisted]")?.remove();
           if (

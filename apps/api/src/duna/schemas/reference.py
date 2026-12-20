@@ -67,6 +67,11 @@ class Basin(LocalizedName):
     waterway_id: int
 
 
+class VesselCategory(LocalizedName):
+    code: str
+    sort_order: int
+
+
 class VesselType(LocalizedName):
     code: str
     un_code_28: str | None
@@ -74,6 +79,7 @@ class VesselType(LocalizedName):
     cargo_category: str | None
     is_self_propelled: bool
     operating_area: str
+    category_code: str
 
 
 class Operator(LocalizedName):

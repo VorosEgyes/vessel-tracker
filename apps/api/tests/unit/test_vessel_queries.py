@@ -22,6 +22,7 @@ def session():
     statements = [
         """CREATE TABLE vessel (
             id INTEGER PRIMARY KEY, slug TEXT, sort_name TEXT, vessel_type_code TEXT,
+            category_code TEXT,
             operating_area TEXT, status TEXT, verification_level TEXT, operator_id INTEGER,
             home_port_id INTEGER, home_river_section_id INTEGER, home_basin_id INTEGER,
             last_position_ts TEXT, last_ais_received_at TEXT,
@@ -34,8 +35,10 @@ def session():
             passenger_capacity INTEGER
         )""",
         "CREATE TABLE vessel_i18n (vessel_id INTEGER, lang TEXT, name TEXT)",
-        "CREATE TABLE vessel_type (code TEXT PRIMARY KEY, is_self_propelled BOOLEAN)",
+        "CREATE TABLE vessel_type (code TEXT PRIMARY KEY, is_self_propelled BOOLEAN, category_code TEXT)",
         "CREATE TABLE vessel_type_i18n (vessel_type_code TEXT, lang TEXT, name TEXT)",
+        "CREATE TABLE vessel_category (code TEXT PRIMARY KEY, sort_order INTEGER)",
+        "CREATE TABLE vessel_category_i18n (category_code TEXT, lang TEXT, name TEXT)",
         "CREATE TABLE operator_i18n (operator_id INTEGER, lang TEXT, display_name TEXT)",
         "CREATE TABLE operator (id INTEGER PRIMARY KEY, country_code TEXT)",
         "CREATE TABLE port (id INTEGER PRIMARY KEY, unlocode TEXT)",
@@ -88,7 +91,11 @@ def session():
         "INSERT INTO vessel_i18n VALUES "
         "(1, 'hu', 'TESZTHAJÓ A'), (2, 'hu', 'TESZTHAJÓ B'), (3, 'hu', 'BALATON')",
         "INSERT INTO vessel_type_i18n VALUES ('ship', 'hu', 'Hajó'), ('ship', 'en', 'Ship')",
-        "INSERT INTO vessel_type VALUES ('ship', 1)",
+        "INSERT INTO vessel_type VALUES ('ship', 1, 'passenger_ship')",
+        "INSERT INTO vessel_category VALUES ('passenger_ship', 20), ('cargo_ship', 40)",
+        "INSERT INTO vessel_category_i18n VALUES "
+        "('passenger_ship', 'hu', 'személyhajó'), ('passenger_ship', 'en', 'passenger ship'), "
+        "('cargo_ship', 'hu', 'teherhajó'), ('cargo_ship', 'en', 'cargo ship')",
         "INSERT INTO operator_i18n VALUES (1, 'hu', 'Magyar'), (1, 'en', 'English')",
         "INSERT INTO operator VALUES (1, 'DE')",
         """INSERT INTO vessel_identifier VALUES
@@ -125,6 +132,10 @@ async def test_catalog_single_row_per_vessel_and_query_pagination(session):
     assert items[0].available_languages == ["hu"]
     assert items[1].available_languages == ["hu"]
     assert items[0].vessel_type_name == "Ship"
+    assert items[0].vessel_category_code == "passenger_ship"
+    assert items[0].vessel_category_name == "passenger ship"
+    assert items[0].vessel_category_name_language == "en"
+    assert not items[0].vessel_category_name_fallback
     assert items[0].operator_name == "English"
     assert not more
 
@@ -139,6 +150,31 @@ async def test_catalog_single_row_per_vessel_and_query_pagination(session):
     )
     assert len(items) == 1
     assert not more
+
+
+@pytest.mark.asyncio
+async def test_editorial_category_overrides_the_type_category_and_filters(session):
+    items, total, _ = await list_vessels(
+        session, VesselFilters(area="duna", category_code="passenger_ship")
+    )
+    assert total == 2
+    assert [item.id for item in items] == [1, 2]
+    await session.execute(
+        text("UPDATE vessel SET category_code = 'cargo_ship' WHERE id = 1")
+    )
+    items, total, _ = await list_vessels(
+        session, VesselFilters(area="duna", category_code="cargo_ship", lang="hu")
+    )
+    assert total == 1
+    assert [item.id for item in items] == [1]
+    assert items[0].vessel_category_code == "cargo_ship"
+    assert items[0].vessel_category_name == "teherhajó"
+    assert items[0].vessel_type_name == "Hajó"
+    items, total, _ = await list_vessels(
+        session, VesselFilters(area="duna", category_code="passenger_ship")
+    )
+    assert total == 1
+    assert [item.id for item in items] == [2]
 
 
 @pytest.mark.asyncio
@@ -718,6 +754,7 @@ async def test_detail_translation_metadata_matches_selected_values(session):
     assert nullable.meta.translation_fallback["operator_name"].used == "en"
     assert nullable.meta.translation_fallback["operator_name"].fallback
     await session.execute(text("DELETE FROM vessel_type_i18n"))
+    await session.execute(text("DELETE FROM vessel_category_i18n"))
     await session.execute(text("DELETE FROM operator_i18n"))
     await session.execute(text("DELETE FROM port_i18n"))
     missing = await get_vessel_detail(session, 1, "de")

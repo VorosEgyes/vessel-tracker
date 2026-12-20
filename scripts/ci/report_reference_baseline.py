@@ -142,6 +142,14 @@ REFERENCE_TABLES = (
         ("LEFT JOIN public.river_section r ON r.id = t.river_section_id",),
     ),
     ReferenceTable(
+        "vessel_category",
+        ("t.code", "t.sort_order"),
+    ),
+    ReferenceTable(
+        "vessel_category_i18n",
+        ("t.category_code", "t.lang", "t.name", "t.description"),
+    ),
+    ReferenceTable(
         "vessel_type",
         (
             "t.code",
@@ -150,6 +158,7 @@ REFERENCE_TABLES = (
             "t.cargo_category",
             "t.is_self_propelled",
             "t.operating_area",
+            "t.category_code",
         ),
     ),
     ReferenceTable(

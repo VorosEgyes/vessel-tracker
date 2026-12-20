@@ -55,13 +55,14 @@ const labels = vesselTypeMessages[lang];
         <p>{labels.notice}</p>
         <ul>
           {
-            types.map(({ type, names }) => {
+            types.map(({ type, names, slugs }) => {
               const language = names[lang]
                 ? lang
                 : languages.find((candidate) => names[candidate]);
-              return language ? (
+              const slug = language ? slugs[language] : undefined;
+              return language && slug ? (
                 <li>
-                  <a href={vesselTypePath(language, type.code)} lang={language}>
+                  <a href={vesselTypePath(language, slug)} lang={language}>
                     {names[language]}
                   </a>
                   {language !== lang &&

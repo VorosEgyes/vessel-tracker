@@ -317,6 +317,22 @@ CREATE TABLE lock_i18n (
 ```
 
 ```sql
+-- A megjelenítési hajókategória (a gyűjtőkategória) a részletes
+-- AIS/ERI/SOLAS hajótípusok fölött. **A megjelenítés ezt mutatja**,
+-- a pontos hajótípus-kód a műszaki adatokban marad.
+CREATE TABLE vessel_category (
+    code       text PRIMARY KEY,
+    sort_order smallint NOT NULL DEFAULT 0
+);
+
+CREATE TABLE vessel_category_i18n (
+    category_code text NOT NULL REFERENCES vessel_category(code) ON DELETE CASCADE,
+    lang          char(2) NOT NULL REFERENCES language(code),
+    name          text NOT NULL,
+    description   text,
+    PRIMARY KEY (category_code, lang)
+);
+
 -- A hajótípus: a README szerint a 'code' a PK (nem az 'id')
 CREATE TABLE vessel_type (
     code              text PRIMARY KEY,      -- 'INLAND_CARGO_TANKER'
@@ -325,7 +341,8 @@ CREATE TABLE vessel_type (
     cargo_category    text,
     is_self_propelled boolean NOT NULL DEFAULT true,
     operating_area    text NOT NULL DEFAULT 'duna'
-                      CHECK (operating_area IN ('duna','balaton'))
+                      CHECK (operating_area IN ('duna','balaton')),
+    category_code     text NOT NULL REFERENCES vessel_category(code)
 );
 
 CREATE TABLE vessel_type_i18n (
@@ -466,6 +483,10 @@ CREATE TABLE vessel (
     -- taroljuk, hogy a kataloguslista ne JOIN-oljon a vessel_i18n-re.
     sort_name               text NOT NULL DEFAULT '',
     vessel_type_code        text NOT NULL REFERENCES vessel_type(code),
+    -- **A szerkesztői hajófajta** -> **ha ki van töltve, ez a
+    -- megjelenítési kategória** -> **NULL = a típusból számított
+    -- gyűjtőkategória**.
+    category_code           text REFERENCES vessel_category(code),
     operating_area          text NOT NULL DEFAULT 'duna'
                             CHECK (operating_area IN ('duna','balaton')),
     flag_country_code       char(2) REFERENCES country(code), -- NULL = nem ismert
@@ -2200,7 +2221,7 @@ $$;
 GRANT USAGE ON SCHEMA public TO vt_vessel_editor;
 GRANT SELECT (id, length_m, beam_m, draught_max_m,
               power_kw, engine_description, passenger_capacity, build_year,
-              draught_reference, sort_name,
+              draught_reference, sort_name, category_code,
               slug, status, mmsi, eni, imo, callsign),
       -- **a `mmsi`/`eni`/`imo`/`callsign` a `vessel_identifier` kanonikus
       -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
@@ -2209,7 +2230,7 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m,
       -- GRANT nem hivatkozhat ra**.
       UPDATE (length_m, beam_m, draught_max_m,
               power_kw, engine_description, passenger_capacity, build_year,
-              draught_reference,
+              draught_reference, category_code,
               mmsi, eni, imo, callsign, sort_name)
     ON vessel TO vt_vessel_editor;
 -- **A `callsign` UPDATE JOG** (a `0037` migracio utan) -> **a javított
@@ -2480,7 +2501,7 @@ $$;
 -- (az `app_user` password_hash-e és session-hash-e, az
 -- `ais_message_raw`, az `audit_log` és a `job_run` így nem publikus).
 GRANT SELECT ON vessel, vessel_i18n, vessel_alias, vessel_identifier,
-    vessel_type, vessel_type_i18n, vessel_data_origin,
+    vessel_type, vessel_type_i18n, vessel_category, vessel_category_i18n, vessel_data_origin,
     vessel_ownership, vessel_cert, vessel_service_period,
     port, port_i18n, berth, terminal, lock, lock_i18n, lock_status,
     operator, operator_i18n,
@@ -2516,7 +2537,8 @@ GRANT UPDATE (session_token_hash, session_expires_at)
 -- muveleteket** is vegezi (a F-ADM-02) → a hajok, a forrasok, a
 -- nevek es a forditasok szinten kezelhetoek.
 GRANT SELECT, UPDATE ON vessel, vessel_i18n, vessel_identifier,
-    vessel_data_origin, vessel_type, vessel_type_i18n, content_text
+    vessel_data_origin, vessel_type, vessel_type_i18n,
+    vessel_category, vessel_category_i18n, content_text
     TO admin_api;
 GRANT SELECT ON operator, operator_i18n, country, waterway_i18n,
     vessel_verification, vessel_last_position,
@@ -2569,6 +2591,7 @@ GRANT USAGE ON SEQUENCE feedback_id_seq TO anon;
 GRANT SELECT, INSERT, UPDATE, DELETE ON vessel, vessel_i18n, vessel_alias,
     vessel_identifier, vessel_data_origin, vessel_cert, vessel_service_period,
     vessel_ownership, vessel_type, vessel_type_i18n,
+    vessel_category, vessel_category_i18n,
     port, port_i18n, berth, terminal, lock, lock_i18n,
     basin, basin_i18n, marina, route, route_i18n, route_stop,
     cargo_type, cargo_type_i18n, waterway, waterway_i18n,
@@ -2870,102 +2893,137 @@ JOIN operator o ON o.legal_name = v.legal_name;
 -- **A `vessel.vessel_type_code` FK-ja erre mutat** — a seed nelkul
 -- az ingest (a hajotipus kitoltes) elhalna.
 
-INSERT INTO vessel_type
-    (code, ais_type_code, cargo_category, is_self_propelled, operating_area)
+-- A megjelenítési hajókategóriák (a gyűjtőkategóriák) -> **a
+-- megjelenítés ezt mutatja**, a pontos hajótípus-kód a műszaki
+-- adatokban marad.
+INSERT INTO vessel_category (code, sort_order)
 VALUES
-    ('UNKNOWN', NULL, NULL, true, 'duna'),
-    ('ERI_8000', 8000, NULL, true, 'duna'),
-    ('ERI_8010', 8010, 'general', true, 'duna'),
-    ('ERI_8020', 8020, 'liquid', true, 'duna'),
-    ('ERI_8021', 8021, 'liquid', true, 'duna'),
-    ('ERI_8022', 8022, 'liquid', true, 'duna'),
-    ('ERI_8023', 8023, 'dry', true, 'duna'),
-    ('ERI_8030', 8030, 'container', true, 'duna'),
-    ('ERI_8040', 8040, 'gas', true, 'duna'),
-    ('ERI_8050', 8050, 'general', true, 'duna'),
-    ('ERI_8060', 8060, 'liquid', true, 'duna'),
-    ('ERI_8070', 8070, 'general', true, 'duna'),
-    ('ERI_8080', 8080, 'mixed', true, 'duna'),
-    ('ERI_8090', 8090, 'general', true, 'duna'),
-    ('ERI_8100', 8100, 'mixed', true, 'duna'),
-    ('ERI_8110', 8110, 'general', true, 'duna'),
-    ('ERI_8120', 8120, 'liquid', true, 'duna'),
-    ('ERI_8130', 8130, 'general', false, 'duna'),
-    ('ERI_8140', 8140, 'mixed', false, 'duna'),
-    ('ERI_8150', 8150, 'general', false, 'duna'),
-    ('ERI_8160', 8160, 'liquid', false, 'duna'),
-    ('ERI_8161', 8161, 'liquid', false, 'duna'),
-    ('ERI_8162', 8162, 'liquid', false, 'duna'),
-    ('ERI_8163', 8163, 'dry', false, 'duna'),
-    ('ERI_8170', 8170, 'container', false, 'duna'),
-    ('ERI_8180', 8180, 'gas', false, 'duna'),
-    ('ERI_8210', 8210, 'general', true, 'duna'),
-    ('ERI_8220', 8220, 'general', true, 'duna'),
-    ('ERI_8230', 8230, 'general', true, 'duna'),
-    ('ERI_8240', 8240, 'general', true, 'duna'),
-    ('ERI_8250', 8250, 'general', true, 'duna'),
-    ('ERI_8260', 8260, 'general', true, 'duna'),
-    ('ERI_8270', 8270, 'general', true, 'duna'),
-    ('ERI_8280', 8280, 'general', true, 'duna'),
-    ('ERI_8290', 8290, 'general', true, 'duna'),
-    ('ERI_8310', 8310, 'liquid', true, 'duna'),
-    ('ERI_8320', 8320, 'liquid', true, 'duna'),
-    ('ERI_8330', 8330, 'liquid', true, 'duna'),
-    ('ERI_8340', 8340, 'liquid', true, 'duna'),
-    ('ERI_8350', 8350, 'liquid', true, 'duna'),
-    ('ERI_8360', 8360, 'liquid', true, 'duna'),
-    ('ERI_8370', 8370, 'liquid', true, 'duna'),
-    ('ERI_8380', 8380, 'liquid', true, 'duna'),
-    ('ERI_8390', 8390, 'liquid', true, 'duna'),
-    ('ERI_8400', 8400, NULL, true, 'duna'),
-    ('ERI_8410', 8410, NULL, true, 'duna'),
-    ('ERI_8420', 8420, NULL, true, 'duna'),
-    ('ERI_8430', 8430, NULL, true, 'duna'),
-    ('ERI_8440', 8440, 'passenger', true, 'duna'),
-    ('ERI_8441', 8441, 'passenger', true, 'duna'),
-    ('ERI_8442', 8442, 'passenger', true, 'duna'),
-    ('ERI_8443', 8443, 'passenger', true, 'duna'),
-    ('ERI_8444', 8444, 'passenger', true, 'duna'),
-    ('ERI_8445', 8445, 'passenger', true, 'duna'),
-    ('ERI_8446', 8446, 'passenger', true, 'duna'),
-    ('ERI_8447', 8447, 'passenger', true, 'duna'),
-    ('ERI_8448', 8448, 'passenger', true, 'duna'),
-    ('ERI_8450', 8450, 'service', true, 'duna'),
-    ('ERI_8451', 8451, 'service', true, 'duna'),
-    ('ERI_8452', 8452, 'service', true, 'duna'),
-    ('ERI_8453', 8453, 'service', true, 'duna'),
-    ('ERI_8454', 8454, 'service', true, 'duna'),
-    ('ERI_8460', 8460, 'service', true, 'duna'),
-    ('ERI_8470', 8470, NULL, false, 'duna'),
-    ('ERI_8480', 8480, NULL, true, 'duna'),
-    ('ERI_8490', 8490, 'liquid', true, 'duna'),
-    ('ERI_8500', 8500, 'liquid', false, 'duna'),
-    ('ERI_8510', 8510, NULL, false, 'duna'),
-    ('SOLAS_30', 30, 'fishing', true, 'duna'),
-    ('SOLAS_33', 33, 'service', true, 'duna'),
-    ('SOLAS_31', 31, 'towing', true, 'duna'),
-    ('SOLAS_35', 35, 'military', true, 'duna'),
-    ('SOLAS_36', 36, 'passenger', true, 'duna'),
-    ('SOLAS_37', 37, 'passenger', true, 'duna'),
-    ('SOLAS_40', 40, 'general', true, 'duna'),
-    ('SOLAS_41', 41, 'container', true, 'duna'),
-    ('SOLAS_42', 42, 'liquid', true, 'duna'),
-    ('SOLAS_43', 43, 'container', true, 'duna'),
-    ('SOLAS_44', 44, 'container', true, 'duna'),
-    ('SOLAS_45', 45, 'general', true, 'duna'),
-    ('SOLAS_50', 50, 'service', true, 'duna'),
-    ('SOLAS_51', 51, 'service', true, 'duna'),
-    ('SOLAS_52', 52, 'general', true, 'duna'),
-    ('SOLAS_53', 53, 'passenger', true, 'duna'),
-    ('SOLAS_55', 55, 'service', true, 'duna'),
-    ('SOLAS_58', 58, 'passenger', true, 'duna'),
-    ('SOLAS_60', 60, 'passenger', true, 'duna'),
-    ('SOLAS_70', 70, 'general', true, 'duna'),
-    ('SOLAS_79', 79, 'general', true, 'duna'),
-    ('SOLAS_80', 80, 'liquid', true, 'duna'),
-    ('SOLAS_89', 89, 'liquid', true, 'duna'),
-    ('SOLAS_90', 90, NULL, true, 'duna'),
-    ('SOLAS_99', 99, NULL, true, 'duna');
+    ('cruise_ship', 10),
+    ('passenger_ship', 20),
+    ('ferry', 30),
+    ('cargo_ship', 40),
+    ('tanker', 50),
+    ('tug', 60),
+    ('pusher', 70),
+    ('barge', 80),
+    ('service_ship', 90),
+    ('fishing_ship', 100),
+    ('pleasure_craft', 110),
+    ('floating_object', 120),
+    ('unknown', 130);
+
+INSERT INTO vessel_category_i18n (category_code, lang, name, description)
+VALUES
+    ('cruise_ship', 'hu', 'szállodahajó', NULL),
+    ('passenger_ship', 'hu', 'személyhajó', NULL),
+    ('ferry', 'hu', 'komp', NULL),
+    ('cargo_ship', 'hu', 'teherhajó', NULL),
+    ('tanker', 'hu', 'tankhajó', NULL),
+    ('tug', 'hu', 'vontató', NULL),
+    ('pusher', 'hu', 'tolóhajó', NULL),
+    ('barge', 'hu', 'uszály', NULL),
+    ('service_ship', 'hu', 'szolgálati hajó', NULL),
+    ('fishing_ship', 'hu', 'halászhajó', NULL),
+    ('pleasure_craft', 'hu', 'kedvtelési hajó', NULL),
+    ('floating_object', 'hu', 'úszó létesítmény', NULL),
+    ('unknown', 'hu', 'ismeretlen vagy egyéb', NULL);
+
+INSERT INTO vessel_type
+    (code, ais_type_code, cargo_category, is_self_propelled, operating_area, category_code)
+VALUES
+    ('UNKNOWN', NULL, NULL, true, 'duna', 'unknown'),
+    ('ERI_8000', 8000, NULL, true, 'duna', 'unknown'),
+    ('ERI_8010', 8010, 'general', true, 'duna', 'cargo_ship'),
+    ('ERI_8020', 8020, 'liquid', true, 'duna', 'tanker'),
+    ('ERI_8021', 8021, 'liquid', true, 'duna', 'tanker'),
+    ('ERI_8022', 8022, 'liquid', true, 'duna', 'tanker'),
+    ('ERI_8023', 8023, 'dry', true, 'duna', 'tanker'),
+    ('ERI_8030', 8030, 'container', true, 'duna', 'cargo_ship'),
+    ('ERI_8040', 8040, 'gas', true, 'duna', 'tanker'),
+    ('ERI_8050', 8050, 'general', true, 'duna', 'cargo_ship'),
+    ('ERI_8060', 8060, 'liquid', true, 'duna', 'tanker'),
+    ('ERI_8070', 8070, 'general', true, 'duna', 'cargo_ship'),
+    ('ERI_8080', 8080, 'mixed', true, 'duna', 'cargo_ship'),
+    ('ERI_8090', 8090, 'general', true, 'duna', 'cargo_ship'),
+    ('ERI_8100', 8100, 'mixed', true, 'duna', 'cargo_ship'),
+    ('ERI_8110', 8110, 'general', true, 'duna', 'tug'),
+    ('ERI_8120', 8120, 'liquid', true, 'duna', 'tug'),
+    ('ERI_8130', 8130, 'general', false, 'duna', 'tug'),
+    ('ERI_8140', 8140, 'mixed', false, 'duna', 'tug'),
+    ('ERI_8150', 8150, 'general', false, 'duna', 'barge'),
+    ('ERI_8160', 8160, 'liquid', false, 'duna', 'barge'),
+    ('ERI_8161', 8161, 'liquid', false, 'duna', 'barge'),
+    ('ERI_8162', 8162, 'liquid', false, 'duna', 'barge'),
+    ('ERI_8163', 8163, 'dry', false, 'duna', 'barge'),
+    ('ERI_8170', 8170, 'container', false, 'duna', 'barge'),
+    ('ERI_8180', 8180, 'gas', false, 'duna', 'barge'),
+    ('ERI_8210', 8210, 'general', true, 'duna', 'pusher'),
+    ('ERI_8220', 8220, 'general', true, 'duna', 'pusher'),
+    ('ERI_8230', 8230, 'general', true, 'duna', 'pusher'),
+    ('ERI_8240', 8240, 'general', true, 'duna', 'pusher'),
+    ('ERI_8250', 8250, 'general', true, 'duna', 'pusher'),
+    ('ERI_8260', 8260, 'general', true, 'duna', 'pusher'),
+    ('ERI_8270', 8270, 'general', true, 'duna', 'pusher'),
+    ('ERI_8280', 8280, 'general', true, 'duna', 'pusher'),
+    ('ERI_8290', 8290, 'general', true, 'duna', 'pusher'),
+    ('ERI_8310', 8310, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8320', 8320, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8330', 8330, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8340', 8340, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8350', 8350, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8360', 8360, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8370', 8370, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8380', 8380, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8390', 8390, 'liquid', true, 'duna', 'pusher'),
+    ('ERI_8400', 8400, NULL, true, 'duna', 'tug'),
+    ('ERI_8410', 8410, NULL, true, 'duna', 'tug'),
+    ('ERI_8420', 8420, NULL, true, 'duna', 'tug'),
+    ('ERI_8430', 8430, NULL, true, 'duna', 'pusher'),
+    ('ERI_8440', 8440, 'passenger', true, 'duna', 'passenger_ship'),
+    ('ERI_8441', 8441, 'passenger', true, 'duna', 'ferry'),
+    ('ERI_8442', 8442, 'passenger', true, 'duna', 'service_ship'),
+    ('ERI_8443', 8443, 'passenger', true, 'duna', 'cruise_ship'),
+    ('ERI_8444', 8444, 'passenger', true, 'duna', 'passenger_ship'),
+    ('ERI_8445', 8445, 'passenger', true, 'duna', 'passenger_ship'),
+    ('ERI_8446', 8446, 'passenger', true, 'duna', 'passenger_ship'),
+    ('ERI_8447', 8447, 'passenger', true, 'duna', 'cruise_ship'),
+    ('ERI_8448', 8448, 'passenger', true, 'duna', 'passenger_ship'),
+    ('ERI_8450', 8450, 'service', true, 'duna', 'service_ship'),
+    ('ERI_8451', 8451, 'service', true, 'duna', 'service_ship'),
+    ('ERI_8452', 8452, 'service', true, 'duna', 'service_ship'),
+    ('ERI_8453', 8453, 'service', true, 'duna', 'service_ship'),
+    ('ERI_8454', 8454, 'service', true, 'duna', 'service_ship'),
+    ('ERI_8460', 8460, 'service', true, 'duna', 'service_ship'),
+    ('ERI_8470', 8470, NULL, false, 'duna', 'floating_object'),
+    ('ERI_8480', 8480, NULL, true, 'duna', 'fishing_ship'),
+    ('ERI_8490', 8490, 'liquid', true, 'duna', 'tanker'),
+    ('ERI_8500', 8500, 'liquid', false, 'duna', 'barge'),
+    ('ERI_8510', 8510, NULL, false, 'duna', 'floating_object'),
+    ('SOLAS_30', 30, 'fishing', true, 'duna', 'fishing_ship'),
+    ('SOLAS_33', 33, 'service', true, 'duna', 'service_ship'),
+    ('SOLAS_31', 31, 'towing', true, 'duna', 'tug'),
+    ('SOLAS_35', 35, 'military', true, 'duna', 'service_ship'),
+    ('SOLAS_36', 36, 'passenger', true, 'duna', 'pleasure_craft'),
+    ('SOLAS_37', 37, 'passenger', true, 'duna', 'pleasure_craft'),
+    ('SOLAS_40', 40, 'general', true, 'duna', 'passenger_ship'),
+    ('SOLAS_41', 41, 'container', true, 'duna', 'cargo_ship'),
+    ('SOLAS_42', 42, 'liquid', true, 'duna', 'tanker'),
+    ('SOLAS_43', 43, 'container', true, 'duna', 'cargo_ship'),
+    ('SOLAS_44', 44, 'container', true, 'duna', 'cargo_ship'),
+    ('SOLAS_45', 45, 'general', true, 'duna', 'cargo_ship'),
+    ('SOLAS_50', 50, 'service', true, 'duna', 'service_ship'),
+    ('SOLAS_51', 51, 'service', true, 'duna', 'service_ship'),
+    ('SOLAS_52', 52, 'general', true, 'duna', 'tug'),
+    ('SOLAS_53', 53, 'passenger', true, 'duna', 'service_ship'),
+    ('SOLAS_55', 55, 'service', true, 'duna', 'service_ship'),
+    ('SOLAS_58', 58, 'passenger', true, 'duna', 'service_ship'),
+    ('SOLAS_60', 60, 'passenger', true, 'duna', 'passenger_ship'),
+    ('SOLAS_70', 70, 'general', true, 'duna', 'cargo_ship'),
+    ('SOLAS_79', 79, 'general', true, 'duna', 'cargo_ship'),
+    ('SOLAS_80', 80, 'liquid', true, 'duna', 'tanker'),
+    ('SOLAS_89', 89, 'liquid', true, 'duna', 'tanker'),
+    ('SOLAS_90', 90, NULL, true, 'duna', 'unknown'),
+    ('SOLAS_99', 99, NULL, true, 'duna', 'unknown');
 
 -- A magyar nevek (a `vessel_type_i18n`, a lang='hu')
 --
@@ -3045,12 +3103,12 @@ VALUES
     ('ERI_8500', 'hu', 'bárka, tanker, vegyi', NULL),
     ('ERI_8510', 'hu', 'tárgy, egyéb', NULL),
     ('SOLAS_30', 'hu', 'halászhajó', NULL),
-    ('SOLAS_31', 'hu', 'halászhajó (túzhalog)', NULL),
-    ('SOLAS_33', 'hu', 'sócsaró', NULL),
+    ('SOLAS_31', 'hu', 'vontatás', NULL),
+    ('SOLAS_33', 'hu', 'kotrási vagy víz alatti tevékenység', NULL),
     ('SOLAS_35', 'hu', 'katonai hajó', NULL),
-    ('SOLAS_36', 'hu', 'sétáló', NULL),
-    ('SOLAS_37', 'hu', 'kis vitorlázó', NULL),
-    ('SOLAS_40', 'hu', 'nagyhajó', NULL),
+    ('SOLAS_36', 'hu', 'vitorlázás', NULL),
+    ('SOLAS_37', 'hu', 'kedvtelési hajó', NULL),
+    ('SOLAS_40', 'hu', 'gyorsjáratú hajó', NULL),
     ('SOLAS_41', 'hu', 'konténerhajó', NULL),
     ('SOLAS_42', 'hu', 'tanker', NULL),
     ('SOLAS_43', 'hu', 'konténer/ro-ro', NULL),
@@ -3058,10 +3116,10 @@ VALUES
     ('SOLAS_45', 'hu', 'ro-ro', NULL),
     ('SOLAS_50', 'hu', 'pilótahajó', NULL),
     ('SOLAS_51', 'hu', 'tengeri mentő', NULL),
-    ('SOLAS_52', 'hu', 'hulladékszállító', NULL),
-    ('SOLAS_53', 'hu', 'kórházhajó', NULL),
-    ('SOLAS_55', 'hu', 'joghajó', NULL),
-    ('SOLAS_58', 'hu', 'személyszállító hajó', NULL),
+    ('SOLAS_52', 'hu', 'vontató', NULL),
+    ('SOLAS_53', 'hu', 'kikötői kiszolgálóhajó', NULL),
+    ('SOLAS_55', 'hu', 'rendészeti hajó', NULL),
+    ('SOLAS_58', 'hu', 'egészségügyi szállítóhajó', NULL),
     ('SOLAS_60', 'hu', 'utasszállító hajó', NULL),
     ('SOLAS_70', 'hu', 'teherhajó', NULL),
     ('SOLAS_79', 'hu', 'teherhajó (további információ nélkül)', NULL),

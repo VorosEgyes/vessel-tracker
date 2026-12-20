@@ -50,6 +50,28 @@ class Language(Base):
     is_rtl: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
+class VesselCategory(Base):
+    """A megjelenítési hajókategória (a gyűjtőkategória), a `0043` migráció."""
+
+    __tablename__ = "vessel_category"
+
+    code: Mapped[str] = mapped_column(String, primary_key=True)
+    sort_order: Mapped[int] = mapped_column(SmallInteger, default=0)
+
+
+class VesselCategoryI18n(Base):
+    """A hajókategória neve (a `0043` migráció)."""
+
+    __tablename__ = "vessel_category_i18n"
+
+    category_code: Mapped[str] = mapped_column(
+        String, ForeignKey("vessel_category.code"), primary_key=True
+    )
+    lang: Mapped[str] = mapped_column(CHAR(2), ForeignKey("language.code"), primary_key=True)
+    name: Mapped[str] = mapped_column(String)
+    description: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
 class VesselType(Base):
     """A hajótípus (a `02` §5.1)."""
 
@@ -61,6 +83,7 @@ class VesselType(Base):
     cargo_category: Mapped[str | None] = mapped_column(String, nullable=True)
     is_self_propelled: Mapped[bool] = mapped_column(Boolean, default=True)
     operating_area: Mapped[str] = mapped_column(String, default="duna")
+    category_code: Mapped[str] = mapped_column(String, ForeignKey("vessel_category.code"))
 
 
 class VesselTypeI18n(Base):
@@ -196,6 +219,11 @@ class Vessel(Base):
     slug: Mapped[str] = mapped_column(String, unique=True)
     sort_name: Mapped[str] = mapped_column(String, default="")
     vessel_type_code: Mapped[str] = mapped_column(String, ForeignKey("vessel_type.code"))
+    # **A szerkesztői hajófajta** -> **NULL = a típusból számított
+    # gyűjtőkategória** (a `0043` migráció).
+    category_code: Mapped[str | None] = mapped_column(
+        String, ForeignKey("vessel_category.code"), nullable=True
+    )
     operating_area: Mapped[str] = mapped_column(String, default="duna")
     flag_country_code: Mapped[str | None] = mapped_column(
         CHAR(2), ForeignKey("country.code"), nullable=True

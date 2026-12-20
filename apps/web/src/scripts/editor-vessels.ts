@@ -32,6 +32,8 @@ const fieldsForm = document.querySelector<HTMLFormElement>(
 const fieldsMessage = document.querySelector<HTMLElement>(
   "#vessel-fields-message",
 );
+const categorySelect =
+  document.querySelector<HTMLSelectElement>("#vessel-category");
 const namesForm = document.querySelector<HTMLFormElement>("#vessel-names-form");
 const namesMessage = document.querySelector<HTMLElement>(
   "#vessel-names-message",
@@ -70,6 +72,7 @@ if (
   !photoMessage ||
   !fieldsForm ||
   !fieldsMessage ||
+  !categorySelect ||
   !namesForm ||
   !namesMessage ||
   !nameLang ||
@@ -95,6 +98,38 @@ const TEXT_FIELDS = [
   "engine_description",
 ] as const;
 const NUMBER_FIELDS = ["power_kw", "passenger_capacity", "build_year"] as const;
+/** **A SZERKESZTŐI HAJÓFAJTA** -> **a megjelenítési kategória** ->
+ * **az üres érték = a típusból számított kategória**. */
+const CATEGORY_FIELD = "category_code";
+let categoriesReady: Promise<void> | undefined;
+function loadCategories(): Promise<void> {
+  if (!categoriesReady) {
+    categoriesReady = (async () => {
+      try {
+        const result = await client.GET("/api/v1/vessel-categories", {
+          params: { query: { lang: "hu", per_page: 200 } },
+          credentials: "include",
+          cache: "no-store",
+          referrerPolicy: "no-referrer",
+        });
+        if (!result.response.ok || !result.data) return;
+        const options = document.createDocumentFragment();
+        for (const item of result.data.data) {
+          const option = document.createElement("option");
+          option.value = item.code;
+          option.textContent = item.name;
+          options.append(option);
+        }
+        categorySelect!.append(options);
+      } catch {
+        // **Az üres lista is érvényes** -> **ilyenkor csak a típusból
+        // számított kategória választható**.
+      }
+    })();
+  }
+  return categoriesReady;
+}
+void loadCategories();
 let page = 1;
 let hasMore = false;
 let requestId = 0;
@@ -258,8 +293,11 @@ async function openEditor(vesselId: number, message?: string) {
 
     const view = result.data as EditingView;
     editing = view;
+    await loadCategories();
+    if (current !== editorRequestId) return;
     for (const name of TEXT_FIELDS) setField(name, view.fields[name] ?? null);
     for (const name of NUMBER_FIELDS) setField(name, view.fields[name] ?? null);
+    setField(CATEGORY_FIELD, view.fields[CATEGORY_FIELD] ?? null);
     renderCertificates(view.certificates ?? []);
     renderPhotoSlots(view.photos ?? []);
     renderOrigins(view.origins);
@@ -441,7 +479,7 @@ function renderChanges() {
   if (!editing) return;
   const rows = document.createDocumentFragment();
   let count = 0;
-  for (const name of [...TEXT_FIELDS, ...NUMBER_FIELDS]) {
+  for (const name of [...TEXT_FIELDS, CATEGORY_FIELD, ...NUMBER_FIELDS]) {
     const current = currentValue(name);
     const original = editing.fields[name] ?? null;
     const before = original === null ? "nincs érték" : String(original);
@@ -465,6 +503,7 @@ async function saveFields() {
   if (!editing) return;
   const body: Record<string, string | number | boolean | null> = {};
   for (const name of TEXT_FIELDS) body[name] = fieldValue(name);
+  body[CATEGORY_FIELD] = fieldValue(CATEGORY_FIELD);
   for (const name of NUMBER_FIELDS) {
     const value = fieldValue(name);
     body[name] = value === null ? null : Number(value);

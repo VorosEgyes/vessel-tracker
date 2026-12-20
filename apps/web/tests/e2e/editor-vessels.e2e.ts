@@ -37,120 +37,139 @@ async function setup(page: Page) {
     lastName: undefined as Record<string, unknown> | undefined,
     certificates: [] as { id: number; cert_type: string }[],
   };
-  await page.route(/\/api\/(?:v1\/vessels|admin\/v1)/, async (route) => {
-    const request = route.request();
-    const headers = {
-      "Access-Control-Allow-Origin": new URL(page.url()).origin,
-      "Access-Control-Allow-Credentials": "true",
-      "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "content-type, x-csrf-token",
-    };
-    if (request.method() === "OPTIONS") {
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    const url = new URL(request.url());
-    const path = url.pathname;
-    if (path === "/api/v1/vessels") {
+  await page.route(
+    /\/api\/(?:v1\/vessels|v1\/vessel-categories|admin\/v1)/,
+    async (route) => {
+      const request = route.request();
+      const headers = {
+        "Access-Control-Allow-Origin": new URL(page.url()).origin,
+        "Access-Control-Allow-Credentials": "true",
+        "Access-Control-Allow-Methods":
+          "GET, POST, PUT, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Headers": "content-type, x-csrf-token",
+      };
+      if (request.method() === "OPTIONS") {
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      const url = new URL(request.url());
+      const path = url.pathname;
+      if (path === "/api/v1/vessels") {
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: {
+            data: [vessel],
+            meta: { page: 1, per_page: 50, has_more: false },
+          },
+        });
+        return;
+      }
+      if (path === "/api/v1/vessel-categories") {
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: {
+            data: [
+              { code: "cargo_ship", sort_order: 40, name: "Teherhajó" },
+              { code: "passenger_ship", sort_order: 20, name: "Személyhajó" },
+            ],
+            meta: { page: 1, per_page: 200, has_more: false },
+          },
+        });
+        return;
+      }
+      if (path.endsWith("/csrf")) {
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: { csrf_token: csrfToken },
+        });
+        return;
+      }
+      // **A KÉPHELYEK** (a `0039` bővítés) -> **a pozíció a címben van**.
+      const photoMatch = /\/photos\/(\d+)$/.exec(path);
+      if (photoMatch && request.method() === "PUT") {
+        expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
+        const body = request.postDataJSON() as Record<string, unknown>;
+        const position = Number(photoMatch[1]);
+        state.savedPhoto = body;
+        state.savedPhotoPosition = position;
+        state.photos = [
+          ...state.photos.filter((photo) => photo.position !== position),
+          {
+            id: 31,
+            position,
+            source: String(body.source),
+            rights: String(body.rights),
+            updated_at: "2026-12-13T10:00:00Z",
+          },
+        ];
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      if (photoMatch && request.method() === "DELETE") {
+        expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
+        state.removedPhoto = true;
+        state.removedPhotoPosition = Number(photoMatch[1]);
+        state.photos = state.photos.filter(
+          (photo) => photo.position !== state.removedPhotoPosition,
+        );
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      if (path.endsWith("/certificates") && request.method() === "POST") {
+        state.addedCerts++;
+        state.certificates.push({ id: 11, cert_type: "engedely" });
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      if (path.includes("/certificates/") && request.method() === "DELETE") {
+        state.removedCerts++;
+        state.certificates = [];
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      if (path.endsWith("/i18n")) {
+        state.savedNames++;
+        state.lastName = request.postDataJSON();
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
+      if (request.method() === "PATCH") {
+        state.savedFields++;
+        state.lastFields = request.postDataJSON();
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
       await route.fulfill({
         status: 200,
         headers,
         json: {
-          data: [vessel],
-          meta: { page: 1, per_page: 50, has_more: false },
+          id: vessel.id,
+          slug: vessel.slug,
+          status: "active",
+          mmsi: null,
+          eni: "87654321",
+          imo: null,
+          fields: {
+            length_m: "85.50",
+            beam_m: null,
+            draught_max_m: "2.50",
+            power_kw: null,
+            passenger_capacity: null,
+            build_year: null,
+            draught_reference: null,
+            category_code: null,
+          },
+          translations: { hu: { name: "TESZTHAJÓ", description: null } },
+          certificates: state.certificates,
+          origins: [],
+          photos: state.photos,
         },
       });
-      return;
-    }
-    if (path.endsWith("/csrf")) {
-      await route.fulfill({
-        status: 200,
-        headers,
-        json: { csrf_token: csrfToken },
-      });
-      return;
-    }
-    // **A KÉPHELYEK** (a `0039` bővítés) -> **a pozíció a címben van**.
-    const photoMatch = /\/photos\/(\d+)$/.exec(path);
-    if (photoMatch && request.method() === "PUT") {
-      expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
-      const body = request.postDataJSON() as Record<string, unknown>;
-      const position = Number(photoMatch[1]);
-      state.savedPhoto = body;
-      state.savedPhotoPosition = position;
-      state.photos = [
-        ...state.photos.filter((photo) => photo.position !== position),
-        {
-          id: 31,
-          position,
-          source: String(body.source),
-          rights: String(body.rights),
-          updated_at: "2026-12-13T10:00:00Z",
-        },
-      ];
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    if (photoMatch && request.method() === "DELETE") {
-      expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
-      state.removedPhoto = true;
-      state.removedPhotoPosition = Number(photoMatch[1]);
-      state.photos = state.photos.filter(
-        (photo) => photo.position !== state.removedPhotoPosition,
-      );
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    if (path.endsWith("/certificates") && request.method() === "POST") {
-      state.addedCerts++;
-      state.certificates.push({ id: 11, cert_type: "engedely" });
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    if (path.includes("/certificates/") && request.method() === "DELETE") {
-      state.removedCerts++;
-      state.certificates = [];
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    if (path.endsWith("/i18n")) {
-      state.savedNames++;
-      state.lastName = request.postDataJSON();
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    if (request.method() === "PATCH") {
-      state.savedFields++;
-      state.lastFields = request.postDataJSON();
-      await route.fulfill({ status: 204, headers });
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      headers,
-      json: {
-        id: vessel.id,
-        slug: vessel.slug,
-        status: "active",
-        mmsi: null,
-        eni: "87654321",
-        imo: null,
-        fields: {
-          length_m: "85.50",
-          beam_m: null,
-          draught_max_m: "2.50",
-          power_kw: null,
-          passenger_capacity: null,
-          build_year: null,
-          draught_reference: null,
-        },
-        translations: { hu: { name: "TESZTHAJÓ", description: null } },
-        certificates: state.certificates,
-        origins: [],
-        photos: state.photos,
-      },
-    });
-  });
+    },
+  );
   await page.goto("/szerkeszto/hajok/");
   return state;
 }

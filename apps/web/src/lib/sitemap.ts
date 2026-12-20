@@ -150,21 +150,25 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
       alternates,
     }));
   });
-  const typeUrls = types.flatMap(({ type, names }) => {
-    const available = languages.filter((lang) => names[lang]);
+  const typeUrls = types.flatMap(({ names, slugs }) => {
+    const available = languages.filter((lang) => names[lang] && slugs[lang]);
     if (!available.length) return [];
     const alternates = [
       ...available.map((language) => ({
         language,
-        location: new URL(vesselTypePath(language, type.code), site).href,
+        location: new URL(vesselTypePath(language, slugs[language]!), site)
+          .href,
       })),
       {
         language: "x-default",
-        location: new URL(vesselTypePath(available[0]!, type.code), site).href,
+        location: new URL(
+          vesselTypePath(available[0]!, slugs[available[0]!]!),
+          site,
+        ).href,
       },
     ];
     return available.map((language) => ({
-      location: new URL(vesselTypePath(language, type.code), site).href,
+      location: new URL(vesselTypePath(language, slugs[language]!), site).href,
       alternates,
     }));
   });
