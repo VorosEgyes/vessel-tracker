@@ -63,6 +63,22 @@ KNOTS_TO_MPS = 1852.0 / 3600.0
 # **nem kerülnek a `vessel` táblába** (a `load_measurement.py` mintája).
 NON_VESSEL_MMSI_PREFIXES = ("00", "99", "111", "970", "972", "974")
 
+# **a vevő `ais_state`-táblájában maradt, torz MMSI-jű állapot-sorok** ->
+# **nem valódi hajók** (ismert hajók adatai rossz MMSI alatt; a kanonikus
+# rekord a helyes MMSI-n van) -> **a napi betöltő ne hozzon létre belőlük
+# új hajót** (a 2026-12-19-i takarítás után 2026-12-20-án újra létrejöttek).
+IGNORED_STATE_MMSI = frozenset(
+    {
+        243042628,  # LUDWIG tükörrekord (kanonikus: 243042629)
+        243064993,  # MILLENNIUM 2 tükörrekord (kanonikus: 243070123)
+        243069981,  # HALASZBASTYAE torz név (kanonikus HALASZBASTYA: 243070621)
+        243070832,  # HUNYADI tükörrekord (kanonikus: 243070821)
+        243072220,  # VISEGRAD tükörrekord (kanonikus: 243072204)
+        444369105,  # PRIMUS tükörrekord (kanonikus: 243042513)
+        645725240,  # VARHEGY tükörrekord (kanonikus: 243070514)
+    }
+)
+
 # **a hajótípus nélküli hajók** (a `02` seed placeholderje)
 UNKNOWN_TYPE = "ERI_8000"
 
@@ -456,7 +472,7 @@ def load_state(
 
             for row in rows:
                 mmsi = to_int(row.get("mmsi"))
-                if mmsi is None or not is_vessel_mmsi(mmsi):
+                if mmsi is None or not is_vessel_mmsi(mmsi) or mmsi in IGNORED_STATE_MMSI:
                     continue
                 observed_at = parse_timestamp(row.get("received_at"))
                 if observed_at is None:

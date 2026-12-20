@@ -457,3 +457,42 @@ def test_the_state_loader_resolves_a_secondary_mmsi_identifier(
     ).one()
     assert str(dimensions[0]) == "39.00"
     assert str(dimensions[1]) == "7.00"
+
+
+def test_the_state_loader_skips_corrupted_mmsi_rows(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A vevő `ais_state`-táblájában maradt torz MMSI-jű sorok** ->
+    **a betöltő nem hoz létre belőlük új hajót** (a 2026-12-19-i takarítás
+    után 2026-12-20-án újra létrejöttek volna)."""
+    used = {str(value) for value in db.scalars(sa.text("SELECT mmsi FROM vessel")).all()}
+    used |= set(
+        db.scalars(
+            sa.text(
+                """
+                SELECT value FROM vessel_identifier
+                 WHERE identifier_type = 'mmsi' AND valid_to IS NULL
+                """
+            )
+        ).all()
+    )
+    mmsi = next(value for value in sorted(loader.IGNORED_STATE_MMSI) if str(value) not in used)
+    vessels_before = db.scalar(sa.text("SELECT count(*) FROM vessel"))
+    csv_path = tmp_path / "state-20261220-0417.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/11/28 11:02:02,,47.5,19.04,0,,,0,"
+        "LUDWIG,LWD2629,69,,0.2,BUDAPEST,2,17,3,3\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 0
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel")) == vessels_before
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi}) == 0
