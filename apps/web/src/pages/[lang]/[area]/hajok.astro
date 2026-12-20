@@ -1,6 +1,7 @@
 ---
 import {
   publicAreas,
+  catalogPaginationPages,
   fetchCatalog,
   fetchCatalogOptions,
   formatAisDate,
@@ -37,6 +38,16 @@ const [catalog, options] = await Promise.all([
   fetchCatalog(apiUrl, area, lang, new URLSearchParams()),
   fetchCatalogOptions(apiUrl, lang, area),
 ]);
+// **A LAPOZÓ OLDALSZÁMAI A SZERVEROLDALI HTML-BEN IS** -> **az első
+// oldal (query string nélkül) nem futtat API-kérést** -> **a kliens
+// csak a későbbi betöltéseknél rajzolja újra** -> **a számok már a
+// statikus HTML-ben ott vannak**.
+const paginationPages = catalogPaginationPages(
+  catalog.meta.page,
+  catalog.meta.per_page,
+  catalog.meta.total,
+  catalog.meta.has_more,
+);
 // **A RÉSZLETES TÍPUSOK KATEGÓRIÁK SZERINT CSOPORTOSÍTVA** -> **a
 // legördülő csak a használt típusokat mutatja** (`has_vessels=true`) ->
 // **kategóriánként `<optgroup>`**.
@@ -300,9 +311,37 @@ const alternatePaths = Object.fromEntries(
         <p id="empty" hidden={catalog.data.length > 0}>{t.empty}</p>
         <nav class="pagination" aria-label={t.page}>
           <button id="previous" type="button" disabled>{t.previous}</button>
-          <span id="previous-pages" class="pagination-pages"></span>
+          <span id="previous-pages" class="pagination-pages">
+            {
+              paginationPages
+                .filter((page) => page < catalog.meta.page)
+                .map((page) => (
+                  <button
+                    type="button"
+                    data-page={page}
+                    aria-label={`${t.page} ${page}`}
+                  >
+                    {page}
+                  </button>
+                ))
+            }
+          </span>
           <span id="page-label">{t.page} {catalog.meta.page}</span>
-          <span id="next-pages" class="pagination-pages"></span>
+          <span id="next-pages" class="pagination-pages">
+            {
+              paginationPages
+                .filter((page) => page > catalog.meta.page)
+                .map((page) => (
+                  <button
+                    type="button"
+                    data-page={page}
+                    aria-label={`${t.page} ${page}`}
+                  >
+                    {page}
+                  </button>
+                ))
+            }
+          </span>
           <button id="next" type="button" disabled={!catalog.meta.has_more}
             >{t.next}</button
           >

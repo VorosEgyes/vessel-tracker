@@ -40,6 +40,7 @@ const next = document.querySelector<HTMLButtonElement>("#next");
 const pageLabel = document.querySelector<HTMLElement>("#page-label");
 const previousPages = document.querySelector<HTMLElement>("#previous-pages");
 const nextPages = document.querySelector<HTMLElement>("#next-pages");
+const pagination = document.querySelector<HTMLElement>(".pagination");
 
 if (
   !root ||
@@ -54,7 +55,8 @@ if (
   !next ||
   !pageLabel ||
   !previousPages ||
-  !nextPages
+  !nextPages ||
+  !pagination
 ) {
   throw new Error("Catalogue page is missing required elements");
 }
@@ -132,10 +134,20 @@ function renderPageLinks(container: HTMLElement, pages: number[]) {
     button.textContent = String(page);
     button.dataset.page = String(page);
     button.setAttribute("aria-label", `${t.page} ${page}`);
-    button.addEventListener("click", () => goToPage(page));
     container.append(button);
   }
 }
+
+// **A LAPOZÓ GOMBJAI A SZERVEROLDALI HTML-BEN IS BENNE VANNAK** ->
+// **a kattintást egy delegált kezelő fogja** -> **a kliens által
+// újrarajzolt gombok is ugyanezen keresztül működnek**.
+pagination.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest<HTMLButtonElement>("button[data-page]");
+  if (!button) return;
+  const page = Number(button.dataset.page);
+  if (Number.isSafeInteger(page) && page > 0) void goToPage(page);
+});
 
 function goToPage(page: number) {
   const params = new URLSearchParams(window.location.search);

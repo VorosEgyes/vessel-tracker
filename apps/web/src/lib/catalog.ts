@@ -465,12 +465,13 @@ export function formatAisDate(
   }).format(date);
 }
 
-/** **A LAPOZÓ OLDALSZÁMAI** -> az aktuális oldal mellett legfeljebb az
- * előző 3 és a következő 3 oldal (ha van) -> **az API `meta.total`-ja
- * adja az utolsó oldalt** -> **a `q`-keresésnél a `total` `null`** ->
- * olyankor csak a `has_more`-t tudjuk, ezért legfeljebb a következő oldal
- * jelenik meg. Az aktuális oldal nem szerepel a listában (azt a
- * `#page-label` mutatja). */
+/** **A LAPOZÓ OLDALSZÁMAI** -> legfeljebb 7 oldalnál mindegyik látszik
+ * (így az első oldalon is elérhető az utolsó) -> **több oldalnál** az
+ * aktuális oldal mellett legfeljebb az előző 3 és a következő 3 oldal
+ * (ha van) -> **az API `meta.total`-ja adja az utolsó oldalt** -> **a
+ * `q`-keresésnél a `total` `null`** -> olyankor csak a `has_more`-t
+ * tudjuk, ezért legfeljebb a következő oldal jelenik meg. Az aktuális
+ * oldal nem szerepel a listában (azt a `#page-label` mutatja). */
 export function catalogPaginationPages(
   page: number,
   perPage: number,
@@ -483,12 +484,10 @@ export function catalogPaginationPages(
       : hasMore
         ? page + 1
         : page;
+  const first = lastPage <= 7 ? 1 : Math.max(1, page - 3);
+  const last = lastPage <= 7 ? lastPage : Math.min(lastPage, page + 3);
   const pages: number[] = [];
-  for (
-    let current = Math.max(1, page - 3);
-    current <= Math.min(lastPage, page + 3);
-    current++
-  ) {
+  for (let current = first; current <= last; current++) {
     pages.push(current);
   }
   return pages;

@@ -515,6 +515,42 @@ test("catalogue submission preserves the exact type code", async ({ page }) => {
   expect(new URL(page.url()).searchParams.get("type")).toBe(code);
 });
 
+test("the five-page pagination shows every page on the first page", async ({
+  page,
+}) => {
+  await page.route(
+    (url) => url.pathname === "/api/v1/vessels",
+    async (route) => {
+      const url = new URL(route.request().url());
+      const requestedPage = Number(url.searchParams.get("page") ?? "1");
+      const response = await route.fetch();
+      const body = await response.json();
+      body.meta.page = requestedPage;
+      body.meta.per_page = 50;
+      body.meta.total = 235;
+      body.meta.has_more = requestedPage < 5;
+      await route.fulfill({ response, json: body });
+    },
+  );
+  await page.goto("/hu/duna/hajok/?page=1");
+  await expect(page.locator("#next-pages [data-page]")).toHaveText([
+    "2",
+    "3",
+    "4",
+    "5",
+  ]);
+  await page.getByRole("button", { name: "Oldal 5" }).click();
+  await expect(page.locator("#page-label")).toHaveText("Oldal 5");
+  await expect(page.locator("#previous-pages [data-page]")).toHaveText([
+    "1",
+    "2",
+    "3",
+    "4",
+  ]);
+  await expect(page.locator("#next-pages [data-page]")).toHaveCount(0);
+  await expect(page.locator("#next")).toBeDisabled();
+});
+
 test("catalogue search treats wildcard characters as literal text", async ({
   page,
 }) => {

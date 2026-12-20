@@ -44,6 +44,10 @@ describe("catalogue", () => {
       14, 15, 16, 17,
     ]);
     expect(catalogPaginationPages(3, 50, 200, true)).toEqual([1, 2, 3, 4]);
+    // **Legfeljebb 7 oldalnál mindegyik látszik** -> **az első oldalon
+    // is elérhető az utolsó oldal**.
+    expect(catalogPaginationPages(1, 50, 235, true)).toEqual([1, 2, 3, 4, 5]);
+    expect(catalogPaginationPages(5, 50, 235, false)).toEqual([1, 2, 3, 4, 5]);
     // **A `q`-keresésnél a `total` `null`** -> **csak a `has_more`-ból
     // ismert következő oldal jelenhet meg**.
     expect(catalogPaginationPages(4, 50, null, true)).toEqual([1, 2, 3, 4, 5]);
