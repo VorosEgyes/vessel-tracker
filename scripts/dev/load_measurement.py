@@ -342,20 +342,6 @@ def _ensure_mmsi_identifier(
 ) -> None:
     import sqlalchemy as sa
 
-    active_owner = conn.scalar(
-        sa.text("""
-            SELECT vessel_id FROM vessel_identifier
-            WHERE identifier_type = 'mmsi' AND value = :mmsi
-              AND valid_to IS NULL
-        """),
-        {"mmsi": str(mmsi)},
-    )
-    if active_owner is not None:
-        if active_owner != vessel_id:
-            raise RuntimeError(
-                f"Active MMSI identifier {mmsi} does not belong to vessel {vessel_id}"
-            )
-        return
     conn.execute(
         sa.text("""
             INSERT INTO vessel_identifier
@@ -365,11 +351,14 @@ def _ensure_mmsi_identifier(
         """),
         {"mmsi": str(mmsi), "vessel_id": vessel_id, "source_id": source_id},
     )
+    # **A mellék-MMSI is aktív sor** (nem elsődleges) -> **a tulajdonos
+    # ellenőrzése az `is_primary` szűrő nélkül** (különben a beérkező
+    # mellék-MMSI-t ütközésként utasítaná el).
     identifier_owner = conn.scalar(
         sa.text("""
             SELECT vessel_id FROM vessel_identifier
             WHERE identifier_type = 'mmsi' AND value = :mmsi
-              AND is_primary AND valid_to IS NULL
+              AND valid_to IS NULL
         """),
         {"mmsi": str(mmsi)},
     )
