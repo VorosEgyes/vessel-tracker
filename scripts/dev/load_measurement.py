@@ -198,6 +198,37 @@ def _update_unknown_type(conn: Connection, *, vessel_id: int, type_code: str) ->
     )
 
 
+def _find_vessel_id(conn: Connection, mmsi: int) -> int | None:
+    """**A hajó megkeresése az MMSI alapján** (a `vessel.mmsi` vagy a
+    `vessel_identifier` aktív mellék-MMSI-sora).
+
+    **A mellék-MMSI csak akkor old fel**, ha a hajónak van elsődleges
+    MMSI-azonosítója is -> **a félkész (primér MMSI nélküli) azonosító
+    továbbra is ütközés** (a `_ensure_mmsi_identifier` elutasítja).
+    """
+    import sqlalchemy as sa
+
+    vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi})
+    if vessel_id is not None:
+        return int(vessel_id)
+    alias_owner = conn.scalar(
+        sa.text("""
+            SELECT i.vessel_id
+              FROM vessel_identifier i
+             WHERE i.identifier_type = 'mmsi' AND i.value = :mmsi
+               AND i.valid_to IS NULL
+               AND EXISTS (
+                   SELECT 1 FROM vessel_identifier p
+                    WHERE p.vessel_id = i.vessel_id
+                      AND p.identifier_type = 'mmsi'
+                      AND p.is_primary AND p.valid_to IS NULL
+               )
+        """),
+        {"mmsi": str(mmsi)},
+    )
+    return int(alias_owner) if alias_owner is not None else None
+
+
 def _find_or_create_vessel(
     conn: Connection,
     *,
@@ -224,8 +255,7 @@ def _find_or_create_vessel(
     from duna.domain.slug import generate_slug
     from duna.domain.text import normalize_search_text
 
-    existing = sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi")
-    vessel_id = conn.scalar(existing, {"mmsi": mmsi})
+    vessel_id = _find_vessel_id(conn, mmsi)
     if vessel_id is not None:
         # **a hajótípus később kiderülhet** -> **a helyőrzőt frissítjük**
         _update_unknown_type(conn, vessel_id=int(vessel_id), type_code=type_code)
@@ -251,7 +281,7 @@ def _find_or_create_vessel(
         )
         if vessel_id is not None:
             return int(vessel_id)
-        vessel_id = conn.scalar(existing, {"mmsi": mmsi})
+        vessel_id = _find_vessel_id(conn, mmsi)
         if vessel_id is not None:
             return int(vessel_id)
     raise RuntimeError(f"Cannot create a unique slug for MMSI {mmsi}")
@@ -312,6 +342,20 @@ def _ensure_mmsi_identifier(
 ) -> None:
     import sqlalchemy as sa
 
+    active_owner = conn.scalar(
+        sa.text("""
+            SELECT vessel_id FROM vessel_identifier
+            WHERE identifier_type = 'mmsi' AND value = :mmsi
+              AND valid_to IS NULL
+        """),
+        {"mmsi": str(mmsi)},
+    )
+    if active_owner is not None:
+        if active_owner != vessel_id:
+            raise RuntimeError(
+                f"Active MMSI identifier {mmsi} does not belong to vessel {vessel_id}"
+            )
+        return
     conn.execute(
         sa.text("""
             INSERT INTO vessel_identifier
@@ -387,10 +431,38 @@ def _vessel_id_map(conn: Connection) -> dict[int, int]:
     olvas -> **mindegyikhez egy külön `SELECT id FROM vessel WHERE mmsi
     = :mmsi` lekérdezés perceket jelentett** -> **a hajó-id-k egyszer
     betöltve egy dictbe** -> **a ciklusban csak egy dict-keresés**.
+
+    **A mellék-MMSI-sorok is bekerülnek** (a `vessel_identifier` aktív
+    MMSI-azonosítói, ha a hajónak van elsődleges MMSI-je) -> **a
+    másodlagos MMSI üzenetei is a kanonikus hajóhoz kerülnek**.
     """
     import sqlalchemy as sa
 
-    return dict(conn.execute(sa.text("SELECT mmsi, id FROM vessel WHERE mmsi IS NOT NULL")).all())
+    mapping = {
+        int(mmsi): int(vessel_id)
+        for mmsi, vessel_id in conn.execute(
+            sa.text("SELECT mmsi, id FROM vessel WHERE mmsi IS NOT NULL")
+        ).all()
+    }
+    for row in conn.execute(
+        sa.text("""
+            SELECT i.value, i.vessel_id
+              FROM vessel_identifier i
+             WHERE i.identifier_type = 'mmsi' AND i.valid_to IS NULL
+               AND EXISTS (
+                   SELECT 1 FROM vessel_identifier p
+                    WHERE p.vessel_id = i.vessel_id
+                      AND p.identifier_type = 'mmsi'
+                      AND p.is_primary AND p.valid_to IS NULL
+               )
+        """)
+    ):
+        try:
+            value = int(row[0])
+        except (TypeError, ValueError):
+            continue
+        mapping.setdefault(value, int(row[1]))
+    return mapping
 
 
 def _load_detected_vessels(
@@ -460,12 +532,30 @@ def _guard_existing_identifiers(
                 {"id": vessel_id},
             ).all()
         )
-    if (
-        row["mmsi"] != mmsi
-        or ("mmsi" in identifiers and int(identifiers["mmsi"]) != mmsi)
-        or any(
-            row[kind] is not None and row[kind] != identifiers.get(kind) for kind in ("eni", "imo")
+    mmsi_matches = row["mmsi"] == mmsi and (
+        "mmsi" not in identifiers or int(identifiers["mmsi"]) == mmsi
+    )
+    if not mmsi_matches:
+        mmsi_matches = bool(
+            conn.scalar(
+                sa.text("""
+                    SELECT 1
+                      FROM vessel_identifier i
+                     WHERE i.vessel_id = :vessel_id
+                       AND i.identifier_type = 'mmsi' AND i.value = :mmsi
+                       AND i.valid_to IS NULL
+                       AND EXISTS (
+                           SELECT 1 FROM vessel_identifier p
+                            WHERE p.vessel_id = i.vessel_id
+                              AND p.identifier_type = 'mmsi'
+                              AND p.is_primary AND p.valid_to IS NULL
+                       )
+                """),
+                {"vessel_id": vessel_id, "mmsi": str(mmsi)},
+            )
         )
+    if not mmsi_matches or any(
+        row[kind] is not None and row[kind] != identifiers.get(kind) for kind in ("eni", "imo")
     ):
         raise RuntimeError(f"Vessel {vessel_id} has conflicting core identifiers; review required")
 
@@ -1031,6 +1121,29 @@ def _load_inland_identifiers(
             sa.text("SELECT id, mmsi, eni, imo FROM vessel WHERE mmsi IS NOT NULL FOR UPDATE")
         )
     }
+    # **A mellék-MMSI-sorok is** (a `vessel_identifier` aktív MMSI-azonosítói)
+    # -> **a másodlagos MMSI üzenetei is a kanonikus hajóhoz kerülnek**.
+    rows_by_id = {int(row["id"]): row for row in vessel_rows.values()}
+    for identifier_row in conn.execute(
+        sa.text("""
+            SELECT i.vessel_id, i.value
+              FROM vessel_identifier i
+             WHERE i.identifier_type = 'mmsi' AND i.valid_to IS NULL
+               AND EXISTS (
+                   SELECT 1 FROM vessel_identifier p
+                    WHERE p.vessel_id = i.vessel_id
+                      AND p.identifier_type = 'mmsi'
+                      AND p.is_primary AND p.valid_to IS NULL
+               )
+        """)
+    ):
+        try:
+            alias_mmsi = int(identifier_row[1])
+        except (TypeError, ValueError):
+            continue
+        owner_row = rows_by_id.get(int(identifier_row[0]))
+        if owner_row is not None:
+            vessel_rows.setdefault(alias_mmsi, owner_row)
     # **Az azonosítók EGY lekérdezésben** -> **a `vessel_id` -> az
     # azonosítók leképezés** -> **a guard N+1 nélkül**.
     identifiers_by_vessel: dict[int, dict[str, object]] = {}
@@ -1397,9 +1510,12 @@ def _load_last_receptions(
         if mmsi not in latest or timestamp > latest[mmsi]:
             latest[mmsi] = timestamp
     for mmsi, timestamp in latest.items():
+        vessel_id = _find_vessel_id(conn, mmsi)
+        if vessel_id is None:
+            continue
         vessel = conn.execute(
-            sa.text("SELECT id, last_ais_received_at FROM vessel WHERE mmsi = :mmsi FOR UPDATE"),
-            {"mmsi": mmsi},
+            sa.text("SELECT id, last_ais_received_at FROM vessel WHERE id = :id FOR UPDATE"),
+            {"id": vessel_id},
         ).one_or_none()
         if vessel is None or (
             vessel.last_ais_received_at is not None and vessel.last_ais_received_at >= timestamp
@@ -1704,9 +1820,7 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
 
     # --- a hajo id-k ---
     with engine.connect() as conn:
-        vessel_ids = dict(
-            conn.execute(sa.text("SELECT mmsi, id FROM vessel WHERE mmsi IS NOT NULL")).all()
-        )
+        vessel_ids = _vessel_id_map(conn)
     if not vessel_ids:
         return 0
 

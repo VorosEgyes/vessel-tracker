@@ -1297,6 +1297,12 @@ def test_concurrent_mmsi_and_slug_creation_preserves_identity(db: Connection) ->
             "vessel_type_code text, operating_area text, flag_country_code text, "
             "status text, verification_level text)"
         )
+        conn.exec_driver_sql(
+            f'CREATE TABLE "{schema}".vessel_identifier ('
+            "id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, "
+            "vessel_id bigint, identifier_type text, value text, "
+            "is_primary boolean, valid_to date, source_id bigint)"
+        )
     try:
 
         def create_pair(inputs: list[tuple[int, str]]) -> list[int]:
@@ -1373,6 +1379,86 @@ def test_static_import_rejects_mmsi_owned_by_nonprimary_identifier(db: Connectio
             {"mmsi": str(mmsi)},
         )
         == owner
+    )
+
+
+def test_static_import_resolves_a_secondary_mmsi_identifier(db: Connection) -> None:
+    """**A hajó mellék-MMSI-je** (aktív, nem elsődleges identifier) ->
+    **a statikus import nem hoz létre új hajót** -> **a kanonikus hajó
+    kapja az adatokat**."""
+    primary_mmsi, alias_mmsi = db.execute(
+        sa.text("""
+            SELECT a.candidate, b.candidate
+              FROM generate_series(876000000, 876000099) AS a(candidate)
+              JOIN generate_series(877000000, 877000099) AS b(candidate) ON true
+             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi IN (a.candidate, b.candidate))
+               AND NOT EXISTS (
+                   SELECT 1 FROM vessel_identifier
+                    WHERE identifier_type = 'mmsi'
+                      AND value IN (a.candidate::text, b.candidate::text)
+                      AND valid_to IS NULL
+               )
+             LIMIT 1
+        """)
+    ).one()
+    source_id = db.scalar(sa.text("SELECT id FROM data_source WHERE code = 'own-ais-budapest'"))
+    loader._write_static_vessel(
+        db,
+        mmsi=primary_mmsi,
+        name=f"secondary-{uuid4().hex}",
+        callsign=None,
+        type_code="ERI_8000",
+        source_id=source_id,
+    )
+    vessel_id = db.scalar(
+        sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": primary_mmsi}
+    )
+    assert vessel_id is not None
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, origin)
+            VALUES (:id, 'mmsi', :mmsi, false, 'ais')
+        """),
+        {"id": vessel_id, "mmsi": str(alias_mmsi)},
+    )
+    vessels_before = db.scalar(sa.text("SELECT count(*) FROM vessel"))
+    callsign = f"call-{uuid4().hex}"
+    loader._write_static_vessel(
+        db,
+        mmsi=alias_mmsi,
+        name=f"secondary-alias-{uuid4().hex}",
+        callsign=callsign,
+        type_code="ERI_8000",
+        source_id=source_id,
+    )
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel")) == vessels_before
+    assert (
+        db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": alias_mmsi})
+        == 0
+    )
+    assert (
+        db.scalar(sa.text("SELECT mmsi FROM vessel WHERE id = :id"), {"id": vessel_id})
+        == primary_mmsi
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+                SELECT vessel_id FROM vessel_identifier
+                 WHERE identifier_type = 'mmsi' AND value = :mmsi AND valid_to IS NULL
+            """),
+            {"mmsi": str(alias_mmsi)},
+        )
+        == vessel_id
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+                SELECT vessel_id FROM vessel_identifier
+                 WHERE identifier_type = 'callsign' AND value = :callsign AND valid_to IS NULL
+            """),
+            {"callsign": callsign},
+        )
+        == vessel_id
     )
 
 

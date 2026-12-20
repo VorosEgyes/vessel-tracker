@@ -353,3 +353,107 @@ def test_the_loader_records_the_origin_of_an_already_filled_dimension(
     assert row[0] == "ais"
     assert row[1] == "25.00"
     assert row[2] == "own-ais-budapest"
+
+
+def test_the_state_loader_resolves_a_secondary_mmsi_identifier(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A hajó mellék-MMSI-je** (aktív, nem elsődleges identifier) ->
+    **a napi CSV sora nem hoz létre új hajót** -> **a kanonikus hajó
+    kapja az adatokat** (a BOGDÁNY duplikátum esete)."""
+    primary_mmsi, alias_mmsi = db.execute(
+        sa.text("""
+            SELECT a.candidate, b.candidate
+              FROM generate_series(874000000, 874000099) AS a(candidate)
+              JOIN generate_series(875000000, 875000099) AS b(candidate) ON true
+             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi IN (a.candidate, b.candidate))
+               AND NOT EXISTS (
+                   SELECT 1 FROM vessel_identifier
+                    WHERE identifier_type = 'mmsi'
+                      AND value IN (a.candidate::text, b.candidate::text)
+                      AND valid_to IS NULL
+               )
+             LIMIT 1
+        """)
+    ).one()
+    type_code = db.scalar(sa.text("SELECT code FROM vessel_type WHERE code <> 'ERI_8000' LIMIT 1"))
+    assert type_code is not None
+    vessel_id = db.scalar(
+        sa.text("""
+            INSERT INTO vessel (mmsi, slug, sort_name, vessel_type_code, length_m, beam_m)
+            VALUES (:mmsi, 'test-state-secondary-mmsi', '', :type_code, 39.00, 7.00)
+            RETURNING id
+        """),
+        {"mmsi": primary_mmsi, "type_code": type_code},
+    )
+    assert vessel_id is not None
+    source_id = db.scalar(sa.text("SELECT id FROM data_source WHERE code = 'own-ais-budapest'"))
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel_identifier
+                (vessel_id, identifier_type, value, is_primary, origin, source_id)
+            VALUES (:id, 'mmsi', :primary, true, 'ais', :source_id),
+                   (:id, 'mmsi', :alias, false, 'ais', :source_id)
+        """),
+        {
+            "id": vessel_id,
+            "primary": str(primary_mmsi),
+            "alias": str(alias_mmsi),
+            "source_id": source_id,
+        },
+    )
+    vessels_before = db.scalar(sa.text("SELECT count(*) FROM vessel"))
+    csv_path = tmp_path / "state-20261201-1400.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{alias_mmsi},2026/12/01 14:00:00,,47.5,19.04,0,,,0,"
+        "TEST STATE,HG1234,70,,4.5,BUDAPEST,10,15,3,4\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel")) == vessels_before
+    assert (
+        db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": alias_mmsi})
+        == 0
+    )
+    assert (
+        db.scalar(sa.text("SELECT mmsi FROM vessel WHERE id = :id"), {"id": vessel_id})
+        == primary_mmsi
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+                SELECT count(*) FROM vessel_identifier
+                 WHERE identifier_type = 'mmsi' AND value = :mmsi AND valid_to IS NULL
+            """),
+            {"mmsi": str(alias_mmsi)},
+        )
+        == 1
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+                SELECT vessel_id FROM vessel_identifier
+                 WHERE identifier_type = 'mmsi' AND value = :mmsi AND valid_to IS NULL
+            """),
+            {"mmsi": str(alias_mmsi)},
+        )
+        == vessel_id
+    )
+    assert (
+        db.scalar(sa.text("SELECT last_position_ts FROM vessel WHERE id = :id"), {"id": vessel_id})
+        is not None
+    )
+    dimensions = db.execute(
+        sa.text("SELECT length_m, beam_m FROM vessel WHERE id = :id"), {"id": vessel_id}
+    ).one()
+    assert str(dimensions[0]) == "39.00"
+    assert str(dimensions[1]) == "7.00"

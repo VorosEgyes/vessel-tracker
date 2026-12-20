@@ -485,6 +485,22 @@ def load_state(
                     sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi}
                 )
                 if vessel_id is None:
+                    # **A MÁSODLAGOS MMSI** -> **a `vessel_identifier` a
+                    # kanonikus tábla** -> **az aktív MMSI-azonosító a
+                    # hajóhoz tartozik** -> **a CSV sora nem hoz létre új
+                    # hajót** (pl. a BOGDÁNY második MMSI-je) -> **a régi
+                    # állapot naponta újra megjelenik a CSV-ben**.
+                    vessel_id = conn.scalar(
+                        sa.text(
+                            """
+                            SELECT vessel_id FROM vessel_identifier
+                             WHERE identifier_type = 'mmsi' AND value = :mmsi
+                               AND valid_to IS NULL
+                            """
+                        ),
+                        {"mmsi": str(mmsi)},
+                    )
+                if vessel_id is None:
                     slug = _slug_for(name, mmsi)
                     vessel_id = conn.scalar(
                         sa.text(
