@@ -193,9 +193,7 @@ def test_vessel_type_and_category_has_vessels_filters_to_the_published_area(clie
     all_types = client.get("/api/v1/vessel-types", params={"lang": "en"})
     assert all_types.status_code == 200
     assert all_types.json()["data"][0]["category_code"] == "passenger_ship"
-    filtered = client.get(
-        "/api/v1/vessel-types", params={"lang": "en", "has_vessels": "true"}
-    )
+    filtered = client.get("/api/v1/vessel-types", params={"lang": "en", "has_vessels": "true"})
     assert filtered.status_code == 200
     assert [item["code"] for item in filtered.json()["data"]] == ["SHIP"]
     # **A kategória-szűrő az effektív kategóriát (a szerkesztői
@@ -213,9 +211,9 @@ def test_vessel_type_and_category_has_vessels_filters_to_the_published_area(clie
     assert body["data"][0]["name_fallback"]
     assert body["data"][1]["name"] == "Frachtschiff"
     assert not body["data"][1]["name_fallback"]
-    assert client.get(
-        "/api/v1/vessel-categories", params={"has_vessels": "maybe"}
-    ).status_code == 422
+    assert (
+        client.get("/api/v1/vessel-categories", params={"has_vessels": "maybe"}).status_code == 422
+    )
 
 
 def test_vessel_type_blank_name_falls_back_to_nonempty_translation(client):

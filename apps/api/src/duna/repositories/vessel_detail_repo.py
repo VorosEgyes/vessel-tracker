@@ -81,9 +81,9 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
                 "vessel_type_name"
             ),
             vessel_category_code().label("vessel_category_code"),
-            func.coalesce(
-                vessel_category_name(lang), vessel_category_code()
-            ).label("vessel_category_name"),
+            func.coalesce(vessel_category_name(lang), vessel_category_code()).label(
+                "vessel_category_name"
+            ),
             vessel_category_name(lang, return_language=True).label("vessel_category_language"),
             operator_name(lang).label("operator_name"),
             Operator.country_code.label("operator_country_code"),

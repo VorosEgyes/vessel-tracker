@@ -159,9 +159,7 @@ async def test_editorial_category_overrides_the_type_category_and_filters(sessio
     )
     assert total == 2
     assert [item.id for item in items] == [1, 2]
-    await session.execute(
-        text("UPDATE vessel SET category_code = 'cargo_ship' WHERE id = 1")
-    )
+    await session.execute(text("UPDATE vessel SET category_code = 'cargo_ship' WHERE id = 1"))
     items, total, _ = await list_vessels(
         session, VesselFilters(area="duna", category_code="cargo_ship", lang="hu")
     )

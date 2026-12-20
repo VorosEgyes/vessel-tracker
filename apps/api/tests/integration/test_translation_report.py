@@ -220,9 +220,7 @@ def test_reference_report_includes_missing_and_blank_names_for_all_r1_languages(
                 {"code": type_code, "second": second_type_code},
             )
             conn.execute(
-                sa.text(
-                    "INSERT INTO vessel_category (code) VALUES (:code)"
-                ),
+                sa.text("INSERT INTO vessel_category (code) VALUES (:code)"),
                 {"code": category_code},
             )
             conn.execute(

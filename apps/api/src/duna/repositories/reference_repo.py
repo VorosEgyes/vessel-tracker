@@ -192,7 +192,9 @@ async def list_reference(
                 else "COALESCE(v.category_code, vt.category_code) = r.code"
             )
             join_type = (
-                "" if kind == "vessel-types" else " JOIN vessel_type vt ON vt.code = v.vessel_type_code"
+                ""
+                if kind == "vessel-types"
+                else " JOIN vessel_type vt ON vt.code = v.vessel_type_code"
             )
             clauses.append(
                 f"EXISTS (SELECT 1 FROM vessel v{join_type} WHERE {effective_type}"

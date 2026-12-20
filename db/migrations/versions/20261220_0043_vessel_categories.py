@@ -317,8 +317,7 @@ def upgrade() -> None:
     op.execute("ALTER TABLE public.vessel_type ENABLE TRIGGER trg_vessel_type_audit")
     op.execute("ALTER TABLE public.vessel_type ALTER COLUMN category_code SET NOT NULL")
     german_rows = ",\n".join(
-        f"    ({_quote(code)}, 'de', {_quote(name)}, NULL)"
-        for code, name in GERMAN_NAMES.items()
+        f"    ({_quote(code)}, 'de', {_quote(name)}, NULL)" for code, name in GERMAN_NAMES.items()
     )
     op.execute(f"""
         INSERT INTO public.vessel_type_i18n (vessel_type_code, lang, name, description)
