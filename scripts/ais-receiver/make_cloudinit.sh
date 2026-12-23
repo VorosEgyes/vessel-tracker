@@ -15,19 +15,12 @@ WIFI_PASS="${5:-}"
 SSH_PUBKEY="${6:?az SSH kulcs kimaradt}"
 COUNTRY="${7:-HU}"
 
-# a Mac kulcsa (a NAS-hoz is ezt hasznaljuk)
-KEY_FILE="${SSH_PUBKEY_FILE:-$HOME/.ssh/hermes_nas_ed25519.pub}"
-if [ ! -f "$KEY_FILE" ]; then
-    echo "HIBA: a kulcsfajl nem letezik: $KEY_FILE" >&2
-    exit 1
-fi
-PUBKEY=$(cat "$KEY_FILE")
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+umask 077
+mkdir -m 700 /tmp/cloudinit
 
-rm -rf /tmp/cloudinit
-mkdir -p /tmp/cloudinit
-
-python3 /tmp/make_cloudinit.py \
-    "$HOSTNAME" "$USERNAME" "$PASSWORD" "$SSID" "$WIFI_PASS" "$PUBKEY" "$COUNTRY"
+python3 "$SCRIPT_DIR/make_cloudinit.py" \
+    "$HOSTNAME" "$USERNAME" "$PASSWORD" "$SSID" "$WIFI_PASS" "$SSH_PUBKEY" "$COUNTRY"
 
 # --- a netplan-formatum ellenorzese (a 2026-11-22-i hiba okai) ---
 if [ -n "$SSID" ]; then
@@ -57,5 +50,5 @@ echo "  a user-data ellenorzes OK (header/hostname/SSH-kulcs)"
 # --- a hitelesito adat: a cloud-init sajat mechanizmusa ---
 echo "  a jelszo a 'plain_text_passwd' mezoben van — a cloud-init a"
 echo "  boot utan maga hasheli (a Raspberry Pi hivalatos peldaja szerint)"
-echo "  A FOLYAMAT a /tmp/cloudinit/ alatt marad — a telepites UTAN"
-echo "  torold: rm -rf /tmp/cloudinit"
+echo "  Telepites utan torold a /tmp/cloudinit/user-data es"
+echo "  /tmp/cloudinit/network-config fajlokat, majd az ures konyvtarat."

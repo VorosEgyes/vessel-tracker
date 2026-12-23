@@ -103,8 +103,8 @@ reporting are not configured
 5. **az eredmény beírása a production `job_run` táblába** (`job_name =
    'restore-drill'`), hogy a watchdog figyelni tudja.
 
-**A watchdog jelenleg ezt a blokkolást jelzi** (a `RESTORE_DRILL_BLOCKED`
-üzenet minden órában megjelenik a naplóban) — lásd a 4. fejezetet.
+A watchdog csak a `job_run` táblában rögzített sikertelen próbát jelzi.
+A riasztás hiánya nem igazolja, hogy a visszaállítási próba lefutott.
 
 ### 2.3 A visszaállítás katasztrófája esetén
 
@@ -129,32 +129,27 @@ reporting are not configured
 
 A `infra/watchdog/watchdog.py` az **API konténerben** fut (a host cronja a
 `watchdog.sh`-val indítja, `docker compose exec -T api python
-infra/watchdog/watchdog.py`), és tíz ellenőrzést végez:
+infra/watchdog/watchdog.py`). A következő ellenőrzéseket végezheti:
 
 | # | Az ellenőrzés | A lekérdezés | A határ |
 |---|---|---|---|
 | **A2** | a feldolgozás hibás | `job_run` `status IN ('failed','partial')` az elmúlt 24 órában | > 0 |
 | **A3** | a vevő nem adott heartbeatot | `ais_receiver_site` `status = 'active'` és (`last_seen_at IS NULL` vagy régebbi, mint a `STALE_RECEIVER_INTERVAL`) | > 0 |
 | **A4** | a nyitott `critical` esemény | `data_quality_event` `severity = 'critical'` és `resolved_at IS NULL` | > 0 |
-| **A5** | a pozíciófedettség | `vessel_last_position`: a hajók hány %-ának nincs 1 óránál frissebb pozíciója | > 20% |
+| **A5** | a pozíciófrissítés elmaradt | `vessel_last_position`: a legfrissebb pozíció | régebbi, mint a `STALE_POSITION_INTERVAL` (alapból 1 nap) |
 | **A6** | egy reláció nagyobb 5 GB-nál | `pg_class` + `pg_total_relation_size` | > 0 |
 | **A7** | a lekérdezési latencia | `pg_stat_statements` `mean_exec_time > 100` és `calls > 10` | > 0 |
 | **A8** | a lemez megtelt | `os.statvfs` a DB könyvtárára | > 85% |
 | **A9** | a visszaállítási próba sikertelen | `job_run` `job_name = 'restore-drill'`, 8 napon belül, `status <> 'success'` | > 0 |
 | **A10** | a `job_run` 24 óra alatt nem futott | `job_run` `started_at > now() - interval '24 hours'` | = 0 |
 
-**Az A9 mellett a watchdog mindig hozzáfűzi a `RESTORE_DRILL_BLOCKED`
-üzenetet** — a próba nem fut, ezért a watchdog **minden órában hibát jelent és
-nem nulla kilépési kóddal áll le**. Ez a jelenlegi állapot; a javítás a 2.2
-próba bevezetése vagy a watchdog ágának átalakítása.
-
-**Az A3-nak nincs írója:** az `ais_receiver_site.last_seen_at` mezőt a repóban
-semmi nem frissíti. A check így vagy üres táblánál csendben átmegy, vagy a
-soha nem jelentkező site-sort jelzi — a vevő kiesése ma nem riaszt.
+**Az A3 alapból ki van kapcsolva:** az `ais_receiver_site.last_seen_at` mezőt
+semmi nem frissíti. A `STALE_RECEIVER_INTERVAL` csak akkor állítandó be, ha a
+telepített adatút már frissíti ezt a mezőt.
 
 **Az A1 (a heti lehúzás elmaradt) nem a watchdog része:** a
 `infra/watchdog/check-pull.sh` a NAS-on ellenőrizné a legutóbbi `ais-*.db`
-korát (a határ 4 nap), de **nincs ütemezve**.
+korát (a határ 7 nap), de **nincs ütemezve**.
 
 ### 3.2 A vevő oldali metrikák (a Pi-n)
 
@@ -164,7 +159,7 @@ korát (a határ 4 nap), de **nincs ütemezve**.
 | **a PPM** | az `ais_stats_hourly.ppm` | a **\|ppm\| > 8** → a kristály driftelt (a kalibráció elcsúszott) |
 | **a jelerősség** | az `ais_stats_hourly.level_min`/`level_max` | **a v0.71-ben 0** → ez a metrika nem használható |
 | **az üzenetszám** | az `ais_stats_hourly.msg` | **a napi 0 üzenet** → a vevő leállt |
-| **a heti lehúzás** | a NAS `ais-data/` fájlok dátuma | **a fájl 4 napnál régebbi** → a lehúzás elmaradt |
+| **a heti lehúzás** | a NAS `ais-data/` fájlok dátuma | nincs fájl, vagy a legutóbbi legalább 7 napos |
 
 > **A jelerősség a DB-ben 0:** az AIS-catcher v0.71 a `TAG.level` értéket a
 > JSON-stream útvonalon nem adja át a `DatabaseOutput`-nak. A jelerősség helyett
@@ -200,11 +195,11 @@ hibája ne riasztás-ügyelet legyen).
 
 | # | A riasztás | A határ | A sürgősség | A kód |
 |---|---|---|---|---|
-| A1 | a heti lehúzás elmaradt | a legutóbbi fájl **4 napnál régebbi** | **kritikus** | `check-pull.sh` (**nincs ütemezve**) |
+| A1 | a heti lehúzás elmaradt | nincs fájl, vagy a legutóbbi legalább 7 napos | **kritikus** | `check-pull.sh` (**nincs ütemezve**) |
 | A2 | a feldolgozás hibás | `job_run.status` = `failed`/`partial` | kritikus | `check()` — a `job_run` |
-| A3 | a vevő nem ad heartbeatot | `STALE_RECEIVER_INTERVAL` (alap: 10 nap) | kritikus | `check()` — az `ais_receiver_site` (**nincs írója**) |
+| A3 | a vevő nem ad heartbeatot | `STALE_RECEIVER_INTERVAL` (üres: kikapcsolva) | kritikus | `check()` — az `ais_receiver_site` (**nincs írója**) |
 | A4 | a nyitott `critical` esemény | > 0 | magas | `check()` — a `data_quality_event` |
-| A5 | a pozíciófedettség | a hajók > 20%-a 1 óránál régebbi | magas | `check()` — a `vessel_last_position` |
+| A5 | a pozíciófrissítés elmaradt | a legfrissebb pozíció is régebbi a beállított határnál | magas | `check()` — a `vessel_last_position` |
 | A6 | egy reláció > 5 GB | — | közepes | `check()` — a `pg_class` |
 | A7 | a `pg_stat_statements` latencia | a `mean_exec_time` > 100 ms | közepes | `check()` — a `pg_stat_statements` |
 | A8 | a lemez megtelt | > 85% | közepes | `check()` — a `disk_usage_percent()` |
@@ -218,11 +213,7 @@ A10 önmagában nem bizonyítja a heti betöltés megtörténtét.
 ### 4.3 A lehúzás ellenőrzése a NAS-on
 
 ```bash
-# infra/watchdog/check-pull.sh — a heti lehúzás ellenőrzése (a NAS-on)
-LATEST=$(ls -t /volume1/docker/hermes/data/martin/work/ais-data/ais-*.db 2>/dev/null | head -1)
-# a határ 4 nap: a heti ritmus + 3 nap tartalék
-AGE_DAYS=$(( ( $(date +%s) - $(stat -c %Y "$LATEST") ) / 86400 ))
-# AGE_DAYS > 4 -> hiba, nem nulla kilépési kód
+bash infra/watchdog/check-pull.sh
 ```
 
 > **A `command=` korlátozás miatt** a Pi a NAS-on **csak** a lehúzást
@@ -406,8 +397,8 @@ dokumentumban van; az üzemeltetést érintő pontok:
 
 | # | Kérdés | A jelenlegi állapot |
 |---|---|---|
-| 1 | **A visszaállítási próba** | a `restore-drill.sh` stub, a watchdog A9 óránként hibát jelent |
-| 2 | **A vevő heartbeatja** | az `ais_receiver_site.last_seen_at` mezőt semmi nem írja → az A3 check nem tud riasztani |
+| 1 | **A visszaállítási próba** | a `restore-drill.sh` nem végez visszaállítást |
+| 2 | **A vevő heartbeatja** | az `ais_receiver_site.last_seen_at` mezőt semmi nem írja → az A3 alapból nem fut |
 | 3 | **A heti lehúzás riasztása** | a `check-pull.sh` nincs ütemezve (A1) |
 | 4 | **A mentés integritása** | a `pg_verifybackup` nem fut; a mentés csak a visszaállítással lenne igazolható |
 | 5 | **A `pg_cron` `drop-position-partitions` job** | egy már eldobott táblára hivatkozik (a `0036` után); a friss DDL csak két jobot definiál |

@@ -1,15 +1,15 @@
 #!/bin/bash
 # =====================================================================
-# A Budapesti AIS-vevo telepítese — a Raspberry Pi 3B+-on
+# A Budapesti AIS-vevo telepitese — Raspberry Pi 4-en
 # =====================================================================
 # A "vessel-tracker" projekt R1-0 elokeszito fazisanak elso lepese.
 #
 # Ez a script:
 #   1. telepiti a rtl-sdr csomagot (rtl_test, rtl_ais, rtl_tcp)
 #   2. letiltja a DVB-T drivert (kulonben a kernel lefoglalja a donglet)
-#   3. telepiti a Rust-alapú AIS-catcher-t (forrasbol, ARM64-re)
+#   3. telepiti a C++-alapu AIS-catcher-t (forrasbol, ARM64-re)
 #   4. leterkepezi a systemd unitot (boot után auto-indul)
-#   5. beallitja a helyi SQLite archivalat (14 napos retention)
+#   5. beallitja a helyi SQLite archivalast (35 napos retention)
 #
 # A SCRIPT NEM inditja el a vevot — az utan kulon ellenorzodik a
 # donglet, kalibralodik a ppm, es csak UTANA inditod el.

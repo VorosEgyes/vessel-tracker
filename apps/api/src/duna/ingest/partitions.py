@@ -9,7 +9,6 @@ from sqlalchemy import Connection, text
 
 # **a partícionált táblák és a particiok oszlopa** (a 02 §5.1)
 PARTITIONED_TABLES = {
-    "position": "ts",
     "ais_message_raw": "received_at",
     "water_level": "ts",
 }

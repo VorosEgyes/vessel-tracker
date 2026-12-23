@@ -594,7 +594,8 @@ csak az érintett adatok, függőségek és mentés ellenőrzése, valamint eldo
 környezetben végzett próba után szabad.
 
 Az automatizált fizikai visszaállítási próba (`restore-drill.sh`) jelenleg hibával
-leáll; a watchdog A9 ezt jelzi. A PITR és a production `job_run`-ba jelentő
+leáll. A watchdog A9 csak a `job_run` táblában rögzített sikertelen próbát jelzi.
+A PITR és a production `job_run`-ba jelentő
 staginges próba nincs igazolva.
 
 ---

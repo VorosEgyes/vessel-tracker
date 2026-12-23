@@ -1,14 +1,4 @@
-# **A production compose**
-#
-# **A staging-tol a kulonbség:**
-# - **a `web` a 80-as porton publikal** (a reverse proxy elott) ->
-#   **a TLS-t a gazdaja reverse proxyje zaroja le** (a domain es a
-#   tanusitvany az operator dolga);
-# - **a `mqtt` nincs**;
-# - **a `restore-drill` a stagingen fut**  -> **a
-#   production DB-re a drill eredmenye kerul** (a `job_run` tabla).
-#
-# **A titkok a FALJLRENDSZEREN vannak**  -> **a repo-ban nincs semmilyen jelszo**.
+# A staginghez képest a projektnév és a web image alapértelmezett tagje tér el.
 
 name: duna-production
 

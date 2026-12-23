@@ -5,19 +5,26 @@
 # **az A1 check** (a `09` §5.3) -> **a `stat -c` a GNU coreutils
 # szintaktikaja** (a NAS Linux, a macOS-en nem mukodik).
 #
-# **A cron:** hetente, hétfon 09:00 (a lehuzas utan 5 oraval).
+# A javasolt ellenorzes ideje: hetfon 09:00, a 04:23-as lehuzas utan.
 set -euo pipefail
 
-LATEST=$(ls -t /volume1/docker/hermes/data/martin/work/ais-data/ais-*.db 2>/dev/null | head -1)
-if [ -z "$LATEST" ]; then
+AIS_DATA_DIR="${AIS_DATA_DIR:-/volume1/docker/hermes/data/martin/work/ais-data}"
+shopt -s nullglob
+files=("$AIS_DATA_DIR"/ais-*.db)
+if [ "${#files[@]}" -eq 0 ]; then
   echo "HIBA: egyetlen lehuzott fajl sincs" >&2
   exit 1
 fi
-# a hatar 4 nap (a prof C-7 / preshaz P-C-1 findingje): a lehuzas heti,
-# igy a 8 napos hatar gyakorlatilag sosem lep tul — a 4 nap a heti
-# ritmus + 3 nap tartalek, es a 2. heti kimaradast AZONNAL jelzi
-AGE_DAYS=$(( ( $(date +%s) - $(stat -c %Y "$LATEST") ) / 86400 ))
-if [ "$AGE_DAYS" -gt 4 ]; then
-  echo "HIBA: a legutolbi lehuzas ${AGE_DAYS} napos (a hatar: 4)" >&2
+latest="${files[0]}"
+for file in "${files[@]}"; do
+  if [[ "$file" -nt "$latest" ]]; then
+    latest="$file"
+  fi
+done
+modified=$(stat -c %Y -- "$latest")
+now=$(date +%s)
+# The Monday check is already scheduled after the pull's grace period.
+if (( now - modified >= 7 * 86400 )); then
+  echo "HIBA: a legutolbi lehuzas legalabb 7 napos: $latest" >&2
   exit 1
 fi

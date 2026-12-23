@@ -16,7 +16,6 @@ NAS-oldali fogadáshoz és a mérés elemzéséhez tartozó eszközök vannak.
 | `ais-pull-after-boot.sh` | a lehúzás a service indulása után |
 | `ais-fetch-state.sh` | a **napi** lehúzás: az `ais_state` tábla CSV-exportja (~0,1 MB) a NAS-ra |
 | `ais-fetch-weekly.sh` | a **heti** lehúzás: a teljes SQLite adatbázis a NAS-ra |
-| `ais-fetch.cron` | a cron-vonal mintája (a felhasználó crontabjába kerül, nem a `/etc/cron.d`-be) |
 
 ### A NAS-on fut
 
@@ -61,7 +60,7 @@ A Pi a NAS-ra az `ais_pull_key` kulccsal kapcsolódik; a NAS oldali `authorized_
 ## A gyors indítás
 
 ```bash
-# a Pi-n
+# a Pi-n, az ais-receiver fájljait tartalmazó könyvtárból
 sudo bash install_ais_receiver.sh     # a telepítés (a build ~10-15 perc)
 sudo bash start_measurement.sh        # az üzemmód beállítása
 ```
@@ -75,14 +74,6 @@ sudo bash start_measurement.sh        # az üzemmód beállítása
 
 ## Ismert hibák
 
-- A `start_measurement.sh` a boot utáni lehúzás saját, beágyazott példányát telepíti,
-  amely a napi state scriptet hívja, míg a repóban lévő `ais-pull-after-boot.sh` a
-  heti, teljes SQLite lehúzást — a két példány eltér.
-- A `nas_receive_ais.sh` integritás-ellenőrzése elmarad, ha a `sqlite3` nincs a
-  PATH-on (nem interaktív SSH-ban előfordul), és a fájl ilyenkor is éles névre kerül.
-- Az `ais-fetch.cron` csak a heti sort tartalmazza, a napi state sor nélkül, és a
-  benne lévő felhasználó-mező miatt a felhasználói crontabba nem illeszthető; a
-  telepített crontabot a `start_measurement.sh` írja.
 - A `nas_receive_ais.sh` nem törli a régi `ais-*.db` és `state-*.csv` fájlokat, így
   a `ais-data/` mappa korlátlanul nő (a heti ~762 MB-os másolatokkal).
 - A `start_measurement.sh` a `miklos` felhasználónevet beégeti (`User=miklos`,

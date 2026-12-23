@@ -1,4 +1,7 @@
 import importlib.util
+import os
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -9,9 +12,29 @@ watchdog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watchdog)
 
 
+@pytest.mark.parametrize(("newest_age", "exit_code"), [(None, 1), (6, 0), (7, 1)])
+def test_weekly_pull_check_uses_newest_snapshot(tmp_path, newest_age, exit_code):
+    now = int(time.time())
+    if newest_age is not None:
+        for filename, age in (("ais-a.db", newest_age), ("ais-z.db", 12)):
+            snapshot = tmp_path / filename
+            snapshot.touch()
+            timestamp = now - age * 86400
+            os.utime(snapshot, (timestamp, timestamp))
+
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/watchdog/check-pull.sh")],
+        env=os.environ | {"AIS_DATA_DIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == exit_code, result.stderr
+    assert ("HIBA:" in result.stderr) == bool(exit_code)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("failed_drill", [False, True])
-async def test_a9_reports_blocked_even_with_recent_success(monkeypatch, failed_drill):
+async def test_a9_only_reports_failed_drills(monkeypatch, failed_drill):
     class Connection:
         async def fetchrow(self, query, *args):
             if "vessel_last_position" in query:
@@ -26,8 +49,28 @@ async def test_a9_reports_blocked_even_with_recent_success(monkeypatch, failed_d
     monkeypatch.setattr(watchdog, "disk_usage_percent", lambda: 10)
     problems = await watchdog.check(Connection())
 
-    assert any("blokkolva" in problem and "(A9)" in problem for problem in problems)
-    assert any("sikertelen visszaállítási próba" in problem for problem in problems) == failed_drill
+    assert problems == (["1 sikertelen visszaállítási próba (A9)"] if failed_drill else [])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interval", ["", "10 days"])
+async def test_heartbeat_requires_configuration(monkeypatch, interval):
+    class Connection:
+        async def fetchrow(self, query, *args):
+            if "ais_receiver_site" in query:
+                assert args == ("10 days",)
+                return {"n": 1}
+            if "vessel_last_position" in query:
+                return {"total": 0}
+            if "24 hours" in query and "status IN" not in query:
+                return {"n": 1}
+            return {"n": 0}
+
+    monkeypatch.setenv("STALE_RECEIVER_INTERVAL", interval)
+    monkeypatch.setattr(watchdog, "disk_usage_percent", lambda: 10)
+    problems = await watchdog.check(Connection())
+
+    assert problems == (["1 vevő nem adott heartbeatot 10 days óta (A3)"] if interval else [])
 
 
 @pytest.mark.asyncio
@@ -53,8 +96,7 @@ async def test_the_disk_check_failure_does_not_hide_the_other_problems(monkeypat
     problems = await watchdog.check(Connection())
 
     assert any("nem mérhető" in problem and "(A8)" in problem for problem in problems)
-    # **a tobbi ellenorzes is lefutott** -> **a drill blokkolasa is kiment**.
-    assert any("blokkolva" in problem for problem in problems)
+    assert any("(A10)" in problem for problem in problems)
 
 
 def test_the_disk_path_defaults_to_an_existing_directory(monkeypatch):
@@ -67,13 +109,7 @@ def test_the_disk_path_defaults_to_an_existing_directory(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_a9_reported_when_watchdog_database_access_fails(monkeypatch, capsys):
-    """**A hiba IS egy riasztas** -> **a kezelo tudjon rola** -> **a
-    csatorna a naplo** (a `stderr` -> a cron logja) -> **a drill
-    blokkolasa is a naploban van** -> **nem kell egy kulcsos
-    Telegram-integracio**.
-    """
-
+async def test_database_access_failure_is_reported(monkeypatch, capsys):
     async def fail(_dsn):
         raise watchdog.asyncpg.InsufficientPrivilegeError("test")
 
@@ -82,7 +118,7 @@ async def test_a9_reported_when_watchdog_database_access_fails(monkeypatch, caps
     with pytest.raises(watchdog.asyncpg.InsufficientPrivilegeError):
         await watchdog.main()
     printed = capsys.readouterr()
-    assert watchdog.RESTORE_DRILL_BLOCKED in printed.err
+    assert "(A9)" not in printed.err
     assert "sikertelen" in printed.err
 
 

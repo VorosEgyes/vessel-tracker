@@ -1,7 +1,7 @@
 # Fejlesztési irányok és következő lépések
 
-**Hatókör:** a repó jelenlegi állapota (`release/nas-production`, `916b626`) és a rajta
-végzett kódreview megállapításai.
+**Hatókör:** a `916b626` revízión indult kódreview és az azóta elvégzett javítások.
+A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 **Kapcsolódó dokumentumok:** [funkcióleírás](funkcio-leiras.md) ·
 [kiadási feltételek](release-terv.md) · [fejlesztési index](megvalosulas/README.md)
 
@@ -52,20 +52,10 @@ végzett kódreview megállapításai.
    védelem: azonosító-prefix szabály, név/azonosító konzisztencia-ellenőrzés, a
    slug-ütközés kezelése.
 
-3. **A konfliktusdöntés nem írja vissza a nyertes értéket**
-   (`apps/api/src/duna/services/vessel_editor.py:682-714`). Az „AIS nyer" döntés után a
-   `vessel` mező változatlan marad, miközben az eredet-nyilvántartás és a publikus
-   adatlap mást mutat, a konfliktus pedig eltűnik a listából. *Lépés:* az `ais` ágban
-   is írjuk a `value_snapshot`-ot a `vessel` mezőbe, a meglévő `operator_claimed`
-   mintával. *Elfogadás:* a konfliktus-teszt a publikus értéket is ellenőrzi.
+3. **Javítva:** a konfliktusnál a kiválasztott forrás értéke kerül a hajómezőbe.
+   Ha a kiválasztott forrás nem elérhető, a konfliktus változatlan marad.
 
-4. **A `verification` szűrő a tárolt, nem a számított szintre szűr**
-   (`apps/api/src/duna/repositories/vessel_repo.py:204-207`). A lista és az adatlap a
-   `vessel_verification` nézet számított értékét adja, a szűrő a
-   `vessel.verification_level` oszlopot kéri, amit csak beszúráskor állítanak be.
-   *Lépés:* a szűrőt a nézet kifejezésére kötni, vagy a tárolt értéket íráskor
-   karbantartani. *Elfogadás:* a `verification=ais_identified` szűrő pontosan azokat a
-   hajókat adja, akiknek a badge is `ais_identified`.
+4. **Javítva:** a `verification` szűrő a listában megjelenő, számított szintet használja.
 
 5. **A `drop-position-partitions` pg_cron job a `position` tábla eldobása után is
    ütemezve marad** (`db/migrations/versions/20261127_0003_retention_schedule.sql:24-25`,
@@ -171,28 +161,18 @@ végzett kódreview megállapításai.
     sor-ellenőrzés) `job_run` bejegyzéssel; a drill cron visszakapcsolása; dokumentált
     RPO/RTO és offsite másolat.
 
-16. **A watchdog óránként hibát jelent a letiltott drill miatt, és nincs riasztási
-    csatorna** (`infra/watchdog/watchdog.py:192,249-256`). A `RESTORE_DRILL_BLOCKED`
-    minden futásnál exit 1-et ad, a kimenet csak a cron naplójába kerül. *Lépés:* az
-    ismert, letiltott állapot külön, napi egyszeri sorként jelenjen meg; a valódi
-    hibákhoz legyen értesítési út (cron `MAILTO` vagy külső uptime-check).
+16. **A watchdog hibái jelenleg a cron naplójába kerülnek.** Az A9 csak ténylegesen
+    rögzített sikertelen visszaállítási próbát jelez. A próba továbbra sincs ütemezve.
 
-17. **Az A3 vevő-heartbeat ellenőrzésnek nincs írója**
-    (`infra/watchdog/watchdog.py:96-106`). Az `ais_receiver_site.last_seen_at` oszlopot
-    semmi nem írja, így a check vagy örökké riaszt, vagy semmit nem ellenőriz. *Lépés:*
-    a betöltő írja a sikeres pull után, vagy az A3 kerüljön ki, amíg nincs író.
+17. **Az A3 vevő-heartbeat ellenőrzésnek nincs írója.** Az A3 alapból nem fut.
+    A `STALE_RECEIVER_INTERVAL` csak akkor állítandó be, ha a telepített adatút
+    már frissíti az `ais_receiver_site.last_seen_at` mezőt.
 
-18. **Az AIS fogadó integritás-ellenőrzése kihagyható**
-    (`scripts/ais-receiver/nas_receive_ais.sh:99-107`). Ha a `sqlite3` nincs a PATH-on,
-    az `integrity_check` elmarad, és a fájl mégis éles névre kerül. *Lépés:* fail-closed,
-    ha az eszköz hiányzik, vagy abszolút útvonal használata.
+18. **Javítva:** a fogadó SQLite-mentést csak sikeres integritás-ellenőrzés után
+    tesz elérhetővé a betöltőnek.
 
-19. **A boot utáni lehúzás két példánya eltér**
-    (`scripts/ais-receiver/ais-pull-after-boot.sh:29` vs.
-    `scripts/ais-receiver/start_measurement.sh:343-378`). A kanonikus fájl a heti,
-    762 MB-os SQLite lehúzást hívja, a telepített beágyazott példány a napi state CSV-t.
-    *Lépés:* a `start_measurement.sh` a kanonikus fájlt telepítse, és az hívja a state
-    scriptet.
+19. **Javítva:** a telepítő a mellette lévő boot segédszkriptet telepíti.
+    Mindkét telepítési mód a napi state CSV-t küldi boot után.
 
 20. **A NAS `ais-data/` mappája korlátlanul nő**
     (`scripts/ais-receiver/nas_receive_ais.sh:57-141`). A fogadó nem töröl régi fájlt,
@@ -206,26 +186,13 @@ végzett kódreview megállapításai.
     és a sudoers-szabály is erre hivatkozik. *Lépés:* a felhasználónév paraméterezése
     (a `USER_NAME` változó már létezik), a unit és a log útvonal ebből képződjön.
 
-22. **Az `ais-fetch.cron` sablon nem illeszthető a felhasználói crontabba**
-    (`scripts/ais-receiver/ais-fetch.cron:10`). A sor tartalmazza a `miklos`
-    felhasználó-mezőt (ami csak a `/etc/cron.d`-ben érvényes), és hiányzik a napi state
-    sor; a telepített crontabot a `start_measurement.sh` írja. *Lépés:* a sablon vagy
-    törlendő, vagy a `start_measurement.sh` generálja belőle a két sort.
+22. **Javítva:** a telepítő írja a napi és a heti cronbejegyzést; nincs külön elavult sablon.
 
-23. **A napi lehúzás „heti" üzenetet ír** (`scripts/ais-receiver/ais-fetch-state.sh:90`).
-    A sikeres napi CSV-átvitel is `a heti lemezhuzas kesz` szöveget ír, ami a naplóban és
-    a hibakeresésben félrevezető. *Lépés:* az üzenet cseréje a napi state CSV-re.
+23. **Javítva:** a napi lehúzás CSV-átvitelként jelenik meg a naplóban.
 
-26. **A perf-seed az eldobott `position` táblába ír, ezért a teljesítménytesztek és a
-    kiadási kapu elbukik** (`scripts/ci/run_perf_api.py:158-174`; a táblát a
-    `db/migrations/versions/20261205_0036_drop_position_history.py:226-230` dobta el).
-    A `just test-perf`, `test-perf-api`, `test-perf-moving` (`justfile:166-176`), a CI
-    `performance` job (`.github/workflows/ci.yml:365`) és a `just check-release`
-    (`justfile:268`) ezen az úton fut, tehát a kiadási kapu jelenleg nem teljesíthető.
-    *Lépés:* a seed a `position` helyett a `vessel` lapos pozíció-oszlopait töltse
-    (`last_position_ts`, `last_sog_mps`, `last_river_km`; a `river_section_id` helyett a
-    `home_river_section_id`), és ne hivatkozzon a `position` táblára. *Elfogadás:* a
-    `just check-release` zöld a `position` tábla nélküli sémán.
+26. **Javítva:** a teljesítménymérés tesztadatai a `vessel` utolsó pozíciót tároló
+    oszlopaiba kerülnek, nem a megszűnt `position` táblába. A katalógusteszt
+    hajónévre keres a nem támogatott célállomás-keresés helyett.
 
 27. **A `0036` downgrade nem állítja vissza a `0036` előtti `position` sémát**
     (`db/migrations/versions/20261205_0036_drop_position_history.py:236-272`, a
@@ -381,10 +348,6 @@ végzett kódreview megállapításai.
   (`scripts/dev/load_state.py:234-399` vs.
   `scripts/dev/load_measurement.py:77-93,232-287,588-786`). *Lépés:* a közös részek
   (sor-feldolgozás, szanálás, pozíciófrissítés) kerüljenek egy közös modulba.
-- A `pytest_or_skip.py` nem létező útvonalra és pytest exit 5-re is 0-val tér vissza
-  (`scripts/ci/pytest_or_skip.py:104-125`), a `just test-component` pedig ma is ezen az
-  úton fut (`justfile:147-148`). *Lépés:* nem létező útvonalra és exit 5-re a szkript
-  adjon nem nulla exitet.
 - A `seed_build_catalogue.py` nem idempotens: a `vessel` beszúrás a `slug` egyedi
   kulcson ütközik újrafuttatáskor (`scripts/ci/seed_build_catalogue.py:63-102`).
   *Lépés:* `ON CONFLICT (slug) DO NOTHING`, vagy a meglévő sor frissítése.

@@ -19,10 +19,9 @@ sorrend és a cloud-init feltételek) · [`adatbetoltes-utmutato.md`](adatbetolt
 > MHz-en, az ADS-B 1090 MHz-en működik → **két lánchoz két dongle és két antenna
 > kell.**
 
-A Pi 4-en a két lánc elfér: a két USB 3.0 port külön buszon van, így az AIS
-forgalom (~0,2 Mbit/s) és az ADS-B (~16 Mbit/s) nem verseng a sávszélességért.
-A Pi 3B+ mind a négy portja egy USB 2.0 buszon osztozik (VL805), ott a két lánc
-együtt „épp belefér".
+A Pi 4 USB-portjait a VL805 vezérli; a két USB 3.0 port nem jelent két
+független vezérlőt. A Pi 3B+ portjai egy USB 2.0 kapcsolaton osztoznak.
+Két vevő használatakor a mintavesztést terhelés alatt kell ellenőrizni.
 
 **A `bud01` jelenlegi összeállítása:** Pi 4 + egy RTL2832U dongle + AIS antenna;
 csak az AIS-lánc fut.

@@ -791,11 +791,28 @@ def test_the_ais_value_wins_and_the_editorial_origin_is_archived(vessel):
             .scalars()
             .all()
         )
-        length = conn.execute(
-            sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}
-        ).one()[0]
     assert current == ["ais"]
-    assert str(length) == "88.25"
+    detail = client.get(f"/api/v1/vessels/{vessel_id}")
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["data"]["length_m"] == "85.50"
+
+
+def test_selecting_a_missing_origin_preserves_the_conflict(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    add_ais_origin(owner, vessel_id, "length_m", "85.50")
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/length_m",
+        json={"decision": "operator_claimed"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 404
+    response = client.get("/api/admin/v1/conflicts", headers={"cookie": f"vt_session={token}"})
+    assert {item["origin"] for item in response.json()["data"][0]["origins"]} == {
+        "ais",
+        "editorial",
+    }
 
 
 def test_the_operator_claim_wins_and_the_vessel_value_follows(vessel):

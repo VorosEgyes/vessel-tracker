@@ -53,13 +53,13 @@ telepítve; ekkor a receptek egyenértékűek közvetlenül is futtathatók:
 | `just lint` | `.venv/bin/python -m ruff check . && .venv/bin/python -m ruff format --check .` |
 | `just lint-frontend` | `pnpm lint && pnpm format:check` |
 | `just typecheck` | `.venv/bin/python -m mypy apps/api/src/duna` + `pnpm typecheck` |
-| `just test-unit` | `.venv/bin/python scripts/ci/pytest_or_skip.py apps/api/tests/unit` |
-| `just test-property` | `.venv/bin/python scripts/ci/pytest_or_skip.py apps/api/tests/property` |
+| `just test-unit` | `.venv/bin/python -m pytest apps/api/tests/unit` |
+| `just test-property` | `.venv/bin/python -m pytest apps/api/tests/property` |
 | `just test-integration` | `.venv/bin/python scripts/ci/run_integration.py apps/api/tests/integration` |
 | `just ddl-validate` · `just ddl-diff` | `.venv/bin/python db/tools/validate_ddl.py --no-gis` · `... gen_ddl.py --check` |
 | `just models-check` | `.venv/bin/python scripts/ci/check_models.py` |
 | `just openapi-check` | `pnpm api:check` (az `API_PYTHON` envval a venv pythonját kell megadni) |
-| `just test-frontend` | `pnpm --filter @vessel-tracker/web test` |
+| `just test-frontend` | `pnpm --filter ./apps/web test` |
 | `just test-e2e` | `.venv/bin/python scripts/ci/run_e2e.py` (a `pnpm`-et igényli) |
 | `just test-reversible` | `.venv/bin/python scripts/ci/check_reversible.py` (eldobható DB + `VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST=1`) |
 | `just check` | A fejlesztői kapu: lint, típus, tesztek, DDL, modellek, OpenAPI, kliens. |
@@ -67,6 +67,7 @@ telepítve; ekkor a receptek egyenértékűek közvetlenül is futtathatók:
 
 A `just test-integration` és a `just test-regression` `DATABASE_URL` nélkül saját,
 migrált, ideiglenes PostgreSQL-t indít (`pgserver`), így a kapu ilyenkor is mérhető.
+A `just models-check` ugyanígy ideiglenes adatbázist használ, ha nincs `DATABASE_URL`.
 A `just test-reversible` **eldobható** adatbázist és explicit opt-int kapcsolót igényel.
 
 ## 4. A séma

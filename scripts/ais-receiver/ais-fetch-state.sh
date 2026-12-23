@@ -29,7 +29,6 @@ set -u
 
 NAS_HOST="${NAS_HOST:-192.168.0.207}"
 NAS_USER="${NAS_USER:-hermesadmin}"
-NAS_PATH="${NAS_PATH:-/opt/data/martin/work/ais-data}"
 DB_FILE="${DB_FILE:-/var/lib/ais/ais.db}"
 KEY="${KEY:-$HOME/.ssh/ais_pull_key}"
 STAMP=$(date +%Y%m%d-%H%M)
@@ -87,4 +86,4 @@ if ! ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=no \
 fi
 
 rm -f "$TMP" 2>/dev/null || sudo -n rm -f "$TMP"
-echo "$(date '+%F %T') a heti lemezhuzas kesz: ${NAS_PATH}/state-${STAMP}.csv"
+echo "$(date '+%F %T') a napi allapot CSV atvitele sikerult"

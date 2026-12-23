@@ -47,21 +47,19 @@ def test_a_egy_honap():
 
 
 def test_a_particionalt_tablak():
-    """**A három partícionált tábla** (a `02` §5.1) → **a `position`
-    a `ts`, az `ais_message_raw` a `received_at`, a `water_level` a
-    `ts` szerint.**"""
+    """Az aktuális séma partícionált táblái és oszlopai."""
     assert PARTITIONED_TABLES == {
-        "position": "ts",
         "ais_message_raw": "received_at",
         "water_level": "ts",
     }
 
 
-def test_a_ismertetlen_tabla_hibaja():
+@pytest.mark.parametrize("table", ["vessel", "position"])
+def test_a_ismertetlen_tabla_hibaja(table):
     """**A nem partícionált tábla** -> **`ValueError`** (ne írjon
     véletlenül egy másik táblába)."""
     with pytest.raises(ValueError):
-        ensure_partitions(None, "vessel", ["202611"])
+        ensure_partitions(None, table, ["202611"])
 
 
 @pytest.mark.parametrize(

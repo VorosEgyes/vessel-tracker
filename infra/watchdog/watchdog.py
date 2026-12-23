@@ -35,13 +35,7 @@ THRESHOLDS = {
     "failed_jobs": 0,  # a job_run failed/partial darabszama
     "critical_events": 0,  # a nyitott critical esemenyek
     "position_stale_pct": 20,  # a hajok hány %-a nincs 1 oras poziciom
-    # a vevoheartbeat hatara NEM itt van — a kornyezettol fugg
-    # (a STALE_RECEIVER_INTERVAL env var: R1 = 10 nap, R2: 30 perc)
-    # a prof C-5 / preshaz P-H-8 findingje szerint
 }
-RESTORE_DRILL_BLOCKED = (
-    "A visszaállítási próba blokkolva van; nincs biztonságos staging útvonal (A9)"
-)
 
 
 def disk_usage_percent(path: str | None = None) -> float:
@@ -86,24 +80,22 @@ async def check(conn: asyncpg.Connection) -> list[str]:
     if r["n"] > THRESHOLDS["critical_events"]:
         problems.append(f"{r['n']} nyitott critical esemény")
 
-    # A vevoheartbeat (a prof C-5 / preshaz P-H-8 findingje):
-    # a hatar KORNYEZETFUGo — R1-ben a heti lehuzas miatt a
-    # last_seen_at hetente frissul -> 10 nap; R2-ben (elo MQTT) 30 perc.
-    stale_receiver_interval = os.environ.get(
-        "STALE_RECEIVER_INTERVAL",
-        "10 days",  # R1; R2: "30 minutes"
-    )
-    r = await conn.fetchrow(
-        """
-        SELECT count(*) AS n FROM ais_receiver_site
-        WHERE status = 'active'
-          AND (last_seen_at IS NULL
-               OR last_seen_at < now() - $1::text::interval)
-    """,
-        stale_receiver_interval,
-    )
-    if r["n"] > 0:
-        problems.append(f"{r['n']} vevő nem adott heartbeatot {stale_receiver_interval} óta (A3)")
+    # Enable A3 only once the deployment has a heartbeat producer.
+    stale_receiver_interval = os.environ.get("STALE_RECEIVER_INTERVAL", "").strip()
+    if stale_receiver_interval:
+        r = await conn.fetchrow(
+            """
+            SELECT count(*) AS n FROM ais_receiver_site
+            WHERE status = 'active'
+              AND (last_seen_at IS NULL
+                   OR last_seen_at < now() - $1::text::interval)
+            """,
+            stale_receiver_interval,
+        )
+        if r["n"] > 0:
+            problems.append(
+                f"{r['n']} vevő nem adott heartbeatot {stale_receiver_interval} óta (A3)"
+            )
 
     # --- A5: a poziciofedettseg (a 20% hatar) ---
     # **A `vessel_last_position` nezet oszlopa `ts`** (a `02` §5.1) ->
@@ -189,7 +181,6 @@ async def check(conn: asyncpg.Connection) -> list[str]:
     """)
     if r["n"] > 0:
         problems.append(f"{r['n']} sikertelen visszaállítási próba (A9)")
-    problems.append(RESTORE_DRILL_BLOCKED)
 
     # --- A10: a job_run 24 orara nem futott ---
     r = await conn.fetchrow("""
@@ -241,10 +232,6 @@ async def main() -> int:
             await conn.close()
     except (asyncpg.PostgresError, OSError) as exc:
         print(f"HIBA: a watchdog adatbázis-ellenőrzése sikertelen: {exc}", file=sys.stderr)
-        # **A hiba is egy riasztas** -> **a kezelo tudjon rola** ->
-        # **nem csak a drill-blokkolas megy ki** -> **a csatorna a naplo**
-        # (a `stderr` -> a cron logja).
-        print(f"HIBA: {RESTORE_DRILL_BLOCKED}", file=sys.stderr)
         raise
     if not problems:
         print("a watchdog nem talalt problemat")

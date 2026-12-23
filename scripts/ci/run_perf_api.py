@@ -23,7 +23,7 @@ from run_integration import _run_migrations, _start_pgserver
 LIMITS_MS = {
     "catalog": 800,
     "catalog_identifier": 800,
-    "catalog_destination": 800,
+    "catalog_name": 800,
     "catalog_filtered": 800,
     "catalog_literal": 800,
     "detail": 400,
@@ -106,7 +106,9 @@ def _run(*, browser: bool, moving: bool = False) -> int:
             conn.execute(
                 sa.text("""
                     INSERT INTO vessel_i18n (vessel_id, lang, name)
-                    SELECT id, 'hu', sort_name FROM vessel WHERE slug LIKE 'perf-vessel-%'
+                    SELECT id, 'hu', CASE WHEN slug = 'perf-vessel-1'
+                                         THEN sort_name || ' SAMPLE' ELSE sort_name END
+                    FROM vessel WHERE slug LIKE 'perf-vessel-%'
                 """)
             )
             conn.execute(
@@ -149,27 +151,23 @@ def _run(*, browser: bool, moving: bool = False) -> int:
                             WHEN (substring(slug from '[0-9]+$')::int % 4) = 2
                                 THEN now() - interval '25 hours'
                             ELSE now()
+                        END,
+                        last_sog_mps = CASE
+                            WHEN (substring(slug from '[0-9]+$')::int % 4) = 1 THEN 0
+                            ELSE 1
                         END
                         WHERE slug LIKE 'perf-vessel-%'
                           AND (substring(slug from '[0-9]+$')::int % 4) <> 3
                     """)
                 )
-                conn.execute(
-                    sa.text("""
-                        INSERT INTO position (vessel_id, ts, sog_mps)
-                        SELECT id, last_position_ts,
-                               CASE WHEN (substring(slug from '[0-9]+$')::int % 4) = 1
-                                    THEN 0 ELSE 1 END
-                        FROM vessel WHERE slug LIKE 'perf-vessel-%'
-                          AND last_position_ts IS NOT NULL
-                    """)
-                )
             else:
                 conn.execute(
                     sa.text("""
-                          INSERT INTO position (vessel_id, ts, river_km, river_section_id)
-                          SELECT id, now(), 1642, (SELECT id FROM river_section WHERE code = 'DUNA-01')
-                          FROM vessel WHERE slug = 'perf-vessel-1'
+                        UPDATE vessel
+                        SET last_position_ts = now(), last_river_km = 1642,
+                            home_river_section_id = (SELECT id FROM river_section
+                                                     WHERE code = 'DUNA-01')
+                        WHERE slug = 'perf-vessel-1'
                     """)
                 )
             vessel_id = conn.scalar(sa.text("SELECT id FROM vessel WHERE slug = 'perf-vessel-1'"))

@@ -679,7 +679,9 @@ async def decide_conflict(
             return "not_found"
         if decision == "both":
             return "decided"
-        winner = "ais" if decision == "ais" else "operator_claimed"
+        winner = next((row for row in rows if row["origin"] == decision), None)
+        if winner is None:
+            return "not_found"
         await session.execute(
             text("""
                 UPDATE public.vessel_data_origin SET is_current = false
@@ -689,29 +691,18 @@ async def decide_conflict(
             {
                 "vessel_id": vessel_id,
                 "field_name": field_name,
-                "winner": winner,
+                "winner": decision,
             },
         )
-        if decision == "operator_claimed":
-            value = next(
-                (row["value_snapshot"] for row in rows if row["origin"] == "operator_claimed"),
-                None,
-            )
-            if value is not None:
-                # **A KETTOS CAST** -> **a parameter eleve TEXT**
-                # (a `value_snapshot` egy string) -> **a `CAST(:value AS
-                # boolean)` OSSZEKeveredNE a tipust** -> **az asyncpg
-                # egy stringet nem tud boolkent kuldeni** ->
-                # **a `CAST(CAST(:value AS text) AS <tipus>)` a
-                # PostgreSQL oldali konverzio**.
-                await session.execute(
-                    text(
-                        f"UPDATE public.vessel SET {field_name} = "
-                        f"CAST(CAST(:value AS text) AS {FIELD_CASTS[field_name]}) "
-                        "WHERE id = :vessel_id"
-                    ),
-                    {"value": value, "vessel_id": vessel_id},
-                )
+        # Bind the snapshot as text; PostgreSQL converts it to the field type.
+        await session.execute(
+            text(
+                f"UPDATE public.vessel SET {field_name} = "
+                f"CAST(CAST(:value AS text) AS {FIELD_CASTS[field_name]}) "
+                "WHERE id = :vessel_id"
+            ),
+            {"value": winner["value_snapshot"], "vessel_id": vessel_id},
+        )
         await session.execute(
             text("""
                 INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)

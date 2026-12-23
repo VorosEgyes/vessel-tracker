@@ -17,7 +17,7 @@ NAMES = (
     else (
         "catalog",
         "catalog_identifier",
-        "catalog_destination",
+        "catalog_name",
         "catalog_filtered",
         "catalog_literal",
         "detail",
@@ -130,8 +130,8 @@ class CatalogUser(HttpUser):
         self.filtered_catalog("catalog_identifier", "PERF-REG-1")
 
     @task
-    def catalog_destination(self):
-        self.filtered_catalog("catalog_destination", "zzq9z")
+    def catalog_name(self):
+        self.filtered_catalog("catalog_name", "1 SAMPLE")
 
     @task
     def catalog_literal(self):

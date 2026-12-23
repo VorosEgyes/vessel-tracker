@@ -21,22 +21,6 @@ A `just`, az `uv` és a `pnpm` telepítése nélkül a receptek egyenértékűek
 is futtathatók — a konkrét parancsok a
 [fejlesztési indexben](docs/megvalosulas/README.md#3-a-kapuk) vannak.
 
-## A repó térképe
-
-| Útvonal | Mi van benne |
-|---|---|
-| `apps/api/` | A FastAPI alkalmazás (a végpontok, az ORM, a dekóder, a szolgáltatások). |
-| `apps/web/` | Az Astro statikus frontend (a katalógus, a kereső, az adatlap, a szerkesztő). |
-| `packages/api-client/` | A generált TypeScript kliens. |
-| `db/migrations/` | Az Alembic migrációk. |
-| `db/ddl/` | A séma forrásfájlja és a belőle generált DDL. |
-| `db/tools/` | A DDL-generátor és a DDL-validátor. |
-| `scripts/ci/` | A kapu futtatók, a build segédek és a minőségi riportok. |
-| `scripts/dev/` | A betöltők (a napi állapot, a mérés, a képek). |
-| `scripts/ais-receiver/` | A vevő oldali eszközök. |
-| `infra/` | A compose fájlok, a deploy, a mentés, a watchdog. |
-| `docs/` | A hatókör, a kiadás, a vevő, az adatút, a telepítés, a fejlesztési irányok. |
-
 ## A dokumentáció
 
 | Dokumentum | Tartalom |

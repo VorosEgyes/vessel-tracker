@@ -34,7 +34,7 @@ def runner(monkeypatch):
         ("detail", "sample_count", 19),
         ("catalog", "p95", 800),
         ("catalog_identifier", "p95", 800),
-        ("catalog_destination", "p95", 800),
+        ("catalog_name", "p95", 800),
         ("catalog_filtered", "p95", 800),
         ("catalog_literal", "p95", 800),
         ("detail", "p95", 400),

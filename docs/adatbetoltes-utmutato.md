@@ -111,11 +111,10 @@ nem a fő út. Az `ais-pull.service` (`Type=oneshot`, `RemainAfterExit=yes`,
 `TimeoutStartSec=30min`) a boot után egyszer lefut; a vevő újraindulása nem indít
 új lehúzást.
 
-> **Ismert eltérés:** a `start_measurement.sh` a boot utáni lehúzás saját,
-> beágyazott példányát telepíti (amely a napi state scriptet hívja), míg a
-> repóban lévő `ais-pull-after-boot.sh` a heti, teljes SQLite lehúzást. A
-> telepítéskor a beágyazott példány kerül a helyére. A javítás a
-> [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában van.
+A `start_measurement.sh` a mellette lévő `ais-pull-after-boot.sh` fájlt
+telepíti. Boot után ez a napi CSV-t küldi el, nem a heti SQLite-mentést.
+Ha a helyi adatbázis nem áll készen vagy az átvitel sikertelen, a
+`systemd` hibás futást jelez, és az utolsó siker jelzőfájlja nem frissül.
 
 ### 2.1 A napi CSV (`ais-fetch-state.sh`)
 
@@ -198,10 +197,9 @@ no-port-forwarding,no-pty,no-X11-forwarding ssh-ed25519 AAAA... <a Pi kulcsa>
 > elfogyasztaná** → **a `tee` csak a 17. bájttól kapna adatot** → **a fejlécek
 > csonkulnának**.
 
-> **Az integritás-ellenőrzés kihagyható:** ha a `sqlite3` nincs a PATH-on (nem
-> interaktív SSH-ban előfordul), a fogadó `INTEGRITY=unknown` értékkel megy
-> tovább, és a fájl éles névre kerül. A javítás a
-> [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában van.
+> A NAS-on a `sudo -n sqlite3` szükséges a heti mentés fogadásához. A fogadó
+> csak sikeres, `ok` eredményű integritás-ellenőrzés után nevezi át a fájlt.
+> A napi CSV fogadásához nem kell `sqlite3`.
 
 **A célmappa:** `/volume1/docker/hermes/data/martin/work/ais-data/` a hoston →
 a konténerben `/opt/data/martin/work/ais-data/`.
@@ -504,21 +502,14 @@ docker compose -f infra/compose/staging.yml exec postgres \
 A teljes lista a [fejlesztési irányok](fejlesztesi-iranyok.md) dokumentumban van;
 az adatbetöltést érintő pontok:
 
-1. **A boot utáni lehúzás egységesítése** — a `start_measurement.sh` beágyazott
-   példánya és a repóban lévő `ais-pull-after-boot.sh` eltér (napi CSV kontra
-   heti SQLite).
-2. **A fogadó integritás-ellenőrzése** ne legyen kihagyható: ha a `sqlite3` nincs
-   a PATH-on, a sérült fájl is éles névre kerül.
-3. **A `ais-data/` takarítása** — a fogadó ma nem töröl, a mappa korlátlanul nő.
-4. **A `check-pull.sh` ütemezése** a NAS-on (a heti lehúzás elmaradásának
+1. **A `ais-data/` takarítása** — a fogadó ma nem töröl, a mappa korlátlanul nő.
+2. **A `check-pull.sh` ütemezése** a NAS-on (a heti lehúzás elmaradásának
    riasztása).
-5. **A torz MMSI-jű állapotsorok** tartós kezelése: a `IGNORED_STATE_MMSI` lista
+3. **A torz MMSI-jű állapotsorok** tartós kezelése: a `IGNORED_STATE_MMSI` lista
    kódmódosítás, a forrásoldali tisztítás vagy egy adatbázis-oldali szűrő
    jobb lenne.
-6. **A heti betöltés automatizálása** — ma kézzel indul a `load_measurement.py`.
-7. **Az `ais-fetch-state.sh` üzenete** a napi CSV-nél is „a heti lemezhuzas kesz"
-   szöveget ír.
-8. **A `start_measurement.sh` beégetett felhasználóneve** (`User=miklos`,
+4. **A heti betöltés automatizálása** — ma kézzel indul a `load_measurement.py`.
+5. **A `start_measurement.sh` beégetett felhasználóneve** (`User=miklos`,
    `MIKLOS_HOME=/home/miklos`).
 
 ---
@@ -531,7 +522,7 @@ az adatbetöltést érintő pontok:
 | [`scripts/ais-receiver/start_measurement.sh`](../scripts/ais-receiver/start_measurement.sh) | az üzemmód + a systemd unitok + a crontab + a sudoers |
 | [`scripts/ais-receiver/ais-fetch-state.sh`](../scripts/ais-receiver/ais-fetch-state.sh) | **a napi lehúzás** (a CSV export + az átvitel) |
 | [`scripts/ais-receiver/ais-fetch-weekly.sh`](../scripts/ais-receiver/ais-fetch-weekly.sh) | **a heti lehúzás** (a teljes SQLite másolat + az átvitel) |
-| [`scripts/ais-receiver/ais-pull-after-boot.sh`](../scripts/ais-receiver/ais-pull-after-boot.sh) | a boot utáni lehúzás (a `start_measurement.sh` beágyazott példánya telepíti) |
+| [`scripts/ais-receiver/ais-pull-after-boot.sh`](../scripts/ais-receiver/ais-pull-after-boot.sh) | a boot utáni napi CSV-lehúzás (ezt a fájlt telepíti a `start_measurement.sh`) |
 | [`scripts/ais-receiver/nas_receive_ais.sh`](../scripts/ais-receiver/nas_receive_ais.sh) | **a fogadó** (a NAS oldalán, a CSV és a SQLite) |
 | [`infra/load-state.sh`](../infra/load-state.sh) | a napi betöltés wrapperje (a konténerben futtatja a betöltőt) |
 | [`scripts/dev/load_state.py`](../scripts/dev/load_state.py) | **a napi betöltő** (a CSV → a PostgreSQL) |

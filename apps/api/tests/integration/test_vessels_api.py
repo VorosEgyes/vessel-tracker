@@ -514,12 +514,7 @@ def test_a_nagyon_nagy_lapszam_elfogadhato_keres(client: TestClient, seeded_vess
         assert response.status_code == 422, f"{path}: {response.status_code}"
 
 
-def test_a_verifikacio_szuro_a_tarolt_ertekre_epul(client: TestClient, seeded_vessel: int):
-    """**A `verification` szűrő a TÁROLT értékre épül** (a 03 §3.1:
-    a szűrő indexelt → a tárolt `vessel.verification_level`) → **a
-    seedelt hajó `name_only`-t tárol** → **a `name_only` szűrő
-    megtalálja, az `ais_identified` nem** (az a számított érték).
-    """
+def test_verification_filter_matches_the_displayed_level(client: TestClient, seeded_vessel: int):
     r_stored = client.get("/api/v1/vessels", params={"area": "duna", "verification": "name_only"})
     r_computed = client.get(
         "/api/v1/vessels", params={"area": "duna", "verification": "ais_identified"}
@@ -529,8 +524,9 @@ def test_a_verifikacio_szuro_a_tarolt_ertekre_epul(client: TestClient, seeded_ve
 
     stored_ids = {i["id"] for i in r_stored.json()["data"]}
     computed_ids = {i["id"] for i in r_computed.json()["data"]}
-    assert seeded_vessel in stored_ids
-    assert seeded_vessel not in computed_ids
+    assert seeded_vessel not in stored_ids
+    assert seeded_vessel in computed_ids
+    assert {i["verification_level"] for i in r_computed.json()["data"]} == {"ais_identified"}
 
 
 def test_az_openapi_sema_elkesz(client: TestClient):

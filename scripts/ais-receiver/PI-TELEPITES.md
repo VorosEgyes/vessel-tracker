@@ -90,7 +90,7 @@ sudo rtl_test -p > /tmp/ppm.txt 2>&1
 
 ```bash
 # a cloud-init fájlok (a Wi-Fi + a felhasználó + a kulcs)
-bash ~/dev/make_cloudinit.sh bud01 <felhasználó> '<jelszó>' '<SSID>' '<wifi-jelszó>' \
+bash scripts/ais-receiver/make_cloudinit.sh bud01 <felhasználó> '<jelszó>' '<SSID>' '<wifi-jelszó>' \
      "$(cat ~/.ssh/<kulcs>.pub)" HU
 
 # az OS képének letöltése + kiírása a kártyára
@@ -168,11 +168,8 @@ A Pi este ki van kapcsolva, ezért a fix 04:17-es cron nem a fő út: a boot ut�
 `TimeoutStartSec=30min`) egyszer lefut, és a vevő újraindulása nem indít új
 lehúzást.
 
-> **Ismert eltérés:** a `start_measurement.sh` a boot utáni lehúzás saját,
-> beágyazott példányát telepíti (amely a napi state scriptet hívja), míg a
-> repóban lévő `ais-pull-after-boot.sh` a heti, teljes SQLite lehúzást. A
-> telepítéskor a beágyazott példány kerül a helyére. A javítás a
-> [fejlesztési irányok](../../docs/fejlesztesi-iranyok.md) 2.3 pontjában van.
+A `start_measurement.sh` mellett legyen ott az `ais-pull-after-boot.sh`.
+A telepítő ezt használja; boot után a napi CSV-t küldi el.
 
 ## A lehúzás: Pi → NAS
 
@@ -249,17 +246,8 @@ SD-kártyát és a WAL-t terheli.
 
 ## A fejlesztési irányok
 
-- **A boot utáni lehúzás egységesítése** (a két `ais-pull-after-boot.sh` példány
-  eltér) — a [fejlesztési irányok](../../docs/fejlesztesi-iranyok.md) 2.3 pontja.
-- **A `nas_receive_ais.sh` integritás-ellenőrzése** kimarad, ha a `sqlite3` nincs
-  a PATH-on; a fájl ilyenkor is éles névre kerül.
 - **A `start_measurement.sh` beégetett felhasználóneve** (`User=miklos`,
   `MIKLOS_HOME=/home/miklos`): a script csak ezzel a felhasználóval telepíthető.
-- **Az `ais-fetch.cron` elavult sablon**: csak a heti sort tartalmazza, a napi
-  state sor nélkül, és a felhasználó-mező miatt a felhasználói crontabba nem
-  illeszthető. A telepített crontabot a `start_measurement.sh` írja.
-- **Az `ais-fetch-state.sh` üzenete** a napi CSV-nél is „a heti lemezhuzas kesz"
-  szöveget ír.
 - **A `check-pull.sh` nincs ütemezve** a NAS-on, így a lehúzás elmaradása nem
   riaszt.
 - **A 162 MHz SAW szűrő** telepítése a túlterhelés és az LO-szivárgás ellen.

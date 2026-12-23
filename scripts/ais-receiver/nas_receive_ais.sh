@@ -95,15 +95,15 @@ if [ "${FIRST_BYTES}" = "SQLite format 3" ]; then
         exit 1
     fi
 
-    # **az integritas ellenorzese** (a serult fajl NEM kerul a lemezre)
-    INTEGRITY="unknown"
-    if command -v sqlite3 >/dev/null 2>&1; then
-        INTEGRITY=$(sudo -n sqlite3 "$TMP" "PRAGMA integrity_check;" 2>/dev/null | head -1)
-        if [ "${INTEGRITY}" != "ok" ]; then
-            echo "HIBA: a befolyt DB SERULT (integrity_check: ${INTEGRITY:-ismeretlen}) — a fajl nem lett elmentve" >&2
-            sudo -n rm -f "$TMP" 2>/dev/null
-            exit 1
-        fi
+    if ! INTEGRITY=$(sudo -n sqlite3 -batch -readonly "$TMP" "PRAGMA integrity_check;"); then
+        echo "HIBA: a sqlite3 ellenorzes nem futott le — a fajl nem lett elmentve" >&2
+        sudo -n rm -f "$TMP"
+        exit 1
+    fi
+    if [ "$INTEGRITY" != "ok" ]; then
+        echo "HIBA: a befolyt DB SERULT (integrity_check: ${INTEGRITY:-ismeretlen}) — a fajl nem lett elmentve" >&2
+        sudo -n rm -f "$TMP"
+        exit 1
     fi
 
     if ! sudo -n mv "$TMP" "$DEST"; then

@@ -202,9 +202,7 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
     if filters.status:
         stmt = stmt.where(Vessel.status == filters.status)
     if filters.verification:
-        # **a TÁROLT érték** (a 03 §3.1: a szűrő indexelt -> a
-        # tárolt `vessel.verification_level`-ra épül)
-        stmt = stmt.where(Vessel.verification_level == filters.verification)
+        stmt = stmt.where(VESSEL_VERIFICATION.c.computed_verification_level == filters.verification)
     for section in (filters.section, filters.home_section):
         if section is not None:
             stmt = stmt.where(Vessel.home_river_section_id == section)
