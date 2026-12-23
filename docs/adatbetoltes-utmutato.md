@@ -362,7 +362,10 @@ készülékek (pl. `JWKGIA FEL/3CEGNE`) nem hoznak létre hajórekordot.
 adatai rossz MMSI alatt is megjelennek (tükörrekordok). A `load_state.py`
 `IGNORED_STATE_MMSI` listája ezeket a sorokat kihagyja, hogy a napi betöltő ne
 hozzon létre belőlük új hajót (azokra az esetekre, amikor a hibás MMSI valódi
-országhoz tartozó MID-del kezdődik); **a lista bővítése kódmódosítás**.
+országhoz tartozó MID-del kezdődik); **a lista bővítése kódmódosítás**. A
+takarítás után a listát a napi futásokból előkerülő új tükörrekordokkal
+bővíteni kell (2026-12-23-án 8 új MMSI került fel, és 14 tükörrekordot
+töröltünk a production és a staging adatbázisból).
 
 ### 4.4 Mi a hibajelzés
 

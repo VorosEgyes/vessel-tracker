@@ -66,14 +66,24 @@ NON_VESSEL_MMSI_PREFIXES = ("00", "99", "111", "970", "972", "974")
 # **a vevő `ais_state`-táblájában maradt, torz MMSI-jű állapot-sorok** ->
 # **nem valódi hajók** (ismert hajók adatai rossz MMSI alatt; a kanonikus
 # rekord a helyes MMSI-n van) -> **a napi betöltő ne hozzon létre belőlük
-# új hajót** (a 2026-12-19-i takarítás után 2026-12-20-án újra létrejöttek).
+# új hajót** (a 2026-12-19-i takarítás után 2026-12-20-án újra létrejöttek;
+# a 2026-12-23-i takarítás után a listát a napi futásokból előkerült
+# tükörrekordokkal bővítettük).
 IGNORED_STATE_MMSI = frozenset(
     {
+        238876317,  # IP torz név (hívójel nélkül)
+        242872904,  # BUDAPEST tükörrekord (kanonikus: 243070216)
         243042628,  # LUDWIG tükörrekord (kanonikus: 243042629)
+        243048814,  # GONDOLA tükörrekord (kanonikus: 243042670)
+        243058774,  # BOGDANY tükörrekord (kanonikus: 243070204)
         243064993,  # MILLENNIUM 2 tükörrekord (kanonikus: 243070123)
         243069981,  # HALASZBASTYAE torz név (kanonikus HALASZBASTYA: 243070621)
+        243070078,  # O9OR torz név
         243070832,  # HUNYADI tükörrekord (kanonikus: 243070821)
         243072220,  # VISEGRAD tükörrekord (kanonikus: 243072204)
+        243124911,  # RENATE tükörrekord (kanonikus: 243042991)
+        255625352,  # BAKONY tükörrekord (kanonikus: 243042440)
+        255625438,  # TALTNC torz név
         444369105,  # PRIMUS tükörrekord (kanonikus: 243042513)
         645725240,  # VARHEGY tükörrekord (kanonikus: 243070514)
     }

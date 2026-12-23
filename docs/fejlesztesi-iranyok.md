@@ -46,7 +46,9 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
    megmaradnak. A betöltő általánosabb védelme elkészült: csak a 9 jegyű, kiosztott ITU
    MID-del kezdődő MMSI lehet hajó (a `444`/`658`/`779`/`924` kezdetű és a rövid
    MMSI-jű sorok kimaradnak). A korábban létrejött 227 érvénytelen MMSI-jű rekordot a
-   production és a staging adatbázisból töröltük (2026-12-23). Hátra: a vevő
+   production és a staging adatbázisból töröltük (2026-12-23); a 2026-12-23-án újra
+   megjelenő 14 tükörrekordot (tükör-MID) szintén töröltük, és az
+   `IGNORED_STATE_MMSI` listát a 8 új MMSI-vel bővítettük. Hátra: a vevő
    `ais_state` táblájának tisztítása (a `bud01` erről a gépről nem érhető el, ezért
    helyszíni vagy hálózati munka), valamint a név/azonosító konzisztencia-ellenőrzés és
    a slug-ütközés kezelése.

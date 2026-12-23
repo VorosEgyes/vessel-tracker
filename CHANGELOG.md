@@ -37,6 +37,18 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   kimarad. A korábban létrejött 227 érvénytelen MMSI-jű rekordot a
   production és a staging adatbázisból töröltük, és a statikus webet
   mindkét környezetben újraépítettük (2026-12-23).
+- **A tükörrekordok (tükör-MID) takarítása és védelme.** A felhasználó
+  észrevétele (2026-12-23): „Megint megjelentek duplikátumok és gyanus
+  hajók." A vevő napi `state-*.csv`-jében ismert hajók adatai rossz, de
+  kiosztott MID-del kezdődő MMSI alatt is megjelennek (tükörrekordok); a
+  betöltő csak MMSI alapján illeszt, ezért ezekből új `ais_partial` hajót
+  hozott létre. A `load_state.py` `IGNORED_STATE_MMSI` listáját a 2026-12-23-án
+  talált 8 új tükör-MMSI-vel bővítettük (IP, BUDAPEST, GONDOLA, BOGDANY,
+  O9OR, RENATE, BAKONY, TALTNC); a 14 gyanús rekordot a production és a
+  staging adatbázisból töröltük, a statikus webet mindkét környezetben
+  újraépítettük. A `916b626`-ban már szereplő 6 MMSI azért tért vissza, mert
+  a `916b626` production deployja (2026-12-20) elbukott, és a 2026-12-21
+  04:17 UTC-i napi betöltés még a régi kóddal futott.
 
 ## [UNRELEASED] — 2026-12-12
 
