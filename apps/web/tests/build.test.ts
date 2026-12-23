@@ -492,6 +492,7 @@ const server = createServer((request, response) => {
             status: "active",
             verification_level: "name_only",
             verification_source: "computed",
+            mmsi_country_code: vessel.id === 1 ? "HU" : null,
           })),
         meta: {
           total: items.length,
@@ -583,6 +584,19 @@ const server = createServer((request, response) => {
                 valid_from: "1980-01-01",
                 valid_to: "2000-01-01",
               },
+              ...(vessel.id === 1
+                ? [
+                    {
+                      id: 4,
+                      identifier_type: "mmsi",
+                      value: "243123456",
+                      is_primary: false,
+                      origin: "ais",
+                      valid_from: null,
+                      valid_to: null,
+                    },
+                  ]
+                : []),
               ...(vessel.id === 4
                 ? [
                     {
@@ -645,6 +659,7 @@ const server = createServer((request, response) => {
         operator_country_code: vessel.id === 1 ? "DE" : null,
         ...(vessel.id === 2 ? {} : { flag_country_code: "HU" }),
         flag_country_name: vessel.id === 2 ? "Legacy flag" : "old name",
+        mmsi_country_code: vessel.id === 1 ? "HU" : null,
         home_port_id: vessel.id === 1 ? 31 : vessel.id === 2 ? 33 : null,
         home_port_name: vessel.id === 2 ? null : "Kikötő",
         destination: "Free-text destination",
@@ -1121,7 +1136,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         vesselName: "Hajónév",
         typeLabel: "Típus",
         identifierLabel: "ENI azonosító",
-        lastAisDate: "Utolsó AIS adat dátuma",
+        country: "Ország",
+        hungary: "Magyarország",
+        search:
+          "Keresés hajónévre vagy pontos azonosítóra (MMSI, ENI, IMO, hívójel)",
+        lastAisDate: "AIS frissítés",
         print: "Adatlap nyomtatása / mentése PDF-ként",
         date1980: "1980. jan. 1.",
         date2000: "2000. jan. 1.",
@@ -1184,7 +1203,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         vesselName: "Vessel name",
         typeLabel: "Type",
         identifierLabel: "ENI identifier",
-        lastAisDate: "Last AIS data date",
+        country: "Country",
+        hungary: "Hungary",
+        search:
+          "Search by vessel name or exact identifier (MMSI, ENI, IMO, callsign)",
+        lastAisDate: "AIS update",
         print: "Print / save as PDF",
         date1980: "1 Jan 1980",
         date2000: "1 Jan 2000",
@@ -1248,7 +1271,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         vesselName: "Schiffsname",
         typeLabel: "Typ",
         identifierLabel: "ENI-Kennung",
-        lastAisDate: "Datum der letzten AIS-Daten",
+        country: "Land",
+        hungary: "Ungarn",
+        search:
+          "Suche nach Schiffsname oder genauer Kennung (MMSI, ENI, IMO, Rufzeichen)",
+        lastAisDate: "AIS-Aktualisierung",
         print: "Datenblatt drucken / als PDF speichern",
         date1980: "1. Jan. 1980",
         date2000: "1. Jan. 2000",
@@ -1276,8 +1303,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       );
       expect(html).toContain('<select name="status">');
       expect(html).toContain(
-        `<thead><tr><th scope="col">${expected.vesselName}</th><th scope="col">${expected.typeLabel}</th><th scope="col">${expected.identifierLabel}</th><th scope="col">${expected.operatorLabel}</th><th scope="col">${expected.lastAisDate}</th></tr></thead>`,
+        `<thead><tr><th scope="col">${expected.vesselName}</th><th scope="col">${expected.typeLabel}</th><th scope="col">${expected.identifierLabel}</th><th scope="col">${expected.operatorLabel}</th><th scope="col">${expected.country}</th><th scope="col">${expected.lastAisDate}</th></tr></thead>`,
       );
+      expect(html).toContain(expected.search);
+      expect(html.match(/class="vessel-flag"/g)).toHaveLength(1);
+      expect(html).toContain(`aria-label="${expected.hungary}"`);
+      expect(html).toContain("🇭🇺");
       expect(html).toContain('<span lang="en"> Operator </span>');
       const operatorCell = html.match(
         /<td>\s*<span lang="en"> Operator <\/span>(.*?)<\/td>/,
@@ -1389,6 +1420,14 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(identifiersList).not.toContain("vessel-identifiers__validity");
         expect(identifiersList).not.toContain("&lt;registry office&gt;");
         expect(identifiersList).not.toContain("other-origin");
+        if (vessel.id === 1) {
+          expect(identifiersList).toContain("243123456");
+          expect(identifiersList).toContain("vessel-flag");
+          expect(identifiersList).toContain(expected.hungary);
+          expect(identifiersList).toContain("🇭🇺");
+        } else {
+          expect(identifiersList).not.toContain("vessel-flag");
+        }
       }
       expect(html).toContain('"@type":"Vehicle"');
       expect(html).toContain(

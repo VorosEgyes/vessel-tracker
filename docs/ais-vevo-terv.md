@@ -205,8 +205,9 @@ elemzője (`scripts/ais-receiver/analyze_measurement.py`) négy szabályt alkalm
    a középvonal körül).
 
 > **A termékben ma nem fut fantomszűrés:** a katalógus azt mutatja, amit a vevő
-> lát. A betöltő oldalon két szűrő él: a nem hajó MMSI-prefixek kizárása
-> (`00`, `99`, `111`, `970`, `972`, `974`) és a torz MMSI-jű állapotsorok
+> lát. A betöltő oldalon a szűrők: a nem hajó MMSI-prefixek kizárása
+> (`00`, `99`, `111`, `970`, `972`, `974`), a 9 jegyű tartomány és a kiosztott
+> ITU MID ellenőrzése, valamint a torz MMSI-jű állapotsorok
 > `IGNORED_STATE_MMSI` listája. A szabályok a
 > [funkcióleírásban](funkcio-leiras.md) rögzített hatókör szerint nem R1
 > feladatok.

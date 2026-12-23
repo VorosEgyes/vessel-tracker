@@ -34,6 +34,7 @@ from duna.db.models import (
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
 from duna.domain.areas import PUBLISHED_AREA
+from duna.domain.mmsi import mmsi_country_code
 from duna.domain.text import (
     NAME_WHITESPACE,
     literal_search_matches,
@@ -110,8 +111,10 @@ class VesselFilters:
 def build_vessel_query(filters: VesselFilters) -> Select[Any]:
     """A katalóguslista lekérdezése (a szűrőkkel).
 
-    A `q` névrészletet, pontos aktív hajóazonosítót vagy cél-UN/LOCODE-ot keres.
-    A teljes darabszám kereséskor `None`; a lapozás a `has_more` alapján történik.
+    A `q` ékezetfüggetlen névrészletet vagy pontos aktív hajóazonosítót
+    keres (MMSI, ENI, IMO, hívójel); egy 9 jegyű szám a `vessel.mmsi`
+    oszlopra is illeszkedik. A teljes darabszám kereséskor `None`; a
+    lapozás a `has_more` alapján történik.
     """
     name = vessel_name(filters.lang)
     type_name = func.coalesce(vessel_type_name(filters.lang), Vessel.vessel_type_code)
@@ -149,6 +152,10 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             operator_name(filters.lang, return_language=True).label("operator_language"),
             Vessel.operating_area,
             Vessel.status,
+            # **AZ MMSI ORSZÁGKÓDJA** (a `duna.domain.mmsi`): a
+            # `vessel.mmsi` a kulcsoszlop -> a listaelem az
+            # `mmsi_country_code` mezőt a MID-ből számolja.
+            Vessel.mmsi,
             # **A LEGUTALSÓ POZÍCIÓ** (a `0036` migráció utána a
             # `vessel` táblán van -> **a katalóguslista meg tudja
             # mutatni**) -> **a `vessel_list_item` ezeket a sor
@@ -298,6 +305,11 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
         (vessel_name(filters.lang).is_not(None), 0),
         else_=1,
     )
+    # **A „Frissítés” NEM a `vessel.updated_at`** (a napi betöltő
+    # gyakorlatilag minden hajót ugyanazon a napon frissít) -> **a
+    # látható AIS-frissesség (`last_ais_received_at`) szerint rendez**
+    # -> **az AIS-adat nélküli sorok mindkét irányban a végére
+    # kerülnek** (`NULLS LAST`).
     order_col = cast(
         ColumnElement[Any],
         {
@@ -305,12 +317,15 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
             "type": category_name,
             "operator": operator,
             "length": Vessel.length_m,
-            "updated_at": Vessel.updated_at,
+            "updated_at": Vessel.last_ais_received_at,
         }.get(filters.sort, Vessel.sort_name),
     )
+    direction = order_col.desc() if filters.order == "desc" else order_col.asc()
+    if filters.sort == "updated_at":
+        direction = direction.nullslast()
     stmt = stmt.order_by(
         has_name.asc(),
-        order_col.desc() if filters.order == "desc" else order_col.asc(),
+        direction,
         Vessel.id.asc(),
     )
 
@@ -359,6 +374,7 @@ def vessel_list_item(row: Row[Any], lang: str) -> VesselListItem:
         # `vessel_list_item` nem töltötte**).
         last_position_ts=row.last_position_ts,
         last_ais_received_at=row.last_ais_received_at,
+        mmsi_country_code=mmsi_country_code(row.mmsi),
     )
 
 

@@ -126,7 +126,7 @@ export const messages = {
     duna: "Duna",
     balaton: "Balaton",
     search:
-      "Keresés hajónévre, pontos azonosítóra vagy célkikötő UN/LOCODE-jára",
+      "Keresés hajónévre vagy pontos azonosítóra (MMSI, ENI, IMO, hívójel)",
     searchButton: "Keresés",
     clearFilters: "Szűrők törlése",
     advancedFilters: "További szűrők",
@@ -137,7 +137,8 @@ export const messages = {
     detailedType: "Részletes típus",
     identifier: "ENI azonosító",
     operator: "Üzemeltető",
-    lastAisDate: "Utolsó AIS adat dátuma",
+    country: "Ország",
+    lastAisDate: "AIS frissítés",
     minPassengers: "Minimum utaskapacitás (fő)",
     maxPassengers: "Maximum utaskapacitás (fő)",
     enclosedDeck: "Zárt fedélzet",
@@ -200,7 +201,7 @@ export const messages = {
     duna: "Danube",
     balaton: "Lake Balaton",
     search:
-      "Search vessel names, exact identifiers or destination port UN/LOCODE",
+      "Search by vessel name or exact identifier (MMSI, ENI, IMO, callsign)",
     searchButton: "Search",
     clearFilters: "Clear filters",
     advancedFilters: "More filters",
@@ -211,7 +212,8 @@ export const messages = {
     detailedType: "Detailed type",
     identifier: "ENI identifier",
     operator: "Operator",
-    lastAisDate: "Last AIS data date",
+    country: "Country",
+    lastAisDate: "AIS update",
     minPassengers: "Minimum passenger capacity",
     maxPassengers: "Maximum passenger capacity",
     enclosedDeck: "Enclosed deck",
@@ -273,7 +275,7 @@ export const messages = {
     duna: "Donau",
     balaton: "Balaton",
     search:
-      "Schiffsnamen, genaue Kennungen oder UN/LOCODE des Zielhafens suchen",
+      "Suche nach Schiffsname oder genauer Kennung (MMSI, ENI, IMO, Rufzeichen)",
     searchButton: "Suchen",
     clearFilters: "Filter zurücksetzen",
     advancedFilters: "Weitere Filter",
@@ -284,7 +286,8 @@ export const messages = {
     detailedType: "Detaillierter Typ",
     identifier: "ENI-Kennung",
     operator: "Betreiber",
-    lastAisDate: "Datum der letzten AIS-Daten",
+    country: "Land",
+    lastAisDate: "AIS-Aktualisierung",
     minPassengers: "Minimale Fahrgastkapazität",
     maxPassengers: "Maximale Fahrgastkapazität",
     enclosedDeck: "Geschlossenes Deck",
@@ -448,10 +451,56 @@ export function renderVesselOperator(
   cell.append(name, vesselOperatorLabel(vessel, lang).slice(value.length));
 }
 
-/** **AZ UTOLSO AIS ADAT DATUMA** -> **a kataloguslista negyedik
- * oszlopa** -> **napkori pontossaggal, UTC-ben** (a datum a
- * felhasznaloi elvaras szerint datum, nem idobelyeg) -> **hianyzo
- * erteknel a "Nincs adat"** (a `messages[lang].missing`). */
+/** **AZ ORSZAG ZASZLOJA** -> **az ISO 3166-1 ketbetus kodbol
+ * regionalis indikator betuk** (pl. HU -> 🇭🇺) -> **a jel a
+ * szovegkörnyezetben is ertelmes** (`role="img"` + `aria-label` a
+ * hivon). Ervenytelen kodra ures string. */
+export function countryFlag(code: string): string {
+  if (!/^[A-Z]{2}$/.test(code)) return "";
+  return String.fromCodePoint(
+    ...[...code].map((letter) => 0x1f1e6 + letter.charCodeAt(0) - 65),
+  );
+}
+
+/** **AZ ORSZAG NEVE** -> **az `Intl.DisplayNames` a megjelenitesi
+ * nyelven** -> **az ismeretlen kod maga marad** (nem dob hibát). */
+export function countryName(code: string, lang: Language): string {
+  if (!/^[A-Z]{2}$/.test(code)) return code;
+  return (
+    new Intl.DisplayNames(locales[lang], {
+      type: "region",
+      fallback: "none",
+    }).of(code) ?? code
+  );
+}
+
+/** **AZ ORSZAG OSZLOP A KATALOGUSLISTABAN** -> **az MMSI-bol
+ * szarmazo orszagkod zaszloja** (az uzemelteto oszlop utan) ->
+ * **hianyzo/ismertetlen MID eseten a "Nincs adat"**. */
+export function renderVesselCountry(
+  cell: HTMLElement,
+  vessel: components["schemas"]["VesselListItem"],
+  lang: Language,
+): void {
+  const code = vessel.mmsi_country_code;
+  if (!code) {
+    cell.textContent = messages[lang].missing;
+    return;
+  }
+  const name = countryName(code, lang);
+  const flag = document.createElement("span");
+  flag.className = "vessel-flag";
+  flag.setAttribute("role", "img");
+  flag.setAttribute("aria-label", name);
+  flag.title = name;
+  flag.textContent = countryFlag(code);
+  cell.append(flag);
+}
+
+/** **AZ AIS-FRISSITÉS** -> **a kataloguslista utolso oszlopa** ->
+ * **napkori pontossaggal, UTC-ben** (a datum a felhasznaloi elvaras
+ * szerint datum, nem idobelyeg) -> **hianyzo erteknel a "Nincs adat"**
+ * (a `messages[lang].missing`). */
 export function formatAisDate(
   value: string | null | undefined,
   lang: Language,

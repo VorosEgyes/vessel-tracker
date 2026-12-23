@@ -542,6 +542,19 @@ td {
   font-size: 0.84rem;
   color: #4f6a78;
 }
+/* **A ZÁSZLÓ** -> az MMSI országkódjából (ITU MID) -> a katalóguslista
+   Ország oszlopában és az adatlap MMSI-azonosítója mellett. */
+.vessel-flag {
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.vessel-identifiers__flag {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  color: #4f6a78;
+}
 /* **A FOTÓ** -> **a kép a keretben, a keret alatt a forrás és a
    jog** -> **a jog látható, nem egy láthatatlan apró betű**. */
 .vessel-photo {

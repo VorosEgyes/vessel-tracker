@@ -778,3 +778,52 @@ def test_invalid_and_unsupported_filters_are_rejected():
             assert client.get("/api/v1/search?area=duna&q=%20%20").status_code == 422
     finally:
         app.dependency_overrides.pop(get_session)
+
+
+@pytest.mark.asyncio
+async def test_catalog_and_detail_report_mmsi_country_code(session):
+    await session.execute(text("UPDATE vessel SET mmsi = 243123456 WHERE id = 1"))
+    await session.execute(text("UPDATE vessel SET mmsi = 444200817 WHERE id = 2"))
+    items, _, _ = await list_vessels(session, VesselFilters(area="duna", lang="hu"))
+    by_id = {item.id: item for item in items}
+    assert by_id[1].mmsi_country_code == "HU"
+    assert by_id[2].mmsi_country_code is None
+    results, _, _ = await search(session, SearchParams(area="duna", q="12345678", lang="hu"))
+    assert results[0].mmsi_country_code == "HU"
+    detail = await get_vessel_detail(session, 1, "hu")
+    assert detail is not None
+    assert detail.data.mmsi_country_code == "HU"
+    invalid = await get_vessel_detail(session, 2, "hu")
+    assert invalid is not None
+    assert invalid.data.mmsi_country_code is None
+
+
+@pytest.mark.asyncio
+async def test_catalog_updated_sort_uses_the_last_ais_time_with_nulls_last(session):
+    # **A `vessel.updated_at` mindketton ugyanaz** -> a sorrend csak a
+    # `last_ais_received_at`-bol jon (a napi betolto miatt az `updated_at`
+    # gyakorlatilag allando).
+    await session.execute(
+        text("UPDATE vessel SET last_ais_received_at = '2026-01-01 12:00:00' WHERE id = 1")
+    )
+    await session.execute(
+        text("UPDATE vessel SET last_ais_received_at = '2026-01-02 12:00:00' WHERE id = 2")
+    )
+    items, _, _ = await list_vessels(
+        session, VesselFilters(area="duna", sort="updated_at", order="desc")
+    )
+    assert [item.id for item in items] == [2, 1]
+    items, _, _ = await list_vessels(
+        session, VesselFilters(area="duna", sort="updated_at", order="asc")
+    )
+    assert [item.id for item in items] == [1, 2]
+    # **Az AIS-adat nelkuli hajo mindket iranyban a vegere kerul.**
+    await session.execute(text("UPDATE vessel SET last_ais_received_at = NULL WHERE id = 2"))
+    items, _, _ = await list_vessels(
+        session, VesselFilters(area="duna", sort="updated_at", order="desc")
+    )
+    assert [item.id for item in items] == [1, 2]
+    items, _, _ = await list_vessels(
+        session, VesselFilters(area="duna", sort="updated_at", order="asc")
+    )
+    assert [item.id for item in items] == [1, 2]

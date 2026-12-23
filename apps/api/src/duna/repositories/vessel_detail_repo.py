@@ -29,6 +29,7 @@ from duna.db.models import (
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
 from duna.domain.areas import PUBLISHED_AREA
+from duna.domain.mmsi import mmsi_country_code
 from duna.domain.text import NAME_WHITESPACE
 from duna.repositories.expressions import (
     operator_name,
@@ -75,6 +76,9 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             Vessel.status,
             Vessel.operating_area,
             Vessel.updated_at,
+            # **AZ MMSI ORSZÁGKÓDJA** (a `duna.domain.mmsi`): az
+            # adatlap az `mmsi_country_code` mezőt a MID-ből számolja.
+            Vessel.mmsi,
             VesselType.is_self_propelled,
             Vessel.vessel_type_code,
             func.coalesce(vessel_type_name(lang), Vessel.vessel_type_code).label(
@@ -281,6 +285,7 @@ async def get_vessel_detail(
         home_port_name=row.home_port_name,
         flag_country_code=row.flag_country_code,
         flag_country_name=row.flag_country_name,
+        mmsi_country_code=mmsi_country_code(row.mmsi),
         build_year=row.build_year,
         length_m=_decimal_to_str(row.length_m),
         beam_m=_decimal_to_str(row.beam_m),

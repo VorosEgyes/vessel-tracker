@@ -73,6 +73,13 @@ class VesselListItem(BaseModel):
     last_ais_received_at: datetime | None = Field(
         default=None, description="az utolsó AIS-üzenet vételének időpontja"
     )
+    mmsi_country_code: str | None = Field(
+        default=None,
+        description=(
+            "az MMSI országkódja (ITU MID) ISO 3166-1 alpha-2 kóddal; "
+            "null, ha nincs MMSI vagy a MID ismeretlen"
+        ),
+    )
 
 
 class FieldOrigin(BaseModel):
@@ -202,6 +209,13 @@ class VesselDetail(BaseModel):
         default=None, description="a hajó lobogójának kétbetűs országkódja"
     )
     flag_country_name: str | None = Field(default=None, description="a zászlóország neve")
+    mmsi_country_code: str | None = Field(
+        default=None,
+        description=(
+            "az MMSI országkódja (ITU MID) ISO 3166-1 alpha-2 kóddal; "
+            "null, ha nincs MMSI vagy a MID ismeretlen"
+        ),
+    )
     build_year: int | None = None
     length_m: str | None = Field(
         default=None, description="a hossz méterben (a Decimal stringként megy ki)"

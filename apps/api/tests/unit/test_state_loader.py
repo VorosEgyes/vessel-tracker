@@ -4,6 +4,8 @@ import datetime as dt
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[4] / "scripts/dev/load_state.py"
 spec = importlib.util.spec_from_file_location("load_state", SCRIPT)
 assert spec is not None and spec.loader is not None
@@ -69,6 +71,21 @@ def test_the_unreliable_csv_fields_are_never_written() -> None:
     -> egyik sem kerülhet az eredettáblába (a heti út a hiteles forrás)."""
     assert loader._ais_static_origins({"imo": "1234567", "draught": "4.5"}) == {}
     assert loader._ais_static_origins({"shipname": "ONLY NAME"}) == {"ais.5.name": "ONLY NAME"}
+
+
+@pytest.mark.parametrize(
+    ("mmsi", "is_vessel"),
+    [
+        (243_118_520, True),
+        (982_430_000, True),  # a szülő hajóhoz tartozó segédeszköz -> hajó
+        (444_457_066, False),  # a `JWKGIA FEL/3CEGNE` torz MMSI-ja (444 nem kiosztott MID)
+        (2_441_020, False),  # a bázisállomás (a `00` kezdet elveszett a számként olvasásnál)
+    ],
+)
+def test_only_allocated_nine_digit_vessel_mmsis_are_accepted(mmsi: int, is_vessel: bool) -> None:
+    """**A nem létező MID-del kezdődő és a rövid MMSI nem hajó** -> a napi
+    betöltő nem hoz létre belőlük hajót."""
+    assert loader.is_vessel_mmsi(mmsi) is is_vessel
 
 
 def test_the_corrupted_ais_shipname_is_not_written_as_origin() -> None:

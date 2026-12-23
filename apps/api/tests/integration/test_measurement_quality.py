@@ -138,7 +138,7 @@ def test_inland_eni_is_imported_with_origin_and_conflicts_are_not_overwritten(
 ) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(850000000, 850000099) AS candidate
+            SELECT candidate FROM generate_series(201001500, 201001599) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -269,7 +269,7 @@ def test_inland_only_vessel_is_created(
 ) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(880000000, 880000099) AS candidate
+            SELECT candidate FROM generate_series(201001800, 201001899) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -350,7 +350,7 @@ def test_broken_inland_message_records_one_quality_event_per_message(
     """
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(820000000, 820000099) AS candidate
+            SELECT candidate FROM generate_series(201001200, 201001299) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -450,7 +450,7 @@ def test_class_b_parts_are_imported_without_replacing_curated_values(
     mmsis = (
         db.execute(
             sa.text("""
-        SELECT candidate FROM generate_series(890000000, 890000099) AS candidate
+        SELECT candidate FROM generate_series(201001900, 201001999) AS candidate
         WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
           AND NOT EXISTS (
               SELECT 1 FROM vessel_identifier
@@ -793,7 +793,7 @@ def test_last_reception_uses_latest_valid_message_and_never_goes_backwards(
 ) -> None:
     mmsi = db.scalar(
         sa.text("""
-        SELECT candidate FROM generate_series(810000000, 810000099) AS candidate
+        SELECT candidate FROM generate_series(201001100, 201001199) AS candidate
         WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
           AND NOT EXISTS (
               SELECT 1 FROM vessel_identifier
@@ -842,7 +842,7 @@ def test_last_reception_uses_latest_valid_message_and_never_goes_backwards(
 def test_inland_eni_does_not_conflict_with_other_vessel_core_identifier(db: Connection) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(870000000, 870000099) AS candidate
+            SELECT candidate FROM generate_series(201001700, 201001799) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -897,7 +897,7 @@ def test_position_only_vessels_are_imported_and_later_named(
     mmsis = (
         db.execute(
             sa.text("""
-            SELECT candidate FROM generate_series(860000000, 860000099) AS candidate
+            SELECT candidate FROM generate_series(201001600, 201001699) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -978,7 +978,7 @@ def test_measurement_loader_keeps_mmsi_identity_when_names_collide(
         db.execute(
             sa.text("""
             SELECT candidate
-            FROM generate_series(800000000, 800000099) AS candidate
+            FROM generate_series(201001000, 201001099) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
             LIMIT 2
         """)
@@ -1099,7 +1099,7 @@ def test_static_import_refuses_to_discard_independent_core_identifier(
 ) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(840000000, 840000099) AS candidate
+            SELECT candidate FROM generate_series(201001400, 201001499) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -1129,7 +1129,7 @@ def test_static_import_refuses_to_discard_independent_core_identifier(
 def test_static_import_preserves_matching_identifiers_and_known_flag(db: Connection) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(860000000, 860000099) AS candidate
+            SELECT candidate FROM generate_series(201001600, 201001699) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -1182,7 +1182,7 @@ def test_repeated_static_import_does_not_replace_identifier_sources(
 ) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(800000000, 800000099) candidate
+            SELECT candidate FROM generate_series(201001000, 201001099) candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
             LIMIT 1
         """)
@@ -1229,7 +1229,7 @@ def test_repeated_static_import_does_not_replace_identifier_sources(
 def test_static_import_rejects_mismatched_primary_identifier(db: Connection) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(870000000, 870000099) AS candidate
+            SELECT candidate FROM generate_series(201001700, 201001799) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -1264,7 +1264,7 @@ def test_measurement_slug_collision_fails_without_reassigning_a_vessel(db: Conne
     mmsi = db.scalar(
         sa.text("""
             SELECT candidate
-            FROM generate_series(810000000, 810000099) AS candidate
+            FROM generate_series(201001100, 201001199) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
             LIMIT 1
         """)
@@ -1338,7 +1338,7 @@ def test_concurrent_mmsi_and_slug_creation_preserves_identity(db: Connection) ->
 def test_static_import_rejects_mmsi_owned_by_nonprimary_identifier(db: Connection) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(830000000, 830000099) AS candidate
+            SELECT candidate FROM generate_series(201001300, 201001399) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -1389,8 +1389,8 @@ def test_static_import_resolves_a_secondary_mmsi_identifier(db: Connection) -> N
     primary_mmsi, alias_mmsi = db.execute(
         sa.text("""
             SELECT a.candidate, b.candidate
-              FROM generate_series(876000000, 876000099) AS a(candidate)
-              JOIN generate_series(877000000, 877000099) AS b(candidate) ON true
+              FROM generate_series(201002000, 201002099) AS a(candidate)
+              JOIN generate_series(201002100, 201002199) AS b(candidate) ON true
              WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi IN (a.candidate, b.candidate))
                AND NOT EXISTS (
                    SELECT 1 FROM vessel_identifier
@@ -1469,7 +1469,7 @@ def test_static_stream_rolls_back_vessels_and_quality_events(
 
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(820000000, 820000099) AS candidate
+            SELECT candidate FROM generate_series(201001200, 201001299) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate) LIMIT 1
         """)
     )
@@ -1527,7 +1527,7 @@ def test_static_stream_rolls_back_vessels_and_quality_events(
 def test_class_a_observations_keep_latest_valid_report_and_are_idempotent(
     db: Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    mmsi = 876012345
+    mmsi = 201002300
     vessel_id = loader._find_or_create_vessel(db, mmsi=mmsi, name="", type_code="ERI_8000")
     report = MessageType1(
         msg_type=1,
@@ -1678,7 +1678,7 @@ def test_complete_measurement_import_and_retry_on_disposable_database(
         command.upgrade(config, "head")
         engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
 
-        mmsi = 812345678
+        mmsi = 201002400
         message = MessageType5(
             msg_type=5,
             repeat=0,
@@ -2048,7 +2048,7 @@ def test_measurement_vessel_slug_comes_from_the_name_and_never_changes(
     from duna.domain.slug import generate_slug
     from duna.ingest import decoder
 
-    mmsi = free_mmsi(db, 896000000)
+    mmsi = free_mmsi(db, 201003600)
     database = measurement_db(tmp_path, [(1, mmsi, 5, static_frame(), "2026-11-30 12:00:00")])
     name = f"Slug Hajo {uuid4().hex}"
     report = static_report(shipname=name)
@@ -2089,7 +2089,7 @@ def test_a_vessel_first_seen_without_a_type_gets_its_real_type_later(
     **A már ismert típust NEM írjuk felül**, és **az ismeretlent sem
     írjuk rá az ismertre.**
     """
-    mmsi = free_mmsi(db, 897000000)
+    mmsi = free_mmsi(db, 201003700)
     database = measurement_db(tmp_path, [(1, mmsi, 1, "", "2026-11-30 12:00:00")])
     monkeypatch.setattr(
         sa,
@@ -2166,7 +2166,7 @@ def test_the_loader_reports_the_processed_and_the_newly_created_vessel_counts(
     """
     from duna.ingest import decoder
 
-    mmsis = [free_mmsi(db, 898000000 + index) for index in range(2)]
+    mmsis = [free_mmsi(db, 201003800 + index) for index in range(2)]
     database = measurement_db(
         tmp_path,
         [

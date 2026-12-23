@@ -176,6 +176,21 @@ def seeded_vessel() -> int:
                     " ON CONFLICT DO NOTHING"
                 )
             )
+            # **Az MMSI is a kanonikus tablaban van** -> **a
+            # `sync_vessel_from_identifiers` trigger a `vessel.mmsi`-t
+            # az aktiv, primer `mmsi` sorbol szinkronizalja** -> **a
+            # teszt-hajok MMSI-jet is ide kell beszurni**.
+            await conn.execute(
+                text(
+                    "INSERT INTO vessel_identifier (vessel_id, identifier_type,"
+                    " value, is_primary, origin) SELECT id, 'mmsi', CASE slug"
+                    " WHEN 'test-hajo' THEN '243070510'"
+                    " WHEN 'test-hajo-2' THEN '243070511'"
+                    " ELSE '243070512' END, true, 'ais' FROM vessel WHERE slug IN"
+                    " ('test-hajo', 'test-hajo-2', 'kikoto-hajo')"
+                    " ON CONFLICT DO NOTHING"
+                )
+            )
             # **A `vessel_data_origin`** (a F-DET-15) -> **ket forras,
             # ket kulonbozo ertek** -> **a konfliktus latatasahoz**
             await conn.execute(
@@ -321,6 +336,7 @@ def test_a_kataloguslista_visszaadja_a_hajot(client: TestClient, seeded_vessel: 
     assert item["vessel_type_name"] == "utasszállító hajó"
     assert item["operating_area"] == "duna"
     assert item["status"] == "active"
+    assert item["mmsi_country_code"] == "HU"
 
 
 def test_a_bizonyossagi_szint_szamított(client: TestClient, seeded_vessel: int):
@@ -452,6 +468,82 @@ def test_catalog_moving_filter_uses_fresh_active_positive_speed(client: TestClie
         engine.dispose()
 
 
+def test_catalog_updated_sort_uses_last_ais_time_with_nulls_last(client: TestClient):
+    """**A `sort=updated_at` a `last_ais_received_at` szerint rendez** ->
+    **az AIS-adat nélküli hajó mindkét irányban a végére kerül**.
+
+    A `vessel.updated_at` mindhárom hajónál ugyanaz (az insert ideje),
+    ezért a régi, `updated_at`-alapú rendezés nem adná ezt a sorrendet.
+    """
+    import sqlalchemy as sa
+
+    url = sa.engine.make_url(os.environ["DATABASE_URL"]).set(drivername="postgresql+psycopg")
+    engine = sa.create_engine(url, poolclass=sa.pool.NullPool)
+    query = uuid4().hex[:12]
+    prefix = f"SORTTESZT {query}".upper()
+    cases = [
+        ("old", "2026-11-01 10:00:00+00"),
+        ("new", "2026-11-03 10:00:00+00"),
+        ("missing", None),
+    ]
+    ids: dict[str, int] = {}
+    try:
+        with engine.begin() as conn:
+            for index, (label, ais) in enumerate(cases):
+                slug = f"sort-test-{label}-{query}"
+                vessel_id = conn.scalar(
+                    text("""
+                        INSERT INTO vessel (slug, sort_name, vessel_type_code, mmsi,
+                                            last_ais_received_at)
+                        VALUES (:slug, :sort_name, (SELECT code FROM vessel_type LIMIT 1),
+                                :mmsi, CAST(:ais AS timestamptz))
+                        RETURNING id
+                    """),
+                    {
+                        "slug": slug,
+                        "sort_name": f"{prefix.lower()} {label}",
+                        "mmsi": 243070600 + index,
+                        "ais": ais,
+                    },
+                )
+                conn.execute(
+                    text(
+                        "INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (:id, 'hu', :name)"
+                    ),
+                    {"id": vessel_id, "name": f"{prefix} {label}"},
+                )
+                # **Az MMSI a kanonikus tablaban** -> a trigger a
+                # `vessel.mmsi`-t innen szinkronizalja.
+                conn.execute(
+                    text(
+                        "INSERT INTO vessel_identifier (vessel_id, identifier_type, value,"
+                        " is_primary, origin) VALUES (:id, 'mmsi', :mmsi, true, 'ais')"
+                    ),
+                    {"id": vessel_id, "mmsi": str(243070600 + index)},
+                )
+                ids[label] = vessel_id
+        for order, expected in (
+            ("desc", ["new", "old", "missing"]),
+            ("asc", ["old", "new", "missing"]),
+        ):
+            response = client.get(
+                "/api/v1/vessels",
+                params={"area": "duna", "q": query, "sort": "updated_at", "order": order},
+            )
+            assert response.status_code == 200
+            data = response.json()["data"]
+            assert [item["id"] for item in data] == [ids[label] for label in expected]
+            assert [item["mmsi_country_code"] for item in data] == ["HU"] * 3
+    finally:
+        if ids:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("DELETE FROM vessel WHERE id = ANY(:ids)"),
+                    {"ids": list(ids.values())},
+                )
+        engine.dispose()
+
+
 def test_catalog_filters_work_with_public_api_role(client: TestClient, seeded_vessel: int):
     async def public_role_session(request: Request):
         async with request.app.state.session_factory() as session:
@@ -570,6 +662,7 @@ def test_az_adatlap_visszaadja_a_hajot(client: TestClient, seeded_vessel: int):
     assert detail["name"] == "TESZTHAJO"
     assert detail["status"] == "active"
     assert detail["operating_area"] == "duna"
+    assert detail["mmsi_country_code"] == "HU"
 
 
 def test_catalogue_search_accepts_exact_identifier(client: TestClient, seeded_vessel: int):
@@ -1064,14 +1157,6 @@ async def test_unnamed_vessel_is_hidden_from_catalog_and_search_but_detail_uses_
             transaction = await connection.begin()
             try:
                 async with AsyncSession(bind=connection) as session:
-                    await session.execute(
-                        text(
-                            "INSERT INTO vessel_identifier "
-                            "(vessel_id, identifier_type, value, is_primary, origin) "
-                            "VALUES (:id, 'mmsi', '243070510', true, 'ais')"
-                        ),
-                        {"id": seeded_vessel},
-                    )
                     await session.execute(
                         text("DELETE FROM vessel_i18n WHERE vessel_id = :id"), {"id": seeded_vessel}
                     )

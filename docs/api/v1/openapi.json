@@ -3669,6 +3669,18 @@
             "description": "pl. „Duna, 1642–1635 km, Szob–Budapest szakasz\"; None, ha nincs pozícióadat (a F-DET-16 jelölése)",
             "title": "Location Text"
           },
+          "mmsi_country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "az MMSI országkódja (ITU MID) ISO 3166-1 alpha-2 kóddal; null, ha nincs MMSI vagy a MID ismeretlen",
+            "title": "Mmsi Country Code"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -4250,6 +4262,18 @@
             ],
             "description": "az utolsó pozíció időbélyege",
             "title": "Last Position Ts"
+          },
+          "mmsi_country_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "az MMSI országkódja (ITU MID) ISO 3166-1 alpha-2 kóddal; null, ha nincs MMSI vagy a MID ismeretlen",
+            "title": "Mmsi Country Code"
           },
           "name": {
             "description": "a kért vagy fallback nyelven visszaadott hajónév",

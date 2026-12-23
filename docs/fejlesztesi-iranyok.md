@@ -39,18 +39,17 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 2.1 Adatintegritás
 
-1. **A duplikált hajórekordok visszatérnek a következő napi betöltéssel.** A
-   `scripts/dev/load_state.py` `IGNORED_STATE_MMSI` szűrése csak az új API image-ben
-   él, a `916b626` nincs deployolva. *Lépés:* `just deploy-staging`, majd production
-   (GitHub `production` environment jóváhagyás szükséges). *Elfogadás:* a következő
-   `load_state` futás után nem jön létre új, torz MMSI-jű hajórekord.
+1. **Javítva:** a duplikált hajórekordok kiszűrése (`IGNORED_STATE_MMSI`) a
+   `916b626`-től él; az `ec9cb05` image részeként stagingen és productionön fut.
 
-2. **A torz AIS-sorok forrásoldalon megmaradnak.** A NAS-on tárolt `state-*.csv` fájlok
-   mind tartalmazzák a hibás MMSI-kat, és az ignore-lista nem véd az új torz azonosító
-   ellen. *Lépés:* a vevő `ais_state` táblájának tisztítása (a `bud01` erről a gépről
-   nem érhető el, ezért helyszíni vagy hálózati munka), és a betöltőben általánosabb
-   védelem: azonosító-prefix szabály, név/azonosító konzisztencia-ellenőrzés, a
-   slug-ütközés kezelése.
+2. **Részben javítva:** a torz AIS-sorok forrásoldalon (a NAS `state-*.csv` fájljaiban)
+   megmaradnak. A betöltő általánosabb védelme elkészült: csak a 9 jegyű, kiosztott ITU
+   MID-del kezdődő MMSI lehet hajó (a `444`/`658`/`779`/`924` kezdetű és a rövid
+   MMSI-jű sorok kimaradnak). A korábban létrejött 227 érvénytelen MMSI-jű rekordot a
+   production és a staging adatbázisból töröltük (2026-12-23). Hátra: a vevő
+   `ais_state` táblájának tisztítása (a `bud01` erről a gépről nem érhető el, ezért
+   helyszíni vagy hálózati munka), valamint a név/azonosító konzisztencia-ellenőrzés és
+   a slug-ütközés kezelése.
 
 3. **Javítva:** a konfliktusnál a kiválasztott forrás értéke kerül a hajómezőbe.
    Ha a kiválasztott forrás nem elérhető, a konfliktus változatlan marad.
@@ -268,9 +267,6 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   (`apps/web/src/pages/[lang]/cikkek/index.astro:22`, `apps/web/src/lib/sitemap.ts:175-193`).
 - Az üzemeltetői lista és a flottaoldal kapjon befelé mutató linket és sitemap-bejegyzést
   (`apps/web/src/pages/[lang]/uzemeltetok/[id].astro:66`).
-- A katalógus keresőmezője ne ígérjen UN/LOCODE-keresést, ha az API nem azt keres
-  (`apps/web/src/lib/catalog.ts:128-129` vs.
-  `apps/api/src/duna/repositories/vessel_repo.py:234-279`).
 - A kezdőlap `SearchAction` JSON-LD-je kapjon konkrét, záró perjeles, `area=duna`-s
   targetet (`apps/web/src/pages/index.astro:14-20`).
 - Saját 404 oldal (`src/pages/404.astro` és nginx `error_page`), hogy a törölt hajó és

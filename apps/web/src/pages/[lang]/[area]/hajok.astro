@@ -1,5 +1,7 @@
 ---
 import {
+  countryFlag,
+  countryName,
   publicAreas,
   catalogPaginationPages,
   fetchCatalog,
@@ -246,8 +248,8 @@ const alternatePaths = Object.fromEntries(
                 ><th scope="col">{t.name}</th><th scope="col">{t.type}</th><th
                   scope="col">{t.identifier}</th
                 ><th scope="col">{t.operator}</th><th scope="col"
-                  >{t.lastAisDate}</th
-                ></tr
+                  >{t.country}</th
+                ><th scope="col">{t.lastAisDate}</th></tr
               ></thead
             >
             <tbody id="results">
@@ -299,6 +301,23 @@ const alternatePaths = Object.fromEntries(
                       </span>
                       {vesselOperatorLabel(vessel, lang).slice(
                         (vessel.operator_name ?? t.missing).length,
+                      )}
+                    </td>
+                    <td>
+                      {vessel.mmsi_country_code ? (
+                        <span
+                          class="vessel-flag"
+                          role="img"
+                          aria-label={countryName(
+                            vessel.mmsi_country_code,
+                            lang,
+                          )}
+                          title={countryName(vessel.mmsi_country_code, lang)}
+                        >
+                          {countryFlag(vessel.mmsi_country_code)}
+                        </span>
+                      ) : (
+                        t.missing
                       )}
                     </td>
                     <td>{formatAisDate(vessel.last_ais_received_at, lang)}</td>

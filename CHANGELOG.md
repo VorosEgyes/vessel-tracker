@@ -2,6 +2,42 @@
 
 A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változásnaplója.
 
+## [UNRELEASED] — 2026-12-23
+
+### Javítva (fixed)
+
+- **A katalógus „Frissítés" rendezése a látható AIS-frissítés szerint.**
+  A felhasználó észrevétele (2026-12-23): „Frissitésre rendezés nem
+  működik." A `sort=updated_at` eddig a `vessel.updated_at` oszlopra
+  rendezett, amelyet a napi betöltő gyakorlatilag minden hajónál
+  ugyanarra a napra állít → mostantól a `last_ais_received_at` (az „AIS
+  frissítés" oszlop) szerint rendez, az AIS-adat nélküli hajók mindkét
+  irányban a végére kerülnek (`NULLS LAST`).
+- **Az MMSI országkódja és zászlója a katalógusban és az adatlapon.**
+  A felhasználó kérése (2026-12-23): „Az MMSI tartalmazza az ország
+  kódot, vedd fel az adatlapra és az üzemeltető oszlop után az
+  országnak megfelelő zászló jelenjen meg." Az API a `vessel.mmsi`-ből
+  az ITU MID-táblából számolja az ISO 3166-1 alpha-2 országkódot (az új
+  `mmsi_country_code` mező a listaelemen és az adatlapon) → a katalógus
+  új „Ország" oszlopa az üzemeltető után a zászlót mutatja (ismeretlen
+  MID esetén „Nincs adat"), az adatlapon az MMSI mellett a zászló és az
+  országnév jelenik meg.
+- **Feliratok a katalógusban.** Az „Utolsó AIS adat dátuma" felirat
+  „AIS frissítés" (en: „AIS update", de: „AIS-Aktualisierung"); a
+  keresőmező felirata a tényleges működést írja le: „Keresés hajónévre
+  vagy pontos azonosítóra (MMSI, ENI, IMO, hívójel)" (en/de ugyanígy),
+  a nem létező célkikötő-UN/LOCODE keresés említése nélkül. A
+  `build_vessel_query` docstringje is a tényleges keresést írja.
+- **A betöltők nem hoznak létre hajót érvénytelen MMSI-ből.** A felhasználó
+  észrevétele (2026-12-23): „JWKGIA FEL/3CEGNE ez nem tűnik hajónévnek." Az
+  ilyen torz nevű rekord nem kiosztott MID-del kezdődő MMSI-ből (444)
+  származott. A `load_state.py` és a `load_measurement.py` mostantól csak a
+  9 jegyű, az ITU MID-táblában szereplő MID-del kezdődő MMSI-t tekinti
+  hajónak: a nem kiosztott MID (pl. 444, 658, 779, 924) és a rövid MMSI
+  kimarad. A korábban létrejött 227 érvénytelen MMSI-jű rekordot a
+  production és a staging adatbázisból töröltük, és a statikus webet
+  mindkét környezetben újraépítettük (2026-12-23).
+
 ## [UNRELEASED] — 2026-12-12
 
 ### Hozzáadt (added)

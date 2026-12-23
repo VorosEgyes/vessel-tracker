@@ -7,6 +7,7 @@ import {
   catalogFormFields,
   messages,
   parseQuery,
+  renderVesselCountry,
   renderVesselOperator,
   renderVesselName,
   renderVesselType,
@@ -78,6 +79,7 @@ function render(catalog: Catalog, paths: Set<string> | null) {
       vessel.vessel_category_name,
       vessel.identifier ?? t.missing,
       vessel.operator_name ?? t.missing,
+      vessel.mmsi_country_code ?? t.missing,
       formatAisDate(vessel.last_ais_received_at, lang),
     ];
     for (const [index, value] of values.entries()) {
@@ -99,6 +101,8 @@ function render(catalog: Catalog, paths: Set<string> | null) {
         renderVesselType(cell, vessel, lang);
       } else if (index === 3) {
         renderVesselOperator(cell, vessel, lang);
+      } else if (index === 4) {
+        renderVesselCountry(cell, vessel, lang);
       } else {
         cell.textContent = value;
       }

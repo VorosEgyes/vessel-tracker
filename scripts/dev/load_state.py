@@ -95,11 +95,23 @@ REQUIRED_COLUMNS = ("mmsi", "received_at")
 
 
 def is_vessel_mmsi(mmsi: int) -> bool:
-    """**A nem hajó AIS-állomások kizárása** (a `load_measurement.py` mintája)."""
-    text = str(mmsi)
+    """**A nem hajó AIS-állomások kizárása** (a `load_measurement.py` mintája).
+
+    **Csak a 9 jegyű, az ITU MID-táblában szereplő MID-del kezdődő MMSI
+    lehet hajó** -> **a rövidebb érték** (pl. a `00`-val kezdődő
+    bázisállomás számként elvesztett vezető nullája után) **és a nem
+    kiosztott MID** (pl. `444`, `658`, `779`, `924`) **nem hoz létre
+    hajót** (a torz nevet sugárzó készülékek, pl. `JWKGIA FEL/3CEGNE`).
+    """
+    from duna.domain.mmsi import mmsi_country_code
+
+    if not 100_000_000 <= mmsi <= 999_999_999:
+        return False
     # **a `98` NEM szerepel itt:** az a **segédeszköz a szülő hajóhoz**
     # (kikötői vontató, pilóta hajója) -> **az is hajó**.
-    return not text.startswith(NON_VESSEL_MMSI_PREFIXES)
+    if str(mmsi).startswith(NON_VESSEL_MMSI_PREFIXES):
+        return False
+    return mmsi_country_code(mmsi) is not None
 
 
 def parse_timestamp(value: str | None) -> dt.datetime | None:

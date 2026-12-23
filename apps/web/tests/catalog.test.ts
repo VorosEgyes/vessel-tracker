@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   catalogPaginationPages,
+  countryFlag,
+  countryName,
   fetchCatalog,
   fetchCatalogOptions,
   formatAisDate,
@@ -53,6 +55,21 @@ describe("catalogue", () => {
     expect(catalogPaginationPages(4, 50, null, true)).toEqual([1, 2, 3, 4, 5]);
     expect(catalogPaginationPages(4, 50, null, false)).toEqual([1, 2, 3, 4]);
     expect(catalogPaginationPages(1, 50, 0, false)).toEqual([1]);
+  });
+  it("renders the flag and the localized country name from the MMSI country code", () => {
+    expect(countryFlag("HU")).toBe("🇭🇺");
+    expect(countryFlag("DE")).toBe("🇩🇪");
+    expect(countryFlag("XX")).toBe("🇽🇽");
+    expect(countryFlag("invalid")).toBe("");
+    expect(countryFlag("H")).toBe("");
+    expect(countryName("HU", "hu")).toBe("Magyarország");
+    expect(countryName("HU", "en")).toBe("Hungary");
+    expect(countryName("HU", "de")).toBe("Ungarn");
+    expect(countryName("XX", "en")).toBe("XX");
+    expect(countryName("bad", "en")).toBe("bad");
+    expect(messages.hu.lastAisDate).toBe("AIS frissítés");
+    expect(messages.en.lastAisDate).toBe("AIS update");
+    expect(messages.de.lastAisDate).toBe("AIS-Aktualisierung");
   });
   it("provides an API-backed detail path for a vessel not present in the build", () => {
     expect(liveVesselPath("hu", 123)).toBe("/hu/hajoadatlap/?id=123");

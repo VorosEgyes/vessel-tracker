@@ -45,13 +45,20 @@ szerkesztő javíthatja a hibás adatot — az ellenőrzött adatok értéke meg
   másik vízterületre.
 - A katalógus lapozott (oldalanként 50 hajó), és szűrhető hajótípusra, kategóriára,
   üzemeltetőre, állapotra, bizonyossági szintre és a mozgó hajókra; a rendezés névre,
-  típusra, üzemeltetőre, hosszra és utolsó módosításra kérhető.
+  típusra, üzemeltetőre, hosszra és a legutóbbi AIS-frissítésre kérhető.
+- **Az ország és a zászló:** a hajó országa az MMSI első három jegyéből (ITU MID)
+  származik; a katalóguslistában az üzemeltető után a zászló, az adatlapon az MMSI
+  mellett a zászló és az országnév jelenik meg. Ismeretlen MID esetén nincs adat.
 
 ### 3.1 Amit a katalógus nem mutat
 
 - **A nem hajó AIS-állomások**: a navigációs lámpák (`99` prefix), a SAR-repülők
   (`111`), a vészjelzők (`970`, `972`, `974`) és a bázisállomások (`00`) nem hajók; a
   betöltő kizárja őket. A `98` prefix nem kizárt: az a szülő hajóhoz tartozó segédeszköz.
+- **Az érvénytelen MMSI-jű állomások**: csak a 9 jegyű, kiosztott ITU MID-del
+  kezdődő MMSI lehet hajó; a rövid vagy nem kiosztott MID-del kezdődő (pl. `444`)
+  MMSI-jű sor nem kerül a `vessel` táblába, így a torz nevet sugárzó készülékek
+  sem jelennek meg a katalógusban.
 - **A folyószakasz- és terület szerinti szűrési lehetőség.**
 - **A Balaton bármilyen felülete.**
 - **A célállomás és az ETA.** Az adat az adatbázisban megmarad, de a hajóadatlapon nem

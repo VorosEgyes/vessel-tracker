@@ -53,7 +53,7 @@ def db() -> Iterator[Connection]:
 def _free_mmsi(db: Connection) -> int:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(872000000, 872000099) AS candidate
+            SELECT candidate FROM generate_series(201002200, 201002299) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier

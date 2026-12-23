@@ -2295,6 +2295,11 @@ export interface components {
              * @description pl. „Duna, 1642–1635 km, Szob–Budapest szakasz"; None, ha nincs pozícióadat (a F-DET-16 jelölése)
              */
             location_text?: string | null;
+            /**
+             * Mmsi Country Code
+             * @description az MMSI országkódja (ITU MID) ISO 3166-1 alpha-2 kóddal; null, ha nincs MMSI vagy a MID ismeretlen
+             */
+            mmsi_country_code?: string | null;
             /** Name */
             name: string;
             /** Operating Area */
@@ -2539,6 +2544,11 @@ export interface components {
              * @description az utolsó pozíció időbélyege
              */
             last_position_ts?: string | null;
+            /**
+             * Mmsi Country Code
+             * @description az MMSI országkódja (ITU MID) ISO 3166-1 alpha-2 kóddal; null, ha nincs MMSI vagy a MID ismeretlen
+             */
+            mmsi_country_code?: string | null;
             /**
              * Name
              * @description a kért vagy fallback nyelven visszaadott hajónév

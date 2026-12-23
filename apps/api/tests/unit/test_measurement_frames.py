@@ -33,9 +33,9 @@ def sentence(payload: str) -> str:
 
 
 # **A valós hajó-MMSI-k** (a betöltő a nem hajó AIS-állomásokat kizárja)
-VESSEL_MMSI = 100_000_001
-OTHER_VESSEL_MMSI = 100_000_002
-THIRD_VESSEL_MMSI = 100_000_003
+VESSEL_MMSI = 201_000_001
+OTHER_VESSEL_MMSI = 201_000_002
+THIRD_VESSEL_MMSI = 201_000_003
 RECEPTION_TIME = "2026/12/01 00:00:00"
 
 
@@ -266,10 +266,11 @@ def test_every_known_ais_catcher_reception_column_is_accepted(column: str, tmp_p
 @pytest.mark.parametrize(
     ("mmsi", "is_vessel"),
     [
-        (100_000_001, True),
+        (201_000_001, True),
         (243_118_520, True),
+        (982_430_000, True),  # a szülő hajóhoz tartozó segédeszköz -> hajó
+        (444_457_066, False),  # a nem kiosztott MID (444) -> nem hajó
         (992_438_000, False),  # a lámpa (a NAVTEK `992438xxx`)
-        (980_000_000, True),  # a szülő hajóhoz tartozó segédeszköz -> hajó
         (111_000_000, False),  # a SAR-repülő (`111...`)
         (970_000_000, False),  # az AIS SART (`970...`)
         (972_000_000, False),  # a MOB (`972...`)

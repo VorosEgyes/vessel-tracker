@@ -50,7 +50,7 @@ def test_the_state_loader_writes_the_raw_ais_origins(
 ) -> None:
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(870000000, 870000099) AS candidate
+            SELECT candidate FROM generate_series(201003000, 201003099) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -151,7 +151,7 @@ def test_the_canonical_origin_is_not_resurrected_after_the_editor_decided(
     """
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(872000000, 872000099) AS candidate
+            SELECT candidate FROM generate_series(201003100, 201003199) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -218,7 +218,7 @@ def test_the_state_loader_never_overwrites_an_existing_canonical_dimension(
     tölti**."""
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(871000000, 871000099) AS candidate
+            SELECT candidate FROM generate_series(201003200, 201003299) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -298,7 +298,7 @@ def test_the_loader_records_the_origin_of_an_already_filled_dimension(
     """
     mmsi = db.scalar(
         sa.text("""
-            SELECT candidate FROM generate_series(873000000, 873000099) AS candidate
+            SELECT candidate FROM generate_series(201003300, 201003399) AS candidate
             WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
               AND NOT EXISTS (
                   SELECT 1 FROM vessel_identifier
@@ -364,8 +364,8 @@ def test_the_state_loader_resolves_a_secondary_mmsi_identifier(
     primary_mmsi, alias_mmsi = db.execute(
         sa.text("""
             SELECT a.candidate, b.candidate
-              FROM generate_series(874000000, 874000099) AS a(candidate)
-              JOIN generate_series(875000000, 875000099) AS b(candidate) ON true
+              FROM generate_series(201003400, 201003499) AS a(candidate)
+              JOIN generate_series(201003500, 201003599) AS b(candidate) ON true
              WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi IN (a.candidate, b.candidate))
                AND NOT EXISTS (
                    SELECT 1 FROM vessel_identifier
@@ -496,3 +496,41 @@ def test_the_state_loader_skips_corrupted_mmsi_rows(
     assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 0
     assert db.scalar(sa.text("SELECT count(*) FROM vessel")) == vessels_before
     assert db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": mmsi}) == 0
+
+
+def test_the_state_loader_skips_unallocated_and_short_mmsi_rows(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A nem kiosztott MID-del kezdődő MMSI-jű sorok** (pl. a 444-es
+    `JWKGIA FEL/3CEGNE`) **és a rövid MMSI-jű sorok** (a `00`-val kezdődő
+    bázisállomás számként elvesztett vezető nullája) -> **a betöltő nem hoz
+    létre belőlük hajót**."""
+    vessels_before = db.scalar(sa.text("SELECT count(*) FROM vessel"))
+    names_before = db.scalar(
+        sa.text("SELECT count(*) FROM vessel_i18n WHERE name = 'JWKGIA FEL/3CEGNE'")
+    )
+    csv_path = tmp_path / "state-20261221-0417.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        "444457066,2026/12/20 23:48:02,,47.5,19.04,0,,,0,"
+        "JWKGIA FEL/3CEGNE,HGPEE,60,,0,K'MARNO,57,11,5,10\n"
+        "2430003,2026/12/20 23:48:02,,47.5,19.04,0,,,0,"
+        "SHORT MMSI,HG0000,60,,0,BUDAPEST,10,10,3,3\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 0
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel")) == vessels_before
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = 444457066")) == 0
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = 2430003")) == 0
+    assert (
+        db.scalar(sa.text("SELECT count(*) FROM vessel_i18n WHERE name = 'JWKGIA FEL/3CEGNE'"))
+        == names_before
+    )

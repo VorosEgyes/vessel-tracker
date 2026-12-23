@@ -351,12 +351,18 @@ vonatkozik az érték**.
 > **A `98` NEM szerepel itt:** az a **segédeszköz a szülő hajóhoz** (kikötői
 > vontató, pilóta hajója) → **az is hajó**.
 
+**Csak a 9 jegyű, kiosztott ITU MID-del kezdődő MMSI lehet hajó:** a
+`load_state.py` és a `load_measurement.py` a 9 jegyű tartományon kívüli értéket
+(pl. a `00`-val kezdődő bázisállomás számként elvesztett vezető nullája után),
+valamint a nem kiosztott MID-del kezdődő MMSI-t (pl. `444`, `658`, `779`, `924`
+— az ITU MID-táblában nem szereplő kezdet) kizárja, így a torz nevet sugárzó
+készülékek (pl. `JWKGIA FEL/3CEGNE`) nem hoznak létre hajórekordot.
+
 **A torz MMSI-jű állapotsorok:** a vevő `ais_state` táblájában ismert hajók
 adatai rossz MMSI alatt is megjelennek (tükörrekordok). A `load_state.py`
 `IGNORED_STATE_MMSI` listája ezeket a sorokat kihagyja, hogy a napi betöltő ne
-hozzon létre belőlük új hajót. **A lista bővítése kódmódosítás** — a
-[fejlesztési irányok](fejlesztesi-iranyok.md) 2.1 pontja szerint a tartós
-megoldás a forrásoldali (vevő) tisztítás vagy egy adatbázis-oldali szűrő.
+hozzon létre belőlük új hajót (azokra az esetekre, amikor a hibás MMSI valódi
+országhoz tartozó MID-del kezdődik); **a lista bővítése kódmódosítás**.
 
 ### 4.4 Mi a hibajelzés
 

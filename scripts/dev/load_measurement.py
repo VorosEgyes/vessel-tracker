@@ -389,8 +389,19 @@ RECEPTION_COLUMNS = ("rxtime", "received_at", "rx_time", "timestamp", "ts")
 
 
 def _is_vessel_mmsi(mmsi: int) -> bool:
-    """**Csak a hajók MMSI-jét fogadjuk el** (a lámpa- és bázisállomásokat nem)."""
-    return 100_000_000 <= mmsi <= 999_999_999 and not str(mmsi).startswith(NON_VESSEL_MMSI_PREFIXES)
+    """**Csak a hajók MMSI-jét fogadjuk el** (a lámpa- és bázisállomásokat nem).
+
+    **Csak a 9 jegyű, az ITU MID-táblában szereplő MID-del kezdődő MMSI
+    lehet hajó** -> **a nem kiosztott MID** (pl. `444`, `658`, `779`,
+    `924`) **és a rövid érték nem hoz létre hajót**.
+    """
+    from duna.domain.mmsi import mmsi_country_code
+
+    return (
+        100_000_000 <= mmsi <= 999_999_999
+        and not str(mmsi).startswith(NON_VESSEL_MMSI_PREFIXES)
+        and mmsi_country_code(mmsi) is not None
+    )
 
 
 def _reception_column(source: sqlite3.Connection) -> str:

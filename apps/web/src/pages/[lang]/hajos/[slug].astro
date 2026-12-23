@@ -1,5 +1,7 @@
 ---
 import {
+  countryFlag,
+  countryName,
   languages,
   messages,
   translatedValue,
@@ -126,6 +128,7 @@ const numberItem = (
 const identifierItems = sortIdentifiers(identifiers).map((identifier) => ({
   type: identifierTypeLabel(identifier.identifier_type, lang),
   value: identifier.value,
+  mmsi: identifier.identifier_type === "mmsi",
 }));
 /** **A MINIMAL ADATLAP** -> **a muszaki adatok a kert sorrendben**:
  * **Epult, Uzemelteto, Teljesitmeny, Hossz, Szelesseg, Merules,
@@ -291,6 +294,24 @@ const vesselJsonLd = JSON.stringify({
                     <span class="vessel-identifiers__value">
                       {identifier.value}
                     </span>
+                    {identifier.mmsi && vessel.mmsi_country_code && (
+                      <span class="vessel-identifiers__flag">
+                        <span
+                          class="vessel-flag"
+                          role="img"
+                          aria-label={countryName(
+                            vessel.mmsi_country_code,
+                            lang,
+                          )}
+                          title={countryName(vessel.mmsi_country_code, lang)}
+                        >
+                          {countryFlag(vessel.mmsi_country_code)}
+                        </span>
+                        <span>
+                          {countryName(vessel.mmsi_country_code, lang)}
+                        </span>
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
