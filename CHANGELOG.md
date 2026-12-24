@@ -39,6 +39,13 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   módosult mezőt küldi, a nyelvet a kérés törzsében, a CSRF-tokent
   fejlécben; a panel megnyitásakor az előző hajó állapota törlődik, és az
   elavult mentés (`vesselId` + `editorRequestId` őr) nem ír a rossz hajóra.
+- **A hajószerkesztő mező- és engedélymentése a kiválasztott hajóra megy.**
+  A `saveFields`, az `addCertificate` és a `removeCertificate` a CSRF-token
+  kérése **előtt** rögzíti a kiválasztott hajót, és a válasz után csak akkor
+  frissíti a panelt, ha a kiválasztás nem változott — ha a felhasználó a
+  token-kérés alatt másik hajót nyit meg, a módosítás a eredeti hajót érinti,
+  nem az újat (a `removePhoto` mintája); a `saveNames` ezt már az
+  `editorRequestId` őrrel végzi.
 - **Német felirat:** a `passengers` kulcs „Fahrgastkapazität".
 - **E2E seed:** a böngészős teszthajó MMSI-je és hívójele a kanonikus
   `vessel_identifier` táblába is bekerül (a lapos `vessel` oszlopokat a

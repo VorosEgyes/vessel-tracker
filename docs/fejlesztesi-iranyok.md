@@ -254,11 +254,13 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   `published` státuszt, vagy a felület kérjen explicit demotálást.
 - A szerkesztői műveletek elavult kijelölésre futnak az `await csrfToken()` után
   (`apps/web/src/scripts/editor-claims.ts:93,150-166,184-203`,
-  `apps/web/src/scripts/editor-translations.ts:199-238,252-275,301-320`,
-  `apps/web/src/scripts/editor-vessels.ts:514-551,608-652,654-686`; a helyes
-  minta a `removePhoto` `:373-404`; a `saveNames` `:553-606` már őrzi a kijelölést).
-  *Lépés:* a kijelölést a token után olvassuk újra, vagy a token-kérést hozzuk a
-  művelet elejére.
+  `apps/web/src/scripts/editor-translations.ts:199-238,252-275,301-320`;
+  a hajószerkesztő már javított: a `saveFields` `:514-560`, az `addCertificate`
+  `:617-670` és a `removeCertificate` `:672-703` a `removePhoto` `:373-404`
+  mintája szerint a token-kérés **előtt** rögzíti a kiválasztott hajót, és a
+  válasz után nem frissíti a panelt, ha másik hajó nyílt meg). *Lépés:* a
+  kijelölést a token után olvassuk újra, vagy a token-kérést hozzuk a művelet
+  elejére.
 
 ### 3.2 Publikus felület
 

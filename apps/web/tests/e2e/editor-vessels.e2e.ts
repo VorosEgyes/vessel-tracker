@@ -15,8 +15,21 @@ const vessel = {
   operator_name: null,
   operating_area: "duna",
 };
+// **A MASIK HAJO** (a stale kijeloles tesztje) -> **a listaban ketto
+// hajo van** -> **a felhasznalo a token-keres alatt masikra valthat**.
+const otherVessel = {
+  ...vessel,
+  id: 8,
+  slug: "other-vessel",
+  name: "MÁSODIK HAJÓ",
+  identifier: "87654322",
+};
 
 async function setup(page: Page) {
+  let releaseCsrf: () => void = () => {};
+  const csrfGate = new Promise<void>((resolve) => {
+    releaseCsrf = resolve;
+  });
   const state = {
     savedFields: 0,
     savedNames: 0,
@@ -26,6 +39,11 @@ async function setup(page: Page) {
     savedPhotoPosition: 0,
     removedPhoto: false,
     removedPhotoPosition: 0,
+    csrfRequests: 0,
+    holdCsrf: false,
+    releaseCsrf: () => releaseCsrf(),
+    patchedVesselIds: [] as number[],
+    certificateVesselIds: [] as number[],
     photos: [] as {
       id: number;
       position: number;
@@ -62,7 +80,7 @@ async function setup(page: Page) {
           status: 200,
           headers,
           json: {
-            data: [vessel],
+            data: [vessel, otherVessel],
             meta: { page: 1, per_page: 50, has_more: false },
           },
         });
@@ -83,6 +101,10 @@ async function setup(page: Page) {
         return;
       }
       if (path.endsWith("/csrf")) {
+        state.csrfRequests++;
+        // **A TOKEN-KERES TARTOZTATASA** -> **a felhasznalo a token
+        // UTAN valthat masik hajot** -> **a stale kijeloles tesztje**.
+        if (state.holdCsrf) await csrfGate;
         await route.fulfill({
           status: 200,
           headers,
@@ -123,6 +145,9 @@ async function setup(page: Page) {
       }
       if (path.endsWith("/certificates") && request.method() === "POST") {
         state.addedCerts++;
+        state.certificateVesselIds.push(
+          Number(/\/admin\/v1\/vessels\/(\d+)/.exec(path)?.[1] ?? 0),
+        );
         state.certificates.push({ id: 11, cert_type: "engedely" });
         await route.fulfill({ status: 204, headers });
         return;
@@ -149,15 +174,24 @@ async function setup(page: Page) {
       }
       if (request.method() === "PATCH") {
         state.savedFields++;
+        state.patchedVesselIds.push(
+          Number(/\/admin\/v1\/vessels\/(\d+)/.exec(path)?.[1] ?? 0),
+        );
         state.lastFields = request.postDataJSON();
         await route.fulfill({ status: 204, headers });
         return;
       }
+      // **A KIVLASZTOTT HAJO AZONOSITOJA** -> **a hajo sajat adatai
+      // jonnek vissza** -> **a stale kijeloles tesztje is lathatja,
+      // hogy melyik hajora ment a kérés**.
+      const requestedId = Number(
+        /\/admin\/v1\/vessels\/(\d+)/.exec(path)?.[1] ?? vessel.id,
+      );
       await route.fulfill({
         status: 200,
         headers,
         json: {
-          id: vessel.id,
+          id: requestedId,
           slug: vessel.slug,
           status: "active",
           mmsi: null,
@@ -314,4 +348,48 @@ test("the editor adds and removes a certificate", async ({ page }) => {
   await page.getByRole("button", { name: "Törlés" }).click();
   await expect(page.locator("#vessel-cert-message")).toContainText("törölve");
   expect(state.removedCerts).toBe(1);
+});
+
+test("the editor saves the fields to the vessel it was opened for", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
+  await expect(page.locator("#vessel-length")).toHaveValue("85.50");
+  await page.locator("#vessel-length").fill("91.25");
+  // **A TOKEN-KERES TARTOZTATASA** -> **a felhasznalo kozben masik
+  // hajot nyit meg** -> **a rossz hajora nem mehet a mentes**.
+  state.holdCsrf = true;
+  await page.locator("#vessel-fields-save").click();
+  await expect.poll(() => state.csrfRequests).toBeGreaterThan(0);
+  await page.getByRole("button", { name: /MÁSODIK HAJÓ/ }).click();
+  await expect(page.locator("#vessel-editor-title")).toHaveText("Hajó #8");
+  state.releaseCsrf();
+  await expect.poll(() => state.savedFields).toBe(1);
+  // **A KERES A KIVELASZTOTT HAJORA MEGY** -> **nem a masikra**.
+  expect(state.patchedVesselIds).toEqual([vessel.id]);
+  // **A PANEL A MASIK HAJON MARAD** -> **a sav nem vonja vissza a
+  // kijelolest**.
+  await expect(page.locator("#vessel-editor-title")).toHaveText("Hajó #8");
+});
+
+test("the editor adds the certificate to the vessel it was opened for", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
+  await expect(page.locator("#vessel-editor")).toBeVisible();
+  await page.locator("#vessel-cert-type").fill("nemzetkozi engedely");
+  // **A TOKEN-KERES TARTOZTATASA** -> **a felhasznalo kozben masik
+  // hajot nyit meg** -> **az engedely a rossz hajora nem kerulhet**.
+  state.holdCsrf = true;
+  await page.locator("#vessel-cert-add").click();
+  await expect.poll(() => state.csrfRequests).toBeGreaterThan(0);
+  await page.getByRole("button", { name: /MÁSODIK HAJÓ/ }).click();
+  await expect(page.locator("#vessel-editor-title")).toHaveText("Hajó #8");
+  state.releaseCsrf();
+  await expect.poll(() => state.addedCerts).toBe(1);
+  // **AZ ENGEDELY A KIVELASZTOTT HAJORA KERUL** -> **nem a masikra**.
+  expect(state.certificateVesselIds).toEqual([vessel.id]);
+  await expect(page.locator("#vessel-editor-title")).toHaveText("Hajó #8");
 });

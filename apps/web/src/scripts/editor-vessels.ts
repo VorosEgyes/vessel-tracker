@@ -513,6 +513,10 @@ function currentValue(name: string): string | null {
 
 async function saveFields() {
   if (!editing) return;
+  // **AZ ELVALT KIJELOLES** -> **a hajot a token-keres ELOTT rogzitjuk**
+  // -> **a mezoertek a kivalasztott hajora mennek** (nem a token-keres
+  // alatt megnyitott masik hajora) -> **a `removePhoto` mintaja**.
+  const vesselId = editing.id;
   const body: Record<string, string | number | boolean | null> = {};
   for (const name of TEXT_FIELDS) body[name] = fieldValue(name);
   body[CATEGORY_FIELD] = fieldValue(CATEGORY_FIELD);
@@ -520,16 +524,18 @@ async function saveFields() {
     const value = fieldValue(name);
     body[name] = value === null ? null : Number(value);
   }
+  // **A MENTES ALLAPOT A TOKEN-KERES ELOTT** -> **a masik hajo
+  // megnyitasa atirja** -> **nem marad felulozott allapot a panelen**.
+  fieldsMessage!.textContent = "A mezők mentése…";
   const token = await csrfToken();
   if (!token) {
     fieldsMessage!.textContent = "A biztonsági token nem érhető el.";
     return;
   }
-  fieldsMessage!.textContent = "A mezők mentése…";
   try {
     const result = await client.PATCH("/api/admin/v1/vessels/{vessel_id}", {
       params: {
-        path: { vessel_id: editing.id },
+        path: { vessel_id: vesselId },
         header: { "X-CSRF-Token": token },
       },
       body: body as never,
@@ -537,6 +543,9 @@ async function saveFields() {
       cache: "no-store",
       referrerPolicy: "no-referrer",
     });
+    // **A MASIK HAJO NYITVA MARADT** -> **a panelt nem frissitjuk**
+    // (de a mentes a kivalasztott hajora ment).
+    if (editing?.id !== vesselId) return;
     if (result.response.status !== 204) {
       fieldsMessage!.textContent =
         result.response.status === 422
@@ -544,7 +553,7 @@ async function saveFields() {
           : "A mezők mentése nem sikerült. Próbáld újra.";
       return;
     }
-    await openEditor(editing.id, "A mezők elmentve.");
+    await openEditor(vesselId, "A mezők elmentve.");
   } catch {
     fieldsMessage!.textContent = "A mezők mentése nem sikerült. Próbáld újra.";
   }
@@ -607,44 +616,53 @@ async function saveNames() {
 
 async function addCertificate() {
   if (!editing) return;
+  // **AZ ELVALT KIJELOLES** -> **a hajot a token-keres ELOTT rogzitjuk**
+  // -> **az engedely a kivalasztott hajora kerul** (nem a token-keres
+  // alatt megnyitott masik hajora) -> **a `removePhoto` mintaja**.
+  const vesselId = editing.id;
   const typeInput =
     certificateForm!.querySelector<HTMLInputElement>('[name="cert_type"]');
   const authorityInput =
     certificateForm!.querySelector<HTMLInputElement>('[name="authority"]');
   const certType = typeInput!.value.trim();
+  const authority = authorityInput!.value.trim() || null;
   if (!certType) {
     certificateMessage!.textContent = "Az engedély típusa hiányzik.";
     return;
   }
+  // **A MENTES ALLAPOT A TOKEN-KERES ELOTT** -> **a masik hajo
+  // megnyitasa atirja** -> **nem marad felulozott allapot a panelen**.
+  certificateMessage!.textContent = "Az engedély mentése…";
   const token = await csrfToken();
   if (!token) {
     certificateMessage!.textContent = "A biztonsági token nem érhető el.";
     return;
   }
-  certificateMessage!.textContent = "Az engedély mentése…";
   try {
     const result = await client.POST(
       "/api/admin/v1/vessels/{vessel_id}/certificates",
       {
         params: {
-          path: { vessel_id: editing.id },
+          path: { vessel_id: vesselId },
           header: { "X-CSRF-Token": token },
         },
         body: {
           cert_type: certType,
-          authority: authorityInput!.value.trim() || null,
+          authority,
         },
         credentials: "include",
         cache: "no-store",
         referrerPolicy: "no-referrer",
       },
     );
+    // **A MASIK HAJO NYITVA MARADT** -> **a panelt nem frissitjuk**.
+    if (editing?.id !== vesselId) return;
     if (result.response.status !== 204) {
       certificateMessage!.textContent = "Az engedély mentése nem sikerült.";
       return;
     }
     typeInput!.value = "";
-    await openEditor(editing.id);
+    await openEditor(vesselId);
     certificateMessage!.textContent = "Az engedély elmentve.";
   } catch {
     certificateMessage!.textContent = "Az engedély mentése nem sikerült.";
@@ -653,6 +671,9 @@ async function addCertificate() {
 
 async function removeCertificate(certId: number) {
   if (!editing) return;
+  // **AZ ELVALT KIJELOLES** -> **a hajot a token-keres ELOTT rogzitjuk**
+  // -> **a torles a kivalasztott hajrol megy**.
+  const vesselId = editing.id;
   const token = await csrfToken();
   if (!token) {
     certificateMessage!.textContent = "A biztonsági token nem érhető el.";
@@ -664,7 +685,7 @@ async function removeCertificate(certId: number) {
       "/api/admin/v1/vessels/{vessel_id}/certificates/{cert_id}",
       {
         params: {
-          path: { vessel_id: editing.id, cert_id: certId },
+          path: { vessel_id: vesselId, cert_id: certId },
           header: { "X-CSRF-Token": token },
         },
         credentials: "include",
@@ -672,11 +693,13 @@ async function removeCertificate(certId: number) {
         referrerPolicy: "no-referrer",
       },
     );
+    // **A MASIK HAJO NYITVA MARADT** -> **a panelt nem frissitjuk**.
+    if (editing?.id !== vesselId) return;
     if (result.response.status !== 204) {
       certificateMessage!.textContent = "Az engedély törlése nem sikerült.";
       return;
     }
-    await openEditor(editing.id);
+    await openEditor(vesselId);
     certificateMessage!.textContent = "Az engedély törölve.";
   } catch {
     certificateMessage!.textContent = "Az engedély törlése nem sikerült.";
