@@ -177,9 +177,17 @@ async def basins(
 
 @router.get("/countries", response_model=Page[Country])
 async def countries(
-    session: Session, page: PageNumber = 1, per_page: PageSize = 50
+    session: Session,
+    lang: Language = "hu",
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
 ) -> Page[Country]:
-    """Az orszagok listaja (a zaszloorszag valasztohoz)."""
+    """Az orszagok listaja (a zaszloorszag valasztohoz).
+
+    A `lang` parameter a tobbi referencia-vegponttal azonos queryszerkezet
+    miatt elfogadott (az orszagnevek nem forditottak).
+    """
+    del lang
     validate_page_offset(page, per_page)
     rows, total = await list_countries(session, page, per_page)
     return Page[Country](

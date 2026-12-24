@@ -7651,9 +7651,21 @@
     },
     "/api/v1/countries": {
       "get": {
-        "description": "Az orszagok listaja (a zaszloorszag valasztohoz).",
+        "description": "Az orszagok listaja (a zaszloorszag valasztohoz).\n\nA `lang` parameter a tobbi referencia-vegponttal azonos queryszerkezet\nmiatt elfogadott (az orszagnevek nem forditottak).",
         "operationId": "countries_api_v1_countries_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "maxLength": 2,
+              "minLength": 2,
+              "title": "Lang",
+              "type": "string"
+            }
+          },
           {
             "in": "query",
             "name": "page",

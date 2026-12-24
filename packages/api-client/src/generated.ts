@@ -595,6 +595,9 @@ export interface paths {
         /**
          * Countries
          * @description Az orszagok listaja (a zaszloorszag valasztohoz).
+         *
+         *     A `lang` parameter a tobbi referencia-vegponttal azonos queryszerkezet
+         *     miatt elfogadott (az orszagnevek nem forditottak).
          */
         get: operations["countries_api_v1_countries_get"];
         put?: never;
@@ -4639,6 +4642,7 @@ export interface operations {
     countries_api_v1_countries_get: {
         parameters: {
             query?: {
+                lang?: string;
                 page?: number;
                 per_page?: number;
             };
