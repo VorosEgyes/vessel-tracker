@@ -309,6 +309,11 @@ test("an invalid identifier blocks the save before any request", async ({
   await page.locator("#sheet-mmsi").fill("123");
   await page.locator("#sheet-save").click();
   await expect(page.locator("#sheet-message")).toContainText("9 számjegy");
+  const wrapper = page.locator('[data-field-wrap="mmsi"]');
+  await expect(wrapper).toHaveClass(/is-invalid/);
+  await expect(wrapper.locator(".sheet-field-error")).toContainText(
+    "9 számjegy",
+  );
   expect(state.fieldPatches).toBe(0);
   expect(state.translationPatches).toBe(0);
 });
@@ -319,7 +324,11 @@ test("the language switch edits the translation of another language", async ({
   const state = await setup(page);
   await page.goto(`/szerkeszto/adatlap/?id=${vesselId}`);
   await expect(page.locator("#sheet-editor")).toBeVisible();
-  await page.locator("#sheet-lang").selectOption("en");
+  await page.locator('[data-sheet-lang="en"]').click();
+  await expect(page.locator('[data-sheet-lang="en"]')).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(page.locator("#sheet-name")).toHaveValue("DUNA TEST");
   await page.locator("#sheet-name").fill("DONAU TEST");
   await page.locator("#sheet-description").fill("English description.");
@@ -334,6 +343,43 @@ test("the language switch edits the translation of another language", async ({
     description: "English description.",
   });
   await expect(page.locator("#sheet-name")).toHaveValue("DONAU TEST");
+});
+
+test("changed field shows its origin and can be reverted from the change list", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.goto(`/szerkeszto/adatlap/?id=${vesselId}`);
+  await expect(page.locator("#sheet-editor")).toBeVisible();
+  const origin = page.locator('[data-origin-for="length_m"]');
+  await expect(origin).toBeVisible();
+  await expect(origin).toContainText("AIS");
+  await page.locator("#sheet-length").fill("91.25");
+  const fieldWrapper = page.locator('[data-field-wrap="length_m"]');
+  await expect(fieldWrapper).toHaveClass(/is-changed/);
+  await expect(page.locator("#sheet-changes")).toContainText("Hossz");
+  await page.locator("#sheet-changes .sheet-change-revert").first().click();
+  await expect(page.locator("#sheet-length")).toHaveValue("85.50");
+  await expect(page.locator("#sheet-changes-empty")).toBeVisible();
+  await expect(page.locator("#sheet-save")).toBeDisabled();
+});
+
+test("discarding all changes restores the saved values", async ({ page }) => {
+  await setup(page);
+  await page.goto(`/szerkeszto/adatlap/?id=${vesselId}`);
+  await expect(page.locator("#sheet-editor")).toBeVisible();
+  await page.locator("#sheet-status").selectOption("scrapped");
+  await page.locator("#sheet-description").fill("Ideiglenes leírás.");
+  await expect(page.locator("#sheet-change-count")).toContainText(
+    "mentetlen változás",
+  );
+  await page.locator("#sheet-discard").click();
+  await expect(page.locator("#sheet-status")).toHaveValue("active");
+  await expect(page.locator("#sheet-description")).toHaveValue(
+    "A teszthajó első útja.",
+  );
+  await expect(page.locator("#sheet-changes-empty")).toBeVisible();
+  await expect(page.locator("#sheet-save")).toBeDisabled();
 });
 
 test("the picker lists the public catalogue and opens the editable sheet", async ({

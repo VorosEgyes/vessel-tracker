@@ -860,75 +860,133 @@ td {
    A SZERKESZTHETO HAJOADATLAP (a `/szerkeszto/adatlap/`)
    ================================================================== */
 
+.sheet-picker {
+  max-width: 54rem;
+  margin: 0 auto;
+}
+.sheet-picker h1 {
+  margin: 0.35rem 0 0.5rem;
+  font-size: clamp(1.9rem, 4vw, 2.7rem);
+}
+.sheet-lead {
+  max-width: 62ch;
+  color: #526b76;
+  line-height: 1.6;
+}
+.sheet-links {
+  font-size: 0.9rem;
+}
 .sheet-search {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 1.5rem;
 }
 .sheet-search label {
-  display: grid;
-  gap: 0.3rem;
-  flex: 1 1 16rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #3f5b68;
 }
-.sheet-search input {
-  width: 100%;
+.sheet-search__row {
+  display: flex;
+  gap: 0.5rem;
+}
+.sheet-search__row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.sheet-search__row button,
+.sheet-save {
+  background: #176f60;
+  border-color: #176f60;
+  color: #ffffff;
+  font-weight: 700;
+}
+.sheet-search__row button {
+  padding: 0.7rem 1.2rem;
+}
+.sheet-picker-status {
+  min-height: 1.3em;
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
+  color: #526d78;
 }
 .sheet-results {
   list-style: none;
+  margin: 0.9rem 0 0;
   padding: 0;
-  margin: 0;
   display: grid;
-  gap: 0.35rem;
+  gap: 0.5rem;
 }
 .sheet-results a {
-  display: block;
-  padding: 0.45rem 0.15rem;
-  border-bottom: 1px solid #e8eeee;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #dce8e6;
+  border-radius: 0.65rem;
+  background: #ffffff;
+  color: inherit;
   text-decoration: none;
 }
 .sheet-results a:hover,
 .sheet-results a:focus-visible {
-  background: #f4f7f6;
+  border-color: #176f60;
+  box-shadow: 0 8px 24px #13384b14;
 }
-.sheet-message {
-  min-height: 1.4em;
-  margin: 1rem 0 0;
-  font-weight: 700;
+.sheet-result-name {
+  font-weight: 750;
   color: #16564f;
+  font-size: 1.02rem;
+}
+.sheet-result-meta {
+  font-size: 0.82rem;
+  color: #526d78;
 }
 .sheet-toolbar {
   position: sticky;
   top: 0;
-  z-index: 5;
+  z-index: 20;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem 1rem;
-  margin-top: 1rem;
-  padding: 0.75rem 1rem;
+  gap: 0.6rem 1rem;
+  padding: 0.65rem 1rem;
   border: 1px solid #dce8e6;
   border-radius: 0.75rem;
-  background: #ffffff;
-  box-shadow: 0 10px 30px #13384b14;
+  background: #fffffff2;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 10px 30px #13384b1a;
 }
-.sheet-lang {
-  display: inline-flex;
+.sheet-back {
+  padding: 0.5rem 0.85rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: #ffffff;
+  border: 1px solid #c9d8d8;
+  color: #16564f;
+  white-space: nowrap;
+}
+.sheet-toolbar__title {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+.sheet-toolbar__title .eyebrow {
+  margin: 0;
+}
+.sheet-toolbar__name {
+  display: flex;
   align-items: center;
   gap: 0.4rem;
-  font-size: 0.85rem;
-  color: #4f6a78;
+  margin: 0.1rem 0 0;
+  font-weight: 800;
+  font-size: 1.1rem;
+  color: #173144;
+  overflow-wrap: anywhere;
 }
-.sheet-lang select {
-  padding: 0.35rem 0.5rem;
+.sheet-flag-glyph {
+  font-size: 1.15rem;
+  line-height: 1;
 }
-.sheet-lang-note {
-  flex: 1 1 14rem;
-  font-size: 0.8rem;
-  color: #526d78;
-}
-.sheet-actions {
+.sheet-toolbar__actions {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -939,109 +997,259 @@ td {
   color: #526d78;
 }
 .sheet-save {
-  background: #176f60;
-  border-color: #176f60;
-  color: #ffffff;
+  padding: 0.55rem 1.4rem;
+  min-width: 6.5rem;
+}
+.sheet-message {
+  min-height: 1.3em;
+  margin: 0.65rem 0 0.75rem;
+  font-size: 0.88rem;
   font-weight: 700;
-  padding: 0.6rem 1.4rem;
+  color: #16564f;
 }
-.sheet-changes {
-  margin-top: 0.75rem;
-  padding: 0.75rem 1rem;
-  border-radius: 0.75rem;
-  background: #e8efea;
-  font-size: 0.85rem;
+.sheet-message.is-error {
+  color: #b42318;
 }
-.sheet-changes ul {
-  margin: 0;
-  padding-left: 1.1rem;
+.sheet-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 19rem;
+  gap: 1.25rem;
+  align-items: start;
 }
-.sheet-changes p {
-  margin: 0;
-  color: #526d78;
+@media (max-width: 920px) {
+  .sheet-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sheet-side {
+    position: static;
+    order: -1;
+  }
 }
-.sheet-name-label {
-  flex: 1;
+.sheet-main {
   min-width: 0;
 }
-.sheet-name {
-  width: 100%;
-  padding: 0.25rem 0.4rem;
-  border: 1px solid transparent;
-  border-radius: 0.4rem;
-  background: #ffffffa8;
-  color: #173144;
-}
-.sheet-name:hover,
-.sheet-name:focus {
-  border-color: #c9d8d8;
+.sheet-card {
   background: #ffffff;
+  border: 1px solid #e2ecea;
+  border-radius: 0.85rem;
+  padding: 1.2rem 1.35rem 1.3rem;
+  box-shadow: 0 10px 30px #13384b0f;
+  overflow-wrap: anywhere;
 }
-.sheet-inline-label select {
-  padding: 0.15rem 0.4rem;
-  border-radius: 999px;
-  font-size: 0.84rem;
-  font-weight: 700;
+.sheet-card + .sheet-card {
+  margin-top: 1rem;
 }
-.trait--type select {
-  background: #176f60;
-  border-color: #176f60;
-  color: #ffffff;
+.sheet-card h2 {
+  margin: 0;
+  font:
+    500 clamp(1.35rem, 2.2vw, 1.7rem) / 1.15 Georgia,
+    serif;
 }
-.sheet-operator-label {
+.sheet-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem 1rem;
+}
+.sheet-card__desc {
+  margin: 0.35rem 0 0.9rem;
+  font-size: 0.85rem;
+  color: #526d78;
+}
+.sheet-lang-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #c9d8d8;
+  border-radius: 0.55rem;
+  background: #f4f7f6;
+}
+.sheet-lang-tab {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
-}
-.sheet-operator-label select {
-  max-width: min(100%, 28rem);
-  padding: 0.3rem 0.5rem;
-}
-.vessel-identifiers dd input {
-  width: 100%;
-  min-width: 6.5rem;
-  padding: 0.2rem 0.4rem;
-  font-size: 0.85rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-.sheet-history-edit {
-  display: grid;
-  gap: 0.4rem;
-}
-.sheet-history-edit label {
-  font-size: 0.8rem;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
   color: #4f6a78;
+  font-size: 0.82rem;
+  font-weight: 700;
 }
-.sheet-history-edit textarea {
-  width: 100%;
-  min-height: 9rem;
-  resize: vertical;
-  font: inherit;
-  padding: 0.6rem;
-  border: 1px solid #c9d8d8;
-  border-radius: 0.45rem;
-  background: #ffffff;
-  color: #173144;
+.sheet-lang-tab[aria-pressed="true"] {
+  background: #176f60;
+  color: #ffffff;
 }
-.sheet-fields dd input,
-.sheet-fields dd select {
-  width: min(100%, 16rem);
-  padding: 0.35rem 0.5rem;
-  text-align: right;
+.sheet-lang-tab.is-dirty::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #b7791f;
 }
-.sheet-origins {
-  margin-top: 1.75rem;
+.sheet-lang-tab[aria-pressed="true"].is-dirty::after {
+  background: #ffd98a;
 }
-.sheet-note {
+.sheet-lang-note {
+  margin: 0.4rem 0 0.85rem;
   font-size: 0.8rem;
   color: #526d78;
 }
-.is-changed {
-  outline: 2px solid #b7791f;
-  outline-offset: 1px;
+.sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.85rem 1rem;
+  margin-top: 0.9rem;
 }
-.is-invalid {
-  outline: 2px solid #b42318;
-  outline-offset: 1px;
+.sheet-field {
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+  min-width: 0;
+  padding: 0.55rem 0.65rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 0.6rem;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+.sheet-field--wide {
+  grid-column: 1 / -1;
+}
+.sheet-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #3f5b68;
+}
+.sheet-field input,
+.sheet-field select,
+.sheet-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  background: #ffffff;
+  font-size: 0.95rem;
+}
+.sheet-field textarea {
+  min-height: 7.5rem;
+  line-height: 1.55;
+  resize: vertical;
+}
+.sheet-field-hint,
+.sheet-counter,
+.sheet-field-origin {
+  margin: 0;
+  font-size: 0.74rem;
+  color: #5f7681;
+}
+.sheet-field-origin {
+  overflow-wrap: anywhere;
+}
+.sheet-field-error {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #b42318;
+}
+.sheet-field.is-changed {
+  background: #fff8eb;
+  border-color: #f0d9a8;
+}
+.sheet-field.is-changed label::after {
+  content: " · módosítva";
+  color: #9a6700;
+  font-weight: 700;
+}
+.sheet-field.is-invalid input,
+.sheet-field.is-invalid select,
+.sheet-field.is-invalid textarea {
+  border-color: #b42318;
+  box-shadow: 0 0 0 1px #b42318;
+}
+.sheet-side {
+  position: sticky;
+  top: 5.25rem;
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.sheet-side-card {
+  padding: 1rem 1.05rem 1.1rem;
+}
+.sheet-side-card h2 {
+  font-family: inherit;
+  font-size: 1.02rem;
+  font-weight: 800;
+}
+.sheet-side-card + .sheet-side-card {
+  margin-top: 0;
+}
+.sheet-side-hint {
+  margin: 0.3rem 0 0.65rem;
+  font-size: 0.78rem;
+  color: #526d78;
+}
+.sheet-changes-empty {
+  margin: 0.4rem 0 0;
+  font-size: 0.82rem;
+  color: #526d78;
+}
+.sheet-changes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.45rem;
+  max-height: 22rem;
+  overflow-y: auto;
+}
+.sheet-changes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid #f0d9a8;
+  border-radius: 0.45rem;
+  background: #fff8eb;
+  font-size: 0.8rem;
+}
+.sheet-change-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 0.1rem;
+}
+.sheet-change-label {
+  font-weight: 700;
+  color: #173144;
+}
+.sheet-change-values {
+  color: #526d78;
+  overflow-wrap: anywhere;
+}
+.sheet-change-revert {
+  flex: none;
+  padding: 0.2rem 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: #ffffff;
+  border: 1px solid #d9c08d;
+  color: #7a5a16;
+  white-space: nowrap;
+}
+.sheet-discard {
+  margin-top: 0.75rem;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  background: #ffffff;
+  border: 1px solid #c9d8d8;
+  color: #3f5b68;
+}
+.sheet-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.78rem;
+  color: #526d78;
 }

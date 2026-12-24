@@ -8,7 +8,7 @@ import "../../styles/catalog.css";
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>Hajóadatlap szerkesztése · dunaihajok.hu</title>
+    <title>Hajó adatlap szerkesztése · dunaihajok.hu</title>
   </head>
   <body>
     <header class="site-header">
@@ -18,182 +18,517 @@ import "../../styles/catalog.css";
       id="vessel-sheet"
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
     >
-      <section class="intro">
-        <p class="eyebrow">Szerkesztő</p>
-        <h1>Hajóadatlap szerkesztése</h1>
-        <p>
-          A nyilvános hajóadatlap a szerkeszthető változatban: minden mező
-          átírható helyben, a <strong>Mentés</strong> gomb a változásokat együtt küldi
-          el. A mentés a mezőnkénti eredetet is rögzíti.
-        </p>
-        <p>
-          <a href="/szerkeszto/hajok/">Hajók szerkesztője</a> ·
-          <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
-        </p>
-      </section>
-      <section
-        id="sheet-picker"
-        class="catalog-panel"
-        aria-label="Hajó kiválasztása"
-      >
-        <form id="sheet-search" class="sheet-search">
-          <label>
-            Hajó keresése
+      <section id="sheet-picker" class="sheet-picker">
+        <div class="sheet-picker__intro">
+          <p class="eyebrow">Szerkesztő</p>
+          <h1>Hajó adatlap szerkesztése</h1>
+          <p class="sheet-lead">
+            Válassz hajót, majd egy helyen szerkeszd az adatlap minden mezőjét:
+            a név és a leírás nyelvenként külön, a többi adat közösen
+            szerkeszthető. A <strong>Mentés</strong> gomb a változásokat együtt küldi
+            el, és mezőnkénti eredettel rögzíti.
+          </p>
+          <p class="sheet-links">
+            <a href="/szerkeszto/hajok/">Hajók szerkesztője</a> ·
+            <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
+          </p>
+        </div>
+        <form id="sheet-search" class="sheet-search" role="search">
+          <label for="sheet-search-input"
+            >Hajó keresése név vagy azonosító szerint</label
+          >
+          <div class="sheet-search__row">
             <input
+              id="sheet-search-input"
               type="search"
               name="q"
               maxlength="200"
               placeholder="Hajónév vagy azonosító"
+              autocomplete="off"
             />
-          </label>
-          <button type="submit">Keresés</button>
+            <button type="submit">Keresés</button>
+          </div>
         </form>
-        <p id="sheet-picker-status" role="status" aria-live="polite"></p>
+        <p
+          id="sheet-picker-status"
+          class="sheet-picker-status"
+          role="status"
+          aria-live="polite"
+        >
+        </p>
         <noscript>Az adatlap szerkesztéséhez JavaScript szükséges.</noscript>
         <ul id="sheet-results" class="sheet-results"></ul>
       </section>
-      <p
-        id="sheet-message"
-        class="sheet-message"
-        role="status"
-        aria-live="polite"
-      >
-      </p>
+
       <article id="sheet-editor" hidden>
-        <div class="sheet-toolbar">
-          <button id="sheet-back" type="button">← Másik hajó</button>
-          <label class="sheet-lang">
-            Nyelv
-            <select id="sheet-lang">
-              <option value="hu">magyar</option>
-              <option value="en">angol</option>
-              <option value="de">német</option>
-            </select>
-          </label>
-          <span id="sheet-lang-note" class="sheet-lang-note"></span>
-          <div class="sheet-actions">
-            <span id="sheet-change-count" class="sheet-change-count"></span>
-            <button id="sheet-save" type="button" class="sheet-save">
+        <header class="sheet-toolbar">
+          <button id="sheet-back" type="button" class="sheet-back">
+            ← Hajólista
+          </button>
+          <div class="sheet-toolbar__title">
+            <p class="eyebrow">
+              <span id="sheet-area-label">–</span> ·
+              <span id="sheet-id-label"></span>
+            </p>
+            <p class="sheet-toolbar__name">
+              <span
+                id="sheet-flag"
+                class="sheet-flag-glyph"
+                role="img"
+                aria-label=""
+                hidden></span>
+              <span id="sheet-heading">–</span>
+            </p>
+          </div>
+          <div class="sheet-toolbar__actions">
+            <span
+              id="sheet-change-count"
+              class="sheet-change-count"
+              role="status"
+              aria-live="polite"></span>
+            <button id="sheet-save" type="button" class="sheet-save" disabled>
               Mentés
             </button>
           </div>
-        </div>
-        <section class="sheet-changes" aria-label="Mentés előtti változások">
-          <ul id="sheet-changes"></ul>
-          <p id="sheet-changes-empty">Nincs mentetlen változás.</p>
-        </section>
-        <div id="sheet-body">
-          <section class="vessel-hero" aria-label="A hajó adatlapja">
-            <div class="vessel-hero__identity">
-              <p class="eyebrow">
-                dunaihajok.hu /
-                <span id="sheet-area-label">DUNA</span> ·
-                <span id="sheet-id-label"></span>
+        </header>
+        <p
+          id="sheet-message"
+          class="sheet-message"
+          role="status"
+          aria-live="polite"
+        >
+        </p>
+
+        <div class="sheet-layout">
+          <div id="sheet-body" class="sheet-main">
+            <section class="sheet-card" aria-labelledby="sheet-names-title">
+              <div class="sheet-card__head">
+                <h2 id="sheet-names-title">Név és leírás</h2>
+                <div
+                  class="sheet-lang-tabs"
+                  role="group"
+                  aria-label="A név és a leírás nyelve"
+                >
+                  <button
+                    type="button"
+                    class="sheet-lang-tab"
+                    data-sheet-lang="hu"
+                    aria-pressed="true"
+                  >
+                    Magyar
+                  </button>
+                  <button
+                    type="button"
+                    class="sheet-lang-tab"
+                    data-sheet-lang="en"
+                    aria-pressed="false"
+                  >
+                    Angol
+                  </button>
+                  <button
+                    type="button"
+                    class="sheet-lang-tab"
+                    data-sheet-lang="de"
+                    aria-pressed="false"
+                  >
+                    Német
+                  </button>
+                </div>
+              </div>
+              <p class="sheet-card__desc">
+                A név és a rövid leírás nyelvenként külön szerkeszthető; a többi
+                mező minden nyelvnél közös.
               </p>
-              <div class="vessel-hero__title">
-                <label class="sheet-name-label">
-                  <span class="sr-only">Hivatalos név</span>
+              <p id="sheet-lang-note" class="sheet-lang-note"></p>
+              <div class="sheet-grid">
+                <div
+                  class="sheet-field sheet-field--wide"
+                  data-field-wrap="name"
+                >
+                  <label for="sheet-name"
+                    >Hivatalos név (<span id="sheet-name-lang">magyar</span
+                    >)</label
+                  >
                   <input
                     id="sheet-name"
-                    class="vessel-hero__name sheet-name"
                     type="text"
                     maxlength="500"
                     autocomplete="off"
                     spellcheck="false"
                   />
-                </label>
-                <span
-                  id="sheet-flag"
-                  class="vessel-flag"
-                  role="img"
-                  aria-label=""
-                  hidden></span>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div
+                  class="sheet-field sheet-field--wide"
+                  data-field-wrap="description"
+                >
+                  <label for="sheet-description"
+                    >Rövid hajótörténet (<span id="sheet-desc-lang">magyar</span
+                    >)</label
+                  >
+                  <textarea id="sheet-description" maxlength="1200" rows="6"
+                  ></textarea>
+                  <p class="sheet-counter">
+                    <span id="sheet-desc-count">0</span> / 1200 karakter
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
               </div>
-              <ul class="vessel-traits">
-                <li class="trait trait--type">
-                  <label class="sheet-inline-label">
-                    <span class="sr-only">Megjelenítési kategória</span>
-                    <select id="sheet-category" data-field="category_code">
-                      <option value="">A típusból számított</option>
-                    </select>
-                  </label>
-                </li>
-                <li class="trait">
-                  <label class="sheet-inline-label">
-                    <span class="sr-only">Állapot</span>
-                    <select id="sheet-status" data-field="status">
-                      <option value="active">Aktív</option>
-                      <option value="inactive">Inaktív</option>
-                      <option value="excluded">Kizárt</option>
-                      <option value="scrapped">Selejtezett</option>
-                    </select>
-                  </label>
-                </li>
-              </ul>
-              <p class="vessel-hero__operator">
-                <label class="sheet-operator-label">
-                  Üzemeltető:
+            </section>
+
+            <section class="sheet-card" aria-labelledby="sheet-class-title">
+              <h2 id="sheet-class-title">Besorolás és üzemeltetés</h2>
+              <p class="sheet-card__desc">
+                Állapot, besorolás és a hajóhoz tartozó szereplők.
+              </p>
+              <div class="sheet-grid">
+                <div class="sheet-field" data-field-wrap="status">
+                  <label for="sheet-status">Állapot</label>
+                  <select id="sheet-status" data-field="status">
+                    <option value="active">Aktív</option>
+                    <option value="inactive">Inaktív</option>
+                    <option value="excluded">Kizárt</option>
+                    <option value="scrapped">Selejtezett</option>
+                  </select>
+                  <p class="sheet-field-origin" data-origin-for="status" hidden>
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="operating_area">
+                  <label for="sheet-area">Vízterület</label>
+                  <select id="sheet-area" data-field="operating_area">
+                    <option value="duna">Duna</option>
+                    <option value="balaton">Balaton</option>
+                  </select>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="operating_area"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="vessel_type_code">
+                  <label for="sheet-vessel-type">Hajótípus</label>
+                  <select id="sheet-vessel-type" data-field="vessel_type_code"
+                  ></select>
+                  <p class="sheet-field-hint">
+                    Meghajtás: <span id="sheet-self-propelled">–</span>
+                  </p>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="vessel_type_code"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="category_code">
+                  <label for="sheet-category">Megjelenítési kategória</label>
+                  <select id="sheet-category" data-field="category_code">
+                    <option value="">A típusból számított</option>
+                  </select>
+                  <p class="sheet-field-hint">
+                    Üresen a hajótípusból számított kategória jelenik meg.
+                  </p>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="category_code"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="flag_country_code">
+                  <label for="sheet-flag-country">Zászlóország</label>
+                  <select
+                    id="sheet-flag-country"
+                    data-field="flag_country_code"
+                  >
+                    <option value="">Nincs ismert</option>
+                  </select>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="flag_country_code"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="operator_id">
+                  <label for="sheet-operator">Üzemeltető</label>
                   <select id="sheet-operator" data-field="operator_id">
                     <option value="">Nincs megadva</option>
                   </select>
-                </label>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="operator_id"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="home_port_id">
+                  <label for="sheet-home-port">Honos kikötő</label>
+                  <select id="sheet-home-port" data-field="home_port_id">
+                    <option value="">Nincs megadva</option>
+                  </select>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="home_port_id"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+              </div>
+            </section>
+
+            <section class="sheet-card" aria-labelledby="sheet-ident-title">
+              <h2 id="sheet-ident-title">Azonosítók</h2>
+              <p class="sheet-card__desc">
+                A mentés új szerkesztői azonosítót rögzít, a korábbi érték a
+                történetben megmarad.
               </p>
-              <dl class="vessel-identifiers" aria-label="Azonosítók">
-                <div>
-                  <dt><label for="sheet-mmsi">MMSI</label></dt>
-                  <dd>
-                    <input
-                      id="sheet-mmsi"
-                      data-field="mmsi"
-                      type="text"
-                      inputmode="numeric"
-                      maxlength="9"
-                      autocomplete="off"
-                    />
-                  </dd>
+              <div class="sheet-grid">
+                <div class="sheet-field" data-field-wrap="mmsi">
+                  <label for="sheet-mmsi">MMSI</label>
+                  <input
+                    id="sheet-mmsi"
+                    data-field="mmsi"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="9"
+                    autocomplete="off"
+                  />
+                  <p class="sheet-field-hint">9 számjegy</p>
+                  <p class="sheet-field-origin" data-origin-for="mmsi" hidden>
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
                 </div>
-                <div>
-                  <dt><label for="sheet-eni">ENI</label></dt>
-                  <dd>
-                    <input
-                      id="sheet-eni"
-                      data-field="eni"
-                      type="text"
-                      inputmode="numeric"
-                      maxlength="8"
-                      autocomplete="off"
-                    />
-                  </dd>
+                <div class="sheet-field" data-field-wrap="eni">
+                  <label for="sheet-eni">ENI</label>
+                  <input
+                    id="sheet-eni"
+                    data-field="eni"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="8"
+                    autocomplete="off"
+                  />
+                  <p class="sheet-field-hint">8 számjegy</p>
+                  <p class="sheet-field-origin" data-origin-for="eni" hidden>
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
                 </div>
-                <div>
-                  <dt><label for="sheet-imo">IMO</label></dt>
-                  <dd>
-                    <input
-                      id="sheet-imo"
-                      data-field="imo"
-                      type="text"
-                      inputmode="numeric"
-                      maxlength="7"
-                      autocomplete="off"
-                    />
-                  </dd>
+                <div class="sheet-field" data-field-wrap="imo">
+                  <label for="sheet-imo">IMO</label>
+                  <input
+                    id="sheet-imo"
+                    data-field="imo"
+                    type="text"
+                    inputmode="numeric"
+                    maxlength="7"
+                    autocomplete="off"
+                  />
+                  <p class="sheet-field-hint">7 számjegy</p>
+                  <p class="sheet-field-origin" data-origin-for="imo" hidden>
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
                 </div>
-                <div>
-                  <dt><label for="sheet-callsign">Hívójel</label></dt>
-                  <dd>
-                    <input
-                      id="sheet-callsign"
-                      data-field="callsign"
-                      type="text"
-                      maxlength="32"
-                      autocomplete="off"
-                    />
-                  </dd>
+                <div class="sheet-field" data-field-wrap="callsign">
+                  <label for="sheet-callsign">Hívójel</label>
+                  <input
+                    id="sheet-callsign"
+                    data-field="callsign"
+                    type="text"
+                    maxlength="32"
+                    autocomplete="off"
+                  />
+                  <p class="sheet-field-hint">legfeljebb 32 karakter</p>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="callsign"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
                 </div>
-              </dl>
-            </div>
-            <div class="vessel-hero__media" id="sheet-photo-wrap" hidden>
-              <figure class="vessel-photo">
+              </div>
+            </section>
+
+            <section class="sheet-card" aria-labelledby="sheet-size-title">
+              <h2 id="sheet-size-title">Méretek</h2>
+              <div class="sheet-grid">
+                <div class="sheet-field" data-field-wrap="length_m">
+                  <label for="sheet-length">Hossz (m)</label>
+                  <input
+                    id="sheet-length"
+                    data-field="length_m"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                  />
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="length_m"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="beam_m">
+                  <label for="sheet-beam">Szélesség (m)</label>
+                  <input
+                    id="sheet-beam"
+                    data-field="beam_m"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                  />
+                  <p class="sheet-field-origin" data-origin-for="beam_m" hidden>
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="draught_max_m">
+                  <label for="sheet-draught">Legnagyobb merülés (m)</label>
+                  <input
+                    id="sheet-draught"
+                    data-field="draught_max_m"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                  />
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="draught_max_m"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="draught_reference">
+                  <label for="sheet-draught-ref">Merülés referenciája</label>
+                  <select id="sheet-draught-ref" data-field="draught_reference">
+                    <option value="">Nincs megadva</option>
+                    <option value="RNW">RNW</option>
+                    <option value="lake_operator">
+                      Üzemeltetői adat, balatoni referencia
+                    </option>
+                    <option value="unknown">Ismeretlen</option>
+                  </select>
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="draught_reference"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+              </div>
+            </section>
+
+            <section class="sheet-card" aria-labelledby="sheet-power-title">
+              <h2 id="sheet-power-title">Hajtás, kapacitás és építés</h2>
+              <div class="sheet-grid">
+                <div
+                  class="sheet-field sheet-field--wide"
+                  data-field-wrap="engine_description"
+                >
+                  <label for="sheet-engine">Motor</label>
+                  <input
+                    id="sheet-engine"
+                    data-field="engine_description"
+                    type="text"
+                    maxlength="500"
+                    placeholder="2x1544 LE"
+                    autocomplete="off"
+                  />
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="engine_description"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="power_kw">
+                  <label for="sheet-power">Teljesítmény (kW)</label>
+                  <input
+                    id="sheet-power"
+                    data-field="power_kw"
+                    type="number"
+                    min="0"
+                    step="1"
+                  />
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="power_kw"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="passenger_capacity">
+                  <label for="sheet-passengers">Befogadó képesség (fő)</label>
+                  <input
+                    id="sheet-passengers"
+                    data-field="passenger_capacity"
+                    type="number"
+                    min="0"
+                    step="1"
+                  />
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="passenger_capacity"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+                <div class="sheet-field" data-field-wrap="build_year">
+                  <label for="sheet-build-year">Építési év</label>
+                  <input
+                    id="sheet-build-year"
+                    data-field="build_year"
+                    type="number"
+                    min="0"
+                    step="1"
+                  />
+                  <p
+                    class="sheet-field-origin"
+                    data-origin-for="build_year"
+                    hidden
+                  >
+                  </p>
+                  <p class="sheet-field-error" role="alert" hidden></p>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <aside class="sheet-side" aria-label="Mentetlen változások">
+            <section class="sheet-card sheet-side-card">
+              <h2>Mentetlen változások</h2>
+              <p class="sheet-side-hint">
+                A Mentés gomb egyszerre küldi el az összes módosítást.
+              </p>
+              <p id="sheet-changes-empty" class="sheet-changes-empty">
+                Nincs mentetlen változás.
+              </p>
+              <ul id="sheet-changes" class="sheet-changes"></ul>
+              <button
+                id="sheet-discard"
+                type="button"
+                class="sheet-discard"
+                disabled
+              >
+                Minden változás elvetése
+              </button>
+            </section>
+            <section class="sheet-card sheet-side-card" id="sheet-photo-card">
+              <h2>Fő kép</h2>
+              <figure class="vessel-photo" id="sheet-photo-wrap" hidden>
                 <img id="sheet-photo" alt="" />
                 <figcaption>
                   <span>
@@ -205,215 +540,12 @@ import "../../styles/catalog.css";
                   </span>
                 </figcaption>
               </figure>
-            </div>
-            <dl class="vessel-facts" aria-label="Gyorsadatok">
-              <div>
-                <dt>Épült</dt>
-                <dd id="sheet-fact-built">–</dd>
-              </div>
-              <div>
-                <dt>Hossz</dt>
-                <dd id="sheet-fact-length">–</dd>
-              </div>
-              <div>
-                <dt>Befogadó képesség</dt>
-                <dd id="sheet-fact-passengers">–</dd>
-              </div>
-              <div>
-                <dt>Legnagyobb merülés</dt>
-                <dd id="sheet-fact-draught">–</dd>
-              </div>
-            </dl>
-          </section>
-          <section class="vessel-history" aria-labelledby="sheet-history-title">
-            <h2 id="sheet-history-title">Hajótörténet</h2>
-            <div class="sheet-history-edit">
-              <label for="sheet-description">
-                Rövid leírás (<span id="sheet-desc-lang">magyar</span>)
-              </label>
-              <textarea id="sheet-description" maxlength="1200" rows="8"
-              ></textarea>
-            </div>
-          </section>
-          <section class="vessel-technical" aria-labelledby="sheet-spec-title">
-            <h2 id="sheet-spec-title">Műszaki adatok</h2>
-            <div class="detail-grid">
-              <section class="detail-panel">
-                <h3>Méretek</h3>
-                <dl class="sheet-fields">
-                  <div>
-                    <dt><label for="sheet-length">Hossz (m)</label></dt>
-                    <dd>
-                      <input
-                        id="sheet-length"
-                        data-field="length_m"
-                        type="text"
-                        inputmode="decimal"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt><label for="sheet-beam">Szélesség (m)</label></dt>
-                    <dd>
-                      <input
-                        id="sheet-beam"
-                        data-field="beam_m"
-                        type="text"
-                        inputmode="decimal"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>
-                      <label for="sheet-draught">Legnagyobb merülés (m)</label>
-                    </dt>
-                    <dd>
-                      <input
-                        id="sheet-draught"
-                        data-field="draught_max_m"
-                        type="text"
-                        inputmode="decimal"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>
-                      <label for="sheet-draught-ref">Merülés referenciája</label
-                      >
-                    </dt>
-                    <dd>
-                      <select
-                        id="sheet-draught-ref"
-                        data-field="draught_reference"
-                      >
-                        <option value="">Nincs megadva</option>
-                        <option value="RNW">RNW</option>
-                        <option value="lake_operator"
-                          >Üzemeltetői adat, balatoni referencia</option
-                        >
-                        <option value="unknown">Ismeretlen</option>
-                      </select>
-                    </dd>
-                  </div>
-                </dl>
-              </section>
-              <section class="detail-panel">
-                <h3>Hajtás és kapacitás</h3>
-                <dl class="sheet-fields">
-                  <div>
-                    <dt><label for="sheet-engine">Motor</label></dt>
-                    <dd>
-                      <input
-                        id="sheet-engine"
-                        data-field="engine_description"
-                        type="text"
-                        maxlength="500"
-                        placeholder="2x1544 LE"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt><label for="sheet-power">Teljesítmény (kW)</label></dt>
-                    <dd>
-                      <input
-                        id="sheet-power"
-                        data-field="power_kw"
-                        type="number"
-                        min="0"
-                        step="1"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>
-                      <label for="sheet-passengers"
-                        >Befogadó képesség (fő)</label
-                      >
-                    </dt>
-                    <dd>
-                      <input
-                        id="sheet-passengers"
-                        data-field="passenger_capacity"
-                        type="number"
-                        min="0"
-                        step="1"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Meghajtás</dt>
-                    <dd id="sheet-self-propelled">–</dd>
-                  </div>
-                </dl>
-              </section>
-              <section class="detail-panel">
-                <h3>Építés és besorolás</h3>
-                <dl class="sheet-fields">
-                  <div>
-                    <dt><label for="sheet-build-year">Épült</label></dt>
-                    <dd>
-                      <input
-                        id="sheet-build-year"
-                        data-field="build_year"
-                        type="number"
-                        min="0"
-                        step="1"
-                      />
-                    </dd>
-                  </div>
-                  <div>
-                    <dt><label for="sheet-vessel-type">Hajótípus</label></dt>
-                    <dd>
-                      <select
-                        id="sheet-vessel-type"
-                        data-field="vessel_type_code"></select>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt><label for="sheet-area">Vízterület</label></dt>
-                    <dd>
-                      <select id="sheet-area" data-field="operating_area">
-                        <option value="duna">Duna</option>
-                        <option value="balaton">Balaton</option>
-                      </select>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>
-                      <label for="sheet-flag-country">Zászlóország</label>
-                    </dt>
-                    <dd>
-                      <select
-                        id="sheet-flag-country"
-                        data-field="flag_country_code"
-                      >
-                        <option value="">Nincs ismert</option>
-                      </select>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt><label for="sheet-home-port">Honos kikötő</label></dt>
-                    <dd>
-                      <select id="sheet-home-port" data-field="home_port_id">
-                        <option value="">Nincs megadva</option>
-                      </select>
-                    </dd>
-                  </div>
-                </dl>
-              </section>
-            </div>
-          </section>
-          <section
-            class="detail-panel sheet-origins"
-            aria-label="Mezőnkénti eredet"
-          >
-            <h2>Mezőnkénti eredet</h2>
-            <ul id="sheet-origins" class="field-origins"></ul>
-            <p class="sheet-note">
-              A képek és az engedélyek kezelése a
-              <a href="/szerkeszto/hajok/">Hajók szerkesztőjében</a> történik.
-            </p>
-          </section>
+              <p class="sheet-note">
+                A kép, a galéria és az engedélyek kezelése a
+                <a href="/szerkeszto/hajok/">Hajók szerkesztőjében</a> történik.
+              </p>
+            </section>
+          </aside>
         </div>
       </article>
     </main>

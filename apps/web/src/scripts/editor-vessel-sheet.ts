@@ -1,11 +1,18 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
 import { countryFlag, countryName } from "../lib/catalog";
 import { readEditorSession } from "../lib/editor-session";
-import { photoSourceParts, photoUrl, vesselMessages } from "../lib/vessel";
+import {
+  formatTimestamp,
+  originLabel,
+  photoSourceParts,
+  photoUrl,
+  vesselMessages,
+} from "../lib/vessel";
 
 type EditingView = components["schemas"]["VesselEditingView"];
 type FieldUpdate = components["schemas"]["VesselFieldUpdate"];
 type TranslationUpdate = components["schemas"]["VesselTranslationUpdate"];
+type FieldOrigin = components["schemas"]["FieldOrigin"];
 type VesselType = components["schemas"]["VesselType"];
 type VesselCategory = components["schemas"]["VesselCategory"];
 type Operator = components["schemas"]["Operator"];
@@ -28,29 +35,30 @@ const results = required<HTMLUListElement>("#sheet-results");
 const message = required<HTMLElement>("#sheet-message");
 const editor = required<HTMLElement>("#sheet-editor");
 const backButton = required<HTMLButtonElement>("#sheet-back");
-const langSelect = required<HTMLSelectElement>("#sheet-lang");
-const langNote = required<HTMLElement>("#sheet-lang-note");
 const saveButton = required<HTMLButtonElement>("#sheet-save");
+const discardButton = required<HTMLButtonElement>("#sheet-discard");
 const changeCount = required<HTMLElement>("#sheet-change-count");
 const changesList = required<HTMLUListElement>("#sheet-changes");
 const changesEmpty = required<HTMLElement>("#sheet-changes-empty");
 const sheetBody = required<HTMLElement>("#sheet-body");
 const nameInput = required<HTMLInputElement>("#sheet-name");
+const nameLang = required<HTMLElement>("#sheet-name-lang");
 const descriptionInput = required<HTMLTextAreaElement>("#sheet-description");
 const descriptionLang = required<HTMLElement>("#sheet-desc-lang");
+const descriptionCount = required<HTMLElement>("#sheet-desc-count");
+const langNote = required<HTMLElement>("#sheet-lang-note");
+const heading = required<HTMLElement>("#sheet-heading");
 const areaLabel = required<HTMLElement>("#sheet-area-label");
 const idLabel = required<HTMLElement>("#sheet-id-label");
 const flagGlyph = required<HTMLElement>("#sheet-flag");
 const selfPropelled = required<HTMLElement>("#sheet-self-propelled");
-const factBuilt = required<HTMLElement>("#sheet-fact-built");
-const factLength = required<HTMLElement>("#sheet-fact-length");
-const factPassengers = required<HTMLElement>("#sheet-fact-passengers");
-const factDraught = required<HTMLElement>("#sheet-fact-draught");
 const photoWrap = required<HTMLElement>("#sheet-photo-wrap");
 const photoImage = required<HTMLImageElement>("#sheet-photo");
 const photoSource = required<HTMLElement>("#sheet-photo-source");
 const photoRights = required<HTMLElement>("#sheet-photo-rights");
-const originsList = required<HTMLUListElement>("#sheet-origins");
+const langTabs = Array.from(
+  document.querySelectorAll<HTMLButtonElement>("[data-sheet-lang]"),
+);
 
 const client = createApiClient({
   baseUrl: root.dataset.apiBase || location.origin,
@@ -94,9 +102,9 @@ const FIELD_LABELS: Record<VesselField, string> = {
   beam_m: "Szélesség",
   draught_max_m: "Legnagyobb merülés",
   draught_reference: "Merülés referenciája",
-  engine_description: "Motor leírása",
+  engine_description: "Motor",
   power_kw: "Teljesítmény (kW)",
-  passenger_capacity: "Befogadó képesség",
+  passenger_capacity: "Befogadó képesség (fő)",
   build_year: "Építési év",
   category_code: "Megjelenítési kategória",
   operator_id: "Üzemeltető",
@@ -153,6 +161,7 @@ let ports: Port[] = [];
 let countries: Country[] = [];
 
 let editing: EditingView | undefined;
+let originRows: FieldOrigin[] = [];
 let originalFields: Record<string, string | null> = {};
 let originalTranslations: Partial<
   Record<Lang, { name: string | null; description: string | null }>
@@ -162,16 +171,13 @@ let draft: Record<Lang, { name: string; description: string }> = {
   en: { name: "", description: "" },
   de: { name: "", description: "" },
 };
+let activeLang: Lang = "hu";
 let saving = false;
 let viewRequestId = 0;
 
-function setMessage(text: string) {
+function setMessage(text: string, tone: "info" | "error" = "info") {
   message.textContent = text;
-}
-
-function selectedLang(): Lang {
-  const value = langSelect.value;
-  return value === "en" || value === "de" ? value : "hu";
+  message.classList.toggle("is-error", tone === "error" && text !== "");
 }
 
 function controlValue(field: VesselField): string | null {
@@ -355,6 +361,74 @@ async function loadReferences() {
   updatePreviews();
 }
 
+function updateDescCount() {
+  descriptionCount.textContent = String(descriptionInput.value.length);
+}
+
+function updateLangNote() {
+  const saved = originalTranslations[activeLang];
+  langNote.textContent = saved?.name
+    ? `Ezen a nyelven mentett név: ${saved.name}`
+    : "Ehhez a nyelvhez még nincs mentett fordítás; mentéshez add meg a nevet.";
+}
+
+function langDirty(lang: Lang): boolean {
+  const original = originalTranslations[lang] ?? null;
+  const current = draft[lang];
+  const name = current.name.trim();
+  const description = current.description.trim() || null;
+  if (original === null) return Boolean(name) || description !== null;
+  return (
+    name !== (original.name ?? "") ||
+    description !== (original.description ?? null)
+  );
+}
+
+function updateLangTabs() {
+  for (const tab of langTabs) {
+    const lang = tab.dataset.sheetLang as Lang | undefined;
+    if (!lang) continue;
+    tab.setAttribute("aria-pressed", lang === activeLang ? "true" : "false");
+    tab.classList.toggle("is-dirty", editing ? langDirty(lang) : false);
+  }
+}
+
+function formatOrigin(item: FieldOrigin): string {
+  const parts = [originLabel(item.origin, "hu")];
+  if (item.confidence != null) {
+    parts.push(`${Math.round(item.confidence * 100)}%`);
+  }
+  try {
+    parts.push(formatTimestamp(item.observed_at, "hu"));
+  } catch {
+    parts.push(item.observed_at);
+  }
+  return parts.join(" · ");
+}
+
+function updateFieldOrigins() {
+  for (const element of sheetBody.querySelectorAll<HTMLElement>(
+    "[data-origin-for]",
+  )) {
+    const key = element.dataset.originFor;
+    if (!key) continue;
+    const resolved =
+      key === "name" || key === "description" ? `${key}.${activeLang}` : key;
+    const matches = originRows.filter((item) => item.field_name === resolved);
+    if (!matches.length) {
+      element.hidden = true;
+      element.textContent = "";
+      element.removeAttribute("title");
+      continue;
+    }
+    element.hidden = false;
+    element.textContent = `Eredet: ${matches.map(formatOrigin).join(" | ")}`;
+    element.title = matches
+      .map((item) => `${item.value_snapshot ?? "–"} · ${item.observed_at}`)
+      .join("\n");
+  }
+}
+
 function updatePreviews() {
   const flagCode = controlValue("flag_country_code");
   const glyph = flagCode ? countryFlag(flagCode) : "";
@@ -381,23 +455,19 @@ function updatePreviews() {
 
   areaLabel.textContent = controlValue("operating_area")?.toUpperCase() ?? "–";
 
-  const built = controlValue("build_year");
-  const length = controlValue("length_m");
-  const passengers = controlValue("passenger_capacity");
-  const draught = controlValue("draught_max_m");
-  factBuilt.textContent = built ?? "–";
-  factLength.textContent = length ? `${length} m` : "–";
-  factPassengers.textContent = passengers
-    ? `${passengers} ${vesselMessages.hu.passengerUnit}`
-    : "–";
-  factDraught.textContent = draught ? `${draught} m` : "–";
-
   for (const field of VESSEL_FIELDS) {
     const control = fieldControls.get(field);
     if (!control) continue;
     const changed = controlValue(field) !== (originalFields[field] ?? null);
     control.classList.toggle("is-changed", changed);
+    control.closest(".sheet-field")?.classList.toggle("is-changed", changed);
   }
+
+  if (editing) {
+    heading.textContent =
+      draft.hu.name.trim() || editing.translations.hu?.name || editing.slug;
+  }
+  updateDescCount();
 }
 
 function displayValue(field: VesselField, value: string | null): string {
@@ -413,6 +483,43 @@ function displayValue(field: VesselField, value: string | null): string {
 function shorten(value: string, limit = 48): string {
   const text = value.replace(/\s+/g, " ").trim();
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function wrapperFor(key: string): HTMLElement | null {
+  return sheetBody.querySelector<HTMLElement>(`[data-field-wrap="${key}"]`);
+}
+
+function clearError(key: string) {
+  const wrapper = wrapperFor(key);
+  if (!wrapper) return;
+  wrapper.classList.remove("is-invalid");
+  const control = wrapper.querySelector<HTMLElement>("input, select, textarea");
+  control?.removeAttribute("aria-invalid");
+  const error = wrapper.querySelector<HTMLElement>(".sheet-field-error");
+  if (error) {
+    error.textContent = "";
+    error.hidden = true;
+  }
+}
+
+function markInvalid(messages: ReadonlyMap<string, string>) {
+  for (const wrapper of sheetBody.querySelectorAll<HTMLElement>(
+    ".sheet-field",
+  )) {
+    const key = wrapper.dataset.fieldWrap ?? "";
+    const text = messages.get(key);
+    const control = wrapper.querySelector<HTMLElement>(
+      "input, select, textarea",
+    );
+    const error = wrapper.querySelector<HTMLElement>(".sheet-field-error");
+    wrapper.classList.toggle("is-invalid", Boolean(text));
+    if (text) control?.setAttribute("aria-invalid", "true");
+    else control?.removeAttribute("aria-invalid");
+    if (error) {
+      error.textContent = text ?? "";
+      error.hidden = !text;
+    }
+  }
 }
 
 type TranslationChange = {
@@ -470,47 +577,41 @@ function computeChanges(): Changes {
   return { fields, translations: translationChanges() };
 }
 
-function markInvalid(invalid: ReadonlySet<string>) {
-  for (const field of VESSEL_FIELDS) {
-    const control = fieldControls.get(field);
-    if (!control) continue;
-    control.classList.toggle("is-invalid", invalid.has(field));
-  }
-  nameInput.classList.toggle("is-invalid", invalid.has("translation-name"));
-  descriptionInput.classList.toggle(
-    "is-invalid",
-    invalid.has("translation-description"),
+function hasChanges(): boolean {
+  const changes = computeChanges();
+  return (
+    Object.keys(changes.fields).length > 0 || changes.translations.length > 0
   );
 }
 
 function validate(changes: Changes): {
   errors: string[];
-  invalid: Set<string>;
+  messages: Map<string, string>;
 } {
   const errors: string[] = [];
-  const invalid = new Set<string>();
+  const messages = new Map<string, string>();
+  const add = (key: string, text: string) => {
+    errors.push(text);
+    messages.set(key, text);
+  };
   for (const field of VESSEL_FIELDS) {
     if (!(field in changes.fields)) continue;
     const value = controlValue(field);
     if (REQUIRED_FIELDS.has(field) && value === null) {
-      errors.push(`A(z) ${FIELD_LABELS[field]} kötelező.`);
-      invalid.add(field);
+      add(field, `A(z) ${FIELD_LABELS[field]} kötelező.`);
       continue;
     }
     if (value === null) continue;
     if (DECIMAL_FIELDS.has(field)) {
       if (!/^\d+(?:\.\d+)?$/.test(value)) {
-        errors.push(
+        add(
+          field,
           `A(z) ${FIELD_LABELS[field]} szám legyen (mértékegység nélkül, ponttal).`,
         );
-        invalid.add(field);
       }
     } else if (INTEGER_FIELDS.has(field)) {
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
-        errors.push(
-          `A(z) ${FIELD_LABELS[field]} nemnegatív egész szám legyen.`,
-        );
-        invalid.add(field);
+        add(field, `A(z) ${FIELD_LABELS[field]} nemnegatív egész szám legyen.`);
       }
     } else if (field in IDENTIFIER_DIGITS) {
       const digits = IDENTIFIER_DIGITS[field]!;
@@ -519,84 +620,133 @@ function validate(changes: Changes): {
         !/^\d+$/.test(value) ||
         /^0+$/.test(value)
       ) {
-        errors.push(
+        add(
+          field,
           `A(z) ${FIELD_LABELS[field]} ${digits} számjegy legyen (nem csupa nulla).`,
         );
-        invalid.add(field);
       }
     } else if (field === "callsign" && value.length > 32) {
-      errors.push("A hívójel legfeljebb 32 karakter legyen.");
-      invalid.add(field);
+      add(field, "A hívójel legfeljebb 32 karakter legyen.");
     }
   }
   for (const change of changes.translations) {
     if (typeof change.body.name === "string" && !change.body.name.trim()) {
-      errors.push(`A(z) ${LANG_LABELS[change.lang]} név nem lehet üres.`);
-      invalid.add("translation-name");
+      add("name", `A(z) ${LANG_LABELS[change.lang]} név nem lehet üres.`);
     }
   }
-  return { errors, invalid };
+  return { errors, messages };
 }
 
+function revertField(field: VesselField) {
+  const control = fieldControls.get(field);
+  if (!control) return;
+  const original = originalFields[field] ?? "";
+  if (control instanceof HTMLSelectElement) {
+    ensureSelectOption(control, original, field);
+  }
+  control.value = original;
+  clearError(field);
+  updatePreviews();
+  renderChanges();
+}
+
+function revertTranslation(lang: Lang, part: "name" | "description") {
+  const original = originalTranslations[lang];
+  if (!original) {
+    draft[lang].name = "";
+    draft[lang].description = "";
+  } else {
+    draft[lang][part] = original[part] ?? "";
+  }
+  if (activeLang === lang) fillLanguageFields();
+  clearError(part);
+  updatePreviews();
+  renderChanges();
+}
+
+type ChangeRow = {
+  label: string;
+  from: string;
+  to: string;
+  revert: () => void;
+};
+
 function renderChanges() {
+  updateLangTabs();
   if (!editing) return;
   const changes = computeChanges();
-  const rows = document.createDocumentFragment();
-  let count = 0;
+  const rows: ChangeRow[] = [];
   for (const field of VESSEL_FIELDS) {
     const current = controlValue(field);
     const original = originalFields[field] ?? null;
     if (current === original) continue;
-    count++;
-    const row = document.createElement("li");
-    row.textContent = `${FIELD_LABELS[field]}: ${displayValue(field, original)} → ${displayValue(field, current)}`;
-    rows.append(row);
+    rows.push({
+      label: FIELD_LABELS[field],
+      from: displayValue(field, original),
+      to: displayValue(field, current),
+      revert: () => revertField(field),
+    });
   }
   for (const change of changes.translations) {
     const original = originalTranslations[change.lang] ?? null;
     if (change.nameChanged) {
-      count++;
-      const row = document.createElement("li");
-      row.textContent = `${LANG_SHORT[change.lang]} név: ${shorten(original?.name ?? "nincs érték")} → ${shorten(draft[change.lang].name.trim() || "nincs érték")}`;
-      rows.append(row);
+      rows.push({
+        label: `${LANG_SHORT[change.lang]} név`,
+        from: shorten(original?.name ?? "nincs érték"),
+        to: shorten(draft[change.lang].name.trim() || "nincs érték"),
+        revert: () => revertTranslation(change.lang, "name"),
+      });
     }
     if (change.descriptionChanged) {
-      count++;
-      const row = document.createElement("li");
-      row.textContent = `${LANG_SHORT[change.lang]} leírás módosítva`;
-      rows.append(row);
+      rows.push({
+        label: `${LANG_SHORT[change.lang]} leírás`,
+        from: shorten(original?.description ?? "nincs érték"),
+        to: shorten(draft[change.lang].description.trim() || "nincs érték"),
+        revert: () => revertTranslation(change.lang, "description"),
+      });
     }
   }
-  changesList.replaceChildren(rows);
-  changesEmpty.hidden = count > 0;
-  changeCount.textContent = count > 0 ? `${count} mentetlen változás` : "";
-  saveButton.disabled = saving || count === 0;
-}
 
-function updateLangNote() {
-  const lang = selectedLang();
-  const saved = originalTranslations[lang];
-  langNote.textContent = saved
-    ? `Mentett név ezen a nyelven: ${saved.name ?? "–"}`
-    : "Ehhez a nyelvhez még nincs mentett fordítás; a mentéshez név kell.";
+  const fragment = document.createDocumentFragment();
+  for (const row of rows) {
+    const item = document.createElement("li");
+    const info = document.createElement("div");
+    info.className = "sheet-change-info";
+    const label = document.createElement("strong");
+    label.className = "sheet-change-label";
+    label.textContent = row.label;
+    const values = document.createElement("span");
+    values.className = "sheet-change-values";
+    values.textContent = `${row.from} → ${row.to}`;
+    info.append(label, values);
+    const revert = document.createElement("button");
+    revert.type = "button";
+    revert.className = "sheet-change-revert";
+    revert.textContent = "Vissza";
+    revert.setAttribute("aria-label", `${row.label} visszaállítása`);
+    revert.addEventListener("click", () => row.revert());
+    item.append(info, revert);
+    fragment.append(item);
+  }
+  changesList.replaceChildren(fragment);
+  changesEmpty.hidden = rows.length > 0;
+  changeCount.textContent =
+    rows.length > 0
+      ? `${rows.length} mentetlen változás`
+      : "Minden változás mentve";
+  saveButton.disabled = saving || rows.length === 0;
+  discardButton.disabled = saving || rows.length === 0;
 }
 
 function fillLanguageFields() {
-  const lang = selectedLang();
-  nameInput.value = draft[lang].name;
-  descriptionInput.value = draft[lang].description;
-  descriptionLang.textContent = LANG_LABELS[lang];
+  nameInput.value = draft[activeLang].name;
+  descriptionInput.value = draft[activeLang].description;
+  const label = LANG_LABELS[activeLang];
+  descriptionLang.textContent = label;
+  nameLang.textContent = label;
   updateLangNote();
-}
-
-function renderOrigins(items: EditingView["origins"]) {
-  const rows = document.createDocumentFragment();
-  for (const item of items ?? []) {
-    const row = document.createElement("li");
-    row.textContent = `${item.field_name}: ${item.value_snapshot ?? "nincs érték"} (${item.origin}, ${item.observed_at})`;
-    rows.append(row);
-  }
-  originsList.replaceChildren(rows);
+  updateDescCount();
+  updateFieldOrigins();
 }
 
 function renderPhoto(view: EditingView) {
@@ -635,10 +785,16 @@ function applyFieldValues(view: EditingView) {
     control.value = value;
     control.classList.remove("is-changed", "is-invalid");
   }
+  for (const wrapper of sheetBody.querySelectorAll<HTMLElement>(
+    ".sheet-field.is-changed, .sheet-field.is-invalid",
+  )) {
+    wrapper.classList.remove("is-changed", "is-invalid");
+  }
 }
 
 function applyView(view: EditingView) {
   editing = view;
+  originRows = view.origins ?? [];
   originalFields = fieldsFromView(view);
   originalTranslations = {};
   draft = {
@@ -662,11 +818,11 @@ function applyView(view: EditingView) {
   idLabel.textContent = `#${view.id}`;
   applyFieldValues(view);
   renderPhoto(view);
-  renderOrigins(view.origins ?? []);
+  markInvalid(new Map());
   fillLanguageFields();
   updatePreviews();
-  markInvalid(new Set());
   renderChanges();
+  updateFieldOrigins();
 }
 
 async function fetchView(vesselId: number): Promise<EditingView | null> {
@@ -699,9 +855,10 @@ async function openVessel(vesselId: number) {
   const view = await fetchView(vesselId);
   if (requestId !== viewRequestId) return;
   if (!view) {
-    setMessage("A hajó nem tölthető be. " + statusMessage(0));
+    setMessage("A hajó nem tölthető be. " + statusMessage(0), "error");
     return;
   }
+  activeLang = "hu";
   applyView(view);
   picker.hidden = true;
   editor.hidden = false;
@@ -739,9 +896,19 @@ async function loadList() {
       const row = document.createElement("li");
       const link = document.createElement("a");
       link.href = `/szerkeszto/adatlap/?id=${item.id}`;
-      link.textContent = `${item.name} · ${item.vessel_type_name}${
-        item.identifier ? ` · ${item.identifier}` : ""
-      }`;
+      const name = document.createElement("span");
+      name.className = "sheet-result-name";
+      name.textContent = item.name;
+      const meta = document.createElement("span");
+      meta.className = "sheet-result-meta";
+      meta.textContent = [
+        item.vessel_type_name,
+        item.identifier,
+        item.operator_name,
+      ]
+        .filter((part): part is string => Boolean(part))
+        .join(" · ");
+      link.append(name, meta);
       link.addEventListener("click", (event) => {
         event.preventDefault();
         void openVessel(item.id);
@@ -753,20 +920,49 @@ async function loadList() {
     pickerStatus.textContent = items.length ? "" : "Nincs találat.";
   } catch {
     pickerStatus.textContent =
-      "A hajólista nem tölthető be. Próbáld újra később.";
+      "A hajólistát nem sikerült betölteni. Próbáld újra később.";
   }
 }
 
 function onFormChange(event: Event) {
   const target = event.target;
+  // **A SZOVEGES/NUMERIKUS MEZOK `change` ESEMENYE A FOKUSZ VESZTESE** ->
+  // **az `input` mar kezelte** -> **a lista ujraepitese elvenne a kattintas
+  // alol a `Vissza` gombot** -> **csak a select valtozasat kezeljuk**.
+  if (
+    event.type === "change" &&
+    (target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement)
+  ) {
+    return;
+  }
   if (target instanceof HTMLElement) {
     target.classList.remove("is-invalid");
+    target.removeAttribute("aria-invalid");
+    const key = target.closest<HTMLElement>(".sheet-field")?.dataset.fieldWrap;
+    if (key) clearError(key);
     if (target.id === "sheet-name" && editing) {
-      draft[selectedLang()].name = (target as HTMLInputElement).value;
+      draft[activeLang].name = (target as HTMLInputElement).value;
     } else if (target.id === "sheet-description" && editing) {
-      draft[selectedLang()].description = (target as HTMLTextAreaElement).value;
+      draft[activeLang].description = (target as HTMLTextAreaElement).value;
     }
   }
+  updatePreviews();
+  renderChanges();
+}
+
+function resetToSaved() {
+  if (!editing) return;
+  applyFieldValues(editing);
+  for (const lang of LANGUAGES) {
+    const saved = originalTranslations[lang];
+    draft[lang] = {
+      name: saved?.name ?? "",
+      description: saved?.description ?? "",
+    };
+  }
+  markInvalid(new Map());
+  fillLanguageFields();
   updatePreviews();
   renderChanges();
 }
@@ -775,10 +971,15 @@ async function save() {
   if (!editing || saving) return;
   const vesselId = editing.id;
   const changes = computeChanges();
-  const { errors, invalid } = validate(changes);
-  markInvalid(invalid);
+  const { errors, messages } = validate(changes);
+  markInvalid(messages);
   if (errors.length) {
-    setMessage(errors.join(" "));
+    setMessage(errors.join(" "), "error");
+    sheetBody
+      .querySelector<HTMLElement>(
+        ".sheet-field.is-invalid input, .sheet-field.is-invalid select, .sheet-field.is-invalid textarea",
+      )
+      ?.focus();
     return;
   }
   const hasFieldChanges = Object.keys(changes.fields).length > 0;
@@ -788,16 +989,17 @@ async function save() {
   }
   saving = true;
   saveButton.disabled = true;
+  discardButton.disabled = true;
   setMessage("Mentés…");
   try {
     const session = await readEditorSession(client);
     if (editing?.id !== vesselId) return;
     if (!session) {
-      setMessage(statusMessage(401));
+      setMessage(statusMessage(401), "error");
       return;
     }
     if (session.passwordChangeRequired) {
-      setMessage(statusMessage(403));
+      setMessage(statusMessage(403), "error");
       return;
     }
     const csrf = { "X-CSRF-Token": session.csrfToken };
@@ -841,7 +1043,10 @@ async function save() {
       }
     }
     if (!fieldsOk) {
-      setMessage(`A mentés nem sikerült. ${statusMessage(fieldsStatus)}`);
+      setMessage(
+        `A mentés nem sikerült. ${statusMessage(fieldsStatus)}`,
+        "error",
+      );
       return;
     }
     const anySaved = hasFieldChanges || savedLangs.length > 0;
@@ -850,9 +1055,10 @@ async function save() {
       if (editing?.id !== vesselId) return;
       if (fresh) {
         editing = fresh;
+        originRows = fresh.origins ?? [];
         originalFields = fieldsFromView(fresh);
         applyFieldValues(fresh);
-        renderOrigins(fresh.origins ?? []);
+        renderPhoto(fresh);
         const changedLangs = new Set(
           changes.translations.map((change) => change.lang),
         );
@@ -872,8 +1078,9 @@ async function save() {
         }
         fillLanguageFields();
         updatePreviews();
-        markInvalid(new Set());
+        markInvalid(new Map());
         renderChanges();
+        updateFieldOrigins();
       }
     }
     if (failedLang) {
@@ -885,18 +1092,33 @@ async function save() {
             : statusMessage(failedLang.status);
       setMessage(
         `A mezők elmentve, de a(z) ${LANG_LABELS[failedLang.lang]} nyelvű fordítás mentése nem sikerült. ${reason}`,
+        "error",
       );
     } else {
       setMessage("A mentés sikerült.");
     }
   } catch (error) {
     console.error("Vessel sheet save failed", error);
-    if (editing?.id === vesselId)
-      setMessage("A mentés nem sikerült. Próbáld újra később.");
+    if (editing?.id === vesselId) {
+      setMessage("A mentés nem sikerült. Próbáld újra később.", "error");
+    }
   } finally {
     saving = false;
     if (editing?.id === vesselId) renderChanges();
   }
+}
+
+for (const tab of langTabs) {
+  tab.addEventListener("click", () => {
+    const lang = tab.dataset.sheetLang;
+    if (lang !== "hu" && lang !== "en" && lang !== "de") return;
+    if (lang === activeLang) return;
+    activeLang = lang;
+    clearError("name");
+    clearError("description");
+    fillLanguageFields();
+    renderChanges();
+  });
 }
 
 searchForm.addEventListener("submit", (event) => {
@@ -905,8 +1127,15 @@ searchForm.addEventListener("submit", (event) => {
 });
 
 backButton.addEventListener("click", () => {
+  if (editing && hasChanges()) {
+    const confirmed = window.confirm(
+      "Mentetlen változások vannak. Biztosan elveted őket és visszatérsz a listához?",
+    );
+    if (!confirmed) return;
+  }
   viewRequestId++;
   editing = undefined;
+  originRows = [];
   editor.hidden = true;
   picker.hidden = false;
   setMessage("");
@@ -914,14 +1143,21 @@ backButton.addEventListener("click", () => {
   void loadList();
 });
 
-langSelect.addEventListener("change", () => {
-  fillLanguageFields();
-  renderChanges();
+discardButton.addEventListener("click", () => {
+  if (!editing || saving) return;
+  resetToSaved();
+  setMessage("Minden mentetlen változás elvetve.");
 });
 
 sheetBody.addEventListener("input", onFormChange);
 sheetBody.addEventListener("change", onFormChange);
 saveButton.addEventListener("click", () => void save());
+
+window.addEventListener("beforeunload", (event) => {
+  if (!editing || !hasChanges()) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
 
 void loadReferences();
 const initialId = Number(new URLSearchParams(location.search).get("id"));
