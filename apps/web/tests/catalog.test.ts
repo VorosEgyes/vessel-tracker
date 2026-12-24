@@ -400,12 +400,21 @@ describe("vessel pages", () => {
       description: "Hajótörténet",
     };
     const fetcher: typeof fetch = async (request) => {
-      requested.push(request instanceof Request ? request.url : String(request));
+      requested.push(
+        request instanceof Request ? request.url : String(request),
+      );
       return Response.json({ data, meta: {} });
     };
-    const { vessel } = await fetchVessel("https://example.test", 1, "hu", fetcher);
+    const { vessel } = await fetchVessel(
+      "https://example.test",
+      1,
+      "hu",
+      fetcher,
+    );
     expect(vessel).toEqual(data);
-    expect(requested).toEqual(["https://example.test/api/v1/vessels/1?lang=hu"]);
+    expect(requested).toEqual([
+      "https://example.test/api/v1/vessels/1?lang=hu",
+    ]);
   });
 
   it("translates known identifier and origin labels without hiding unknown codes", () => {

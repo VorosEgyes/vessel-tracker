@@ -47,8 +47,8 @@ szerkesztő javíthatja a hibás adatot — az ellenőrzött adatok értéke meg
   üzemeltetőre, állapotra, bizonyossági szintre és a mozgó hajókra; a rendezés névre,
   típusra, üzemeltetőre, hosszra és a legutóbbi AIS-frissítésre kérhető.
 - **Az ország és a zászló:** a hajó országa az MMSI első három jegyéből (ITU MID)
-  származik; a katalóguslistában az üzemeltető után a zászló, az adatlapon az MMSI
-  mellett a zászló és az országnév jelenik meg. Ismeretlen MID esetén nincs adat.
+  származik; a katalóguslistában az üzemeltető után a zászló, az adatlapon a hajónév
+  mellett a zászló (az ország nevével) jelenik meg. Ismeretlen MID esetén nincs adat.
 
 ### 3.1 Amit a katalógus nem mutat
 
@@ -69,7 +69,7 @@ szerkesztő javíthatja a hibás adatot — az ellenőrzött adatok értéke meg
 | Elv | Jelentés |
 |---|---|
 | **Az utolsó pozíció az egyetlen idő** | A pozíció ideje a hajó utolsó ismert helyzete. |
-| **Egy adat, egy hely** | Az azonosítók (a hívójel, az ENI, az IMO, az MMSI) a `vessel_identifier` táblában élnek, és a hajónév mellett jelennek meg (típus, érték, érvényesség). |
+| **Egy adat, egy hely** | Az azonosítók (a hívójel, az ENI, az IMO, az MMSI) a `vessel_identifier` táblában élnek, és a hajónév mellett jelennek meg (típus, érték); a forrás és az érvényesség nem látszik. A hajó leírása a „Hajótörténet" szakaszban jelenik meg. |
 | **A mező eredete megőrződik** | Minden ismert mezőhöz tartozik, hogy honnan és mikor származik (AIS-megfigyelés, szerkesztői javítás, operátori állítás). |
 | **Az AIS nem írja felül a szerkesztői adatot** | Ha a szerkesztő ellenőrizte az adatot, az AIS-ből érkező érték nem cseréli le csendben; az eltérés konfliktusként jelenik meg. |
 | **A régebbi vagy üres adat nem írja felül az újabbat** | Csak az újabb, érvényes megfigyelés győzhet. |

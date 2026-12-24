@@ -214,7 +214,7 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 - Optimista zárás a `PATCH /vessels/{id}`-en (409), és a kliens csak a módosult mezőket
   küldje (`apps/api/src/duna/api/editor_vessels.py:92-111`,
-  `apps/web/src/scripts/editor-vessels.ts:502-510`). Ma a később mentő szerkesztő
+  `apps/web/src/scripts/editor-vessels.ts:514-551`). Ma a később mentő szerkesztő
   csendben felülírja a másik friss adatait.
 - A konfliktusdöntés csak a ténylegesen jelen lévő originök közül engedjen választani
   (`apps/api/src/duna/services/vessel_editor.py:680-694`); a „mindkettő" döntés írjon
@@ -255,13 +255,10 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 - A szerkesztői műveletek elavult kijelölésre futnak az `await csrfToken()` után
   (`apps/web/src/scripts/editor-claims.ts:93,150-166,184-203`,
   `apps/web/src/scripts/editor-translations.ts:199-238,252-275,301-320`,
-  `apps/web/src/scripts/editor-vessels.ts:502-520,541-567,590-612,636-649`; a helyes
-  minta a `removePhoto` `:361-391`). *Lépés:* a kijelölést a token után olvassuk újra,
-  vagy a token-kérést hozzuk a művelet elejére.
-- A hajószerkesztő panelje nem törli az előző hajó állapotát
-  (`apps/web/src/scripts/editor-vessels.ts:267-310`, `:503`, `:542-583`, `:149-158`),
-  így a név és a leírás a rossz hajóra menthető. *Lépés:* a panel megnyitásakor a teljes
-  űrlap újratöltése a kiválasztott hajó adataiból.
+  `apps/web/src/scripts/editor-vessels.ts:514-551,608-652,654-686`; a helyes
+  minta a `removePhoto` `:373-404`; a `saveNames` `:553-606` már őrzi a kijelölést).
+  *Lépés:* a kijelölést a token után olvassuk újra, vagy a token-kérést hozzuk a
+  művelet elejére.
 
 ### 3.2 Publikus felület
 
@@ -276,13 +273,11 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 - Akadálymentesség: `scope="col"` a találati táblázat fejléceire, `lang` attribútum a
   többnyelvű kezdőlap mondataira
   (`apps/web/src/pages/[lang]/[area]/kereses.astro:103-105`, `apps/web/src/pages/index.astro:52`).
-- Német javítás: a `passengers` kulcs „Fahrgastkapazität" legyen
-  (`apps/web/src/lib/vessel.ts:357`).
 - A `SearchBar` `area` propja vagy legyen használatban, vagy kerüljön ki
   (`apps/web/src/components/SearchBar.astro:5-10`).
-- Az élő hajóadatlap minden megtekintéskor feltétel nélkül újrakéri a teljes adatlapot és
-  újraépíti a DOM-ot (`apps/web/src/scripts/vessel-live.ts:98-101,102-195`,
-  `apps/web/src/pages/[lang]/hajos/[slug].astro:479`). *Lépés:* a frissítés csak
+- Az élő hajóadatlap minden megtekintéskor feltétel nélkül újrakéri az adatlapot és
+  frissíti a DOM-ot (`apps/web/src/scripts/vessel-live.ts:98-188`,
+  `apps/web/src/pages/[lang]/hajos/[slug].astro:428-432`). *Lépés:* a frissítés csak
   változáskor fusson, és a DOM-ot csak a változott csomópontokban frissítse.
 
 ### 3.3 API
@@ -405,9 +400,8 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 - **Duplikált jogosultság-ellenőrző SQL** közös helperbe
   (`apps/api/src/duna/services/feedback_review.py:40-143`).
 - **A lifespan** táblázatvezérelt helperre (`apps/api/src/duna/main.py:126`).
-- **A build felesleges kérései.** Az `aliases` és `certificates` választ az adatlap
-  eldobja, a teljes katalógus kétszer kérődik le
-  (`apps/web/src/lib/vessel.ts:733-746`, `apps/web/src/lib/sitemap.ts:36`).
+- **A build felesleges kérései.** A teljes katalógus kétszer kérődik le
+  (`apps/web/src/lib/vessel.ts:804-825`, `apps/web/src/lib/sitemap.ts:36`).
 - **Rendezés és lapozás.** A `sort=name` a `sort_name` oszlopra fusson, ne korrelált
   subqueryre (`apps/api/src/duna/repositories/vessel_repo.py:299-317`); a wildcard `q`
   ág térjen át keyset-lapozásra (`:378-397`).
@@ -417,8 +411,6 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   (`apps/api/src/duna/ingest/dedup.py:20-23`).
 - **Kikötő oldal.** Az elavult „célkikötő" szöveg és a holt ág törlése
   (`apps/web/src/lib/ports.ts:83-84`, `apps/web/src/scripts/port-connections.ts:138`).
-- **Dinamikus adatlap.** A `destination_*` eredet-mezők kiszűrése a forráslistából
-  (`apps/web/src/scripts/dynamic-vessel.ts:204-216`).
 - **Tesztek.** A forrásszöveget ellenőrző tesztek helyett viselkedést vizsgáló tesztek
   (`apps/api/tests/unit/test_nas_production_deploy.py`, `test_crontab_environment.py`,
   `test_web_image_build.py`); a seedelt image publikálását rögzítő elvárás felülírása.

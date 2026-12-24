@@ -916,11 +916,13 @@ test("both vessel views show the flag, active identifiers and history", async ({
       "ENI",
       "MMSI",
       "Hívójel",
+      "Nemzeti lajstromszám",
     ]);
     await expect(hero.locator(".vessel-identifiers dd")).toHaveText([
       "87654321",
       "243070891",
       "BRT1234",
+      "REG-EXACT-123",
     ]);
     await expect(page.locator(".vessel-history p")).toHaveText([
       "A teszthajó első útja.",

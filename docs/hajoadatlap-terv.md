@@ -13,50 +13,73 @@
 | Adatforrás | a build idején az API-ból | a böngészőben, futásidőben az API-ból |
 | Indexelhető | igen (canonical, `hreflang`, `x-default`, `Vehicle` JSON-LD) | nem (`noindex, nofollow`) |
 | Nyelvek | csak azok, amelyeken a hajónak van neve (`available_languages`) | a kért nyelv, visszaeséssel |
-| Cél | a keresőből és a katalógusból elérhető, gyors oldal | a build után felvett hajók és a részletesebb nyers adatok |
+| Cél | a keresőből és a katalógusból elérhető, gyors oldal | a build után felvett hajók |
+
+Mindkét nézet ugyanazt a felépítést és ugyanazokat a megjelenítő segédfüggvényeket
+használja (`apps/web/src/lib/vessel.ts`): a különbség az adatlekérés ideje és a
+kiegészítő blokkok.
 
 A statikus oldalak a buildkor készülnek, ezért a tartalmuk a következő buildig nem
 frissül. A build után felvett hajó linkje a dinamikus oldalra vezet.
 
-## 2. A statikus adatlap
+## 2. A felépítés (mindkét nézetben)
 
-A lap a buildkori API-válaszokból épül, és a következő részekből áll:
+A lap a fotó-first elrendezést követi, a következő részekkel:
 
-1. **Hero.** A hajónév (`h1`), a kategória és az állapot, valamint az azonosítók.
-2. **Képek.** A fő kép és legfeljebb két galériakép bélyegképe; a képre kattintva
-   a kép-néző nyílik meg.
-3. **Utolsó ismert helyzet.** A buildkori pillanatkép (idő, koordináták, sebesség,
-   irány), amelyet a kliensoldali script frissít az `/api/v1/vessels/{id}` végpontról.
-4. **Műszaki adatok.** Hét sor: épült, üzemeltető, teljesítmény, hossz, szélesség,
-   merülés, befogadó képesség. A teljesítmény a motor szöveges leírását mutatja, ha van,
-   különben a kW értéket. Az üzemeltető a katalógus szűrőjére linkel.
-5. **Hajótípus.** Az AIS-típus és az önjáró besorolás, a típusoldalra linkelve.
+1. **Hero.** Két oszlop: az adatok (balra) és a képanyag (jobbra), alattuk a
+   kulcsadatok sávja.
+   - **Adatok:** a terület feletti sor (`dunaihajok.hu / <terület>`), a hajónév
+     (`h1`) mellett a zászló (az ország nevével vagy `MMSI: <ország>` felirattal), a
+     kategória (a katalógus kategória-szűrőjére linkelve) és az állapot, az
+     üzemeltető (a katalógus üzemeltető-szűrőjére linkelve), majd az aktív
+     azonosítók (`dl`, típus és érték; a forrás és az érvényesség nem látszik).
+   - **Képanyag:** a fő kép nyitógombbal (forrás linkje és a felhasználási jog a kép
+     alatt) és legfeljebb két galériakép bélyegképe; kattintásra a kép-néző nyílik
+     meg. Kép nélkül az egész képblokk el van rejtve; monogramos helyőrző nincs.
+   - **Kulcsadatok:** épült, hossz, befogadó képesség (ha nincs, szélesség), merülés.
+2. **Hajótörténet.** A hajó leírása bekezdésekre bontva (üres sorok mentén); csak
+   akkor jelenik meg, ha van leírás. A nyelvi visszaesés itt is jelzett.
+3. **Műszaki adatok.** Három csoportban, összecsukható részletek nélkül:
+   - **Méretek:** hossz, szélesség, merülés, merülés-referencia.
+   - **Hajtás és kapacitás:** motor leírása, teljesítmény (kW), önjáró besorolás,
+     befogadó képesség.
+   - **Építés és besorolás:** épült, AIS-típus (a típusoldalra linkelve), üzemeltető
+     (a katalógus szűrőjére linkelve), honos kikötő.
+4. **Utolsó ismert helyzet.** Az AIS-vétel ideje, a pozíció ideje, a hely, a
+   pozícióadatok (sebesség, haladási irány, orrirány, forrástípus), valamint az
+   állapotsor és az újrapróbálás gomb. A statikus lapon a kliensoldali script
+   frissíti az időket, a helyet, a pozícióadatokat és a képeket az
+   `/api/v1/vessels/{id}` végpontról.
 
-A pozícióblokk alatt megjelenhet a `positionSpeedNote` adatminőségi megjegyzés; ez
-belső jelzés, nem felhasználói információ (lásd a 6. pontot).
+A statikus lapon nincs külön „Nyilvántartott azonosítók", „Engedélyek", „A mezők
+forrásai", „Adatforrások" vagy „Javító észrevétel" blokk, és nincs bizonyossági
+szintet vagy frissességi figyelmeztetést mutató sor sem.
 
 ## 3. A dinamikus adatlap
 
-A dinamikus nézet ugyanazt a hajót jeleníti meg, de futásidőben kérdezi le, és
-kiegészül két olyan blokkal, amely a statikus lapon nincs:
+A dinamikus nézet ugyanazt a hajót és ugyanazt a felépítést jeleníti meg, de
+futásidőben kérdezi le, és két olyan blokkal egészül ki, amely a statikus lapon
+nincs:
 
-- **Nyers AIS-mérések.** A tárolt nyers értékek mezőnként, a célállomás és az ETA
-  mezői nélkül.
-- **Adatforrások.** A nem AIS eredetű mezőeredetek listája (mezőnév, érték, forrás,
-  megfigyelési idő, megbízhatóság).
+- **Nyers AIS-mérések.** Összecsukható (`<details>`) blokk a tárolt nyers
+  értékekkel, a célállomás és az ETA mezői nélkül (`ais-observations.ts`).
+- **Javító észrevétel.** A `POST /api/v1/feedback` végpontra küldő űrlap
+  (`VesselCorrection` komponens).
 
-A lapon van a javító észrevétel űrlapja is, amely a `POST /api/v1/feedback` végpontra
-küld.
+A dinamikus nézet a helyet csak a `location_text` mezőből mutatja, a statikus lap a
+tagolt `location_parts` listát használja (ha van), és csak akkor esik vissza a
+`location_text`-re.
 
 ## 4. Az azonosítók
 
 - A kanonikus tároló a `vessel_identifier` tábla; a lapos `vessel.mmsi`, `vessel.eni`,
   `vessel.imo` és `vessel.callsign` oszlopokat a `sync_vessel_identifiers` trigger
   tartja szinkronban.
-- A statikus adatlap a hajónév mellett mutatja a típust, az értéket és az érvényességet;
-  a forrás nem látszik. A sorrend: ENI, MMSI, hívójel, IMO, majd a többi.
-- Az érvényesség a `valid_from` / `valid_to` oszlopokból jön; a nyitott végét „…"
-  jelöli, a hiányzó dátum csendben marad.
+- A `VesselDetail` API-válasz `identifiers` mezője csak az aktív (`valid_to IS NULL`)
+  sorokat adja vissza.
+- A hero a típust és az értéket mutatja; a `valid_from` / `valid_to` érvényesség és a
+  forrás nem látszik. A sorrend: ENI, MMSI, hívójel, IMO, nemzeti lajstromszám, belső
+  azonosító, majd az ismeretlen típusok.
 - A keresés és a katalógus-szűrő az azonosítókat a `vessel_identifier` táblán keresztül
   éri el.
 
@@ -69,27 +92,26 @@ küld.
   üres, mert dekoratív.
 - A kép-néző natív `<dialog>` elem, lapozással (gombok és nyílbillentyűk), számlálóval
   és forrásfelirattal; a forrás link, a felhasználási jog a kép alatt látszik.
-- Az élő frissítő létrehozza a bélyegkép-listát, ha az a buildkor még nem létezett, így
-  a feltöltött galériakép nem vár a következő buildre.
+- Az élő frissítő a galériakonténer rejtett állapotát és a bélyegkép-listát is
+  frissíti, így a feltöltött kép nem vár a következő buildre.
 
 ## 6. Megjelenítési szabályok és ismert korlátok
 
-- **Az üres sor kiesik:** a műszaki listában és a pozícióblokkban csak a kitöltött
-  értékek jelennek meg.
-- **A konstans tény nem látszik:** a csak akkor megjelenő sorok (szerep, tanúsítás,
-  pozíció forrástípusa) akkor látszanak, ha az értékük érdemi.
-- **A bizonyossági szint látszik, a frissességi figyelmeztetés nem.**
-- **A statikus oldal két kérést eldob:** a build lekéri az `aliases` és a `certificates`
-  választ, de a lap nem jeleníti meg őket (a javítás a
-  [fejlesztési irányok](fejlesztesi-iranyok.md) 4. pontjában szerepel).
-- **A dinamikus oldal forráslistája** nem szűri a `destination_*` eredet-mezőket, így
-  azok megjelenhetnek, ha az adatbázisban van ilyen sor.
-- **A `positionSpeedNote`** belső adatminőségi figyelmeztetés, amely minden adatlapon
-  megjelenhet; felhasználói szöveggé alakítása vagy elrejtése nyitott kérdés.
+- **Az üres sor kiesik:** a műszaki csoportokban, a kulcsadatok sávjában és a
+  pozícióblokkban csak a kitöltött értékek jelennek meg; üres csoport nem áll elő.
+- **A konstans tény nem látszik:** a csak akkor megjelenő tartalmak (leírás,
+  azonosítók, képek, honos kikötő) akkor látszanak, ha van értékük.
+- **A `destination_*` eredet-mezők** az adatbázisban megmaradnak, de a hajóadatlapon
+  és a nyers AIS-blokkban sem jelennek meg.
+- **A dinamikus hely-megjelenítés** csak a `location_text`-et használja (lásd a
+  3. pontot).
+- **A statikus oldal egy kérést végez a hajóra:** a `fetchVessel` csak a
+  `GET /api/v1/vessels/{id}?lang=` végpontot hívja; az `aliases` és a `certificates`
+  külön lekérése megszűnt.
 
 ## 7. Fejlesztési irányok
 
 A hajóadatlapot érintő nyitott hibák és irányok (a cikkek és az üzemeltetői oldalak
-elérhetősége, a saját 404 oldal, az akadálymentességi javítások, a német
-fordítási hiba, a felesleges build-kérések) a
-[fejlesztési irányok](fejlesztesi-iranyok.md) 3.2 és 4. pontjában vannak.
+elérhetősége, a saját 404 oldal, az akadálymentességi javítások, a felesleges
+build-kérések) a [fejlesztési irányok](fejlesztesi-iranyok.md) 3.2 és 4. pontjában
+vannak.

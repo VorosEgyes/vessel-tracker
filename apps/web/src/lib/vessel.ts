@@ -512,7 +512,10 @@ export function vesselTechnicalDetails(
   };
 }
 
-export function vesselOperatorLink(vessel: Vessel, lang: Language): string | null {
+export function vesselOperatorLink(
+  vessel: Vessel,
+  lang: Language,
+): string | null {
   const id = vessel.operator_id;
   return id != null && Number.isSafeInteger(id) && id > 0
     ? `/${lang}/${vessel.operating_area}/hajok/?operator=${id}`

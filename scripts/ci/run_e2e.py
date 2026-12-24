@@ -331,6 +331,22 @@ def _run() -> int:
                 sa.text("""
                     INSERT INTO vessel_identifier
                         (vessel_id, identifier_type, value, is_primary, origin)
+                    SELECT id, 'mmsi', '243070891', true, 'official'
+                    FROM vessel WHERE slug = 'browser-test-vessel'
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, is_primary, origin)
+                    SELECT id, 'callsign', 'BRT1234', false, 'official'
+                    FROM vessel WHERE slug = 'browser-test-vessel'
+                """)
+            )
+            conn.execute(
+                sa.text("""
+                    INSERT INTO vessel_identifier
+                        (vessel_id, identifier_type, value, is_primary, origin)
                     SELECT id, 'national_reg_no', 'REG-EXACT-123', false, 'official'
                     FROM vessel WHERE slug = 'browser-test-vessel'
                 """)

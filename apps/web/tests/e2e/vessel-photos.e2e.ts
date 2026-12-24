@@ -49,16 +49,20 @@ test("both vessel views place the photo beside the desktop title and before the 
     await expect(photo).toBeVisible();
     const desktop = (await photo.boundingBox())!;
     expect(desktop.width).toBeGreaterThan(480);
-    expect(desktop.x + desktop.width).toBeLessThan((await name.boundingBox())!.x);
+    expect(desktop.x + desktop.width).toBeLessThan(
+      (await name.boundingBox())!.x,
+    );
 
     await page.setViewportSize({ width: 390, height: 844 });
     const mobile = (await photo.boundingBox())!;
     const heading = (await name.boundingBox())!;
     expect(mobile.y).toBeGreaterThan(heading.y + heading.height);
-    expect(mobile.y + mobile.height).toBeLessThan((await facts.boundingBox())!.y);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
-      390,
+    expect(mobile.y + mobile.height).toBeLessThan(
+      (await facts.boundingBox())!.y,
     );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(390);
   }
 });
 

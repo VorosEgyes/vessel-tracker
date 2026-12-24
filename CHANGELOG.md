@@ -2,6 +2,49 @@
 
 A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változásnaplója.
 
+## [UNRELEASED] — 2026-12-24
+
+### Hozzáadt (added)
+
+- **Fotó-központú hajóadatlap.** A `copilot/photo-first-vessel-detail` ág
+  (`0d6fb3b`) egységesítése: a statikus és a dinamikus adatlap közös felépítést
+  és megjelenítő segédfüggvényeket használ.
+  - **Hero:** bal oldalon a hajónév mellett a zászló (az ország nevével), a
+    kategória és az állapot, az üzemeltető, valamint az aktív azonosítók
+    (`dl`, típus és érték); jobb oldalon a fő kép és legfeljebb két
+    galériakép, kép nélkül az egész blokk elrejtve (a monogramos helyőrző
+    megszűnt); alatta a kulcsadatok sávja (épült, hossz, befogadó képesség
+    vagy szélesség, merülés).
+  - **Hajótörténet:** a hajó leírása bekezdésekre bontva; a `VesselDetail` új
+    `description` mezője a `vessel_i18n` leírásából, nyelvi visszaeséssel
+    (`lang → en → hu`) érkezik. A szerkesztőben a leírás felső korlátja
+    500-ról 1200 karakterre nőtt (a név 500 marad), és a névvel együtt, a
+    kiválasztott nyelven menthető.
+  - **Műszaki adatok:** három csoportban (Méretek, Hajtás és kapacitás, Építés
+    és besorolás), összecsukható részletek nélkül.
+  - **Azonosítók:** a `VesselDetail.identifiers` csak az aktív
+    (`valid_to IS NULL`) `vessel_identifier` sorokat adja vissza; a hero a
+    típust és az értéket mutatja, az érvényesség és a forrás nem látszik.
+  - **AIS-panel:** az AIS-vétel ideje, a pozíció ideje, a hely és a
+    pozícióadatok; a `positionSpeedNote` és az AIS-mérési megjegyzés
+    megszűnt. A dinamikus nézetben a nyers AIS-mérések összecsukható
+    (`<details>`) blokkba kerültek, a nem AIS „Adatforrások" lista megszűnt.
+- **A hajóadatlap buildje csak a részletes végpontot kéri.** A `fetchVessel`
+  az `aliases` és a `certificates` külön lekérését megszüntette; az adatlap
+  minden adata a `GET /api/v1/vessels/{id}?lang=` válaszból jön.
+
+### Javítva (fixed)
+
+- **A hajószerkesztő név- és leírásszerkesztése.** A `saveNames` csak a
+  módosult mezőt küldi, a nyelvet a kérés törzsében, a CSRF-tokent
+  fejlécben; a panel megnyitásakor az előző hajó állapota törlődik, és az
+  elavult mentés (`vesselId` + `editorRequestId` őr) nem ír a rossz hajóra.
+- **Német felirat:** a `passengers` kulcs „Fahrgastkapazität".
+- **E2E seed:** a böngészős teszthajó MMSI-je és hívójele a kanonikus
+  `vessel_identifier` táblába is bekerül (a lapos `vessel` oszlopokat a
+  trigger ebből szinkronizálja), a teszt elvárása a nemzeti lajstromszámmal
+  együtt négy aktív azonosítót ellenőriz.
+
 ## [UNRELEASED] — 2026-12-23
 
 ### Javítva (fixed)

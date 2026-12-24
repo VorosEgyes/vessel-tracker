@@ -222,7 +222,11 @@ const vesselJsonLd = JSON.stringify({
               <p class="vessel-hero__operator">
                 {t.operator}:{" "}
                 <span lang={translations.operator_name?.used ?? undefined}>
-                  {operatorLink ? <a href={operatorLink}>{operator}</a> : operator}
+                  {operatorLink ? (
+                    <a href={operatorLink}>{operator}</a>
+                  ) : (
+                    operator
+                  )}
                 </span>
                 <TranslationNotice info={translations.operator_name} {lang} />
               </p>
@@ -319,85 +323,91 @@ const vesselJsonLd = JSON.stringify({
           )
         }
       </section>
-      {history.length > 0 && (
-        <section class="vessel-history" aria-labelledby="vessel-history">
-          <h2 id="vessel-history">{detail.history}</h2>
-          <div>
-            <div lang={translations.description?.used ?? undefined}>
-              {history.map((paragraph) => <p>{paragraph}</p>)}
+      {
+        history.length > 0 && (
+          <section class="vessel-history" aria-labelledby="vessel-history">
+            <h2 id="vessel-history">{detail.history}</h2>
+            <div>
+              <div lang={translations.description?.used ?? undefined}>
+                {history.map((paragraph) => (
+                  <p>{paragraph}</p>
+                ))}
+              </div>
+              <TranslationNotice info={translations.description} {lang} />
             </div>
-            <TranslationNotice info={translations.description} {lang} />
-          </div>
-        </section>
-      )}
+          </section>
+        )
+      }
       <section class="vessel-technical" aria-labelledby="vessel-specifications">
         <h2 id="vessel-specifications">{detail.technical}</h2>
         <div class="detail-grid">
-          {groups.map(({ title, rows }) => (
-            <section class="detail-panel">
-              <h3>{title}</h3>
-              <dl>
-                {rows.map(({ label, value, href, translationKey }) => {
-                  const info = translationKey
-                    ? translations[translationKey]
-                    : undefined;
-                  return (
-                    <div>
-                      <dt>{label}</dt>
-                      <dd>
-                        <span lang={info?.used ?? undefined}>
-                          {href ? <a href={href}>{value}</a> : value}
-                        </span>
-                        <TranslationNotice {info} {lang} />
-                      </dd>
-                    </div>
-                  );
-                })}
-              </dl>
-            </section>
-          ))}
+          {
+            groups.map(({ title, rows }) => (
+              <section class="detail-panel">
+                <h3>{title}</h3>
+                <dl>
+                  {rows.map(({ label, value, href, translationKey }) => {
+                    const info = translationKey
+                      ? translations[translationKey]
+                      : undefined;
+                    return (
+                      <div>
+                        <dt>{label}</dt>
+                        <dd>
+                          <span lang={info?.used ?? undefined}>
+                            {href ? <a href={href}>{value}</a> : value}
+                          </span>
+                          <TranslationNotice {info} {lang} />
+                        </dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </section>
+            ))
+          }
         </div>
       </section>
       <section class="detail-panel vessel-ais" id="live-ais">
-          <h2>{detail.positionTitle}</h2>
+        <h2>{detail.positionTitle}</h2>
         <dl>
-            <div data-ais-reception-row hidden={!vessel.last_ais_received_at}>
-              <dt>{detail.receptionTime}</dt>
-              <dd data-ais-reception>
-                {formatTimestamp(vessel.last_ais_received_at, lang)}
-              </dd>
-            </div>
-            <div data-ais-position-row hidden={!vessel.last_position_ts}>
-              <dt>{detail.positionTime}</dt>
-              <dd data-ais-position>
-                {formatTimestamp(vessel.last_position_ts, lang)}
-              </dd>
-            </div>
-            <div data-ais-location-row hidden={!hasLocation}>
-              <dt>{detail.location}</dt>
-              <dd>
-                <span data-ais-location>
-                  {
-                    vessel.location_parts.length
-                      ? vessel.location_parts.map((part, index) => (
-                          <>
-                            {index > 0 && ", "}
-                            <span lang={part.translation?.used ?? undefined}>
-                              {part.kind === "river_km" && part.text != null
-                                ? formatRiverKilometer(part.text, lang)
-                                : value(part.text)}
-                            </span>
-                            <TranslationNotice
-                              info={part.translation ?? undefined}
-                              {lang}
-                            />
-                          </>
-                        ))
-                      : value(vessel.location_text)
-                  }
-                </span>
-              </dd>
-            </div>
+          <div data-ais-reception-row hidden={!vessel.last_ais_received_at}>
+            <dt>{detail.receptionTime}</dt>
+            <dd data-ais-reception>
+              {formatTimestamp(vessel.last_ais_received_at, lang)}
+            </dd>
+          </div>
+          <div data-ais-position-row hidden={!vessel.last_position_ts}>
+            <dt>{detail.positionTime}</dt>
+            <dd data-ais-position>
+              {formatTimestamp(vessel.last_position_ts, lang)}
+            </dd>
+          </div>
+          <div data-ais-location-row hidden={!hasLocation}>
+            <dt>{detail.location}</dt>
+            <dd>
+              <span data-ais-location>
+                {
+                  vessel.location_parts.length
+                    ? vessel.location_parts.map((part, index) => (
+                        <>
+                          {index > 0 && ", "}
+                          <span lang={part.translation?.used ?? undefined}>
+                            {part.kind === "river_km" && part.text != null
+                              ? formatRiverKilometer(part.text, lang)
+                              : value(part.text)}
+                          </span>
+                          <TranslationNotice
+                            info={part.translation ?? undefined}
+                            {lang}
+                          />
+                        </>
+                      ))
+                    : value(vessel.location_text)
+                }
+              </span>
+            </dd>
+          </div>
         </dl>
         <dl data-ais-position-data>
           {

@@ -167,7 +167,12 @@ async function refresh() {
     }
     if (gallery.length || thumbs) {
       const list = ensureThumbs();
-      renderPhotoThumbs(list, parts, main ? 1 : 0, vesselMessages[lang].photoOpen);
+      renderPhotoThumbs(
+        list,
+        parts,
+        main ? 1 : 0,
+        vesselMessages[lang].photoOpen,
+      );
       list.hidden = !gallery.length;
     }
     // **A LIGHTBOX LISTÁJA** -> **a mindig aktualis** -> **a lapozás a
