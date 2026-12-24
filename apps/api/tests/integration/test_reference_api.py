@@ -29,6 +29,7 @@ pytestmark = pytest.mark.skipif(
         "waterways",
         "river-sections",
         "basins",
+        "countries",
         "vessel-types",
         "vessel-categories",
         "operators",

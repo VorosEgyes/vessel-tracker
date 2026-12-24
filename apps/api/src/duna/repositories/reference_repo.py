@@ -149,6 +149,27 @@ def _localized_item(row: Any, kind: ReferenceKind, lang: str) -> dict[str, Any]:
     return item
 
 
+async def list_countries(
+    session: AsyncSession, page: int, per_page: int
+) -> tuple[list[dict[str, Any]], int]:
+    """List the countries ordered by their local name."""
+    total = (await session.execute(text("SELECT count(*) FROM country"))).scalar_one()
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT code, name_local, eu_member FROM country "
+                    "ORDER BY name_local, code LIMIT :limit OFFSET :offset"
+                ),
+                {"limit": per_page, "offset": (page - 1) * per_page},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(row) for row in rows], total
+
+
 async def list_reference(
     session: AsyncSession,
     kind: ReferenceKind,

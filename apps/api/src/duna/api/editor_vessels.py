@@ -110,6 +110,18 @@ class VesselFieldUpdate(BaseModel):
     # a "uzemelteto" javitasat is kozvetlen ulvonja.**
     operator_id: int | None = Field(default=None, ge=0)
     home_port_id: int | None = Field(default=None, ge=0)
+    # **A besorolas mezoi** (a szerkesztoi adatlap minden mezoje) ->
+    # **a statusz, a hajotipus, a vizterulet es a zaszloorszag**.
+    status: Literal["active", "excluded", "inactive", "scrapped"] | None = None
+    vessel_type_code: str | None = Field(default=None, max_length=64)
+    operating_area: Literal["duna", "balaton"] | None = None
+    flag_country_code: str | None = Field(default=None, max_length=2)
+    # **Az azonositok** -> **a `vessel_identifier` kanonikus tablaban
+    # elnek** -> **a szovleges ertek (a null torli az aktivat)**.
+    mmsi: str | None = Field(default=None, max_length=16)
+    eni: str | None = Field(default=None, max_length=20)
+    imo: str | None = Field(default=None, max_length=20)
+    callsign: str | None = Field(default=None, max_length=32)
 
 
 def get_vessel_editor_factory(request: Request) -> async_sessionmaker[AsyncSession]:

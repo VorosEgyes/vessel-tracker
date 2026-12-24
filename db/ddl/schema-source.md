@@ -638,7 +638,7 @@ CREATE TABLE vessel_identifier (
         CHECK (value <> '00000000'),
     is_primary   boolean NOT NULL DEFAULT false,
     origin       text NOT NULL
-                 CHECK (origin IN ('ais','official','operator_claimed')),
+                 CHECK (origin IN ('ais','official','operator_claimed','editorial')),
     valid_from   date,
     valid_to     date,
     source_id    bigint REFERENCES data_source(id)
@@ -2222,7 +2222,8 @@ GRANT USAGE ON SCHEMA public TO vt_vessel_editor;
 GRANT SELECT (id, length_m, beam_m, draught_max_m,
               power_kw, engine_description, passenger_capacity, build_year,
               draught_reference, sort_name, category_code,
-              slug, status, mmsi, eni, imo, callsign),
+              slug, status, mmsi, eni, imo, callsign,
+              vessel_type_code, operating_area, flag_country_code),
       -- **a `mmsi`/`eni`/`imo`/`callsign` a `vessel_identifier` kanonikus
       -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
       -- **a triggerhoz kell a jog**, de az erteket a trigger irja felul.
@@ -2231,7 +2232,8 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m,
       UPDATE (length_m, beam_m, draught_max_m,
               power_kw, engine_description, passenger_capacity, build_year,
               draught_reference, category_code,
-              mmsi, eni, imo, callsign, sort_name)
+              mmsi, eni, imo, callsign, sort_name,
+              status, vessel_type_code, operating_area, flag_country_code)
     ON vessel TO vt_vessel_editor;
 -- **A `callsign` UPDATE JOG** (a `0037` migracio utan) -> **a javított
 -- BEFORE trigger a `NEW.callsign`-t is betolti** (a kanonikus tabla
@@ -2239,8 +2241,22 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m,
 -- `imo` oszlopot adott** -> **a trigger nem tudta beirni a hivojelt**
 -- -> **a BEFORE trigger elbukott** -> **a szerkesztoi javitas 503-as
 -- valasz** -> **a jogot a `0037` adja meg**.
-GRANT SELECT (vessel_id, identifier_type, value, valid_to, is_primary)
+GRANT SELECT (vessel_id, identifier_type, value, valid_to, is_primary,
+              origin, valid_from),
+      -- **A SZERKESZTOI AZONOSITO-IRAS** (a `0044` migracio) -> **a
+      -- regi aktiv sor lezarasa `valid_to`-val es uj sor beszurasa** ->
+      -- **a kanonikus tabla a forras, a lapos oszlopokat a trigger
+      -- irja**.
+      INSERT (vessel_id, identifier_type, value, is_primary,
+              origin, valid_from, valid_to),
+      UPDATE (valid_to)
     ON vessel_identifier TO vt_vessel_editor;
+-- **A hajotipus es az orszag ellenorzese** (a `0044` migracio) -> **a
+-- hibas ertek 422 legyen, ne adatbazis-hiba**.
+GRANT SELECT (code, category_code, is_self_propelled, operating_area)
+    ON vessel_type TO vt_vessel_editor;
+GRANT SELECT (code, name_local)
+    ON country TO vt_vessel_editor;
 -- **AZ `id` OSZLOP SELECT JOGA** (a `0037` migracio utan) -> **a
 -- javított BEFORE trigger a `vessel_identifier` aktiv hivojeleit a
 -- `id` szerint rendezve olvassa** (`ORDER BY id DESC`) -> **a `0022`

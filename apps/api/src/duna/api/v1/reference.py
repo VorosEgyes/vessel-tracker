@@ -7,11 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
 from duna.db.session import get_session
-from duna.repositories.reference_repo import list_port_operators, list_port_vessels
+from duna.repositories.reference_repo import (
+    list_countries,
+    list_port_operators,
+    list_port_vessels,
+)
 from duna.schemas.common import Data, Page, PageMeta
 from duna.schemas.reference import (
     Basin,
     CargoType,
+    Country,
     Lock,
     LockDetail,
     Operator,
@@ -168,6 +173,24 @@ async def basins(
 ) -> Page[Basin]:
     validate_page_offset(page, per_page)
     return await reference_service.list_items(session, "basins", Basin, lang, page, per_page)
+
+
+@router.get("/countries", response_model=Page[Country])
+async def countries(
+    session: Session, page: PageNumber = 1, per_page: PageSize = 50
+) -> Page[Country]:
+    """Az orszagok listaja (a zaszloorszag valasztohoz)."""
+    validate_page_offset(page, per_page)
+    rows, total = await list_countries(session, page, per_page)
+    return Page[Country](
+        data=[Country.model_validate(row) for row in rows],
+        meta=PageMeta(
+            page=page,
+            per_page=per_page,
+            total=total,
+            has_more=page * per_page < total,
+        ),
+    )
 
 
 @router.get("/vessel-types", response_model=Page[VesselType])

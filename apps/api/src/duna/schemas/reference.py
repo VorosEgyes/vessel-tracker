@@ -15,6 +15,14 @@ class LocalizedName(BaseModel):
     name_fallback: bool
 
 
+class Country(BaseModel):
+    """Az orszag (a zaszloorszag valasztohoz es az ellenorzeshez)."""
+
+    code: str
+    name_local: str
+    eu_member: bool
+
+
 class Port(LocalizedName):
     id: int
     code: str

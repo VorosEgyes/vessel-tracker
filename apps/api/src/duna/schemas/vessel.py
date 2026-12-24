@@ -289,8 +289,12 @@ class VesselEditingView(BaseModel):
     mmsi: int | None = None
     eni: str | None = None
     imo: str | None = None
+    callsign: str | None = None
     fields: dict[str, str | None] = Field(
-        description="a szerkesztheto mezok aktualis ertekei (a null az ismeretlen)",
+        description=(
+            "a szerkesztheto mezok aktualis ertekei (a null az ismeretlen); "
+            "az azonositok (mmsi, eni, imo, callsign) is ebben a terkepben vannak"
+        ),
     )
     translations: dict[str, dict[str, str | None]] = Field(
         description="a nyelvenkenti hivatalos nevek es leirasok",
@@ -412,7 +416,7 @@ class VesselIdentifierDetail(BaseModel):
     )
     value: str
     is_primary: bool = False
-    origin: str = Field(description="'ais' | 'official' | 'operator_claimed'")
+    origin: str = Field(description="'ais' | 'official' | 'operator_claimed' | 'editorial'")
     valid_from: date | None = None
     valid_to: date | None = None
     source_name: str | None = Field(default=None, description="a forras neve (a `data_source`-bol)")

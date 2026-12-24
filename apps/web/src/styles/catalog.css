@@ -855,3 +855,193 @@ td {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ==================================================================
+   A SZERKESZTHETO HAJOADATLAP (a `/szerkeszto/adatlap/`)
+   ================================================================== */
+
+.sheet-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.sheet-search label {
+  display: grid;
+  gap: 0.3rem;
+  flex: 1 1 16rem;
+}
+.sheet-search input {
+  width: 100%;
+}
+.sheet-results {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+.sheet-results a {
+  display: block;
+  padding: 0.45rem 0.15rem;
+  border-bottom: 1px solid #e8eeee;
+  text-decoration: none;
+}
+.sheet-results a:hover,
+.sheet-results a:focus-visible {
+  background: #f4f7f6;
+}
+.sheet-message {
+  min-height: 1.4em;
+  margin: 1rem 0 0;
+  font-weight: 700;
+  color: #16564f;
+}
+.sheet-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  margin-top: 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid #dce8e6;
+  border-radius: 0.75rem;
+  background: #ffffff;
+  box-shadow: 0 10px 30px #13384b14;
+}
+.sheet-lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  color: #4f6a78;
+}
+.sheet-lang select {
+  padding: 0.35rem 0.5rem;
+}
+.sheet-lang-note {
+  flex: 1 1 14rem;
+  font-size: 0.8rem;
+  color: #526d78;
+}
+.sheet-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+.sheet-change-count {
+  font-size: 0.82rem;
+  color: #526d78;
+}
+.sheet-save {
+  background: #176f60;
+  border-color: #176f60;
+  color: #ffffff;
+  font-weight: 700;
+  padding: 0.6rem 1.4rem;
+}
+.sheet-changes {
+  margin-top: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: #e8efea;
+  font-size: 0.85rem;
+}
+.sheet-changes ul {
+  margin: 0;
+  padding-left: 1.1rem;
+}
+.sheet-changes p {
+  margin: 0;
+  color: #526d78;
+}
+.sheet-name-label {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-name {
+  width: 100%;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid transparent;
+  border-radius: 0.4rem;
+  background: #ffffffa8;
+  color: #173144;
+}
+.sheet-name:hover,
+.sheet-name:focus {
+  border-color: #c9d8d8;
+  background: #ffffff;
+}
+.sheet-inline-label select {
+  padding: 0.15rem 0.4rem;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.trait--type select {
+  background: #176f60;
+  border-color: #176f60;
+  color: #ffffff;
+}
+.sheet-operator-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.sheet-operator-label select {
+  max-width: min(100%, 28rem);
+  padding: 0.3rem 0.5rem;
+}
+.vessel-identifiers dd input {
+  width: 100%;
+  min-width: 6.5rem;
+  padding: 0.2rem 0.4rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-history-edit {
+  display: grid;
+  gap: 0.4rem;
+}
+.sheet-history-edit label {
+  font-size: 0.8rem;
+  color: #4f6a78;
+}
+.sheet-history-edit textarea {
+  width: 100%;
+  min-height: 9rem;
+  resize: vertical;
+  font: inherit;
+  padding: 0.6rem;
+  border: 1px solid #c9d8d8;
+  border-radius: 0.45rem;
+  background: #ffffff;
+  color: #173144;
+}
+.sheet-fields dd input,
+.sheet-fields dd select {
+  width: min(100%, 16rem);
+  padding: 0.35rem 0.5rem;
+  text-align: right;
+}
+.sheet-origins {
+  margin-top: 1.75rem;
+}
+.sheet-note {
+  font-size: 0.8rem;
+  color: #526d78;
+}
+.is-changed {
+  outline: 2px solid #b7791f;
+  outline-offset: 1px;
+}
+.is-invalid {
+  outline: 2px solid #b42318;
+  outline-offset: 1px;
+}

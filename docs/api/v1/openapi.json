@@ -596,6 +596,30 @@
         "title": "ConflictOrigin",
         "type": "object"
       },
+      "Country": {
+        "description": "Az orszag (a zaszloorszag valasztohoz es az ellenorzeshez).",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "eu_member": {
+            "title": "Eu Member",
+            "type": "boolean"
+          },
+          "name_local": {
+            "title": "Name Local",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name_local",
+          "eu_member"
+        ],
+        "title": "Country",
+        "type": "object"
+      },
       "DataSourceOption": {
         "description": "Egy forras, amit a szerkeszto megjelolhat.",
         "properties": {
@@ -1836,6 +1860,26 @@
           "meta"
         ],
         "title": "Page[ClaimSummary]",
+        "type": "object"
+      },
+      "Page_Country_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Country"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[Country]",
         "type": "object"
       },
       "Page_EditorFeedback_": {
@@ -3875,6 +3919,17 @@
       "VesselEditingView": {
         "description": "A szerkesztoi nezet (a `06` §3.1).\n\n**Minden szerkesztheto mezot, minden nyelven, az eredettel** ->\n**a felulet a `fields` terkepbol dolgozik, a `PATCH` ugyanezt a\nmezoneveket fogadja** -> **a ketto kozt a `PATCH` a visszafejtett\nertekeket kuldi, ezert nincs elveszett adat.**",
         "properties": {
+          "callsign": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Callsign"
+          },
           "certificates": {
             "description": "a hajo engedelyei (a F-DET-02)",
             "items": {
@@ -3905,7 +3960,7 @@
                 }
               ]
             },
-            "description": "a szerkesztheto mezok aktualis ertekei (a null az ismeretlen)",
+            "description": "a szerkesztheto mezok aktualis ertekei (a null az ismeretlen); az azonositok (mmsi, eni, imo, callsign) is ebben a terkepben vannak",
             "title": "Fields",
             "type": "object"
           },
@@ -4015,6 +4070,18 @@
             ],
             "title": "Build Year"
           },
+          "callsign": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Callsign"
+          },
           "category_code": {
             "anyOf": [
               {
@@ -4067,6 +4134,30 @@
             ],
             "title": "Engine Description"
           },
+          "eni": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eni"
+          },
+          "flag_country_code": {
+            "anyOf": [
+              {
+                "maxLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Country Code"
+          },
           "home_port_id": {
             "anyOf": [
               {
@@ -4079,6 +4170,18 @@
             ],
             "title": "Home Port Id"
           },
+          "imo": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imo"
+          },
           "length_m": {
             "anyOf": [
               {
@@ -4090,6 +4193,33 @@
               }
             ],
             "title": "Length M"
+          },
+          "mmsi": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mmsi"
+          },
+          "operating_area": {
+            "anyOf": [
+              {
+                "enum": [
+                  "duna",
+                  "balaton"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operating Area"
           },
           "operator_id": {
             "anyOf": [
@@ -4124,6 +4254,35 @@
               }
             ],
             "title": "Power Kw"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "active",
+                  "excluded",
+                  "inactive",
+                  "scrapped"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "vessel_type_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel Type Code"
           }
         },
         "title": "VesselFieldUpdate",
@@ -4147,7 +4306,7 @@
             "type": "boolean"
           },
           "origin": {
-            "description": "'ais' | 'official' | 'operator_claimed'",
+            "description": "'ais' | 'official' | 'operator_claimed' | 'editorial'",
             "title": "Origin",
             "type": "string"
           },
@@ -7487,6 +7646,63 @@
         "summary": "Get Content",
         "tags": [
           "content"
+        ]
+      }
+    },
+    "/api/v1/countries": {
+      "get": {
+        "description": "Az orszagok listaja (a zaszloorszag valasztohoz).",
+        "operationId": "countries_api_v1_countries_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Country_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Countries",
+        "tags": [
+          "reference"
         ]
       }
     },

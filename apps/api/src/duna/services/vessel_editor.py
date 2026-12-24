@@ -10,8 +10,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal, InvalidOperation
+from typing import cast
 
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.db.session import (
@@ -42,10 +44,42 @@ REFERENCE_FIELDS = ("draught_reference", "category_code")
 # "uzemelteto" javitasat is kozvetlen ulvonja** -> **ezek is
 # szerkeszthetok.**
 RELATION_FIELDS = ("operator_id", "home_port_id")
+# **A BESOROLAS MEZOI** (a szerkesztői adatlap minden mezője) ->
+# **a statusz, a hajotipus, a vizterulet es a zaszloorszag** ->
+# **a `0044` migracio adja a `vt_vessel_editor` jogait**.
+VESSEL_STATUSES = ("active", "excluded", "inactive", "scrapped")
+OPERATING_AREAS = ("duna", "balaton")
+CLASSIFICATION_FIELDS = ("status", "vessel_type_code", "operating_area", "flag_country_code")
+# **A KOTELEZO (NOT NULL) MEZOK** -> **a null ertek nem mentheto**.
+REQUIRED_FIELDS = ("status", "vessel_type_code", "operating_area")
+# **AZ AZONOSITOK** -> **a `vessel_identifier` a kanonikus tabla**
+# (a **`vessel` lapos oszlopait a triggerek szinkronizaljak**) ->
+# **a PATCH ugyanezen a neven fogadja oket** -> **a null lezarja az
+# aktiv sort**.
+IDENTIFIER_FIELDS = ("mmsi", "eni", "imo", "callsign")
+# **Az azonositok formatuma** -> **a lapos oszlopok (`mmsi integer`,
+# `eni char(8)`, `imo char(7)`) miatt** -> **a trigger `::int` castja
+# is csak szamjegyet fogad**.
+IDENTIFIER_DIGITS = {"mmsi": 9, "eni": 8, "imo": 7}
+# **A hivojel nem primer** (a `0037` migracio: a hivojel a nem zart
+# sorok kozul a legutolso).
+IDENTIFIER_PRIMARY = {"mmsi": True, "eni": True, "imo": True, "callsign": False}
+IDENTIFIER_MAX_LENGTH = {"callsign": 32}
 # **A fordulhato mezok** (a `vessel_i18n` oszlopai) -> **a neve nem
 # torolhato** (a `NOT NULL` miatt), a leirasa igen.
 TRANSLATABLE_FIELDS = ("name", "description")
-EDITABLE_FIELDS = NUMERIC_FIELDS + INTEGER_FIELDS + TEXT_FIELDS + REFERENCE_FIELDS + RELATION_FIELDS
+EDITABLE_FIELDS = (
+    NUMERIC_FIELDS
+    + INTEGER_FIELDS
+    + TEXT_FIELDS
+    + REFERENCE_FIELDS
+    + RELATION_FIELDS
+    + CLASSIFICATION_FIELDS
+)
+# **A PATCH altal fogadott mezok** -> **a szerkesztheto oszlopok es az
+# azonositok egyutt** -> **a `decide_conflict` es a
+# `record_vessel_origin` tovabbra is csak az oszlopmezoket latja**.
+PATCHABLE_FIELDS = EDITABLE_FIELDS + IDENTIFIER_FIELDS
 
 # **A MEZOK TARTOMANYAI** (a `02` §5.1 oszloptipusai szerint) ->
 # **a CSV-validator (`domain/csv_vessels.py`) ugyanezeket ellenorzi**
@@ -97,6 +131,7 @@ FIELD_CASTS: dict[str, str] = {
     "draught_reference": "text",
     "category_code": "text",
     **dict.fromkeys(RELATION_FIELDS, "bigint"),
+    **dict.fromkeys(CLASSIFICATION_FIELDS, "text"),
 }
 
 # **A szerkesztoi eredet bizalma** -> **a `vessel_data_origin_current`
@@ -113,7 +148,7 @@ def normalize_field_values(values: dict[str, object]) -> dict[str, object]:
     """Validate the given fields and return them in their stored types."""
     normalized: dict[str, object] = {}
     for name, value in values.items():
-        if name not in EDITABLE_FIELDS:
+        if name not in PATCHABLE_FIELDS:
             raise InvalidFieldValueError(f"Unknown editable field: {name}")
         normalized[name] = _normalize(name, value)
     return normalized
@@ -121,7 +156,33 @@ def normalize_field_values(values: dict[str, object]) -> dict[str, object]:
 
 def _normalize(name: str, value: object) -> object:
     if value is None:
+        if name in REQUIRED_FIELDS:
+            raise InvalidFieldValueError(f"{name} must not be empty")
         return None
+    if name == "status":
+        if value not in VESSEL_STATUSES:
+            raise InvalidFieldValueError("status is not a known vessel status")
+        return value
+    if name == "operating_area":
+        if value not in OPERATING_AREAS:
+            raise InvalidFieldValueError("operating_area is not a known area")
+        return value
+    if name == "flag_country_code":
+        if not isinstance(value, str):
+            raise InvalidFieldValueError("flag_country_code must be text")
+        code = value.strip().upper()
+        if len(code) != 2 or not code.isascii() or not code.isalpha():
+            raise InvalidFieldValueError("flag_country_code must be a two-letter code")
+        return code
+    if name == "vessel_type_code":
+        if not isinstance(value, str):
+            raise InvalidFieldValueError("vessel_type_code must be text")
+        code = value.strip()
+        if not code or len(code) > 64:
+            raise InvalidFieldValueError("vessel_type_code is missing or too long")
+        return code
+    if name in IDENTIFIER_FIELDS:
+        return _normalize_identifier(name, value)
     if name in NUMERIC_FIELDS:
         if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
             raise InvalidFieldValueError(f"{name} must be a number")
@@ -160,6 +221,27 @@ def _normalize(name: str, value: object) -> object:
     return value
 
 
+def _normalize_identifier(name: str, value: object) -> str:
+    if isinstance(value, int) and not isinstance(value, bool):
+        text_value = str(value)
+    elif isinstance(value, str):
+        text_value = value.strip()
+    else:
+        raise InvalidFieldValueError(f"{name} must be text")
+    digits = IDENTIFIER_DIGITS.get(name)
+    if digits is not None:
+        if len(text_value) != digits or not text_value.isascii() or not text_value.isdigit():
+            raise InvalidFieldValueError(f"{name} must be {digits} digits")
+        if set(text_value) == {"0"}:
+            raise InvalidFieldValueError(f"{name} is not a real identifier")
+        return text_value
+    if not text_value or len(text_value) > IDENTIFIER_MAX_LENGTH[name]:
+        raise InvalidFieldValueError("callsign is missing or too long")
+    if any(ord(char) < 32 or ord(char) == 127 for char in text_value):
+        raise InvalidFieldValueError("callsign contains a control character")
+    return text_value
+
+
 async def patch_vessel_fields(
     factory: async_sessionmaker[AsyncSession],
     *,
@@ -177,6 +259,12 @@ async def patch_vessel_fields(
     if not values:
         raise ValueError("At least one field is required")
     normalized = normalize_field_values(values)
+    vessel_updates = {
+        name: value for name, value in normalized.items() if name not in IDENTIFIER_FIELDS
+    }
+    identifier_updates = {
+        name: value for name, value in normalized.items() if name in IDENTIFIER_FIELDS
+    }
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
@@ -186,14 +274,41 @@ async def patch_vessel_fields(
         # hiba eseten megall**.
         await require_restricted_system_functions(session)
         await set_audit_actor(session, actor_id=actor_id)
-        assignments = ", ".join(f"{name} = :{name}" for name in normalized)
-        parameters: dict[str, object] = {"vessel_id": vessel_id, **normalized}
-        updated = await session.scalar(
-            text(f"UPDATE public.vessel SET {assignments} WHERE id = :vessel_id RETURNING id"),
-            parameters,
-        )
+        if "vessel_type_code" in vessel_updates:
+            known = await session.scalar(
+                text("SELECT 1 FROM public.vessel_type WHERE code = :code"),
+                {"code": vessel_updates["vessel_type_code"]},
+            )
+            if known is None:
+                raise InvalidFieldValueError("vessel_type_code is not a known vessel type")
+        if vessel_updates.get("flag_country_code") is not None:
+            known = await session.scalar(
+                text("SELECT 1 FROM public.country WHERE code = :code"),
+                {"code": vessel_updates["flag_country_code"]},
+            )
+            if known is None:
+                raise InvalidFieldValueError("flag_country_code is not a known country")
+        if vessel_updates:
+            assignments = ", ".join(f"{name} = :{name}" for name in vessel_updates)
+            parameters: dict[str, object] = {"vessel_id": vessel_id, **vessel_updates}
+            updated = await session.scalar(
+                text(f"UPDATE public.vessel SET {assignments} WHERE id = :vessel_id RETURNING id"),
+                parameters,
+            )
+        else:
+            updated = await session.scalar(
+                text("SELECT id FROM public.vessel WHERE id = :vessel_id"),
+                {"vessel_id": vessel_id},
+            )
         if updated is None:
             return "not_found"
+        for name, value in identifier_updates.items():
+            await _write_identifier(
+                session,
+                vessel_id=vessel_id,
+                identifier_type=name,
+                value=cast(str | None, value),
+            )
         for name, value in normalized.items():
             await session.execute(
                 text("""
@@ -228,6 +343,84 @@ async def patch_vessel_fields(
             },
         )
     return "updated"
+
+
+async def _write_identifier(
+    session: AsyncSession,
+    *,
+    vessel_id: int,
+    identifier_type: str,
+    value: str | None,
+) -> None:
+    """Replace the active value of one identifier type, keeping the history.
+
+    The active row is closed with `valid_to` and a new `editorial` row is
+    inserted (a missing value closes the active row without a new one).
+    The flat `vessel` columns are synchronised by the table triggers.
+    """
+    active = (
+        (
+            await session.execute(
+                text("""
+                    SELECT id, value, is_primary
+                    FROM public.vessel_identifier
+                    WHERE vessel_id = :vessel_id
+                      AND identifier_type = :identifier_type
+                      AND valid_to IS NULL
+                    ORDER BY id DESC
+                """),
+                {"vessel_id": vessel_id, "identifier_type": identifier_type},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    if identifier_type == "callsign":
+        # **A hivojel a nem zart sorok kozul a legutolso** (a trigger
+        # `ORDER BY id DESC`) -> **az aktiv[0] az aktualis ertek**.
+        current = active[0]["value"] if active else None
+    else:
+        # **A mmsi/eni/imo a primer sorok max erteke** (a trigger).
+        current = max(
+            (row["value"] for row in active if row["is_primary"]),
+            default=None,
+        )
+    if current == value:
+        return
+    if active:
+        await session.execute(
+            text("""
+                UPDATE public.vessel_identifier SET valid_to = CURRENT_DATE
+                WHERE vessel_id = :vessel_id
+                  AND identifier_type = :identifier_type
+                  AND valid_to IS NULL
+            """),
+            {"vessel_id": vessel_id, "identifier_type": identifier_type},
+        )
+    if value is None:
+        return
+    try:
+        await session.execute(
+            text("""
+                INSERT INTO public.vessel_identifier
+                    (vessel_id, identifier_type, value, is_primary, origin,
+                     valid_from, valid_to)
+                VALUES (:vessel_id, :identifier_type, :value, :is_primary,
+                        'editorial', CURRENT_DATE, NULL)
+            """),
+            {
+                "vessel_id": vessel_id,
+                "identifier_type": identifier_type,
+                "value": value,
+                "is_primary": IDENTIFIER_PRIMARY[identifier_type],
+            },
+        )
+    except IntegrityError:
+        # **Az `vessel_identifier_active_uniq` unikus index** -> **az
+        # aktiv ertek mar masik hajohoz tartozik** -> **422, nem 503**.
+        raise InvalidFieldValueError(
+            f"{identifier_type} is already used by another vessel"
+        ) from None
 
 
 def _snapshot(value: object) -> str | None:
@@ -390,7 +583,9 @@ async def read_vessel_editing_view(
             (
                 await session.execute(
                     text("""
-                        SELECT id, slug, status, mmsi, eni, imo,
+                        SELECT id, slug, status, mmsi, eni, imo, callsign,
+                               vessel_type_code, operating_area, flag_country_code,
+                               operator_id, home_port_id,
                                length_m, beam_m, draught_max_m,
                                power_kw, engine_description, passenger_capacity, build_year,
                                draught_reference, category_code
@@ -464,7 +659,7 @@ async def read_vessel_editing_view(
             .mappings()
             .all()
         )
-    fields = {name: _snapshot(vessel[name]) for name in EDITABLE_FIELDS if name in vessel}
+    fields = {name: _snapshot(vessel[name]) for name in PATCHABLE_FIELDS if name in vessel}
     return VesselEditingView(
         id=vessel["id"],
         slug=vessel["slug"],
@@ -472,6 +667,7 @@ async def read_vessel_editing_view(
         mmsi=vessel["mmsi"],
         eni=vessel["eni"],
         imo=vessel["imo"],
+        callsign=vessel["callsign"],
         fields=fields,
         translations={
             row["lang"]: {"name": row["name"], "description": row["description"]}

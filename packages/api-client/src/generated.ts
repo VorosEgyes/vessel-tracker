@@ -585,6 +585,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/countries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Countries
+         * @description Az orszagok listaja (a zaszloorszag valasztohoz).
+         */
+        get: operations["countries_api_v1_countries_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback": {
         parameters: {
             query?: never;
@@ -1242,6 +1262,18 @@ export interface components {
             value_snapshot?: string | null;
         };
         /**
+         * Country
+         * @description Az orszag (a zaszloorszag valasztohoz es az ellenorzeshez).
+         */
+        Country: {
+            /** Code */
+            code: string;
+            /** Eu Member */
+            eu_member: boolean;
+            /** Name Local */
+            name_local: string;
+        };
+        /**
          * DataSourceOption
          * @description Egy forras, amit a szerkeszto megjelolhat.
          */
@@ -1687,6 +1719,12 @@ export interface components {
         Page_ClaimSummary_: {
             /** Data */
             data: components["schemas"]["ClaimSummary"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** Page[Country] */
+        Page_Country_: {
+            /** Data */
+            data: components["schemas"]["Country"][];
             meta: components["schemas"]["PageMeta"];
         };
         /** Page[EditorFeedback] */
@@ -2404,6 +2442,8 @@ export interface components {
          *     ertekeket kuldi, ezert nincs elveszett adat.**
          */
         VesselEditingView: {
+            /** Callsign */
+            callsign?: string | null;
             /**
              * Certificates
              * @description a hajo engedelyei (a F-DET-02)
@@ -2413,7 +2453,7 @@ export interface components {
             eni?: string | null;
             /**
              * Fields
-             * @description a szerkesztheto mezok aktualis ertekei (a null az ismeretlen)
+             * @description a szerkesztheto mezok aktualis ertekei (a null az ismeretlen); az azonositok (mmsi, eni, imo, callsign) is ebben a terkepben vannak
              */
             fields: {
                 [key: string]: string | null;
@@ -2457,6 +2497,8 @@ export interface components {
             beam_m?: string | null;
             /** Build Year */
             build_year?: number | null;
+            /** Callsign */
+            callsign?: string | null;
             /** Category Code */
             category_code?: string | null;
             /** Draught Max M */
@@ -2465,16 +2507,30 @@ export interface components {
             draught_reference?: ("RNW" | "lake_operator" | "unknown") | null;
             /** Engine Description */
             engine_description?: string | null;
+            /** Eni */
+            eni?: string | null;
+            /** Flag Country Code */
+            flag_country_code?: string | null;
             /** Home Port Id */
             home_port_id?: number | null;
+            /** Imo */
+            imo?: string | null;
             /** Length M */
             length_m?: string | null;
+            /** Mmsi */
+            mmsi?: string | null;
+            /** Operating Area */
+            operating_area?: ("duna" | "balaton") | null;
             /** Operator Id */
             operator_id?: number | null;
             /** Passenger Capacity */
             passenger_capacity?: number | null;
             /** Power Kw */
             power_kw?: number | null;
+            /** Status */
+            status?: ("active" | "excluded" | "inactive" | "scrapped") | null;
+            /** Vessel Type Code */
+            vessel_type_code?: string | null;
         };
         /**
          * VesselIdentifierDetail
@@ -2499,7 +2555,7 @@ export interface components {
             is_primary: boolean;
             /**
              * Origin
-             * @description 'ais' | 'official' | 'operator_claimed'
+             * @description 'ais' | 'official' | 'operator_claimed' | 'editorial'
              */
             origin: string;
             /**
@@ -4567,6 +4623,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Data_dict_str__Union_str__NoneType___"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    countries_api_v1_countries_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_Country_"];
                 };
             };
             /** @description Validation Error */

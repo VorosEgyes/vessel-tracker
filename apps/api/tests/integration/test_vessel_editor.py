@@ -1026,3 +1026,211 @@ def test_an_unknown_source_code_is_rejected(vessel):
         headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
     )
     assert response.status_code == 422
+
+
+def test_an_editor_changes_the_classification_fields(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    with owner.connect() as conn:
+        type_code = conn.scalar(sa.text("SELECT code FROM vessel_type LIMIT 1"))
+        country_code = conn.scalar(sa.text("SELECT code FROM country LIMIT 1"))
+    response = patch_vessel(
+        client,
+        token,
+        vessel_id,
+        {
+            "status": "inactive",
+            "vessel_type_code": type_code,
+            "operating_area": "balaton",
+            "flag_country_code": country_code.lower(),
+        },
+        csrf,
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text(
+                "SELECT status, vessel_type_code, operating_area, flag_country_code "
+                "FROM vessel WHERE id = :id"
+            ),
+            {"id": vessel_id},
+        ).one()
+        origins = conn.execute(
+            sa.text(
+                "SELECT field_name, origin, value_snapshot FROM vessel_data_origin "
+                "WHERE vessel_id = :id ORDER BY field_name"
+            ),
+            {"id": vessel_id},
+        ).all()
+    assert row == ("inactive", type_code, "balaton", country_code)
+    assert ("flag_country_code", "editorial", country_code) in origins
+    view = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}", headers={"cookie": f"vt_session={token}"}
+    )
+    assert view.status_code == 200, view.text
+    fields = view.json()["fields"]
+    assert fields["status"] == "inactive"
+    assert fields["vessel_type_code"] == type_code
+    assert fields["operating_area"] == "balaton"
+    assert fields["flag_country_code"] == country_code
+
+
+def test_unknown_or_missing_classification_values_are_rejected(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    for body in (
+        {"status": "bogus"},
+        {"status": None},
+        {"vessel_type_code": "NINCS_ILYEN"},
+        {"vessel_type_code": None},
+        {"operating_area": "tenger"},
+        {"operating_area": None},
+        {"flag_country_code": "ZZ"},
+        {"flag_country_code": "H"},
+    ):
+        assert patch_vessel(client, token, vessel_id, body, csrf).status_code == 422, body
+    with owner.connect() as conn:
+        assert (
+            conn.execute(
+                sa.text("SELECT count(*) FROM vessel_data_origin WHERE vessel_id = :id"),
+                {"id": vessel_id},
+            ).scalar()
+            == 0
+        )
+
+
+def test_an_editor_edits_the_identifiers_and_the_history_stays(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = patch_vessel(
+        client,
+        token,
+        vessel_id,
+        {
+            "mmsi": "243000123",
+            "eni": "12345678",
+            "imo": "1234567",
+            "callsign": "TESZT1",
+        },
+        csrf,
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        flat = conn.execute(
+            sa.text("SELECT mmsi, eni, imo, callsign FROM vessel WHERE id = :id"),
+            {"id": vessel_id},
+        ).one()
+        rows = conn.execute(
+            sa.text(
+                "SELECT identifier_type, value, is_primary, origin, valid_to "
+                "FROM vessel_identifier WHERE vessel_id = :id ORDER BY identifier_type"
+            ),
+            {"id": vessel_id},
+        ).all()
+    assert flat == (243000123, "12345678", "1234567", "TESZT1")
+    assert rows == [
+        ("callsign", "TESZT1", False, "editorial", None),
+        ("eni", "12345678", True, "editorial", None),
+        ("imo", "1234567", True, "editorial", None),
+        ("mmsi", "243000123", True, "editorial", None),
+    ]
+    # **A mmsi javitasa** -> **a regi sor lezarul (`valid_to`), az uj aktiv**
+    # -> **a lapos oszlop a triggerbol koveti**.
+    response = patch_vessel(client, token, vessel_id, {"mmsi": "243000124"}, csrf)
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        active = conn.execute(
+            sa.text(
+                "SELECT value, valid_to FROM vessel_identifier "
+                "WHERE vessel_id = :id AND identifier_type = 'mmsi' ORDER BY id"
+            ),
+            {"id": vessel_id},
+        ).all()
+        flat = conn.execute(
+            sa.text("SELECT mmsi FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).scalar()
+    assert active[0][0] == "243000123" and active[0][1] is not None
+    assert active[1] == ("243000124", None)
+    assert flat == 243000124
+    # **Az azonosito torlese** -> **az aktiv sor lezarul, a lapos oszlop null**.
+    response = patch_vessel(client, token, vessel_id, {"callsign": None}, csrf)
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        callsign = conn.execute(
+            sa.text("SELECT callsign FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).scalar()
+        active_callsign = conn.execute(
+            sa.text(
+                "SELECT count(*) FROM vessel_identifier "
+                "WHERE vessel_id = :id AND identifier_type = 'callsign' AND valid_to IS NULL"
+            ),
+            {"id": vessel_id},
+        ).scalar()
+    assert callsign is None
+    assert active_callsign == 0
+    view = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}", headers={"cookie": f"vt_session={token}"}
+    )
+    assert view.status_code == 200, view.text
+    payload = view.json()
+    assert payload["callsign"] is None
+    assert payload["fields"]["mmsi"] == "243000124"
+    assert payload["fields"]["callsign"] is None
+
+
+def test_invalid_identifiers_are_rejected_without_changes(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    for body in (
+        {"mmsi": "12345"},
+        {"mmsi": "abcdefghi"},
+        {"mmsi": "000000000"},
+        {"eni": "1234567"},
+        {"eni": "00000000"},
+        {"imo": "12345"},
+        {"imo": "abcdefg"},
+        {"callsign": ""},
+        {"callsign": "   "},
+    ):
+        assert patch_vessel(client, token, vessel_id, body, csrf).status_code == 422, body
+    with owner.connect() as conn:
+        count = conn.execute(
+            sa.text("SELECT count(*) FROM vessel_identifier WHERE vessel_id = :id"),
+            {"id": vessel_id},
+        ).scalar()
+    assert count == 0
+
+
+def test_an_identifier_already_used_by_another_vessel_is_rejected(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    with owner.begin() as conn:
+        other_id = conn.scalar(
+            sa.text(
+                "INSERT INTO vessel (slug, sort_name, vessel_type_code) "
+                "VALUES (:slug, 'MASIK', (SELECT code FROM vessel_type LIMIT 1)) RETURNING id"
+            ),
+            {"slug": f"other-vessel-{uuid4().hex}"},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO vessel_identifier "
+                "  (vessel_id, identifier_type, value, is_primary, origin) "
+                "VALUES (:id, 'mmsi', '243000999', true, 'ais')"
+            ),
+            {"id": other_id},
+        )
+    response = patch_vessel(client, token, vessel_id, {"length_m": "50", "mmsi": "243000999"}, csrf)
+    assert response.status_code == 422
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text("SELECT length_m, mmsi FROM vessel WHERE id = :id"),
+            {"id": vessel_id},
+        ).one()
+        identifiers = conn.execute(
+            sa.text("SELECT count(*) FROM vessel_identifier WHERE vessel_id = :id"),
+            {"id": vessel_id},
+        ).scalar()
+    # **A tranzakcio rollbackje** -> **a tobbi mezo sem valtozik**.
+    assert row == (None, None)
+    assert identifiers == 0
