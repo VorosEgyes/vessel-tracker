@@ -745,11 +745,21 @@ test("operator directory wraps long names and is accessible on mobile", async ({
 
 test("vessel operator links to the filtered catalogue", async ({ page }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
-  const link = page.locator('a[href*="/duna/hajok/?operator="]');
-  await expect(link).toHaveCount(1);
-  const href = await link.getAttribute("href");
+  // **A HERO ES A MUSZAKI CSOPORT IS AZ UZEMELTETORE LINKEL** ->
+  // **két link van a lapon** -> **mindketto ugyanarra a szurt
+  // katalogusra mutat** -> **a hero linkjere kattintunk**.
+  const heroLink = page.locator(
+    '.vessel-hero a[href*="/duna/hajok/?operator="]',
+  );
+  const technicalLink = page.locator(
+    '.vessel-technical a[href*="/duna/hajok/?operator="]',
+  );
+  await expect(heroLink).toHaveCount(1);
+  await expect(technicalLink).toHaveCount(1);
+  const href = await heroLink.getAttribute("href");
+  await expect(technicalLink).toHaveAttribute("href", href!);
   const operatorId = new URL(href!, page.url()).searchParams.get("operator");
-  await link.click();
+  await heroLink.click();
   await expect(page.locator('#filters select[name="operator"]')).toHaveValue(
     operatorId!,
   );
