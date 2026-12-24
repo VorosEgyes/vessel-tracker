@@ -30,6 +30,38 @@ test("the vessel detail shows the main photo and the gallery", async ({
   );
 });
 
+test("both vessel views place the photo beside the desktop title and before the mobile facts", async ({
+  page,
+}) => {
+  await page.goto("/hu/hajos/browser-test-vessel/");
+  const id = await page
+    .locator("[data-vessel-id]")
+    .getAttribute("data-vessel-id");
+  for (const path of [
+    "/hu/hajos/browser-test-vessel/",
+    `/hu/hajoadatlap/?id=${id}`,
+  ]) {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto(path);
+    const photo = page.locator(".vessel-photo__open");
+    const name = page.locator(".vessel-hero__name");
+    const facts = page.locator(".vessel-facts");
+    await expect(photo).toBeVisible();
+    const desktop = (await photo.boundingBox())!;
+    expect(desktop.width).toBeGreaterThan(480);
+    expect(desktop.x + desktop.width).toBeLessThan((await name.boundingBox())!.x);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const mobile = (await photo.boundingBox())!;
+    const heading = (await name.boundingBox())!;
+    expect(mobile.y).toBeGreaterThan(heading.y + heading.height);
+    expect(mobile.y + mobile.height).toBeLessThan((await facts.boundingBox())!.y);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+      390,
+    );
+  }
+});
+
 test("the photo viewer pages through the three photos", async ({ page }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
   const viewer = page.locator("[data-photo-lightbox]");

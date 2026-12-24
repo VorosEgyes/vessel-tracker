@@ -50,6 +50,15 @@ afterEach(() => {
   vi.resetModules();
 });
 
+function timingNodes(position = { textContent: "" }) {
+  return {
+    "[data-ais-position]": position,
+    "[data-ais-position-row]": { hidden: true },
+    "[data-ais-reception]": { textContent: "" },
+    "[data-ais-reception-row]": { hidden: true },
+  };
+}
+
 it("refreshes the last position and allows retry after a failure", async () => {
   const root = { dataset: { vesselId: "7", detailLang: "hu", apiBase: "" } };
   const position = { textContent: "snapshot position" };
@@ -76,9 +85,7 @@ it("refreshes the last position and allows retry after a failure", async () => {
         "[data-photo-rights]": photoRights,
       })[selector],
   };
-  // **A HELYŐRZŐ MONOGRAM** (a fotó nélküli hajó) -> **a live frissítés
-  // a fotó megjelenésekor elrejti**.
-  const photoPlaceholder = { hidden: false };
+  const gallery = { hidden: true, dataset: {}, append: vi.fn() };
   const status = { textContent: "snapshot", hidden: false };
   let retryClick: () => void = () => {};
   const retry = {
@@ -87,8 +94,9 @@ it("refreshes the last position and allows retry after a failure", async () => {
       retryClick = handler;
     },
   };
+  const timing = timingNodes(position);
   const nodes: Record<string, object> = {
-    "[data-ais-position]": position,
+    ...timing,
     "[data-ais-position-data]": positionData,
     "[data-ais-status]": status,
     "[data-ais-retry]": retry,
@@ -108,7 +116,7 @@ it("refreshes the last position and allows retry after a failure", async () => {
         "[data-ais-location]": location,
         "[data-ais-location-row]": locationRow,
         "[data-ais-observations]": observations,
-        "[data-photo-placeholder]": photoPlaceholder,
+        "[data-photo-gallery]": gallery,
       })[selector],
   });
   const fetcher = vi
@@ -181,10 +189,10 @@ it("refreshes the last position and allows retry after a failure", async () => {
 
   retryClick();
   await vi.waitFor(() => expect(status.hidden).toBe(true));
-  // **A POZICIO IDEJE AZ EGYETLEN IDO** (a 2026-12-07-i
-  // hajoadatlap-egyszerusites) -> **a "13:00" a pozicio ideje** ->
-  // **a "12:00" a snapshot pozicio ideje**.
   expect(position.textContent).toContain("13:00");
+  expect(timing["[data-ais-position-row]"].hidden).toBe(false);
+  expect(timing["[data-ais-reception]"].textContent).toContain("12:00");
+  expect(timing["[data-ais-reception-row]"].hidden).toBe(false);
   // **A SOROK A `<div>` BURKOLATBAN** (a 2026-12-13-i
   // adatlap-egyszerusites) -> **a cimke es az ertek a gyereke** ->
   // **a hianyzo ertekek sorai kiesnek** (a "Haladasi irany" a
@@ -203,6 +211,7 @@ it("refreshes the last position and allows retry after a failure", async () => {
   expect(locationRow.hidden).toBe(false);
   expect(location.textContent).toBe("Duna");
   expect(photo.hidden).toBe(false);
+  expect(gallery.hidden).toBe(false);
   expect(photoSource.textContent).toBe("Fotós");
   expect(photoRights.textContent).toBe("Engedéllyel");
   expect(photoImage.src).toContain("/api/v1/vessels/7/photos/21?v=");
@@ -239,7 +248,7 @@ it("creates the gallery list when the page was built without one", async () => {
   const root = { dataset: { vesselId: "7", detailLang: "hu", apiBase: "" } };
   const status = { textContent: "", hidden: false };
   const panelNodes: Record<string, object> = {
-    "[data-ais-position]": { textContent: "" },
+    ...timingNodes(),
     "[data-ais-position-data]": { replaceChildren: vi.fn(), append: vi.fn() },
     "[data-ais-status]": status,
     "[data-ais-retry]": { addEventListener: vi.fn() },
@@ -257,15 +266,12 @@ it("creates the gallery list when the page was built without one", async () => {
         "[data-photo-rights]": { textContent: "" },
       })[selector],
   };
-  const photoPlaceholder = { hidden: false };
   // **A HERO-MEDIA KONTÉNER** -> **a lapot galéria nélkül építettük** ->
   // **a `[data-photo-thumbs]` lista nem létezik** -> **a live frissítés
   // létrehozza** -> **a feltöltött galéria kép azonnal látszik**.
   const container = {
+    hidden: true,
     dataset: {} as Record<string, string>,
-    querySelector: (selector: string) =>
-      selector === "[data-photo-placeholder]" ? photoPlaceholder : null,
-    insertBefore: vi.fn(),
     append: vi.fn(),
   };
   vi.stubGlobal("window", { location: { origin: "https://example.test" } });
@@ -284,7 +290,6 @@ it("creates the gallery list when the page was built without one", async () => {
           append: vi.fn(),
         },
         "[data-ais-location-row]": { hidden: true },
-        "[data-photo-placeholder]": photoPlaceholder,
         "[data-photo-gallery]": container,
       })[selector],
   });
@@ -302,13 +307,6 @@ it("creates the gallery list when the page was built without one", async () => {
           origins: [],
           photos: [
             {
-              id: 21,
-              position: 1,
-              source: "Fotós",
-              rights: "Engedéllyel",
-              updated_at: "2026-11-30T12:00:00Z",
-            },
-            {
               id: 22,
               position: 2,
               source: "Másik fotós",
@@ -322,10 +320,10 @@ it("creates the gallery list when the page was built without one", async () => {
   );
   await import("../src/scripts/vessel-live");
   await vi.waitFor(() => expect(status.hidden).toBe(true));
-  // **A LISTA LÉTREJÖTT** -> **a helyőrző monogram elé** -> **a galéria
-  // egy bélyegképet tartalmaz** (a fő kép a hero-ban van).
-  expect(container.insertBefore).toHaveBeenCalled();
-  const list = container.insertBefore.mock.calls[0]?.[0] as {
+  expect(container.hidden).toBe(false);
+  expect(photo.hidden).toBe(true);
+  expect(container.append).toHaveBeenCalled();
+  const list = container.append.mock.calls[0]?.[0] as {
     className: string;
     hidden: boolean;
     children: { children: { dataset: Record<string, string> }[] }[];
@@ -333,7 +331,7 @@ it("creates the gallery list when the page was built without one", async () => {
   expect(list.className).toBe("vessel-gallery");
   expect(list.hidden).toBe(false);
   expect(list.children).toHaveLength(1);
-  expect(list.children[0]!.children[0]!.dataset.photoOpen).toBe("1");
+  expect(list.children[0]!.children[0]!.dataset.photoOpen).toBe("0");
   // **A LIGHTBOX LISTÁJA** -> **a mindig aktuális** (a három kép a
   // lapozáshoz).
   expect(container.dataset.photos).toContain('"position":2');
@@ -344,7 +342,7 @@ it("keeps working when the optional raw AIS panel is missing", async () => {
   const status = { hidden: false };
   const positionData = { replaceChildren: vi.fn(), append: vi.fn() };
   const panelNodes: Record<string, object> = {
-    "[data-ais-position]": { textContent: "" },
+    ...timingNodes(),
     "[data-ais-position-data]": positionData,
     "[data-ais-status]": status,
     "[data-ais-retry]": { addEventListener: vi.fn() },
@@ -362,7 +360,7 @@ it("keeps working when the optional raw AIS panel is missing", async () => {
         "[data-photo-rights]": { textContent: "" },
       })[selector],
   };
-  const photoPlaceholder = { hidden: false };
+  const gallery = { hidden: false, dataset: {} };
   vi.stubGlobal("window", { location: { origin: "https://example.test" } });
   vi.stubGlobal("document", {
     createElement: (tag: string) => createElement(tag),
@@ -379,7 +377,7 @@ it("keeps working when the optional raw AIS panel is missing", async () => {
           append: vi.fn(),
         },
         "[data-ais-location-row]": { hidden: true },
-        "[data-photo-placeholder]": photoPlaceholder,
+        "[data-photo-gallery]": gallery,
       })[selector],
   });
   vi.stubGlobal(
@@ -404,6 +402,7 @@ it("keeps working when the optional raw AIS panel is missing", async () => {
   // hibát** -> **a pozicios sorok ettol meg frissulnek**.
   await expect(import("../src/scripts/vessel-live")).resolves.toBeDefined();
   await vi.waitFor(() => expect(status.hidden).toBe(true));
+  expect(gallery.hidden).toBe(true);
   expect(positionData.append).toHaveBeenCalledWith(
     expect.objectContaining({
       children: expect.arrayContaining([
@@ -422,7 +421,7 @@ it("refreshes location and preserves translation notices even when the position 
   const root = { dataset: { vesselId: "7", detailLang: "hu", apiBase: "" } };
   const status = { hidden: false };
   const panelNodes: Record<string, object> = {
-    "[data-ais-position]": { textContent: "2026-11-30T12:00:00Z" },
+    ...timingNodes({ textContent: "2026-11-30T12:00:00Z" }),
     "[data-ais-position-data]": { replaceChildren: vi.fn(), append: vi.fn() },
     "[data-ais-status]": status,
     "[data-ais-retry]": { addEventListener: vi.fn() },
@@ -433,7 +432,6 @@ it("refreshes location and preserves translation notices even when the position 
   const photo = {
     querySelector: () => ({ removeAttribute: vi.fn() }),
   };
-  const photoPlaceholder = { hidden: false };
   // **AZ URES HELY SOR** -> **a sor elrejtese es megjelenitese**.
   const locationRow = { hidden: true };
   vi.stubGlobal("window", { location: { origin: "https://example.test" } });
@@ -450,7 +448,7 @@ it("refreshes location and preserves translation notices even when the position 
           replaceChildren: vi.fn(),
           append: vi.fn(),
         },
-        "[data-photo-placeholder]": photoPlaceholder,
+        "[data-photo-gallery]": { hidden: true, dataset: {} },
       })[selector],
   });
   vi.stubGlobal(

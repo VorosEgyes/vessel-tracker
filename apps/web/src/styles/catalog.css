@@ -432,31 +432,43 @@ td {
    A HAJÓADATLAP (a `hajos/[slug].astro` és a dinamikus nézet)
    ================================================================== */
 
-/* **A HERO** -> **a fotó és az identitás egymás mellett** ->
-   **a fotó nélküli hajónál a helyőrző monogram** -> **a
-   fejléc mindkét esetben ugyanakkora marad** -> **az oldal nem ugrik
-   hajók között**. */
 .vessel-hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  align-items: center;
-  gap: clamp(1.5rem, 3vw, 3rem);
+  grid-template: "identity" "facts" / minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem clamp(1.25rem, 3vw, 2.5rem);
   margin: 1.75rem 0 0;
 }
+.vessel-hero:has(> .vessel-hero__media:not([hidden])) {
+  grid-template: "media identity" auto "media facts" 1fr / minmax(0, 1.7fr) minmax(0, 1fr);
+}
+.vessel-hero__identity {
+  grid-area: identity;
+  min-width: 0;
+}
+.vessel-hero__media {
+  grid-area: media;
+  min-width: 0;
+}
+.vessel-hero__title {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.vessel-hero__identity .eyebrow {
+  margin: 0;
+}
 .vessel-hero__name {
-  margin: 0.3rem 0 1rem;
-  font-size: clamp(2.4rem, 5.5vw, 4.2rem);
-  line-height: 1.02;
+  margin: 0.3rem 0 0.65rem;
+  font: 500 clamp(2.4rem, 6.5vw, 6rem) / 1.02 Georgia, serif;
   letter-spacing: -0.045em;
   overflow-wrap: anywhere;
 }
-/* **A CIMPÉK** (a típus, az állapot) -> **a színes kiemelés a
-   hajótípuson** -> **a többi tény a meta-lista alatt**. */
 .vessel-traits {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0 0 1.6rem;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -487,6 +499,10 @@ td {
 .trait--type .translation-notice {
   color: #e8f3f1;
 }
+.vessel-hero__operator {
+  margin: 0.55rem 0 0;
+  overflow-wrap: anywhere;
+}
 /* **A META-LISTA** (a szerep, a bizonyosság, a frissesség) ->
    **a kicsi nagybetűs címke + az érték** -> **a háló -> **a négy
    tény egy sorban**. */
@@ -510,50 +526,109 @@ td {
   margin: 0.2rem 0 0;
   font-weight: 700;
 }
-/* **AZ AZONOSITOK A HAJONEV MELLETT** (a 2026-12-13-i keres) ->
-   **a tipus a kis nagybetűs cimke, az ertek a lényeg, az ervenyesség a
-   halvány kiegészítés** -> **a forras nem latszik** -> **a hero-ban
-   egy sor a hajonev alatt**. */
 .vessel-identifiers {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.75rem;
-  margin: 0 0 1.2rem;
-  padding: 0;
-  list-style: none;
-}
-.vessel-identifiers > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
   gap: 0.4rem;
+  margin: 0.75rem 0 0;
 }
-.vessel-identifiers__type {
+.vessel-identifiers > div {
+  flex: 1 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0.4rem 0.55rem;
+  border-radius: 0.45rem;
+  background: #e8efea;
+}
+.vessel-identifiers dt {
   font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   color: #4f6a78;
 }
-.vessel-identifiers__value {
+.vessel-identifiers dd {
+  margin: 0.1rem 0 0;
+  font-size: 0.85rem;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
-.vessel-identifiers__validity {
-  font-size: 0.84rem;
-  color: #4f6a78;
-}
-/* **A ZÁSZLÓ** -> az MMSI országkódjából (ITU MID) -> a katalóguslista
-   Ország oszlopában és az adatlap MMSI-azonosítója mellett. */
 .vessel-flag {
   font-size: 1.15rem;
   line-height: 1;
 }
-.vessel-identifiers__flag {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 0.35rem;
-  font-size: 0.84rem;
+.vessel-hero__title .vessel-flag {
+  flex: none;
+  font-size: 1.65rem;
+}
+.vessel-facts {
+  grid-area: facts;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin: 0;
+}
+.vessel-facts > div {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #dce8e6;
+  border-radius: 0.65rem;
+  background: #fff;
+}
+.vessel-facts dt {
+  font-size: 0.8rem;
   color: #4f6a78;
+}
+.vessel-facts dd {
+  margin: 0.2rem 0 0;
+  font: 500 clamp(1.35rem, 3vw, 2rem) / 1.1 Georgia, serif;
+  overflow-wrap: anywhere;
+}
+.vessel-hero:not(:has(> .vessel-hero__media:not([hidden]))) .vessel-facts {
+  max-width: 32rem;
+}
+.vessel-history,
+.vessel-technical,
+.vessel-ais {
+  margin-top: 1.75rem;
+}
+.vessel-history {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+  gap: 1rem 2rem;
+  padding: 1.5rem;
+  border-radius: 0.9rem;
+  background: #e8efea;
+  overflow-wrap: anywhere;
+}
+.vessel-history h2,
+.vessel-technical > h2 {
+  margin: 0;
+  font: 500 clamp(1.75rem, 3.1vw, 2.5rem) / 1.1 Georgia, serif;
+}
+.vessel-history p {
+  max-width: 76ch;
+  margin: 0;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+.vessel-history p + p {
+  margin-top: 0.65em;
+}
+.vessel-technical .detail-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  margin-top: 0.9rem;
+}
+.vessel-technical h3 {
+  margin: 0;
+}
+.vessel-technical dl {
+  margin-bottom: 0;
+}
+.vessel-ais__raw summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.vessel-ais__raw dd {
+  text-align: left;
+  margin-bottom: 0.45rem;
 }
 /* **A FOTÓ** -> **a kép a keretben, a keret alatt a forrás és a
    jog** -> **a jog látható, nem egy láthatatlan apró betű**. */
@@ -570,7 +645,7 @@ td {
 .vessel-photo img {
   display: block;
   width: 100%;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 9;
   object-fit: cover;
   border-radius: 0.7rem;
   background: #eef3f2;
@@ -585,28 +660,6 @@ td {
 }
 .vessel-photo figcaption span {
   overflow-wrap: anywhere;
-}
-/* **A HELYŐRZŐ** (a fotó nélküli hajó) -> **a monogram egy halvány
-   hullámzású mezőn** -> **a háló nem törik**. */
-.vessel-placeholder {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 4 / 3;
-  border-radius: 1rem;
-  background: radial-gradient(
-    120% 95% at 50% 0%,
-    #1d7d6d 0%,
-    #16564f 55%,
-    #113b37 100%
-  );
-  color: #ffffff;
-  font-size: clamp(3rem, 8vw, 5.2rem);
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  text-shadow: 0 6px 26px #0b2b28cc;
-}
-.vessel-placeholder[hidden] {
-  display: none;
 }
 /* **A FŐ KÉP MEGNYITÓ GOMBJ** (a `0039` bővítés) -> **a kép egy
    gombban** -> **a kattintás a kép-nézőt nyitja** -> **a gomb láthatatlan
@@ -786,10 +839,11 @@ td {
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 820px) {
-  .vessel-hero {
-    grid-template-columns: minmax(0, 1fr);
+  .vessel-hero:has(> .vessel-hero__media:not([hidden])) {
+    grid-template: "identity" "media" "facts" / minmax(0, 1fr);
   }
-  .vessel-hero__media {
-    order: -1;
+  .vessel-history,
+  .vessel-technical .detail-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

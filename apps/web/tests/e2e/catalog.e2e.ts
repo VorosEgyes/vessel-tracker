@@ -900,36 +900,41 @@ test("the German detail has canonical metadata and is indexable", async ({
   expect(await sitemap.text()).toContain("/de/hajos/browser-test-vessel/");
 });
 
-test("the minimal detail shows the hero identifiers without the removed panels", async ({
+test("both vessel views show the flag, active identifiers and history", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
-  // **AZ AZONOSITOK A HAJONEV MELLETT** (a 2026-12-13-i keres) ->
-  // **a "Nyilvantrott azonositok" panel MEGSZUNT** -> **a tipus es az
-  // ertek a hero-ban van** -> **a forras nem latszik**.
-  await expect(
-    page.getByRole("heading", { name: "Nyilvántartott azonosítók" }),
-  ).toHaveCount(0);
-  const identifiers = page.locator(".vessel-identifiers");
-  await expect(identifiers).toBeVisible();
-  await expect(identifiers).toContainText("ENI");
-  await expect(identifiers).toContainText("87654321");
-  // **A MINIMAL ADATLAP** (a 2026-12-13-i keres) -> **a "Tovabbi
-  // hajoadatok" reszletek, az "Engedelyek", a "Hajotortenet", a
-  // "Mezok forrasai" es a "Nyers AIS-meresek" panel MEGSZUNT** ->
-  // **a lap a hero, a kepek, a pozicio es a 7 mezos muszaki lista**.
-  await expect(page.locator(".additional-details")).toHaveCount(0);
-  for (const heading of [
-    "Engedélyek",
-    "Hajótörténet",
-    "A mezők forrásai",
-    "Nyers AIS-mérések",
-    "Javító észrevétel",
-  ])
-    await expect(page.getByRole("heading", { name: heading })).toHaveCount(0);
+  const id = await page
+    .locator("[data-vessel-id]")
+    .getAttribute("data-vessel-id");
+  expect(id).toMatch(/^\d+$/);
+  for (const path of [null, `/hu/hajoadatlap/?id=${id}`]) {
+    if (path) await page.goto(path);
+    const hero = page.locator(".vessel-hero");
+    await expect(hero.getByRole("img", { name: "Magyarország" })).toBeVisible();
+    await expect(hero.locator(".vessel-identifiers dt")).toHaveText([
+      "ENI",
+      "MMSI",
+      "Hívójel",
+    ]);
+    await expect(hero.locator(".vessel-identifiers dd")).toHaveText([
+      "87654321",
+      "243070891",
+      "BRT1234",
+    ]);
+    await expect(page.locator(".vessel-history p")).toHaveText([
+      "A teszthajó első útja.",
+      "A következő időszak.",
+    ]);
+    await expect(
+      page.getByRole("heading", {
+        name: /Adatforrások|Források és azonosítók/,
+      }),
+    ).toHaveCount(0);
+  }
 });
 
-test("the detail shows the new technical rows in the requested order", async ({
+test("the detail groups all technical rows without hiding them", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
@@ -940,25 +945,13 @@ test("the detail shows the new technical rows in the requested order", async ({
   await expect(page.locator("main")).not.toContainText(
     "Az eltárolt szint eltér",
   );
-  const technical = page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "Műszaki adatok" }) });
-  // **A MUSZAKI ADATOK SORRENDJE** (a 2026-12-13-i keres) -> **az
-  // epult, az uzemelteto, a teljesitmeny, a hossz, a szelesseg, a
-  // merules, a befogado kepeseg**.
-  const labels = await technical.locator("dt").allTextContents();
-  const wanted = [
-    "Épült",
-    "Üzemeltető",
-    "Teljesítmény",
-    "Hossz",
-    "Szélesség",
-    "Merülés",
-    "Befogadó képesség",
-  ];
-  for (const label of wanted) expect(labels).toContain(label);
-  const positions = wanted.map((label) => labels.indexOf(label));
-  expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  const technical = page.locator(".vessel-technical");
+  await expect(technical.locator("h3")).toHaveText([
+    "Méretek",
+    "Hajtás és kapacitás",
+    "Építés és besorolás",
+  ]);
+  await expect(technical.locator("details")).toHaveCount(0);
   // **AZ ERTEKEK** -> **az epult eve, az uzemelteto neve, a motor
   // leirasa, a befogado kepeseg a fovel**.
   await expect(technical).toContainText("1985");
@@ -967,18 +960,14 @@ test("the detail shows the new technical rows in the requested order", async ({
   await expect(technical).toContainText("190 fő");
 });
 
-test("the minimal detail omits the draught reference, AIS dimension warning and destination fields", async ({
+test("the detail shows known draught references without caveats or destination fields", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
-  const technical = page
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "Műszaki adatok" }) });
-  // **A MINIMAL ADATLAP** (a 2026-12-13-i keres) -> **a muszaki lista
-  // csak a 7 mezot mutatja** -> **a merules referencianak es az
-  // AIS-meret figyelmeztetesnek nincs sora**.
+  const technical = page.locator(".vessel-technical");
   await expect(technical).toContainText("2,50 m");
-  await expect(technical).not.toContainText("Merülés referenciája");
+  await expect(technical).toContainText("RNW");
+  await expect(technical).not.toContainText("Mérési referencia nincs megadva");
   await expect(technical).not.toContainText(
     "Az AIS-forrású méret konvojméretet is jelenthet.",
   );
@@ -995,7 +984,7 @@ test("the minimal detail omits the draught reference, AIS dimension warning and 
   await expect(page.locator("main")).not.toContainText("Böngészős zsilip");
   await page.goto("/de/hajos/browser-test-vessel/");
   const german = page.locator("main");
-  await expect(german).not.toContainText("Tiefgangsbezug: RNW");
+  await expect(german.locator(".vessel-technical")).toContainText("RNW");
   await expect(german).not.toContainText(
     "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
   );

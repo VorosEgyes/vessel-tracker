@@ -98,6 +98,7 @@ async def test_detail_exposes_latest_position_values_and_source(client: TestClie
         assert data["last_position_cog_deg"] is None
         assert data["last_position_heading_deg"] == "90.00"
         assert data["last_position_source_kind"] == "ais"
+        assert data["description"] is None
     finally:
         async with engine.begin() as conn:
             await conn.execute(text("DELETE FROM vessel WHERE id = :id"), {"id": vessel_id})
@@ -858,6 +859,16 @@ async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
             transaction = await connection.begin()
             try:
                 async with AsyncSession(bind=connection) as session:
+                    await session.execute(
+                        text("""
+                            INSERT INTO vessel_i18n (vessel_id, lang, name, description)
+                            VALUES (:id, 'en', 'TEST SHIP', 'English history'),
+                                   (:id, 'de', 'TESTSCHIFF', :blank)
+                            ON CONFLICT (vessel_id, lang)
+                            DO UPDATE SET description = EXCLUDED.description
+                        """),
+                        {"id": seeded_vessel, "blank": "\t\u00a0"},
+                    )
                     port_id = (
                         await session.execute(
                             text("""
@@ -938,6 +949,11 @@ async def test_detail_translation_fallback_with_postgresql(seeded_vessel: int):
                             used,
                             fallback,
                             False,
+                        )
+                        description = result.meta.translation_fallback["description"]
+                        assert (description.used, description.fallback) == (used, fallback)
+                        assert result.data.description == (
+                            "a teszt hajoja" if lang == "hu" else "English history"
                         )
 
                     async def override_session():
@@ -1729,6 +1745,11 @@ def test_az_azonositok_szures_nelkul(client: TestClient, seeded_vessel: int):
     # **az aktiv azonosito**
     assert "87654321" in values
     assert values["87654321"]["valid_to"] is None
+    detail = client.get(f"/api/v1/vessels/{seeded_vessel}")
+    assert detail.status_code == 200
+    assert {row["value"] for row in detail.json()["data"]["identifiers"]} == {
+        value for value, row in values.items() if row["valid_to"] is None
+    }
 
 
 def test_a_mezonekenti_eredet_al_vegpont(client: TestClient, seeded_vessel: int):

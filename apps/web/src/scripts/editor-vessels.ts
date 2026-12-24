@@ -39,6 +39,10 @@ const namesMessage = document.querySelector<HTMLElement>(
   "#vessel-names-message",
 );
 const nameLang = document.querySelector<HTMLSelectElement>("#vessel-name-lang");
+const nameInput = document.querySelector<HTMLInputElement>("#vessel-name");
+const descriptionInput = document.querySelector<HTMLTextAreaElement>(
+  "#vessel-description",
+);
 const certificates = document.querySelector<HTMLUListElement>(
   "#vessel-certificates",
 );
@@ -76,6 +80,8 @@ if (
   !namesForm ||
   !namesMessage ||
   !nameLang ||
+  !nameInput ||
+  !descriptionInput ||
   !certificates ||
   !certificateForm ||
   !certificateMessage ||
@@ -93,8 +99,6 @@ const TEXT_FIELDS = [
   "length_m",
   "beam_m",
   "draught_max_m",
-  // **A MOTOR LEIRASA** (a 2026-12-13-i bovites) -> **a szoveges
-  // forma** (a pl. "2x1544 LE") -> **a "Teljesitmeny" sor ezt mutatja**.
   "engine_description",
 ] as const;
 const NUMBER_FIELDS = ["power_kw", "passenger_capacity", "build_year"] as const;
@@ -264,9 +268,16 @@ function renderOrigins(items: EditingView["origins"]) {
   }
 }
 
+function renderNameFields() {
+  const translation = editing?.translations[nameLang!.value];
+  nameInput!.value = translation?.name ?? "";
+  descriptionInput!.value = translation?.description ?? "";
+}
+
 async function openEditor(vesselId: number, message?: string) {
   const current = ++editorRequestId;
   editing = undefined;
+  renderNameFields();
   editor!.hidden = false;
   editorTitle!.textContent = `Hajó #${vesselId}`;
   fieldsMessage!.textContent = message ?? "A hajó betöltése…";
@@ -298,6 +309,7 @@ async function openEditor(vesselId: number, message?: string) {
     for (const name of TEXT_FIELDS) setField(name, view.fields[name] ?? null);
     for (const name of NUMBER_FIELDS) setField(name, view.fields[name] ?? null);
     setField(CATEGORY_FIELD, view.fields[CATEGORY_FIELD] ?? null);
+    renderNameFields();
     renderCertificates(view.certificates ?? []);
     renderPhotoSlots(view.photos ?? []);
     renderOrigins(view.origins);
@@ -540,50 +552,56 @@ async function saveFields() {
 
 async function saveNames() {
   if (!editing) return;
+  const vesselId = editing.id;
+  const current = editorRequestId;
   const lang = nameLang!.value;
-  const nameInput = namesForm!.querySelector<HTMLInputElement>('[name="name"]');
-  const descriptionInput = namesForm!.querySelector<HTMLInputElement>(
-    '[name="description"]',
-  );
-  const body: { name?: string; description?: string | null } = {};
-  if (nameInput!.value.trim()) body.name = nameInput!.value.trim();
-  if (descriptionInput!.value.trim())
-    body.description = descriptionInput!.value.trim();
-  if (!Object.keys(body).length) {
-    namesMessage!.textContent = "A név vagy a leírás hiányzik.";
+  const original = editing.translations[lang];
+  const name = nameInput!.value.trim();
+  const description = descriptionInput!.value.trim() || null;
+  const body: components["schemas"]["VesselTranslationUpdate"] = { lang };
+  if (name && name !== original?.name) body.name = name;
+  if (description !== (original?.description ?? null))
+    body.description = description;
+  if (body.name === undefined && body.description === undefined) {
+    namesMessage!.textContent = "Nincs menthető változás.";
     return;
   }
-  const token = await csrfToken();
-  if (!token) {
-    namesMessage!.textContent = "A biztonsági token nem érhető el.";
-    return;
-  }
-  namesMessage!.textContent = "A név mentése…";
+  namesMessage!.textContent = "Mentés…";
   try {
+    const token = await csrfToken();
+    if (current !== editorRequestId) return;
+    if (!token) {
+      namesMessage!.textContent = "A biztonsági token nem érhető el.";
+      return;
+    }
     const result = await client.PATCH(
       "/api/admin/v1/vessels/{vessel_id}/i18n",
       {
         params: {
-          path: { vessel_id: editing.id, lang },
-          header: { "X-CSRF-Token": token },
+          path: { vessel_id: vesselId },
         },
-        body: body as never,
+        body,
+        headers: { "X-CSRF-Token": token },
         credentials: "include",
         cache: "no-store",
         referrerPolicy: "no-referrer",
       },
     );
+    if (current !== editorRequestId) return;
     if (result.response.status !== 204) {
       namesMessage!.textContent =
         result.response.status === 422
           ? "A fordítás nem megfelelő."
-          : "A név mentése nem sikerült. Próbáld újra.";
+          : "A mentés nem sikerült. Próbáld újra.";
       return;
     }
-    await openEditor(editing.id);
-    namesMessage!.textContent = "A név elmentve.";
-  } catch {
-    namesMessage!.textContent = "A név mentése nem sikerült. Próbáld újra.";
+    await openEditor(vesselId);
+    if (current + 1 === editorRequestId)
+      namesMessage!.textContent = "A módosítás elmentve.";
+  } catch (error) {
+    console.error("Vessel translation save failed", error);
+    if (current === editorRequestId)
+      namesMessage!.textContent = "A mentés nem sikerült. Próbáld újra.";
   }
 }
 
@@ -682,6 +700,7 @@ fieldsForm.addEventListener("submit", (event) => {
   event.preventDefault();
   void saveFields();
 });
+nameLang.addEventListener("change", renderNameFields);
 namesForm.addEventListener("submit", (event) => {
   event.preventDefault();
   void saveNames();

@@ -3426,6 +3426,18 @@
             ],
             "title": "Build Year"
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "a hajó rövid történeti leírása",
+            "title": "Description"
+          },
           "draught_max_m": {
             "anyOf": [
               {
@@ -3516,6 +3528,14 @@
           "id": {
             "title": "Id",
             "type": "integer"
+          },
+          "identifiers": {
+            "description": "a nyilvántartott, aktív hajóazonosítók",
+            "items": {
+              "$ref": "#/components/schemas/VesselIdentifierDetail"
+            },
+            "title": "Identifiers",
+            "type": "array"
           },
           "is_self_propelled": {
             "description": "a hajótípus jelzése alapján önjáró-e a hajó",
@@ -4571,7 +4591,7 @@
           "description": {
             "anyOf": [
               {
-                "maxLength": 500,
+                "maxLength": 1200,
                 "type": "string"
               },
               {

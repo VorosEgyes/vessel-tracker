@@ -504,141 +504,11 @@ const server = createServer((request, response) => {
     );
     return;
   }
-  const match =
-    /^\/api\/v1\/vessels\/(\d+)(\/aliases|\/identifiers|\/certificates)?$/.exec(
-      url.pathname,
-    );
+  const match = /^\/api\/v1\/vessels\/(\d+)$/.exec(url.pathname);
   const vessel = vessels.find((item) => item.id === Number(match?.[1]));
-  if (!match || !vessel || failEndpoint === (match[2] ?? "detail")) {
+  if (!vessel || failEndpoint === "detail") {
     response.writeHead(503);
     response.end(JSON.stringify({ error: "unavailable" }));
-    return;
-  }
-  if (match[2] === "/aliases") {
-    const data =
-      vessel.id === 3
-        ? []
-        : [
-            {
-              id: 1,
-              name: "Old <name>",
-              name_type: "former",
-              valid_to: "2000-01-01",
-            },
-            {
-              id: 2,
-              name: "Official",
-              name_type: "official",
-              valid_from: "1980-01-01",
-              valid_to: "1990-01-01",
-            },
-            {
-              id: 3,
-              name: "Shipyard",
-              name_type: "shipyard",
-              valid_to: "1979-01-01",
-            },
-            {
-              id: 4,
-              name: "Other",
-              name_type: "other",
-              valid_to: "1978-01-01",
-            },
-          ];
-    response.end(
-      JSON.stringify({
-        data,
-        meta: { total: data.length, page: 1, per_page: 50, has_more: false },
-      }),
-    );
-    return;
-  }
-  if (match[2] === "/identifiers" || match[2] === "/certificates") {
-    const data =
-      vessel.id === 3
-        ? []
-        : match[2] === "/identifiers"
-          ? [
-              {
-                id: 1,
-                identifier_type: "national_reg_no",
-                value: "<registry>",
-                is_primary: true,
-                origin: "official",
-                source_name: "<registry office>",
-                source_code: "<registry-code>",
-                valid_from:
-                  vessel.id === 4
-                    ? "2099-01-01"
-                    : vessel.id === 5
-                      ? "1980-01-01"
-                      : null,
-                valid_to: vessel.id === 5 ? "2000-01-01" : null,
-              },
-              {
-                id: 2,
-                identifier_type: "other",
-                value: "old-number",
-                is_primary: false,
-                origin: "other-origin",
-                valid_from: "1980-01-01",
-                valid_to: "2000-01-01",
-              },
-              ...(vessel.id === 1
-                ? [
-                    {
-                      id: 4,
-                      identifier_type: "mmsi",
-                      value: "243123456",
-                      is_primary: false,
-                      origin: "ais",
-                      valid_from: null,
-                      valid_to: null,
-                    },
-                  ]
-                : []),
-              ...(vessel.id === 4
-                ? [
-                    {
-                      id: 3,
-                      identifier_type: "national_reg_no",
-                      value: "<old registry>",
-                      is_primary: false,
-                      origin: "official",
-                      source_name: null,
-                      valid_from: "1980-01-01",
-                      valid_to: "2000-01-01",
-                    },
-                  ]
-                : []),
-            ]
-          : [
-              {
-                id: 1,
-                cert_type: "<permit>",
-                authority: "Authority",
-                issued_at: "2020-01-01",
-                expires_at: "2022-01-01",
-                document_ref: "Document 123",
-              },
-              {
-                id: 2,
-                cert_type: "unknown-dates",
-                issued_at: null,
-                expires_at: null,
-              },
-            ];
-    response.end(
-      JSON.stringify({
-        data,
-        meta: {
-          total: data.length,
-          page: 1,
-          per_page: data.length,
-          has_more: false,
-        },
-      }),
-    );
     return;
   }
   response.end(
@@ -649,6 +519,40 @@ const server = createServer((request, response) => {
           vessel.id === 998
             ? vessel.name
             : `${vessel.name} ${url.searchParams.get("lang")}`,
+        description:
+          vessel.id === 1 ? "First <voyage>.\n\nSecond paragraph." : null,
+        identifiers:
+          vessel.id === 1
+            ? [
+                {
+                  id: 1,
+                  identifier_type: "national_reg_no",
+                  value: "<registry>",
+                  is_primary: true,
+                  origin: "official",
+                  source_name: "<registry office>",
+                },
+                {
+                  id: 2,
+                  identifier_type: "mmsi",
+                  value: "243123456",
+                  is_primary: false,
+                  origin: "ais",
+                },
+              ]
+            : [],
+        photos:
+          vessel.id === 1
+            ? [
+                {
+                  id: 1,
+                  position: 1,
+                  source: "https://example.test/photo",
+                  rights: "CC BY 4.0",
+                  updated_at: "2026-01-01T12:00:00Z",
+                },
+              ]
+            : [],
         vessel_type_code: vessel.id === 1 ? "type-2" : "missing-type",
         vessel_type_name: vessel.id === 1 ? "Type <2> en" : "Ship",
         vessel_category_code: vessel.id === 1 ? "cat-2" : "cat-1",
@@ -657,8 +561,7 @@ const server = createServer((request, response) => {
         operator_id: vessel.id === 1 ? 2 : null,
         operator_name: vessel.id === 1 ? "Test operator" : null,
         operator_country_code: vessel.id === 1 ? "DE" : null,
-        ...(vessel.id === 2 ? {} : { flag_country_code: "HU" }),
-        flag_country_name: vessel.id === 2 ? "Legacy flag" : "old name",
+        flag_country_code: "HU",
         mmsi_country_code: vessel.id === 1 ? "HU" : null,
         home_port_id: vessel.id === 1 ? 31 : vessel.id === 2 ? 33 : null,
         home_port_name: vessel.id === 2 ? null : "Kikötő",
@@ -679,10 +582,8 @@ const server = createServer((request, response) => {
         draught_reference:
           vessel.id === 1 ? "RNW" : vessel.id === 3 ? "lake_operator" : null,
         draught_reference_text: vessel.id === 1 ? "Reference <data>" : null,
+        build_year: vessel.id === 1 ? 1985 : null,
         power_kw: vessel.id === 3 ? null : 0,
-        // **A MOTOR LEIRASA** (a 2026-12-13-i bovites) -> **a
-        // "Teljesitmeny" sor ezt mutatja, ha van** -> **a kW csak a
-        // tartalék**.
         engine_description: vessel.id === 1 ? "2x1544 LE" : null,
         updated_at: "2026-01-01T12:00:00Z",
         is_self_propelled: vessel.id !== 3,
@@ -1226,7 +1127,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         technical: "Technische Daten",
         aisType: "AIS-Schiffstyp",
         built: "Gebaut",
-        passengerCapacity: "Passengerkapazität",
+        passengerCapacity: "Fahrgastkapazität",
         passengerUnit: "Pers.",
         open: "Nicht abgeschlossen",
         registry: "Nationale Registernummer",
@@ -1407,28 +1308,32 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         `<link rel="alternate" hreflang="x-default" href="https://vessel.example/${vessel.available_languages[0]}/hajos/${vessel.slug}/">`,
       );
       expect(html).toContain('<script type="application/ld+json">');
-      // **A MINIMAL ADATLAP** -> a hero (nev, tipus, allapot, azonositok),
-      // a kepek, az "Utolso ismert helyzet" es a 7 mezos muszaki lista.
-      expect(html).not.toContain("<h2>Nyilvántartott azonosítók</h2>");
       const identifiersList = html.match(
-        /<ul class="vessel-identifiers">([\s\S]*?)<\/ul>/,
+        /<dl class="vessel-identifiers"[^>]*>([\s\S]*?)<\/dl>/,
       )?.[1];
-      if (vessel.id === 3) {
-        expect(identifiersList).toBeUndefined();
-      } else {
+      expect(html).toContain(`aria-label="${expected.hungary}"`);
+      expect(html).toContain("🇭🇺");
+      if (vessel.id === 1) {
         expect(identifiersList).toContain("&lt;registry&gt;");
-        expect(identifiersList).not.toContain("vessel-identifiers__validity");
         expect(identifiersList).not.toContain("&lt;registry office&gt;");
-        expect(identifiersList).not.toContain("other-origin");
-        if (vessel.id === 1) {
-          expect(identifiersList).toContain("243123456");
-          expect(identifiersList).toContain("vessel-flag");
-          expect(identifiersList).toContain(expected.hungary);
-          expect(identifiersList).toContain("🇭🇺");
-        } else {
-          expect(identifiersList).not.toContain("vessel-flag");
-        }
+        expect(identifiersList).toContain("243123456");
+        expect(identifiersList).not.toContain("vessel-flag");
+        expect(html).toMatch(
+          /<p>First &lt;voyage&gt;\.<\/p>\s*<p>Second paragraph\.<\/p>/,
+        );
+        expect(html.indexOf('class="vessel-hero__media"')).toBeLessThan(
+          html.indexOf('class="vessel-facts"'),
+        );
+        expect(html.indexOf('class="vessel-history"')).toBeLessThan(
+          html.indexOf('class="vessel-technical"'),
+        );
+      } else {
+        expect(identifiersList).toBeUndefined();
+        expect(html).not.toContain('class="vessel-history"');
       }
+      expect(html.indexOf('class="vessel-technical"')).toBeLessThan(
+        html.indexOf('class="detail-panel vessel-ais"'),
+      );
       expect(html).toContain('"@type":"Vehicle"');
       expect(html).toContain(
         `"url":"https://vessel.example/${language}/hajos/${vessel.slug}/"`,
@@ -1441,10 +1346,6 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       );
       expect(html).toContain('data-detail-lang="');
       expect(html).toContain('<script type="module"');
-      // **A KIVETT BLOKKOK NINCSENEK A LAPON**: korabbi nevek,
-      // uzemeltetoi idoszakok, nyers AIS-meresek, forraslista,
-      // tovabbi hajoadatok, hiba-urlap, hero-meta.
-      expect(html).not.toContain("Old &lt;name&gt;");
       expect(html).not.toContain(expected.fieldSources);
       expect(html).not.toContain("field-origins");
       expect(html).not.toContain("data-print");
@@ -1452,7 +1353,6 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).not.toContain("additional-details");
       expect(html).not.toContain(`<dt>${expected.recordUpdated}</dt>`);
       expect(html).not.toContain(`<dt>${expected.operatorCountry}</dt>`);
-      expect(html).not.toContain(`<dt>${expected.homePort}</dt>`);
       expect(html).not.toContain(`<dt>${expected.flag}</dt>`);
       expect(html).not.toContain(`<dt>${expected.role}</dt>`);
       expect(html).not.toContain(`<dt>${expected.certification}</dt>`);
@@ -1464,86 +1364,37 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(location).not.toBeNull();
       if (vessel.id === 2) expect(location![1]).not.toContain("km");
       else expect(location![1]).toContain(vessel.id === 3 ? "0 km" : riverKm);
-      // **A MUSZAKI ADATOK: a kert sorrend, csak a kitoltott sorok.**
       const technicalPanel = html.match(
-        new RegExp(`<h2>${expected.technical}</h2>([\\s\\S]*?)<\\/section>`),
-      )?.[1];
-      expect(technicalPanel).toBeDefined();
-      const technicalLabels = [
-        ...technicalPanel!.matchAll(/<dt>([^<]*)<\/dt>/g),
-      ].map((match) => match[1]!);
-      const wantedLabels = [
-        expected.built,
-        expected.operatorLabel,
-        expected.power,
-        expected.length,
-        expected.beam,
-        expected.draught,
-        expected.passengerCapacity,
-        expected.aisType,
-      ];
-      const labelPositions = wantedLabels
-        .map((label) => technicalLabels.indexOf(label))
-        .filter((index) => index >= 0);
-      expect(labelPositions.length).toBeGreaterThan(0);
-      expect(labelPositions).toEqual([...labelPositions].sort((a, b) => a - b));
-      expect(
-        technicalLabels.every((label) => wantedLabels.includes(label)),
-      ).toBe(true);
-      const technicalPassengerCell = technicalPanel!.match(
-        new RegExp(
-          `<dt>${expected.passengerCapacity}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
-        ),
-      )?.[1];
-      expect(technicalPassengerCell).toContain(`0 ${expected.passengerUnit}`);
-      const technicalPowerCell = technicalPanel!.match(
-        new RegExp(`<dt>${expected.power}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
-      )?.[1];
-      if (vessel.id === 1) expect(technicalPowerCell).toContain("2x1544 LE");
-      else if (technicalPowerCell)
-        expect(technicalPowerCell).not.toContain("2x1544 LE");
-      const operatorCell = html.match(
-        new RegExp(
-          `<dt>${expected.operatorLabel}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
-        ),
-      )?.[1];
+        /<section class="vessel-technical"[\s\S]*?(?=<section class="detail-panel vessel-ais")/,
+      )?.[0];
+      expect(technicalPanel).toContain(expected.technical);
+      expect(technicalPanel).not.toContain("<details");
+      const cell = (label: string) =>
+        technicalPanel?.match(
+          new RegExp(`<dt>${label}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
+        )?.[1];
+      expect(cell(expected.passengerCapacity)).toContain(
+        `0 ${expected.passengerUnit}`,
+      );
+      expect(cell(expected.power)).toContain("0 kW");
+      expect(cell(expected.aisType)).toBeDefined();
+      expect(cell(expected.beam)).toBeUndefined();
+      expect(cell(expected.draught)).toContain(expected.formattedDraught);
       if (vessel.id === 1) {
-        expect(operatorCell).toBeDefined();
-        expect(operatorCell).not.toContain(expected.editorial);
-        expect(operatorCell).not.toContain("UTC");
-      } else {
-        expect(operatorCell).toBeUndefined();
-      }
-      if (vessel.id === 1)
+        expect(cell(expected.built)).toContain("1985");
+        expect(cell(expected.operatorLabel)).toContain("Test operator");
+        expect(cell(expected.homePort)).toContain("Kikötő");
+        expect(cell(expected.draughtReference)).toContain("RNW");
+        expect(technicalPanel).toContain("2x1544 LE");
+        expect(cell(expected.length)).toContain(expected.formattedLength);
+        expect(cell(expected.length)).not.toContain("87.00");
+        expect(technicalPanel).not.toContain("&lt;fleet&gt;");
         expect(html).toContain(`href="/${language}/duna/hajok/?operator=2"`);
-      else expect(html).not.toContain("?operator=");
-      // **A MERETEK: a kitoltott sorok jelennek meg; a referencia es
-      // az AIS-elteres jelzese nem.
-      const lengthCell = html.match(
-        new RegExp(`<dt>${expected.length}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
-      )?.[1];
-      if (vessel.id === 1) {
-        expect(lengthCell).toContain(expected.formattedLength);
-        expect(lengthCell).not.toContain("87.00");
-        expect(lengthCell).not.toContain("&lt;fleet&gt;");
-        expect(lengthCell).not.toContain("<meter");
-        expect(lengthCell).not.toContain(expected.aisMeasurement);
-      } else expect(lengthCell).toBeUndefined();
-      const beamCell = html.match(
-        new RegExp(`<dt>${expected.beam}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`),
-      )?.[1];
-      if (vessel.id === 3) expect(beamCell).toContain("0 m");
-      else expect(beamCell).toBeUndefined();
-      const draughtCell = html.match(
-        new RegExp(
-          `<dt>${expected.draught}</dt>\\s*<dd[^>]*>([\\s\\S]*?)</dd>`,
-        ),
-      )?.[1];
-      if (vessel.id === 5) expect(draughtCell).toBeUndefined();
-      else {
-        expect(draughtCell).toContain(expected.formattedDraught);
-        expect(draughtCell).not.toContain(expected.draughtReference);
-        expect(draughtCell).not.toContain(expected.noSource);
+      } else {
+        expect(cell(expected.operatorLabel)).toBeUndefined();
+        expect(cell(expected.length)).toBeUndefined();
+        expect(cell(expected.draughtReference)).toBeUndefined();
+        expect(html).not.toContain("?operator=");
       }
       expect(html).not.toContain(expected.aisDimensionWarning);
       expect(html).not.toContain(expected.noSource);
@@ -1816,8 +1667,6 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   inconsistentType = false;
   for (const endpoint of [
     "detail",
-    "/identifiers",
-    "/certificates",
     "/api/v1/vessel-types",
     "/api/v1/operators",
     "/api/v1/waterways",

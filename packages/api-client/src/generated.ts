@@ -2199,6 +2199,11 @@ export interface components {
             beam_m?: string | null;
             /** Build Year */
             build_year?: number | null;
+            /**
+             * Description
+             * @description a hajó rövid történeti leírása
+             */
+            description?: string | null;
             /** Draught Max M */
             draught_max_m?: string | null;
             /** Draught Reference */
@@ -2230,6 +2235,11 @@ export interface components {
             home_port_name?: string | null;
             /** Id */
             id: number;
+            /**
+             * Identifiers
+             * @description a nyilvántartott, aktív hajóazonosítók
+             */
+            identifiers?: components["schemas"]["VesselIdentifierDetail"][];
             /**
              * Is Self Propelled
              * @description a hajótípus jelzése alapján önjáró-e a hajó

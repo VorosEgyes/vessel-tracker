@@ -165,12 +165,13 @@ async def list_certificates(session: AsyncSession, vessel_id: int) -> list[Vesse
     ]
 
 
-async def list_identifiers(session: AsyncSession, vessel_id: int) -> list[VesselIdentifierDetail]:
+async def list_identifiers(
+    session: AsyncSession, vessel_id: int, *, active_only: bool = False
+) -> list[VesselIdentifierDetail]:
     """A hajó azonosítói (a F-DET-02, a F-DET-15) → **a
     `vessel_identifier` + a `data_source`**.
 
-    **Szűrés NÉLKÜL** (a `03` §3.1) → **az aktív + a lezárt
-    azonosítók egyaránt** → **az `is_primary` elöl.**
+    A külön végpont az aktív és a lezárt azonosítókat is listázza.
     """
     stmt = (
         select(
@@ -194,6 +195,8 @@ async def list_identifiers(session: AsyncSession, vessel_id: int) -> list[Vessel
             VesselIdentifier.id.asc(),
         )
     )
+    if active_only:
+        stmt = stmt.where(VesselIdentifier.valid_to.is_(None))
     rows = (await session.execute(stmt)).all()
     return [
         VesselIdentifierDetail(

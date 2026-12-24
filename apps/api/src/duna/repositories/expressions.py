@@ -56,6 +56,21 @@ def vessel_display_name(lang: str) -> ColumnElement[str]:
     )
 
 
+def vessel_description(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
+    return (
+        select(VesselI18n.lang if return_language else VesselI18n.description)
+        .where(
+            VesselI18n.vessel_id == Vessel.id,
+            VesselI18n.lang.in_((lang, "en", "hu")),
+            func.trim(VesselI18n.description, NAME_WHITESPACE) != "",
+        )
+        .order_by(language_order(lang, VesselI18n.lang), VesselI18n.lang)
+        .limit(1)
+        .correlate(Vessel)
+        .scalar_subquery()
+    )
+
+
 def vessel_type_name(lang: str, *, return_language: bool = False) -> ColumnElement[str]:
     return (
         select(VesselTypeI18n.lang if return_language else VesselTypeI18n.name)

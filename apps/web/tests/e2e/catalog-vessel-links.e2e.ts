@@ -113,10 +113,7 @@ test("an unbuilt vessel opens its current API detail", async ({ page }) => {
   await link.click();
   await expect(page).toHaveURL(/\/hu\/hajoadatlap\/\?id=\d+$/);
   await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
-  // **A CIM AZONOS A STATIKUS ADATLAPAL** (a 2026-12-07-i
-  // hajoadatlap-egyszerusites) -> **a "Nyers AIS-meresek"** ->
-  // **egy szoveg, ket helyen**.
-  await expect(page.locator("[data-detail]")).toContainText(
+  await expect(page.locator(".vessel-ais summary")).toHaveText(
     "Nyers AIS-mérések",
   );
 });
@@ -184,6 +181,7 @@ test("static and API-backed details show the last position consistently", async 
     const response = await route.fetch();
     const body = await response.json();
     Object.assign(body.data, {
+      last_ais_received_at: "2026-11-30T12:45:00Z",
       last_position_ts: "2026-11-30T12:00:00Z",
       last_position_lat_e7: 475000000,
       last_position_lon_e7: 190000000,
@@ -205,6 +203,13 @@ test("static and API-backed details show the last position consistently", async 
   await link.click();
   for (const path of [null, "/hu/hajos/browser-test-vessel/"]) {
     if (path) await page.goto(path);
+    const time = (label: string) =>
+      page
+        .locator(".vessel-ais dl > div")
+        .filter({ has: page.locator("dt", { hasText: label }) })
+        .locator("dd");
+    await expect(time("Utolsó AIS-vétel ideje")).toContainText("12:45 UTC");
+    await expect(time("Utolsó pozíció ideje")).toContainText("12:00 UTC");
     const position = page.locator("[data-ais-position-data]");
     await expect(position).toContainText("47.5000000");
     await expect(position).toContainText("19.0000000");

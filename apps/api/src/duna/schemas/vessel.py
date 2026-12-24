@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from duna.schemas.common import TranslationFallback
 
+VESSEL_DESCRIPTION_MAX_LENGTH = 1200
+
 
 class VesselListItem(BaseModel):
     """A katalóguslista egy eleme (a F-CAT-03 oszlopai).
@@ -157,6 +159,11 @@ class VesselDetail(BaseModel):
     id: int
     name: str
     slug: str
+    description: str | None = Field(default=None, description="a hajó rövid történeti leírása")
+    identifiers: list[VesselIdentifierDetail] = Field(
+        default_factory=list,
+        description="a nyilvántartott, aktív hajóazonosítók",
+    )
     # **A KEPEK LISTAJA** (a `0039` bovites) -> **hajonkent legfeljebb
     # harom** -> **a `position` 1 a FO KEP** (a hero), **a 2-3 a
     # galeria** -> **a lista a `position` szerint rendezett** ->
@@ -165,16 +172,6 @@ class VesselDetail(BaseModel):
         default_factory=list,
         description="a hajo kepei (a pozicio 1 a fo kep, a 2-3 a galeria)",
     )
-    # **A LAPOS AZONOSITOK KIKERULTEK** (a 2026-12-07-i hajoadatlap-
-    # egyszerusites) -> **a `vessel_identifier` tabla a KANONIKUS**
-    # -> **a hajoadatlap az `/identifiers` vegpont listajabol olvas**
-    # -> **egy adat, egy hely** (a hivojel, az ENI, az IMO, az MMSI) ->
-    # **a `vessel_verification` nezet MAR a tablabol olvas** ->
-    # **a bizonyossagi szamitas nem serul**.
-    #
-    # **A `mmsi` a KULCSOS oszlop** (a `vessel` tablan) -> **az a
-    # `VesselListItem`-ban MEGMARAD** (a katalogus azonosito oszlopa) ->
-    # **a reszletes adatlapban nem kell** (a lista adja).
     verification_level: str = Field(
         description=(
             "a bizonyossági badge — a SZÁMÍTOTT érték "

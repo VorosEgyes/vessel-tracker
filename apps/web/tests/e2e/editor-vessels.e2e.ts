@@ -35,6 +35,9 @@ async function setup(page: Page) {
     }[],
     lastFields: undefined as Record<string, unknown> | undefined,
     lastName: undefined as Record<string, unknown> | undefined,
+    translations: {
+      hu: { name: "TESZTHAJÓ", description: null },
+    } as Record<string, { name?: string; description?: string | null }>,
     certificates: [] as { id: number; cert_type: string }[],
   };
   await page.route(
@@ -130,9 +133,17 @@ async function setup(page: Page) {
         await route.fulfill({ status: 204, headers });
         return;
       }
-      if (path.endsWith("/i18n")) {
+      if (path.endsWith("/i18n") && request.method() === "PATCH") {
+        expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
         state.savedNames++;
-        state.lastName = request.postDataJSON();
+        const data = request.postDataJSON() as {
+          lang: string;
+          name?: string;
+          description?: string | null;
+        };
+        const { lang, ...values } = data;
+        state.lastName = data;
+        state.translations[lang] = { ...state.translations[lang], ...values };
         await route.fulfill({ status: 204, headers });
         return;
       }
@@ -162,7 +173,7 @@ async function setup(page: Page) {
             draught_reference: null,
             category_code: null,
           },
-          translations: { hu: { name: "TESZTHAJÓ", description: null } },
+          translations: state.translations,
           certificates: state.certificates,
           origins: [],
           photos: state.photos,
@@ -265,16 +276,31 @@ test("the panel shows the pending changes before the save", async ({
   expect(state.savedFields).toBe(0);
 });
 
-test("the editor saves the vessel name", async ({ page }) => {
+test("the editor saves and clears history in the selected language", async ({
+  page,
+}) => {
   const state = await setup(page);
   await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
-  await expect(page.locator("#vessel-editor")).toBeVisible();
+  await expect(page.locator("#vessel-length")).toHaveValue("85.50");
   await page.locator("#vessel-name-lang").selectOption("de");
   await page.locator("#vessel-name").fill("TESTSCHIFF");
+  const history = "Erster Absatz.\n\nZweiter Absatz.";
+  await page.locator("#vessel-description").fill(history);
   await page.locator("#vessel-names-save").click();
   await expect(page.locator("#vessel-names-message")).toContainText("elmentve");
   expect(state.savedNames).toBe(1);
-  expect(state.lastName).toEqual({ name: "TESTSCHIFF" });
+  expect(state.lastName).toEqual({
+    lang: "de",
+    name: "TESTSCHIFF",
+    description: history,
+  });
+  const description = page.locator("#vessel-description");
+  await expect(description).toHaveValue(history);
+  await description.clear();
+  await page.locator("#vessel-names-save").click();
+  await expect(page.locator("#vessel-names-message")).toContainText("elmentve");
+  expect(state.savedNames).toBe(2);
+  expect(state.lastName).toEqual({ lang: "de", description: null });
 });
 
 test("the editor adds and removes a certificate", async ({ page }) => {

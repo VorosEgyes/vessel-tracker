@@ -384,65 +384,28 @@ describe("vessel pages", () => {
     ).rejects.toThrow("Repeated vessel");
   });
 
-  it("propagates detail and alias failures and refuses incomplete aliases", async () => {
+  it("propagates a detail request failure", async () => {
     const detailFailure: typeof fetch = async () =>
       new Response(null, { status: 503 });
     await expect(
       fetchVessel("https://example.test", 1, "hu", detailFailure),
     ).rejects.toThrow("HTTP 503");
-    const aliasFailure: typeof fetch = async (request) => {
-      const url = request instanceof Request ? request.url : String(request);
-      if (url.endsWith("/aliases")) return new Response(null, { status: 502 });
-      return url.endsWith("/identifiers") || url.endsWith("/certificates")
-        ? Response.json({ data: [], meta: { has_more: false } })
-        : Response.json({ data: { id: 1 } });
-    };
-    await expect(
-      fetchVessel("https://example.test", 1, "hu", aliasFailure),
-    ).rejects.toThrow("aliases request failed: HTTP 502");
-    const incomplete: typeof fetch = async (request) => {
-      const url = request instanceof Request ? request.url : String(request);
-      return url.endsWith("/aliases") ||
-        url.endsWith("/identifiers") ||
-        url.endsWith("/certificates")
-        ? Response.json({
-            data: [],
-            meta: { has_more: url.endsWith("/aliases") },
-          })
-        : Response.json({ data: { id: 1 } });
-    };
-    await expect(
-      fetchVessel("https://example.test", 1, "hu", incomplete),
-    ).rejects.toThrow("Incomplete aliases");
   });
 
-  it("rejects errors and incomplete identifier or certificate responses", async () => {
-    for (const endpoint of ["identifiers", "certificates"]) {
-      for (const incomplete of [false, true]) {
-        const fetcher: typeof fetch = async (request) => {
-          const url =
-            request instanceof Request ? request.url : String(request);
-          if (url.endsWith(`/${endpoint}`))
-            return incomplete
-              ? Response.json({ data: [], meta: { has_more: true } })
-              : new Response(null, { status: 503 });
-          if (
-            ["aliases", "identifiers", "certificates"].some((part) =>
-              url.endsWith(`/${part}`),
-            )
-          )
-            return Response.json({ data: [], meta: { has_more: false } });
-          return Response.json({ data: { id: 1 } });
-        };
-        await expect(
-          fetchVessel("https://example.test", 1, "hu", fetcher),
-        ).rejects.toThrow(
-          incomplete
-            ? `Incomplete ${endpoint}`
-            : `${endpoint} request failed: HTTP 503`,
-        );
-      }
-    }
+  it("reads active identifiers and history with the main detail", async () => {
+    const requested: string[] = [];
+    const data = {
+      id: 1,
+      identifiers: [{ identifier_type: "eni", value: "01234567" }],
+      description: "Hajótörténet",
+    };
+    const fetcher: typeof fetch = async (request) => {
+      requested.push(request instanceof Request ? request.url : String(request));
+      return Response.json({ data, meta: {} });
+    };
+    const { vessel } = await fetchVessel("https://example.test", 1, "hu", fetcher);
+    expect(vessel).toEqual(data);
+    expect(requested).toEqual(["https://example.test/api/v1/vessels/1?lang=hu"]);
   });
 
   it("translates known identifier and origin labels without hiding unknown codes", () => {

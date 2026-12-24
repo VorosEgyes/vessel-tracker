@@ -73,11 +73,12 @@ def _run() -> int:
                 sa.text("""
                     WITH inserted AS (
                         INSERT INTO vessel
-                            (slug, sort_name, eni, vessel_type_code, flag_country_code,
+                            (slug, sort_name, eni, mmsi, callsign, vessel_type_code,
+                             flag_country_code,
                              home_river_section_id, length_m, beam_m, draught_max_m,
                              draught_reference, operator_id, build_year,
                              passenger_capacity, engine_description)
-                        VALUES ('browser-test-vessel', 'DUNA TEST', '87654321',
+                        VALUES ('browser-test-vessel', 'DUNA TEST', '87654321', 243070891, 'BRT1234',
                                 (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
                                 'HU',
                                 (SELECT id FROM river_section WHERE code = 'DUNA-01'),
@@ -85,8 +86,10 @@ def _run() -> int:
                                 1985, 190, '2x1544 LE')
                         RETURNING id
                     )
-                    INSERT INTO vessel_i18n (vessel_id, lang, name)
-                    SELECT inserted.id, l.code, 'DUNA TEST'
+                    INSERT INTO vessel_i18n (vessel_id, lang, name, description)
+                    SELECT inserted.id, l.code, 'DUNA TEST',
+                           CASE WHEN l.code = 'hu'
+                                THEN E'A teszthajó első útja.\\n\\nA következő időszak.' END
                     FROM inserted CROSS JOIN language AS l
                     WHERE l.code IN ('hu', 'de', 'en')
                 """),

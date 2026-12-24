@@ -21,6 +21,7 @@ from duna.db.session import (
 )
 from duna.domain.text import normalize_search_text
 from duna.schemas.vessel import (
+    VESSEL_DESCRIPTION_MAX_LENGTH,
     FieldOrigin,
     VesselCertDetail,
     VesselEditingView,
@@ -269,7 +270,8 @@ async def patch_vessel_translations(
             raise InvalidFieldValueError(f"Unknown translatable field: {field}")
         if value is not None and (not isinstance(value, str) or not value.strip()):
             raise InvalidFieldValueError(f"{field} must be a non-empty text")
-        if value is not None and len(value) > 500:
+        limit = VESSEL_DESCRIPTION_MAX_LENGTH if field == "description" else 500
+        if value is not None and len(value) > limit:
             raise InvalidFieldValueError(f"{field} is too long")
     require_private_parameters(factory)
 

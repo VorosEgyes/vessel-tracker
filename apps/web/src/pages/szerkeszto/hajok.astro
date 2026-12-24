@@ -146,14 +146,13 @@ import "../../styles/catalog.css";
           </select>
           <label for="vessel-name">Hivatalos név</label>
           <input id="vessel-name" name="name" type="text" maxlength="500" />
-          <label for="vessel-description">Leírás</label>
-          <input
+          <label for="vessel-description">Rövid hajótörténet</label>
+          <textarea
             id="vessel-description"
             name="description"
-            type="text"
-            maxlength="500"
-          />
-          <button id="vessel-names-save" type="submit">Név mentése</button>
+            rows="5"
+            maxlength="1200"></textarea>
+          <button id="vessel-names-save" type="submit">Név és leírás mentése</button>
           <p id="vessel-names-message" role="status" aria-live="polite"></p>
         </form>
         <section aria-label="Engedélyek">

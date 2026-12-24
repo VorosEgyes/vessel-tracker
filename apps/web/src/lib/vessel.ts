@@ -1,18 +1,19 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
 import {
+  countryFlag,
+  countryName,
   publicAreas,
   fetchCatalog,
   languages,
   locales,
+  messages,
   type PublicArea,
   type Language,
 } from "./catalog";
 
 type Vessel = components["schemas"]["VesselDetail"];
-type Alias = components["schemas"]["VesselAlias"];
 type ListItem = components["schemas"]["VesselListItem"];
 type Identifier = components["schemas"]["VesselIdentifierDetail"];
-type Certificate = components["schemas"]["VesselCertDetail"];
 type TranslationFallback = components["schemas"]["TranslationFallback"];
 
 export const vesselMessages = {
@@ -42,8 +43,6 @@ export const vesselMessages = {
     positionLatitude: "Szélesség",
     positionLongitude: "Hosszúság",
     positionSpeed: "Sebesség a talajhoz képest (m/s)",
-    positionSpeedNote:
-      "A korábbi mérési betöltések sebességértékeinek mértékegysége ellenőrzendő.",
     positionCourse: "Haladási irány (°)",
     positionHeading: "Orrirány (°)",
     positionSource: "Pozíció forrástípusa",
@@ -54,8 +53,6 @@ export const vesselMessages = {
     fieldSources: "A mezők forrásai",
     fieldSourcesNote: "Minden mezőnél: honnan és mikor származik az adat.",
     aisMeasurements: "Nyers AIS-mérések",
-    aisMeasurementNote:
-      "A vevő nyers üzeneteiből származó adatok. A műszaki blokk a tárolt értéket mutatja; az eltérést külön jelöljük.",
     aisMeasurement: "AIS szerint",
     unitMeter: "m",
     observations: "AIS által jelentett adatok",
@@ -67,6 +64,11 @@ export const vesselMessages = {
       "Az aktuális AIS-adatok nem érhetők el; az utolsó elérhető adatok láthatók.",
     receptionRetry: "Frissítés újrapróbálása",
     technical: "Műszaki adatok",
+    dimensions: "Méretek",
+    propulsionAndCapacity: "Hajtás és kapacitás",
+    constructionAndType: "Építés és besorolás",
+    engine: "Motor",
+    propulsion: "Meghajtás",
     aisType: "AIS hajótípus",
     power: "Teljesítmény",
     recordUpdated: "Utolsó módosítás",
@@ -168,8 +170,6 @@ export const vesselMessages = {
     positionLatitude: "Latitude",
     positionLongitude: "Longitude",
     positionSpeed: "Speed over ground (m/s)",
-    positionSpeedNote:
-      "Speed units from earlier measurement imports must be verified.",
     positionCourse: "Course over ground (°)",
     positionHeading: "Heading (°)",
     positionSource: "Position source type",
@@ -181,8 +181,6 @@ export const vesselMessages = {
     fieldSourcesNote:
       "For every field: where the data comes from and when it was observed.",
     aisMeasurements: "Raw AIS measurements",
-    aisMeasurementNote:
-      "Data derived from the receiver's raw messages. The technical block shows the stored value; differences are marked separately.",
     aisMeasurement: "According to AIS",
     unitMeter: "m",
     observations: "AIS-reported data",
@@ -193,6 +191,11 @@ export const vesselMessages = {
       "Current AIS data is unavailable; the last available data is shown.",
     receptionRetry: "Retry refresh",
     technical: "Technical details",
+    dimensions: "Dimensions",
+    propulsionAndCapacity: "Propulsion and capacity",
+    constructionAndType: "Construction and classification",
+    engine: "Engine",
+    propulsion: "Propulsion",
     aisType: "AIS vessel type",
     power: "Power",
     recordUpdated: "Last updated",
@@ -294,8 +297,6 @@ export const vesselMessages = {
     positionLatitude: "Breitengrad",
     positionLongitude: "Längengrad",
     positionSpeed: "Geschwindigkeit über Grund (m/s)",
-    positionSpeedNote:
-      "Die Geschwindigkeitseinheit früherer Messdatenimporte muss überprüft werden.",
     positionCourse: "Kurs über Grund (°)",
     positionHeading: "Vorausrichtung (°)",
     positionSource: "Positionsquellentyp",
@@ -307,8 +308,6 @@ export const vesselMessages = {
     fieldSourcesNote:
       "Für jedes Feld: woher die Daten stammen und wann sie beobachtet wurden.",
     aisMeasurements: "Roh-AIS-Messungen",
-    aisMeasurementNote:
-      "Daten aus den Rohmeldungen des Empfängers. Der technische Block zeigt den gespeicherten Wert; Abweichungen sind gekennzeichnet.",
     aisMeasurement: "Laut AIS",
     unitMeter: "m",
     observations: "AIS-Meldungen",
@@ -320,6 +319,11 @@ export const vesselMessages = {
       "Aktuelle AIS-Daten sind nicht verfügbar; die zuletzt verfügbaren Daten werden angezeigt.",
     receptionRetry: "Aktualisierung wiederholen",
     technical: "Technische Daten",
+    dimensions: "Abmessungen",
+    propulsionAndCapacity: "Antrieb und Kapazität",
+    constructionAndType: "Bau und Klassifizierung",
+    engine: "Motor",
+    propulsion: "Antrieb",
     aisType: "AIS-Schiffstyp",
     power: "Leistung",
     recordUpdated: "Letzte Änderung",
@@ -354,7 +358,7 @@ export const vesselMessages = {
     grossTonnage: "Bruttoraumzahl",
     deadweight: "Tragfähigkeit",
     teu: "Containerkapazität",
-    passengers: "Passengerkapazität",
+    passengers: "Fahrgastkapazität",
     passengerUnit: "Pers.",
     built: "Gebaut",
     area: "Fahrtgebiet",
@@ -399,6 +403,145 @@ export const vesselMessages = {
     operator_claimed: "Betreiberangabe",
   },
 } as const;
+
+type DetailRow = {
+  label: string;
+  value: string;
+  translationKey?: "operator_name" | "home_port_name" | "vessel_type_name";
+  href?: string | null;
+};
+
+export function vesselTechnicalDetails(
+  vessel: Vessel,
+  lang: Language,
+  typeLink?: string | null,
+) {
+  const t = messages[lang];
+  const labels = vesselMessages[lang];
+  const numberRow = (
+    label: string,
+    value: string | number | null | undefined,
+    unit = "",
+  ): DetailRow | null =>
+    value == null || value === ""
+      ? null
+      : { label, value: `${formatVesselNumber(value, lang)}${unit}` };
+  const present = (row: DetailRow | null): row is DetailRow => row !== null;
+  const built =
+    vessel.build_year == null
+      ? null
+      : { label: labels.built, value: String(vessel.build_year) };
+  const length = numberRow(t.length, vessel.length_m, " m");
+  const beam = numberRow(labels.beam, vessel.beam_m, " m");
+  const draught = numberRow(labels.draught, vessel.draught_max_m, " m");
+  const passengers = numberRow(
+    labels.passengers,
+    vessel.passenger_capacity,
+    ` ${labels.passengerUnit}`,
+  );
+  const reference = vessel.draught_reference;
+  const operatorName = vessel.operator_name?.trim();
+  const homePortName = vessel.home_port_name?.trim();
+  const engine = vessel.engine_description?.trim();
+  const groups: { title: string; rows: (DetailRow | null)[] }[] = [
+    {
+      title: labels.dimensions,
+      rows: [
+        length,
+        beam,
+        draught,
+        draught && reference && reference !== "unknown"
+          ? {
+              label: labels.draughtReference,
+              value: labels.draughtReferences[reference],
+            }
+          : null,
+      ],
+    },
+    {
+      title: labels.propulsionAndCapacity,
+      rows: [
+        engine ? { label: labels.engine, value: engine } : null,
+        numberRow(labels.power, vessel.power_kw, " kW"),
+        {
+          label: labels.propulsion,
+          value: vessel.is_self_propelled
+            ? labels.selfPropelled
+            : labels.notSelfPropelled,
+        },
+        passengers,
+      ],
+    },
+    {
+      title: labels.constructionAndType,
+      rows: [
+        built,
+        {
+          label: labels.aisType,
+          value:
+            vessel.vessel_type_name &&
+            vessel.vessel_type_name !== vessel.vessel_type_code
+              ? `${vessel.vessel_type_name} (${vessel.vessel_type_code})`
+              : vessel.vessel_type_code,
+          translationKey: "vessel_type_name",
+          href: typeLink,
+        },
+        operatorName
+          ? {
+              label: t.operator,
+              value: operatorName,
+              translationKey: "operator_name",
+              href: vesselOperatorLink(vessel, lang),
+            }
+          : null,
+        homePortName
+          ? {
+              label: labels.homePort,
+              value: homePortName,
+              translationKey: "home_port_name",
+            }
+          : null,
+      ],
+    },
+  ];
+  return {
+    facts: [built, length, passengers ?? beam, draught].filter(present),
+    groups: groups
+      .map(({ title, rows }) => ({ title, rows: rows.filter(present) }))
+      .filter(({ rows }) => rows.length),
+  };
+}
+
+export function vesselOperatorLink(vessel: Vessel, lang: Language): string | null {
+  const id = vessel.operator_id;
+  return id != null && Number.isSafeInteger(id) && id > 0
+    ? `/${lang}/${vessel.operating_area}/hajok/?operator=${id}`
+    : null;
+}
+
+export function vesselFlag(vessel: Vessel, lang: Language) {
+  const code = vessel.flag_country_code ?? vessel.mmsi_country_code;
+  if (!code) return null;
+  const glyph = countryFlag(code);
+  if (!glyph) return null;
+  const name = countryName(code, lang);
+  return {
+    glyph,
+    label: vessel.flag_country_code ? name : `MMSI: ${name}`,
+  };
+}
+
+export function vesselIdentifierItems(vessel: Vessel, lang: Language) {
+  return sortIdentifiers(vessel.identifiers ?? []).map((identifier) => ({
+    label: identifierTypeLabel(identifier.identifier_type, lang),
+    value: identifier.value,
+  }));
+}
+
+export function vesselHistory(description?: string | null): string[] {
+  const text = description?.trim();
+  return text ? text.split(/\r?\n(?:[ \t]*\r?\n)+/) : [];
+}
 
 export function positionRows(
   vessel: Vessel,
@@ -721,53 +864,21 @@ export async function fetchVessel(
   fetcher?: typeof fetch,
 ): Promise<{
   vessel: Vessel;
-  aliases: Alias[];
-  identifiers: Identifier[];
-  certificates: Certificate[];
   translations: Record<string, TranslationFallback>;
 }> {
   const client = createApiClient({
     baseUrl,
     ...(fetcher ? { fetch: fetcher } : {}),
   });
-  const [detail, aliases, identifiers, certificates] = await Promise.all([
-    client.GET("/api/v1/vessels/{id}", {
-      params: { path: { id }, query: { lang } },
-    }),
-    client.GET("/api/v1/vessels/{id}/aliases", {
-      params: { path: { id } },
-    }),
-    client.GET("/api/v1/vessels/{id}/identifiers", {
-      params: { path: { id } },
-    }),
-    client.GET("/api/v1/vessels/{id}/certificates", {
-      params: { path: { id } },
-    }),
-  ]);
+  const detail = await client.GET("/api/v1/vessels/{id}", {
+    params: { path: { id }, query: { lang } },
+  });
   if (!detail.response.ok || !detail.data)
     throw new Error(
       `Vessel ${id} request failed: HTTP ${detail.response.status}`,
     );
-  function completePage<T>(
-    label: string,
-    result: {
-      response: Response;
-      data?: { data: T[]; meta: { has_more: boolean } };
-    },
-  ): T[] {
-    if (!result.response.ok || !result.data)
-      throw new Error(
-        `Vessel ${id} ${label} request failed: HTTP ${result.response.status}`,
-      );
-    if (result.data.meta.has_more)
-      throw new Error(`Incomplete ${label} for vessel ${id}`);
-    return result.data.data;
-  }
   return {
     vessel: detail.data.data,
-    aliases: completePage("aliases", aliases),
-    identifiers: completePage("identifiers", identifiers),
-    certificates: completePage("certificates", certificates),
     translations: detail.data.meta.translation_fallback ?? {},
   };
 }

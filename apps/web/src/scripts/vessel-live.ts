@@ -15,6 +15,13 @@ import { renderAisObservations } from "../lib/ais-observations";
 const root = document.querySelector<HTMLElement>("[data-vessel-id]");
 const panel = document.querySelector<HTMLElement>("#live-ais");
 const position = panel?.querySelector<HTMLElement>("[data-ais-position]");
+const positionRow = panel?.querySelector<HTMLElement>(
+  "[data-ais-position-row]",
+);
+const reception = panel?.querySelector<HTMLElement>("[data-ais-reception]");
+const receptionRow = panel?.querySelector<HTMLElement>(
+  "[data-ais-reception-row]",
+);
 const positionData = panel?.querySelector<HTMLElement>(
   "[data-ais-position-data]",
 );
@@ -30,12 +37,6 @@ const photoSource = photo?.querySelector<HTMLAnchorElement>(
   "[data-photo-source]",
 );
 const photoRights = photo?.querySelector<HTMLElement>("[data-photo-rights]");
-const photoPlaceholder = document.querySelector<HTMLElement>(
-  "[data-photo-placeholder]",
-);
-// **A GALÉRIA** (a `0039` bovites) -> **a live frissites ujrarajzolja**
-// -> **a kontener a hero-media reszen van** (a figure rejtett allapotban
-// is a kepek listaja).
 const galleryContainer = document.querySelector<HTMLElement>(
   "[data-photo-gallery]",
 );
@@ -55,6 +56,9 @@ const missing = Object.entries({
   root,
   panel,
   position,
+  positionRow,
+  reception,
+  receptionRow,
   positionData,
   location,
   locationRow,
@@ -64,7 +68,7 @@ const missing = Object.entries({
   photoImage,
   photoSource,
   photoRights,
-  photoPlaceholder,
+  galleryContainer,
 })
   .filter(([, element]) => !element)
   .map(([name]) => name);
@@ -78,20 +82,12 @@ const id = Number(root!.dataset.vesselId);
 if (!selectedLanguage || !Number.isSafeInteger(id) || id < 1)
   throw new Error("Invalid AIS detail identity");
 const lang = selectedLanguage;
-/** **A GALÉRIA LISTÁJA** -> **ha nincs, meg kell teremteni** (a lap
- * galéria nélkül épült) -> **a hero-media konténer után** (a helyőrző
- * monogram elé) -> **a sorrend a statikus oldallal egyezik**. */
-function ensureThumbs(): HTMLElement | null {
+function ensureThumbs(): HTMLElement {
   if (thumbs) return thumbs;
-  if (!galleryContainer) return null;
   const list = document.createElement("ul");
   list.className = "vessel-gallery";
   list.dataset.photoThumbs = "";
-  const placeholder = galleryContainer.querySelector(
-    "[data-photo-placeholder]",
-  );
-  if (placeholder) galleryContainer.insertBefore(list, placeholder);
-  else galleryContainer.append(list);
+  galleryContainer!.append(list);
   thumbs = list;
   return list;
 }
@@ -110,7 +106,10 @@ async function refresh() {
         `AIS detail request failed: HTTP ${result.response.status}`,
       );
     const vessel = result.data.data;
-    const positionText = formatTimestamp(vessel.last_position_ts ?? null, lang);
+    positionRow!.hidden = !vessel.last_position_ts;
+    position!.textContent = formatTimestamp(vessel.last_position_ts, lang);
+    receptionRow!.hidden = !vessel.last_ais_received_at;
+    reception!.textContent = formatTimestamp(vessel.last_ais_received_at, lang);
     // **AZ URES HELY SOR** -> **a sor csak akkor latszik, ha van
     // hely** (a 2026-12-13-i adatlap-egyszerusites) -> **az elojeles
     // elrejtik, az elo frissites megjeleniti**.
@@ -143,7 +142,6 @@ async function refresh() {
     } else {
       location!.textContent = vessel.location_text ?? messages[lang].missing;
     }
-    position!.textContent = positionText;
     renderPositionRows(positionData!, vessel, lang);
     if (observations)
       renderAisObservations(observations, vessel.origins ?? [], lang);
@@ -156,9 +154,7 @@ async function refresh() {
       photoParts(apiBase, id, photo),
     );
     photo!.hidden = !main;
-    // **a helyőrző monogram** -> **a fotó megjelenésekor eltűnik** ->
-    // **a két állapot nem fedezi egymást**.
-    photoPlaceholder!.hidden = !!main;
+    galleryContainer!.hidden = !parts.length;
     if (main) {
       photoImage!.src = parts[0]!.src;
       const source = photoSourceParts(main.source);
@@ -169,19 +165,14 @@ async function refresh() {
     } else {
       photoImage!.removeAttribute("src");
     }
-    // **A GALÉRIA** -> **a live frissites ujrarajzolja** -> **a kesztyu
-    // a valtozasokat is** -> **ha a lapot galeria nelkul epitettuk, a
-    // lista nem letezik** -> **a `ensureThumbs` letrehozza** -> **a
-    // feltoltott galeriakep azonnal lathato**.
-    const list = ensureThumbs();
-    if (list) {
-      renderPhotoThumbs(list, parts, 1, vesselMessages[lang].photoOpen);
-      list.hidden = parts.length < 2;
+    if (gallery.length || thumbs) {
+      const list = ensureThumbs();
+      renderPhotoThumbs(list, parts, main ? 1 : 0, vesselMessages[lang].photoOpen);
+      list.hidden = !gallery.length;
     }
     // **A LIGHTBOX LISTÁJA** -> **a mindig aktualis** -> **a lapozás a
     // valós képeken megy**.
-    if (galleryContainer)
-      galleryContainer.dataset.photos = JSON.stringify(parts);
+    galleryContainer!.dataset.photos = JSON.stringify(parts);
     status!.hidden = true;
   } catch (error) {
     console.error("AIS detail refresh failed", error);

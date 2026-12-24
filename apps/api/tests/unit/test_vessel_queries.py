@@ -12,7 +12,7 @@ from duna.main import app
 from duna.repositories.search_repo import SearchParams, search
 from duna.repositories.vessel_detail_repo import get_vessel_detail
 from duna.repositories.vessel_repo import VesselFilters, list_vessels
-from duna.repositories.vessel_sub_repo import list_ownership
+from duna.repositories.vessel_sub_repo import list_identifiers, list_ownership
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def session():
             power_kw INTEGER, engine_description TEXT,
             passenger_capacity INTEGER
         )""",
-        "CREATE TABLE vessel_i18n (vessel_id INTEGER, lang TEXT, name TEXT)",
+        "CREATE TABLE vessel_i18n (vessel_id INTEGER, lang TEXT, name TEXT, description TEXT)",
         "CREATE TABLE vessel_type (code TEXT PRIMARY KEY, is_self_propelled BOOLEAN, category_code TEXT)",
         "CREATE TABLE vessel_type_i18n (vessel_type_code TEXT, lang TEXT, name TEXT)",
         "CREATE TABLE vessel_category (code TEXT PRIMARY KEY, sort_order INTEGER)",
@@ -45,7 +45,8 @@ def session():
         "CREATE TABLE port_i18n (port_id INTEGER, lang TEXT, name TEXT)",
         """CREATE TABLE vessel_identifier (
             id INTEGER PRIMARY KEY, vessel_id INTEGER, identifier_type TEXT,
-            value TEXT, is_primary BOOLEAN, valid_to TEXT
+            value TEXT, is_primary BOOLEAN, valid_to DATE, origin TEXT DEFAULT 'ais',
+            valid_from DATE, source_id INTEGER
         )""",
         """CREATE TABLE vessel_verification (
             vessel_id INTEGER, computed_verification_level TEXT, is_stale BOOLEAN
@@ -88,7 +89,7 @@ def session():
              VALUES (1, 'a', 'teszthajo a', 'ship', 'duna', 'active', 'name_only', 1, 'HU', '2026-01-01 12:00:00', 0, '2x1544 LE'),
                     (2, 'b', 'teszthajo b', 'ship', 'duna', 'active', 'name_only', 1, 'HU', '2026-01-01 12:00:00', NULL, NULL),
                     (3, 'c', 'balaton', 'ship', 'balaton', 'active', 'name_only', 1, 'HU', '2026-01-01 12:00:00', NULL, NULL)""",
-        "INSERT INTO vessel_i18n VALUES "
+        "INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES "
         "(1, 'hu', 'TESZTHAJÓ A'), (2, 'hu', 'TESZTHAJÓ B'), (3, 'hu', 'BALATON')",
         "INSERT INTO vessel_type_i18n VALUES ('ship', 'hu', 'Hajó'), ('ship', 'en', 'Ship')",
         "INSERT INTO vessel_type VALUES ('ship', 1, 'passenger_ship')",
@@ -98,7 +99,8 @@ def session():
         "('cargo_ship', 'hu', 'teherhajó'), ('cargo_ship', 'en', 'cargo ship')",
         "INSERT INTO operator_i18n VALUES (1, 'hu', 'Magyar'), (1, 'en', 'English')",
         "INSERT INTO operator VALUES (1, 'DE')",
-        """INSERT INTO vessel_identifier VALUES
+        """INSERT INTO vessel_identifier
+            (id, vessel_id, identifier_type, value, is_primary, valid_to) VALUES
             (1, 1, 'eni', '12345678', 1, NULL), (2, 1, 'mmsi', '243000001', 1, NULL),
             (3, 3, 'eni', '87654321', 1, NULL),
             (4, 3, 'national_reg_no', 'BAL-1', 0, NULL)""",
@@ -262,7 +264,8 @@ async def test_catalog_searches_exact_identifiers_with_other_filters(session):
     await session.execute(text("UPDATE vessel SET mmsi = 243123456, imo = '7654321' WHERE id = 1"))
     await session.execute(
         text("""
-            INSERT INTO vessel_identifier VALUES
+            INSERT INTO vessel_identifier
+                (id, vessel_id, identifier_type, value, is_primary, valid_to) VALUES
                 (5, 1, 'national_reg_no', 'BOAT-1', 0, NULL),
                 (6, 1, 'callsign', 'BOAT-1', 0, NULL),
                 (7, 1, 'callsign', 'EXPIRED', 0, '2020-01-01'),
@@ -303,7 +306,9 @@ async def test_a_vessel_of_another_area_never_leaks_into_the_duna_catalog(sessio
             " '2026-01-01 12:00:00')"
         )
     )
-    await session.execute(text("INSERT INTO vessel_i18n VALUES (4, 'hu', 'BALATONI VETŐ')"))
+    await session.execute(
+        text("INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (4, 'hu', 'BALATONI VETŐ')")
+    )
     await session.execute(text("INSERT INTO vessel_verification VALUES (4, 'name_only', 0)"))
 
     items, total, _ = await list_vessels(session, VesselFilters(area="duna", lang="hu"))
@@ -333,7 +338,9 @@ async def test_global_search_treats_wildcards_as_literal(session):
     # -> **a hivojelre keresés nem mukodott** -> **most a tablabol jon**.
     await session.execute(text("DELETE FROM vessel_identifier WHERE vessel_id = 2"))
     await session.execute(
-        text("INSERT INTO vessel_identifier VALUES (20, 2, 'callsign', 'CALL_1', 0, NULL)")
+        text(
+            "INSERT INTO vessel_identifier (id, vessel_id, identifier_type, value, is_primary, valid_to) VALUES (20, 2, 'callsign', 'CALL_1', 0, NULL)"
+        )
     )
     await session.execute(text("UPDATE vessel_i18n SET name = 'Lake 50%_A' WHERE vessel_id = 3"))
     items, _, _ = await search(session, SearchParams(area="duna", q="%🚢"))
@@ -352,7 +359,9 @@ async def test_global_search_treats_wildcards_as_literal(session):
     items, _, _ = await search(session, SearchParams(area="balaton", q="50%"))
     assert [item.id for item in items] == [3]
     await session.execute(
-        text("INSERT INTO vessel_identifier VALUES (5, 1, 'callsign', 'ID_%', 1, NULL)")
+        text(
+            "INSERT INTO vessel_identifier (id, vessel_id, identifier_type, value, is_primary, valid_to) VALUES (5, 1, 'callsign', 'ID_%', 1, NULL)"
+        )
     )
     items, total, _ = await search(session, SearchParams(area="duna", q="ID_%"))
     assert [item.id for item in items] == [1]
@@ -395,7 +404,7 @@ async def test_literal_search_limits_only_verified_matches(session):
             {"id": vessel_id, "slug": f"candidate-{vessel_id}", "sort": f"{vessel_id:03}"},
         )
         await session.execute(
-            text("INSERT INTO vessel_i18n VALUES (:id, 'hu', :name)"),
+            text("INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (:id, 'hu', :name)"),
             {"id": vessel_id, "name": "other %" if vessel_id < 110 else "Hajó 50%"},
         )
         await session.execute(
@@ -426,7 +435,9 @@ async def test_catalogue_wildcards_are_literal_with_filters_and_paging(session):
         text("UPDATE vessel_i18n SET name = 'Hajó 50%_A' WHERE vessel_id IN (1, 2)")
     )
     await session.execute(text("UPDATE vessel SET sort_name = 'hajo 50  a' WHERE id IN (1, 2)"))
-    await session.execute(text("INSERT INTO vessel_i18n VALUES (1, 'en', 'English ship')"))
+    await session.execute(
+        text("INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (1, 'en', 'English ship')")
+    )
     items, _, _ = await list_vessels(session, VesselFilters(area="duna", q="hajo 50%", lang="en"))
     assert [item.id for item in items] == [1, 2]
     assert items[0].name == "English ship"
@@ -454,7 +465,9 @@ async def test_catalogue_wildcards_are_literal_with_filters_and_paging(session):
     )
     assert items == []
     await session.execute(
-        text("INSERT INTO vessel_identifier VALUES (5, 1, 'callsign', 'ID_%', 1, NULL)")
+        text(
+            "INSERT INTO vessel_identifier (id, vessel_id, identifier_type, value, is_primary, valid_to) VALUES (5, 1, 'callsign', 'ID_%', 1, NULL)"
+        )
     )
     items, _, _ = await list_vessels(session, VesselFilters(area="duna", q="ID_%"))
     assert [item.id for item in items] == [1]
@@ -496,7 +509,9 @@ async def test_the_catalogue_hides_unnamed_vessels(session):
 async def test_catalogue_literal_search_uses_sort_name_only_without_a_name(session):
     await session.execute(text("UPDATE vessel SET sort_name = 'abc%def' WHERE id = 1"))
     await session.execute(text("DELETE FROM vessel_i18n WHERE vessel_id = 1"))
-    await session.execute(text("INSERT INTO vessel_i18n VALUES (1, 'en', 'abc def')"))
+    await session.execute(
+        text("INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (1, 'en', 'abc def')")
+    )
     for lang in ("hu", "en"):
         items, _, _ = await list_vessels(
             session, VesselFilters(area="duna", q="abc%def", lang=lang)
@@ -513,9 +528,12 @@ async def test_catalogue_literal_search_uses_sort_name_only_without_a_name(sessi
 
 @pytest.mark.asyncio
 async def test_catalog_reports_only_languages_with_vessel_names(session):
-    await session.execute(text("INSERT INTO vessel_i18n VALUES (1, 'en', 'VESSEL A')"))
     await session.execute(
-        text("INSERT INTO vessel_i18n VALUES (1, 'de', :blank)"), {"blank": "\t\u00a0"}
+        text("INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (1, 'en', 'VESSEL A')")
+    )
+    await session.execute(
+        text("INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (1, 'de', :blank)"),
+        {"blank": "\t\u00a0"},
     )
     items, _, _ = await list_vessels(session, VesselFilters(area="duna"))
     by_id = {item.id: item for item in items}
@@ -591,7 +609,9 @@ async def test_search_identifier_matches_non_displayed_identifier(session):
 @pytest.mark.asyncio
 async def test_display_identifier_preference_by_area_and_active_status(session):
     await session.execute(
-        text("INSERT INTO vessel_identifier VALUES (5, 1, 'eni', 'old', 1, '2020-01-01')")
+        text(
+            "INSERT INTO vessel_identifier (id, vessel_id, identifier_type, value, is_primary, valid_to) VALUES (5, 1, 'eni', 'old', 1, '2020-01-01')"
+        )
     )
     duna, _, _ = await list_vessels(session, VesselFilters(area="duna"))
     balaton, _, _ = await list_vessels(session, VesselFilters(area="balaton"))
@@ -672,6 +692,43 @@ async def test_detail_language_fallback_and_location(session):
     detail = await get_vessel_detail(session, 1, "en")
     assert detail is not None
     assert detail.data.is_self_propelled is False
+
+
+@pytest.mark.asyncio
+async def test_detail_uses_nonblank_history_and_excludes_closed_identifiers(session):
+    await session.execute(
+        text("UPDATE vessel_i18n SET description = 'Magyar történet' WHERE vessel_id = 1")
+    )
+    await session.execute(
+        text("""
+            INSERT INTO vessel_i18n (vessel_id, lang, name, description)
+            VALUES (1, 'en', 'English ship', 'English history'), (1, 'de', 'Schiff', :blank)
+        """),
+        {"blank": "\t\n\u00a0"},
+    )
+    await session.execute(
+        text("""
+            INSERT INTO vessel_identifier
+                (id, vessel_id, identifier_type, value, is_primary, valid_to)
+            VALUES (5, 1, 'callsign', 'OLD1', 1, '2020-01-01')
+        """)
+    )
+    detail = await get_vessel_detail(session, 1, "de")
+    assert detail is not None
+    assert detail.data.description == "English history"
+    assert detail.meta.translation_fallback is not None
+    assert detail.meta.translation_fallback["description"].used == "en"
+    assert detail.meta.translation_fallback["description"].fallback
+    assert {identifier.value for identifier in detail.data.identifiers} == {
+        "12345678",
+        "243000001",
+    }
+    assert "OLD1" in {identifier.value for identifier in await list_identifiers(session, 1)}
+    missing = await get_vessel_detail(session, 2, "de")
+    assert missing is not None
+    assert missing.data.description is None
+    assert missing.meta.translation_fallback is not None
+    assert "description" not in missing.meta.translation_fallback
 
 
 @pytest.mark.asyncio

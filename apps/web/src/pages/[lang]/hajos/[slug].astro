@@ -1,7 +1,5 @@
 ---
 import {
-  countryFlag,
-  countryName,
   languages,
   messages,
   translatedValue,
@@ -13,15 +11,17 @@ import {
   fetchVessel,
   formatRiverKilometer,
   formatTimestamp,
-  formatVesselNumber,
-  identifierTypeLabel,
   photoOpenLabel,
   photoParts,
   positionRows,
-  sortIdentifiers,
   splitPhotos,
+  vesselFlag,
+  vesselHistory,
+  vesselIdentifierItems,
   vesselMessages,
+  vesselOperatorLink,
   vesselStaticPaths,
+  vesselTechnicalDetails,
 } from "../../../lib/vessel";
 import {
   listVesselTypesForBuild,
@@ -48,7 +48,7 @@ const apiUrl = import.meta.env.API_BASE_URL;
 if (!apiUrl) throw new Error("API_BASE_URL is required to build vessel pages");
 const site = Astro.site;
 if (!site) throw new Error("SITE_URL is required to build SEO metadata");
-const { vessel, identifiers, translations } = await fetchVessel(
+const { vessel, translations } = await fetchVessel(
   apiUrl,
   Astro.props.vesselId,
   lang,
@@ -86,95 +86,14 @@ if (
 )
   throw new Error(`Inconsistent vessel data for ${Astro.props.vesselId}`);
 const area = vessel.operating_area as Area;
-const operatorLink =
-  vessel.operator_id != null &&
-  Number.isSafeInteger(vessel.operator_id) &&
-  vessel.operator_id > 0 &&
-  vessel.operator_name?.trim()
-    ? `/${lang}/duna/hajok/?operator=${vessel.operator_id}`
-    : null;
+const operator = vessel.operator_name?.trim();
+const operatorLink = vesselOperatorLink(vessel, lang);
+const flag = vesselFlag(vessel, lang);
+const identifierItems = vesselIdentifierItems(vessel, lang);
+const history = vesselHistory(vessel.description);
+const { facts, groups } = vesselTechnicalDetails(vessel, lang, typeLink);
 const value = (item: string | number | null | undefined, unit = "") =>
   item == null || item === "" ? t.missing : `${item}${unit}`;
-/** **A MEZOSOR** -> **az ures sorok kiesnek a lapon** ->
- * **a "Nincs adat" fal megszunt**. */
-const fieldItem = (
-  key: string | null,
-  label: string,
-  raw: string | number | null | undefined,
-  render: (raw: string | number) => string = (raw) => `${raw}`,
-  href: string | null = null,
-) => ({
-  key,
-  label,
-  empty: raw == null || raw === "",
-  text: raw == null || raw === "" ? t.missing : render(raw),
-  href,
-});
-const numberItem = (
-  key: string | null,
-  label: string,
-  raw: string | number | null | undefined,
-  unit = "",
-) =>
-  fieldItem(
-    key,
-    label,
-    raw,
-    (item) => `${formatVesselNumber(item, lang)}${unit}`,
-  );
-/** **AZ AZONOSITOK A HAJONEV MELLETT** -> **az ENI, az MMSI, a
- * hivojel (az IMO is)** -> **a forrasuk es az ervenyesseguk NEM
- * latszik** -> **a tipus es az ertek**. */
-const identifierItems = sortIdentifiers(identifiers).map((identifier) => ({
-  type: identifierTypeLabel(identifier.identifier_type, lang),
-  value: identifier.value,
-  mmsi: identifier.identifier_type === "mmsi",
-}));
-/** **A MINIMAL ADATLAP** -> **a muszaki adatok a kert sorrendben**:
- * **Epult, Uzemelteto, Teljesitmeny, Hossz, Szelesseg, Merules,
- * Befogado kepesseg** -> **csak a kitoltott sorok latszanak**. */
-const fields = [
-  {
-    title: detail.technical,
-    items: [
-      fieldItem("build_year", detail.built, vessel.build_year),
-      fieldItem("operator_name", t.operator, vessel.operator_name),
-      vessel.engine_description
-        ? fieldItem(
-            "engine_description",
-            detail.power,
-            vessel.engine_description,
-          )
-        : numberItem("power_kw", detail.power, vessel.power_kw, " kW"),
-      numberItem("length_m", t.length, vessel.length_m, " m"),
-      numberItem("beam_m", detail.beam, vessel.beam_m, " m"),
-      numberItem("draught_max_m", detail.draught, vessel.draught_max_m, " m"),
-      numberItem(
-        "passenger_capacity",
-        detail.passengers,
-        vessel.passenger_capacity,
-        ` ${detail.passengerUnit}`,
-      ),
-      {
-        key: null,
-        label: detail.aisType,
-        empty: false,
-        text: `${vessel.vessel_type_name ?? vessel.vessel_type_code} (${vessel.vessel_type_code}) · ${
-          vessel.is_self_propelled
-            ? detail.selfPropelled
-            : detail.notSelfPropelled
-        }`,
-        href: typeLink,
-      },
-    ],
-  },
-];
-const visibleFields = fields
-  .map((group) => ({
-    ...group,
-    items: group.items.filter((item) => !item.empty),
-  }))
-  .filter((group) => group.items.length > 0);
 const hasLocation =
   vessel.location_parts.length > 0 || !!vessel.location_text?.trim();
 const apiBase = import.meta.env.PUBLIC_API_BASE_URL || "";
@@ -182,6 +101,7 @@ const { main: mainPhoto, gallery: galleryPhotos } = splitPhotos(vessel.photos);
 const photoList = [...(mainPhoto ? [mainPhoto] : []), ...galleryPhotos].map(
   (photo) => photoParts(apiBase, vessel.id, photo),
 );
+const galleryStart = mainPhoto ? 1 : 0;
 const canonical = new URL(Astro.url.pathname, site).href;
 const alternateUrls = Object.fromEntries(
   availableLanguages.map((language) => [
@@ -196,9 +116,9 @@ const vesselJsonLd = JSON.stringify({
   "@context": "https://schema.org",
   "@type": "Vehicle",
   name: vessel.name,
-  identifier: identifiers.map((identifier) => ({
+  identifier: identifierItems.map((identifier) => ({
     "@type": "PropertyValue",
-    name: identifierTypeLabel(identifier.identifier_type, lang),
+    name: identifier.label,
     value: identifier.value,
   })),
   url: canonical,
@@ -259,10 +179,24 @@ const vesselJsonLd = JSON.stringify({
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
     >
       <a class="back-link" href={`/${lang}/duna/hajok/`}>← {detail.back}</a>
-      <section class="vessel-hero">
+      <section class="vessel-hero" aria-labelledby="vessel-title">
         <div class="vessel-hero__identity">
           <p class="eyebrow">dunaihajok.hu / {t[area].toUpperCase()}</p>
-          <h1 class="vessel-hero__name">{vessel.name}</h1>
+          <div class="vessel-hero__title">
+            <h1 id="vessel-title" class="vessel-hero__name">{vessel.name}</h1>
+            {
+              flag && (
+                <span
+                  class="vessel-flag"
+                  role="img"
+                  aria-label={flag.label}
+                  title={flag.label}
+                >
+                  {flag.glyph}
+                </span>
+              )
+            }
+          </div>
           <ul class="vessel-traits">
             <li class="trait trait--type">
               <span lang={translations.vessel_category_name?.used ?? undefined}>
@@ -284,37 +218,26 @@ const vesselJsonLd = JSON.stringify({
             <li class="trait">{translatedValue(lang, vessel.status)}</li>
           </ul>
           {
+            operator && (
+              <p class="vessel-hero__operator">
+                {t.operator}:{" "}
+                <span lang={translations.operator_name?.used ?? undefined}>
+                  {operatorLink ? <a href={operatorLink}>{operator}</a> : operator}
+                </span>
+                <TranslationNotice info={translations.operator_name} {lang} />
+              </p>
+            )
+          }
+          {
             identifierItems.length > 0 && (
-              <ul class="vessel-identifiers">
+              <dl class="vessel-identifiers" aria-label={detail.identifiers}>
                 {identifierItems.map((identifier) => (
-                  <li>
-                    <span class="vessel-identifiers__type">
-                      {identifier.type}
-                    </span>
-                    <span class="vessel-identifiers__value">
-                      {identifier.value}
-                    </span>
-                    {identifier.mmsi && vessel.mmsi_country_code && (
-                      <span class="vessel-identifiers__flag">
-                        <span
-                          class="vessel-flag"
-                          role="img"
-                          aria-label={countryName(
-                            vessel.mmsi_country_code,
-                            lang,
-                          )}
-                          title={countryName(vessel.mmsi_country_code, lang)}
-                        >
-                          {countryFlag(vessel.mmsi_country_code)}
-                        </span>
-                        <span>
-                          {countryName(vessel.mmsi_country_code, lang)}
-                        </span>
-                      </span>
-                    )}
-                  </li>
+                  <div>
+                    <dt>{identifier.label}</dt>
+                    <dd>{identifier.value}</dd>
+                  </div>
                 ))}
-              </ul>
+              </dl>
             )
           }
         </div>
@@ -323,6 +246,7 @@ const vesselJsonLd = JSON.stringify({
           data-photo-gallery
           data-photo-name={vessel.name}
           data-photos={JSON.stringify(photoList)}
+          hidden={!photoList.length}
         >
           <figure id="vessel-photo" class="vessel-photo" hidden={!mainPhoto}>
             <button
@@ -363,9 +287,12 @@ const vesselJsonLd = JSON.stringify({
                     <button
                       type="button"
                       class="vessel-gallery__item"
-                      data-photo-open={String(index + 1)}
+                      data-photo-open={String(index + galleryStart)}
                       aria-haspopup="dialog"
-                      aria-label={photoOpenLabel(detail.photoOpen, index + 2)}
+                      aria-label={photoOpenLabel(
+                        detail.photoOpen,
+                        index + galleryStart + 1,
+                      )}
                     >
                       <img
                         src={photoParts(apiBase, vessel.id, photo).src}
@@ -378,21 +305,69 @@ const vesselJsonLd = JSON.stringify({
               </ul>
             )
           }
-          <div
-            class="vessel-placeholder"
-            data-photo-placeholder
-            aria-hidden="true"
-            hidden={!!mainPhoto}
-          >
-            {vessel.name.slice(0, 2).toUpperCase()}
+        </div>
+        {
+          facts.length > 0 && (
+            <dl class="vessel-facts">
+              {facts.map(({ label, value }) => (
+                <div>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          )
+        }
+      </section>
+      {history.length > 0 && (
+        <section class="vessel-history" aria-labelledby="vessel-history">
+          <h2 id="vessel-history">{detail.history}</h2>
+          <div>
+            <div lang={translations.description?.used ?? undefined}>
+              {history.map((paragraph) => <p>{paragraph}</p>)}
+            </div>
+            <TranslationNotice info={translations.description} {lang} />
           </div>
+        </section>
+      )}
+      <section class="vessel-technical" aria-labelledby="vessel-specifications">
+        <h2 id="vessel-specifications">{detail.technical}</h2>
+        <div class="detail-grid">
+          {groups.map(({ title, rows }) => (
+            <section class="detail-panel">
+              <h3>{title}</h3>
+              <dl>
+                {rows.map(({ label, value, href, translationKey }) => {
+                  const info = translationKey
+                    ? translations[translationKey]
+                    : undefined;
+                  return (
+                    <div>
+                      <dt>{label}</dt>
+                      <dd>
+                        <span lang={info?.used ?? undefined}>
+                          {href ? <a href={href}>{value}</a> : value}
+                        </span>
+                        <TranslationNotice {info} {lang} />
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </section>
+          ))}
         </div>
       </section>
-      <div class="detail-grid">
-        <section class="detail-panel" id="live-ais">
+      <section class="detail-panel vessel-ais" id="live-ais">
           <h2>{detail.positionTitle}</h2>
-          <dl>
-            <div>
+        <dl>
+            <div data-ais-reception-row hidden={!vessel.last_ais_received_at}>
+              <dt>{detail.receptionTime}</dt>
+              <dd data-ais-reception>
+                {formatTimestamp(vessel.last_ais_received_at, lang)}
+              </dd>
+            </div>
+            <div data-ais-position-row hidden={!vessel.last_position_ts}>
               <dt>{detail.positionTime}</dt>
               <dd data-ais-position>
                 {formatTimestamp(vessel.last_position_ts, lang)}
@@ -423,77 +398,22 @@ const vesselJsonLd = JSON.stringify({
                 </span>
               </dd>
             </div>
-          </dl>
-          <dl data-ais-position-data>
-            {
-              positionRows(vessel, lang).map(([label, value]) => (
-                <div>
-                  <dt>{label}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))
-            }
-          </dl>
-          <p>{detail.positionSpeedNote}</p>
-          <p data-ais-status role="status">{detail.receptionSnapshot}</p>
-          <button type="button" data-ais-retry hidden
-            >{detail.receptionRetry}</button
-          >
-        </section>
-        {
-          visibleFields.map((group) => (
-            <section class="detail-panel">
-              <h2>{group.title}</h2>
-              <dl>
-                {group.items.map((item) => (
-                  <div>
-                    <dt>{item.label}</dt>
-                    <dd>
-                      {item.href ? (
-                        <a href={item.href}>
-                          <span
-                            lang={
-                              item.key
-                                ? (translations[item.key]?.used ?? undefined)
-                                : undefined
-                            }
-                          >
-                            {item.text}
-                          </span>
-                        </a>
-                      ) : item.key === "operator_name" && operatorLink ? (
-                        <a href={operatorLink}>
-                          <span
-                            lang={translations.operator_name?.used ?? undefined}
-                          >
-                            {item.text}
-                          </span>
-                        </a>
-                      ) : (
-                        <span
-                          lang={
-                            item.key
-                              ? (translations[item.key]?.used ?? undefined)
-                              : undefined
-                          }
-                        >
-                          {item.text}
-                        </span>
-                      )}
-                      {item.key && (
-                        <TranslationNotice
-                          info={translations[item.key]}
-                          {lang}
-                        />
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          ))
-        }
-      </div>
+        </dl>
+        <dl data-ais-position-data>
+          {
+            positionRows(vessel, lang).map(([label, value]) => (
+              <div>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p data-ais-status role="status">{detail.receptionSnapshot}</p>
+        <button type="button" data-ais-retry hidden
+          >{detail.receptionRetry}</button
+        >
+      </section>
     </main>
     <script>
       import "../../../scripts/vessel-navigation";

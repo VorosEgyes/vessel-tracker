@@ -36,10 +36,11 @@ from duna.repositories.expressions import (
     port_name,
     vessel_category_code,
     vessel_category_name,
+    vessel_description,
     vessel_display_name,
     vessel_type_name,
 )
-from duna.repositories.vessel_sub_repo import list_data_origins, list_ownership
+from duna.repositories.vessel_sub_repo import list_data_origins, list_identifiers, list_ownership
 from duna.schemas.common import Data, ObjectMeta, TranslationFallback
 from duna.schemas.vessel import LocationPart, VesselDetail, VesselPhotoInfo
 
@@ -66,13 +67,8 @@ def build_detail_query(vessel_id: int, lang: str) -> Select[Any]:
             Vessel.id,
             Vessel.slug,
             vessel_display_name(lang).label("name"),
-            # **A LAPOS AZONOSITOK NEM JONNEK A RESZLETES ADATLAPBA**
-            # (a 2026-12-07-i hajoadatlap-egyszerusites) -> **a
-            # `vessel_identifier` tabla a KANONIKUS** -> **a hivojel,
-            # az ENI, az IMO, az MMSI az `/identifiers` vegpont
-            # listajaban van** -> **egy adat, egy hely** -> **a
-            # `vessel_verification` nezet MAR a tablabol olvas** ->
-            # **a bizonyossagi szamitas nem serul**.
+            vessel_description(lang).label("description"),
+            vessel_description(lang, return_language=True).label("description_language"),
             Vessel.status,
             Vessel.operating_area,
             Vessel.updated_at,
@@ -256,6 +252,7 @@ async def get_vessel_detail(
 
     detail = VesselDetail(
         id=row.id,
+        identifiers=await list_identifiers(session, vessel_id, active_only=True),
         photos=[
             VesselPhotoInfo(
                 id=photo.id,
@@ -267,6 +264,7 @@ async def get_vessel_detail(
             for photo in photos
         ],
         name=row.name,
+        description=row.description,
         slug=row.slug,
         verification_level=row.computed_verification_level,
         verification_source="stored_stale" if row.is_stale else "computed",
@@ -312,6 +310,8 @@ async def get_vessel_detail(
         "vessel_type_name": row.vessel_type_language,
         "vessel_category_name": row.vessel_category_language,
     }
+    if row.description_language is not None:
+        languages["description"] = row.description_language
     if row.operator_id is not None:
         languages["operator_name"] = row.operator_language
     if row.home_port_id is not None:

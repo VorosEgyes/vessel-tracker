@@ -494,11 +494,18 @@ def test_an_unknown_language_is_rejected(vessel):
 def test_the_description_can_be_cleared(vessel):
     client, owner, vessel_id, _editor_id, token = vessel
     csrf = csrf_token(client, token)
+    history = "ő" * 1200
     assert (
         patch_translation(
-            client, token, vessel_id, {"lang": "hu", "description": "leiras"}, csrf
+            client, token, vessel_id, {"lang": "hu", "description": history}, csrf
         ).status_code
         == 204
+    )
+    assert (
+        patch_translation(
+            client, token, vessel_id, {"lang": "hu", "description": history + "."}, csrf
+        ).status_code
+        == 422
     )
     assert (
         patch_translation(

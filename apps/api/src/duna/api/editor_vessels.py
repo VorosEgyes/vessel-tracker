@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csrf
 from duna.schemas.common import Page, PageMeta
 from duna.schemas.vessel import (
+    VESSEL_DESCRIPTION_MAX_LENGTH,
     ClaimDetail,
     ClaimSummary,
     VesselConflict,
@@ -66,7 +67,7 @@ class VesselTranslationUpdate(BaseModel):
 
     lang: str = Field(min_length=2, max_length=2)
     name: str | None = Field(default=None, max_length=500)
-    description: str | None = Field(default=None, max_length=500)
+    description: str | None = Field(default=None, max_length=VESSEL_DESCRIPTION_MAX_LENGTH)
 
 
 class VesselCertificateInput(BaseModel):
