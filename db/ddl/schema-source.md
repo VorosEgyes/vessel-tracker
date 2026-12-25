@@ -1527,8 +1527,25 @@ CREATE TRIGGER trg_vessel_i18n_sort_name
 ```
 
 ```sql
-CREATE OR REPLACE FUNCTION audit_row_change() RETURNS trigger
-LANGUAGE plpgsql AS $$
+-- **A triggerfugveny `SECURITY DEFINER`** (a tulajdonos a `postgres`) ->
+-- **a PostGIS 3.7-ben van a `geometry -> jsonb` cast** -> **a
+-- `to_jsonb(NEW)` a `spatial_ref_sys`-t olvassa** (a GeoJSON `crs`
+-- blokkja miatt) -> **a `20-restrict-public.sql` revoke-allja a
+-- PUBLIC-ot a PostGIS-metaadatra** -> **a szuk szerep (a
+-- `vt_vessel_editor`, az `etl`) nem latja a tablat** -> **a trigger
+-- elhal** -> **a keszulekesztoi felulet 503-at ad, az ETL pedig nem
+-- tud irni**. A **`SECURITY DEFINER`** -> **a metaadat-olvasas a
+-- trigger tulajdonosának a jogaval tortenik** -> **a szuk szerepeknek
+-- NEM kell SELECT a PostGIS-metaadatra** (a hardening megmarad).
+-- **A `search_path = pg_catalog, pg_temp`** a hardening -> **a törzs
+-- minden objektumot minositett neven hiv** (`public.app_user`,
+-- `public.audit_log`, `pg_catalog.to_jsonb`) -> **a hivas utani
+-- `search_path` nem hijackolhato**.
+CREATE OR REPLACE FUNCTION public.audit_row_change() RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
 DECLARE
     v_actor  bigint;
     v_entity bigint;
@@ -1554,8 +1571,8 @@ BEGIN
     -- A `regexp_match` ellenoriz, a hibas ertek pedig NULL ->
     -- a 'system' aktorhoz esunk.
     v_actor := (
-        SELECT (regexp_match(
-            current_setting('app.user_id', true),
+        SELECT (pg_catalog.regexp_match(
+            pg_catalog.current_setting('app.user_id', true),
             '^\d+$'
         ))[1]::bigint
     );
@@ -1563,21 +1580,22 @@ BEGIN
     -- A biztonsagi háló: ha a session nem allitotta be, a
     -- dedikalt 'system' aktorhoz esunk (nem NULL).
     IF v_actor IS NULL THEN
-        SELECT id INTO v_actor FROM app_user WHERE email = 'system@vessel-tracker.local';
+        SELECT u.id INTO v_actor FROM public.app_user AS u
+        WHERE u.email = 'system@vessel-tracker.local';
     END IF;
 
     IF TG_OP = 'INSERT' THEN
         v_old := NULL;
-        v_new := to_jsonb(NEW);
+        v_new := pg_catalog.to_jsonb(NEW);
     ELSIF TG_OP = 'UPDATE' THEN
-        v_old := to_jsonb(OLD);
-        v_new := to_jsonb(NEW);
+        v_old := pg_catalog.to_jsonb(OLD);
+        v_new := pg_catalog.to_jsonb(NEW);
         -- csak akkor logolunk, ha valtozott
         IF v_old = v_new THEN
             RETURN NEW;
         END IF;
     ELSE
-        v_old := to_jsonb(OLD);
+        v_old := pg_catalog.to_jsonb(OLD);
         v_new := NULL;
     END IF;
 
@@ -1586,20 +1604,27 @@ BEGIN
     -- (a PK: (vessel_id, lang) / (port_id, lang)) → a korabbi
     -- megoldas NULL entity_id-t irt minden forditas-modositásra.
     v_entity := COALESCE(
-        (to_jsonb(NEW)->>'vessel_id')::bigint,
-        (to_jsonb(OLD)->>'vessel_id')::bigint,
-        (to_jsonb(NEW)->>'port_id')::bigint,
-        (to_jsonb(OLD)->>'port_id')::bigint,
-        (to_jsonb(NEW)->>'id')::bigint,
-        (to_jsonb(OLD)->>'id')::bigint
+        (pg_catalog.to_jsonb(NEW)->>'vessel_id')::bigint,
+        (pg_catalog.to_jsonb(OLD)->>'vessel_id')::bigint,
+        (pg_catalog.to_jsonb(NEW)->>'port_id')::bigint,
+        (pg_catalog.to_jsonb(OLD)->>'port_id')::bigint,
+        (pg_catalog.to_jsonb(NEW)->>'id')::bigint,
+        (pg_catalog.to_jsonb(OLD)->>'id')::bigint
     );
 
-    INSERT INTO audit_log (actor_id, action, entity_type, entity_id, before, after)
+    INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, before, after)
     VALUES (v_actor, TG_OP, TG_TABLE_NAME, v_entity, v_old, v_new);
 
     RETURN COALESCE(NEW, OLD);
 END;
-$$;
+$$
+;
+
+-- **A `PUBLIC` EXECUTE-jog visszavonva** -> **a kesz szerepek nem
+-- erhetik el a `SECURITY DEFINER` fuggvenyt** -> **a bejelentkezesi
+-- ellenorzes (a `prosecdef` fuggvenyek elerhetosegere vonatkozo resze)
+-- nem bukik el**.
+REVOKE ALL ON FUNCTION public.audit_row_change() FROM PUBLIC;
 
 CREATE TRIGGER trg_vessel_audit
     AFTER INSERT OR UPDATE OR DELETE ON vessel
