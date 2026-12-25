@@ -1,6 +1,8 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
 
 type Conflict = components["schemas"]["VesselConflict"];
+type Origin = Conflict["origins"][number]["origin"];
+type Decision = Origin | "both";
 
 const root = document.querySelector<HTMLElement>("#editor-conflicts");
 const status = document.querySelector<HTMLElement>("#conflict-status");
@@ -33,11 +35,13 @@ const ORIGIN_LABELS: Record<string, string> = {
   official: "Hivatalos",
   editorial: "Szerkesztői",
 };
-const DECISIONS = [
-  { value: "ais", label: "Az AIS értéke az igaz" },
-  { value: "operator_claimed", label: "Az üzemeltetői állítás az igaz" },
-  { value: "both", label: "Mindkettő igaz" },
-] as const;
+const DECISION_LABELS: Record<Origin, string> = {
+  ais: "Az AIS értéke az igaz",
+  operator_claimed: "Az üzemeltetői állítás az igaz",
+  official: "A hivatalos adat az igaz",
+  editorial: "A szerkesztői érték az igaz",
+};
+const BOTH_LABEL = "Mindkettő igaz";
 let page = 1;
 let requestId = 0;
 let activeRequest: AbortController | undefined;
@@ -50,6 +54,18 @@ function showError(code: number) {
         ? "A konfliktusok nem érhetők el. Próbáld újra később."
         : "A konfliktusok nem tölthetők be. Próbáld újra később.";
   retry!.hidden = false;
+}
+
+function decisionError(code: number) {
+  if (code === 401)
+    return "Érvényes szerkesztői munkamenet szükséges; jelentkezz be a szerkesztői felületen.";
+  if (code === 403)
+    return "A döntés nem engedélyezett; frissítsd az oldalt, és próbáld újra.";
+  if (code === 404) return "A mezőnek nincs konfliktusa.";
+  if (code === 422) return "A döntés nem érvényes erre a mezőre.";
+  if (code === 503)
+    return "A konfliktuskezelés nem érhető el. Próbáld újra később.";
+  return "A döntés nem sikerült. Próbáld újra.";
 }
 
 async function csrfToken(): Promise<string | null> {
@@ -67,15 +83,17 @@ async function csrfToken(): Promise<string | null> {
 
 async function decide(
   conflict: Conflict,
-  decision: (typeof DECISIONS)[number]["value"],
+  decision: Decision,
+  button: HTMLButtonElement,
 ) {
-  const token = await csrfToken();
-  if (!token) {
-    status!.textContent = "A biztonsági token nem érhető el.";
-    return;
-  }
-  status!.textContent = "A döntés rögzítése…";
+  button.disabled = true;
   try {
+    const token = await csrfToken();
+    if (!token) {
+      status!.textContent = "A biztonsági token nem érhető el.";
+      return;
+    }
+    status!.textContent = "A döntés rögzítése…";
     const result = await client.POST(
       "/api/admin/v1/conflicts/{vessel_id}/{field_name}",
       {
@@ -93,16 +111,15 @@ async function decide(
       },
     );
     if (result.response.status !== 204) {
-      status!.textContent =
-        result.response.status === 404
-          ? "A mezőnek nincs konfliktusa."
-          : "A döntés nem sikerült. Próbáld újra.";
+      status!.textContent = decisionError(result.response.status);
       return;
     }
     await loadConflicts(page);
     status!.textContent = "A döntés rögzítve.";
   } catch {
     status!.textContent = "A döntés nem sikerült. Próbáld újra.";
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -146,16 +163,24 @@ async function loadConflicts(target: number) {
         values.append(item);
       }
       const actions = document.createElement("div");
-      for (const decision of DECISIONS) {
+      actions.className = "conflict-actions";
+      for (const origin of conflict.origins) {
         const button = document.createElement("button");
         button.type = "button";
-        button.textContent = decision.label;
+        button.className = "conflict-action";
+        button.textContent = DECISION_LABELS[origin.origin];
         button.addEventListener(
           "click",
-          () => void decide(conflict, decision.value),
+          () => void decide(conflict, origin.origin, button),
         );
         actions.append(button);
       }
+      const both = document.createElement("button");
+      both.type = "button";
+      both.className = "conflict-action conflict-action--both";
+      both.textContent = BOTH_LABEL;
+      both.addEventListener("click", () => void decide(conflict, "both", both));
+      actions.append(both);
       row.append(title, values, actions);
       rows.append(row);
     }

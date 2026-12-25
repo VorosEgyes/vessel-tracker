@@ -1366,3 +1366,102 @@ td {
 .dashboard-card--tool .dashboard-card__title {
   color: #16564f;
 }
+
+/* ==================================================================
+   A KONFLIKTUSOK (a `/szerkeszto/konfliktusok/`)
+   ================================================================== */
+
+#conflict-status {
+  min-height: 1.3em;
+  margin: 0.4rem 0 0;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #526d78;
+}
+#conflict-retry[hidden],
+#conflict-pagination[hidden] {
+  display: none;
+}
+#conflict-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+}
+#conflict-list > li {
+  padding: 1.1rem 1.25rem 1.15rem;
+  border: 1px solid #dce8e6;
+  border-radius: 0.85rem;
+  background: #ffffff;
+  box-shadow: 0 10px 30px #13384b0d;
+  overflow-wrap: anywhere;
+}
+#conflict-list > li > strong {
+  display: block;
+  margin-bottom: 0.6rem;
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: #173144;
+}
+#conflict-list > li > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+  font-size: 0.88rem;
+  color: #3f5b68;
+}
+#conflict-list > li > ul > li {
+  padding: 0.5rem 0.7rem;
+  background: #f4f7f6;
+  border-left: 3px solid #a8d1c9;
+  border-radius: 0 0.35rem 0.35rem 0;
+}
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+.conflict-action {
+  padding: 0.45rem 0.85rem;
+  border: 1px solid #176f60;
+  border-radius: 0.45rem;
+  background: #ffffff;
+  color: #176f60;
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.conflict-action:hover,
+.conflict-action:focus-visible {
+  background: #176f60;
+  color: #ffffff;
+}
+.conflict-action:focus-visible {
+  outline: 2px solid #16564f;
+  outline-offset: 2px;
+}
+.conflict-action--both {
+  border-color: #c9d8d8;
+  color: #3f5b68;
+}
+.conflict-action--both:hover,
+.conflict-action--both:focus-visible {
+  border-color: #16564f;
+  background: #e6f2ed;
+  color: #16564f;
+}
+#conflict-pagination {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 1rem;
+}
+#conflict-pagination button {
+  padding: 0.45rem 0.85rem;
+  font-size: 0.84rem;
+  font-weight: 700;
+}

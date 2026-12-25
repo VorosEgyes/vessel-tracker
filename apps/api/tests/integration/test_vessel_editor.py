@@ -916,6 +916,175 @@ def test_a_field_without_a_conflict_is_reported(vessel):
     assert response.status_code == 404
 
 
+def test_a_translation_conflict_can_be_decided_with_the_ais_value(vessel):
+    """**A `name.hu` konfliktus is oldható** -> **a nyertes snapshot a
+    `vessel_i18n`-be kerul** -> **a magyar `sort_name` koveti a nevet**.
+    """
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert (
+        patch_translation(
+            client, token, vessel_id, {"lang": "hu", "name": "RÉGI NÉV"}, csrf
+        ).status_code
+        == 204
+    )
+    add_ais_origin(owner, vessel_id, "name.hu", "AGNES")
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/name.hu",
+        json={"decision": "ais"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        name = conn.scalar(
+            sa.text("SELECT name FROM vessel_i18n WHERE vessel_id = :id AND lang = 'hu'"),
+            {"id": vessel_id},
+        )
+        sort_name = conn.scalar(
+            sa.text("SELECT sort_name FROM vessel WHERE id = :id"), {"id": vessel_id}
+        )
+        current = (
+            conn.execute(
+                sa.text("""
+                    SELECT origin FROM vessel_data_origin
+                    WHERE vessel_id = :id AND field_name = 'name.hu' AND is_current
+                """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert name == "AGNES"
+    assert sort_name == "agnes"
+    assert current == ["ais"]
+
+
+def test_the_editorial_translation_value_can_win(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert (
+        patch_translation(
+            client, token, vessel_id, {"lang": "hu", "name": "ÁGNES"}, csrf
+        ).status_code
+        == 204
+    )
+    add_ais_origin(owner, vessel_id, "name.hu", "AGNES")
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/name.hu",
+        json={"decision": "editorial"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        name = conn.scalar(
+            sa.text("SELECT name FROM vessel_i18n WHERE vessel_id = :id AND lang = 'hu'"),
+            {"id": vessel_id},
+        )
+        current = (
+            conn.execute(
+                sa.text("""
+                    SELECT origin FROM vessel_data_origin
+                    WHERE vessel_id = :id AND field_name = 'name.hu' AND is_current
+                """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert name == "ÁGNES"
+    assert current == ["editorial"]
+
+
+def test_a_description_conflict_writes_the_winning_value(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert (
+        patch_translation(
+            client,
+            token,
+            vessel_id,
+            {"lang": "hu", "description": "Szerkesztői leírás"},
+            csrf,
+        ).status_code
+        == 204
+    )
+    add_ais_origin(owner, vessel_id, "description.hu", "AIS leírás")
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/description.hu",
+        json={"decision": "ais"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        description = conn.scalar(
+            sa.text("SELECT description FROM vessel_i18n WHERE vessel_id = :id AND lang = 'hu'"),
+            {"id": vessel_id},
+        )
+        current = (
+            conn.execute(
+                sa.text("""
+                    SELECT origin FROM vessel_data_origin
+                    WHERE vessel_id = :id AND field_name = 'description.hu' AND is_current
+                """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert description == "AIS leírás"
+    assert current == ["ais"]
+
+
+def test_an_identifier_conflict_can_be_decided(vessel):
+    """**Az `eni` konfliktus is oldható** -> **a nyertes ertek a
+    `vessel_identifier`-be kerul** -> **a lapos oszlopot a trigger koveti**.
+    """
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert patch_vessel(client, token, vessel_id, {"eni": "12345678"}, csrf).status_code == 204
+    add_ais_origin(owner, vessel_id, "eni", "87654321")
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/eni",
+        json={"decision": "ais"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 204, response.text
+    with owner.connect() as conn:
+        flat = conn.scalar(sa.text("SELECT eni FROM vessel WHERE id = :id"), {"id": vessel_id})
+        active = conn.execute(
+            sa.text("""
+                SELECT value, origin FROM vessel_identifier
+                WHERE vessel_id = :id AND identifier_type = 'eni' AND valid_to IS NULL
+            """),
+            {"id": vessel_id},
+        ).all()
+        current = (
+            conn.execute(
+                sa.text("""
+                    SELECT origin FROM vessel_data_origin
+                    WHERE vessel_id = :id AND field_name = 'eni' AND is_current
+                """),
+                {"id": vessel_id},
+            )
+            .scalars()
+            .all()
+        )
+    assert flat == "87654321"
+    assert active == [("87654321", "ais")]
+    assert current == ["ais"]
+
+
+def test_an_unknown_translation_conflict_field_is_rejected(vessel):
+    client, _owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    response = client.post(
+        f"/api/admin/v1/conflicts/{vessel_id}/name.xx",
+        json={"decision": "ais"},
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 422
+
+
 def test_an_editor_corrects_the_operator_and_the_ports(vessel):
     client, owner, vessel_id, _editor_id, token = vessel
     csrf = csrf_token(client, token)

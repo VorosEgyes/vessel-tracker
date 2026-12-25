@@ -115,7 +115,7 @@ export interface paths {
         put?: never;
         /**
          * Decide Vessel Conflict
-         * @description Resolve a conflicting field: the AIS value, the operator claim, or both.
+         * @description Resolve a conflicting field: one present origin wins, or both stay current.
          */
         post: operations["decide_vessel_conflict_api_admin_v1_conflicts__vessel_id___field_name__post"];
         delete?: never;
@@ -1242,7 +1242,7 @@ export interface components {
              * Decision
              * @enum {string}
              */
-            decision: "ais" | "operator_claimed" | "both";
+            decision: "ais" | "operator_claimed" | "official" | "editorial" | "both";
         };
         /**
          * ConflictOrigin

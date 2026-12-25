@@ -536,6 +536,8 @@
             "enum": [
               "ais",
               "operator_claimed",
+              "official",
+              "editorial",
               "both"
             ],
             "title": "Decision",
@@ -5361,7 +5363,7 @@
     },
     "/api/admin/v1/conflicts/{vessel_id}/{field_name}": {
       "post": {
-        "description": "Resolve a conflicting field: the AIS value, the operator claim, or both.",
+        "description": "Resolve a conflicting field: one present origin wins, or both stay current.",
         "operationId": "decide_vessel_conflict_api_admin_v1_conflicts__vessel_id___field_name__post",
         "parameters": [
           {

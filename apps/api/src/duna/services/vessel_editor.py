@@ -77,9 +77,14 @@ EDITABLE_FIELDS = (
     + CLASSIFICATION_FIELDS
 )
 # **A PATCH altal fogadott mezok** -> **a szerkesztheto oszlopok es az
-# azonositok egyutt** -> **a `decide_conflict` es a
-# `record_vessel_origin` tovabbra is csak az oszlopmezoket latja**.
+# azonositok egyutt** -> **a `record_vessel_origin` tovabbra is csak az
+# oszlopmezoket latja** -> **a `decide_conflict` az oszlopmezok, az
+# azonositok es a fordithato mezok (`name.<lang>`, `description.<lang>`)
+# kozul old**.
 PATCHABLE_FIELDS = EDITABLE_FIELDS + IDENTIFIER_FIELDS
+# **A konfliktus dontesei** -> **barmelyik jelen levo eredet nyerhet**
+# **vagy a `both`** (ilyenkor mindketto aktualis marad).
+CONFLICT_DECISIONS = ("ais", "operator_claimed", "official", "editorial", "both")
 
 # **A MEZOK TARTOMANYAI** (a `02` §5.1 oszloptipusai szerint) ->
 # **a CSV-validator (`domain/csv_vessels.py`) ugyanezeket ellenorzi**
@@ -351,12 +356,13 @@ async def _write_identifier(
     vessel_id: int,
     identifier_type: str,
     value: str | None,
+    origin: str = "editorial",
 ) -> None:
     """Replace the active value of one identifier type, keeping the history.
 
-    The active row is closed with `valid_to` and a new `editorial` row is
-    inserted (a missing value closes the active row without a new one).
-    The flat `vessel` columns are synchronised by the table triggers.
+    The active row is closed with `valid_to` and a new row is inserted with
+    the given `origin` (a missing value closes the active row without a new
+    one). The flat `vessel` columns are synchronised by the table triggers.
     """
     active = (
         (
@@ -406,13 +412,14 @@ async def _write_identifier(
                     (vessel_id, identifier_type, value, is_primary, origin,
                      valid_from, valid_to)
                 VALUES (:vessel_id, :identifier_type, :value, :is_primary,
-                        'editorial', CURRENT_DATE, NULL)
+                        :origin, CURRENT_DATE, NULL)
             """),
             {
                 "vessel_id": vessel_id,
                 "identifier_type": identifier_type,
                 "value": value,
                 "is_primary": IDENTIFIER_PRIMARY[identifier_type],
+                "origin": origin,
             },
         )
     except IntegrityError:
@@ -835,6 +842,16 @@ async def list_conflicts(
     return conflicts, int(total or 0)
 
 
+def _translation_field(field_name: str) -> tuple[str, str] | None:
+    """Return the field and language of a `name.<lang>` style origin name."""
+    field, dot, lang = field_name.partition(".")
+    if not dot or field not in TRANSLATABLE_FIELDS:
+        return None
+    if len(lang) != 2 or not lang.isascii() or not lang.isalpha():
+        return None
+    return field, lang
+
+
 async def decide_conflict(
     factory: async_sessionmaker[AsyncSession],
     *,
@@ -843,12 +860,22 @@ async def decide_conflict(
     decision: str,
     actor_id: int,
 ) -> str:
-    """Resolve a conflicting field; the outcome is "decided" or "not_found"."""
+    """Resolve a conflicting field; the outcome is "decided" or "not_found".
+
+    A scalar field, an identifier and a translation (`name.<lang>`,
+    `description.<lang>`) conflict is decided by archiving the losing origins
+    and writing the winner value into the field's own storage.
+    """
     if vessel_id <= 0 or actor_id <= 0:
         raise ValueError("A vessel and an actor are required")
-    if field_name not in EDITABLE_FIELDS:
+    translation = _translation_field(field_name)
+    if (
+        field_name not in EDITABLE_FIELDS
+        and field_name not in IDENTIFIER_FIELDS
+        and translation is None
+    ):
         raise InvalidFieldValueError("The field is not editable")
-    if decision not in ("ais", "operator_claimed", "both"):
+    if decision not in CONFLICT_DECISIONS:
         raise InvalidFieldValueError("The decision is not known")
     require_private_parameters(factory)
 
@@ -859,6 +886,13 @@ async def decide_conflict(
         # hiba eseten megall**.
         await require_restricted_system_functions(session)
         await set_audit_actor(session, actor_id=actor_id)
+        if translation is not None:
+            language = await session.scalar(
+                text("SELECT code FROM public.language WHERE code = :lang"),
+                {"lang": translation[1]},
+            )
+            if language is None:
+                raise InvalidFieldValueError("The field is not editable")
         rows = (
             (
                 await session.execute(
@@ -880,6 +914,38 @@ async def decide_conflict(
         winner = next((row for row in rows if row["origin"] == decision), None)
         if winner is None:
             return "not_found"
+        value = winner["value_snapshot"]
+        # **A celmezo ELORE ELLENORZESE** -> **a hiba meg a tranzakcio
+        # modositasa elott derul ki** -> **nem marad felig archivalt
+        # eredet**.
+        translation_existing = None
+        identifier_value = None
+        if translation is not None:
+            field, lang = translation
+            if value is None:
+                if field == "name":
+                    raise InvalidFieldValueError("name must not be empty")
+            elif not isinstance(value, str) or not value.strip():
+                raise InvalidFieldValueError(f"{field} must be a non-empty text")
+            elif len(value) > (VESSEL_DESCRIPTION_MAX_LENGTH if field == "description" else 500):
+                raise InvalidFieldValueError(f"{field} is too long")
+            translation_existing = (
+                (
+                    await session.execute(
+                        text("""
+                            SELECT name, description FROM public.vessel_i18n
+                            WHERE vessel_id = :vessel_id AND lang = :lang
+                        """),
+                        {"vessel_id": vessel_id, "lang": lang},
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if field == "description" and translation_existing is None:
+                return "not_found"
+        elif field_name in IDENTIFIER_FIELDS:
+            identifier_value = None if value is None else _normalize_identifier(field_name, value)
         await session.execute(
             text("""
                 UPDATE public.vessel_data_origin SET is_current = false
@@ -892,15 +958,57 @@ async def decide_conflict(
                 "winner": decision,
             },
         )
-        # Bind the snapshot as text; PostgreSQL converts it to the field type.
-        await session.execute(
-            text(
-                f"UPDATE public.vessel SET {field_name} = "
-                f"CAST(CAST(:value AS text) AS {FIELD_CASTS[field_name]}) "
-                "WHERE id = :vessel_id"
-            ),
-            {"value": winner["value_snapshot"], "vessel_id": vessel_id},
-        )
+        if translation is not None:
+            field, lang = translation
+            if field == "name":
+                await session.execute(
+                    text("""
+                        INSERT INTO public.vessel_i18n (vessel_id, lang, name, description)
+                        VALUES (:vessel_id, :lang, :value, NULL)
+                        ON CONFLICT (vessel_id, lang) DO UPDATE
+                        SET name = EXCLUDED.name
+                    """),
+                    {"vessel_id": vessel_id, "lang": lang, "value": value},
+                )
+                if lang == "hu" and value != (
+                    translation_existing["name"] if translation_existing else None
+                ):
+                    await session.execute(
+                        text(
+                            "UPDATE public.vessel SET sort_name = :sort_name WHERE id = :vessel_id"
+                        ),
+                        {
+                            "sort_name": normalize_search_text(cast(str, value)),
+                            "vessel_id": vessel_id,
+                        },
+                    )
+            else:
+                await session.execute(
+                    text("""
+                        UPDATE public.vessel_i18n
+                        SET description = CAST(:value AS text)
+                        WHERE vessel_id = :vessel_id AND lang = :lang
+                    """),
+                    {"vessel_id": vessel_id, "lang": lang, "value": value},
+                )
+        elif field_name in IDENTIFIER_FIELDS:
+            await _write_identifier(
+                session,
+                vessel_id=vessel_id,
+                identifier_type=field_name,
+                value=identifier_value,
+                origin=decision,
+            )
+        else:
+            # Bind the snapshot as text; PostgreSQL converts it to the field type.
+            await session.execute(
+                text(
+                    f"UPDATE public.vessel SET {field_name} = "
+                    f"CAST(CAST(:value AS text) AS {FIELD_CASTS[field_name]}) "
+                    "WHERE id = :vessel_id"
+                ),
+                {"value": value, "vessel_id": vessel_id},
+            )
         await session.execute(
             text("""
                 INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)

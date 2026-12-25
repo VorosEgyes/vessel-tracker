@@ -87,7 +87,7 @@ class ConflictDecision(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    decision: Literal["ais", "operator_claimed", "both"]
+    decision: Literal["ais", "operator_claimed", "official", "editorial", "both"]
 
 
 class VesselFieldUpdate(BaseModel):
@@ -469,7 +469,7 @@ async def decide_vessel_conflict(
     ],
     field_name: Annotated[str, Path(min_length=1, max_length=100)],
 ) -> Response:
-    """Resolve a conflicting field: the AIS value, the operator claim, or both."""
+    """Resolve a conflicting field: one present origin wins, or both stay current."""
     try:
         result = await decide_conflict(
             factory,

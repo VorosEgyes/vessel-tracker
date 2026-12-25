@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const csrfToken = "A".repeat(43);
 
-async function setup(page: Page) {
+async function setup(page: Page, decisionStatus = 204) {
   const state = {
     decisions: [] as { vesselId: number; field: string; decision: string }[],
   };
@@ -35,7 +35,7 @@ async function setup(page: Page) {
         field: parts[parts.length - 1],
         decision: body.decision,
       });
-      await route.fulfill({ status: 204, headers });
+      await route.fulfill({ status: decisionStatus, headers });
       return;
     }
     await route.fulfill({
@@ -79,6 +79,24 @@ test("the conflicts list shows both values for the field", async ({ page }) => {
   );
 });
 
+test("only the origins in the conflict get a decision button", async ({
+  page,
+}) => {
+  await setup(page);
+  await expect(
+    page.getByRole("button", { name: "Az AIS értéke az igaz" }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: "A szerkesztői érték az igaz" }),
+  ).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: "Az üzemeltetői állítás az igaz" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Mindkettő igaz" }),
+  ).toHaveCount(1);
+});
+
 test("the editor decides which value wins", async ({ page }) => {
   const state = await setup(page);
   await page.getByRole("button", { name: "Az AIS értéke az igaz" }).click();
@@ -88,9 +106,28 @@ test("the editor decides which value wins", async ({ page }) => {
   ]);
 });
 
+test("the editorial value can win", async ({ page }) => {
+  const state = await setup(page);
+  await page
+    .getByRole("button", { name: "A szerkesztői érték az igaz" })
+    .click();
+  await expect(page.locator("#conflict-status")).toContainText("rögzítve");
+  expect(state.decisions).toEqual([
+    { vesselId: 7, field: "length_m", decision: "editorial" },
+  ]);
+});
+
 test("the editor can keep both values current", async ({ page }) => {
   const state = await setup(page);
   await page.getByRole("button", { name: "Mindkettő igaz" }).click();
   await expect(page.locator("#conflict-status")).toContainText("rögzítve");
   expect(state.decisions[0]?.decision).toBe("both");
+});
+
+test("a rejected decision shows the specific error", async ({ page }) => {
+  await setup(page, 422);
+  await page.getByRole("button", { name: "Az AIS értéke az igaz" }).click();
+  await expect(page.locator("#conflict-status")).toHaveText(
+    "A döntés nem érvényes erre a mezőre.",
+  );
 });
