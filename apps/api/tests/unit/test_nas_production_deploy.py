@@ -13,6 +13,7 @@ gazdán épül** (a valós API ellen) -> **a `pull` a webet nem érinti**.
 
 from __future__ import annotations
 
+import os
 import pathlib
 import re
 import subprocess
@@ -117,6 +118,96 @@ def test_the_web_image_is_not_pulled_from_the_registry():
     assert "pull" in local_branch
     assert "postgres api" in local_branch
     assert 'pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}"\n' not in local_branch
+
+
+def _run_rollback(tmp_path: pathlib.Path, values: dict[str, str]) -> str:
+    """**A `rollback` függvényt futtatja egy hamis `docker` CLI-vel** ->
+    **a hívásokat naplózza** -> **a teszt a viselkedést ellenőrzi**.
+    """
+    source = DEPLOY.read_text()
+    match = re.search(r"^rollback\(\) \{.*?^\}", source, re.S | re.M)
+    assert match, "a rollback függvény nem található a deploy.sh-ban"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker.log"
+    fake_docker = bin_dir / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s|%s|%s\\n" "${{IMAGE_TAG:-}}" "${{WEB_IMAGE_TAG:-}}" "$*" >> "{log}"\n'
+    )
+    fake_docker.chmod(0o755)
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            *(f"export {key}={value}" for key, value in values.items()),
+            match.group(0),
+            "rollback",
+        ]
+    )
+    env = dict(os.environ)
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+    assert result.returncode == 0, result.stderr
+    return log.read_text() if log.exists() else ""
+
+
+def test_the_rollback_restores_the_previous_images_after_the_recreate(tmp_path):
+    """**A `docker compose up -d` a régi konténert törli** -> **a
+    rollback nem tudja a `docker start`-tal visszahozni** -> **a
+    deploy elején megjegyzett image taggel kell újraépíteni az `api`-t
+    és a `web`-et**.
+    """
+    log = _run_rollback(
+        tmp_path,
+        {
+            "COMPOSE": "infra/compose/staging.yml",
+            "IMAGE_TAG": "newsha",
+            "WEB_IMAGE_TAG": "staging-newsha",
+            "PREVIOUS_API_IMAGE": "ghcr.io/vorosegyes/vessel-tracker-api:oldsha",
+            "PREVIOUS_API_TAG": "oldsha",
+            "PREVIOUS_WEB_IMAGE": "ghcr.io/vorosegyes/vessel-tracker-web:staging-oldsha",
+            "PREVIOUS_WEB_TAG": "staging-oldsha",
+        },
+    )
+    lines = log.splitlines()
+    assert (
+        "oldsha|staging-newsha|compose -f infra/compose/staging.yml up -d --no-deps "
+        "--wait --wait-timeout 120 api" in lines
+    )
+    assert "newsha|staging-oldsha|compose -f infra/compose/staging.yml up -d --no-deps web" in lines
+    assert not any(" start " in line for line in lines)
+
+
+def test_the_rollback_does_nothing_on_a_fresh_install(tmp_path):
+    """**Első telepítéskor nincs korábbi image** -> **a rollback nem
+    indít semmit**.
+    """
+    log = _run_rollback(
+        tmp_path,
+        {
+            "COMPOSE": "infra/compose/staging.yml",
+            "IMAGE_TAG": "newsha",
+            "WEB_IMAGE_TAG": "staging-newsha",
+            "PREVIOUS_API_IMAGE": "",
+            "PREVIOUS_API_TAG": "",
+            "PREVIOUS_WEB_IMAGE": "",
+            "PREVIOUS_WEB_TAG": "",
+        },
+    )
+    assert log == ""
+
+
+def test_the_previous_image_is_read_before_the_containers_are_stopped():
+    """**A korábbi image tagjét a recreate ELŐTT kell megjegyezni** ->
+    **a `docker compose stop api` és az `up -d` után már nincs régi
+    konténer**.
+    """
+    source = DEPLOY.read_text()
+    capture = source.index("PREVIOUS_API_IMAGE=$(docker inspect")
+    stop = source.index('docker compose -f "$COMPOSE" stop api')
+    up = source.index('docker compose -f "$COMPOSE" up -d --wait --wait-timeout 120 postgres api')
+    assert capture < stop < up
+    assert 'docker start "$PREVIOUS_API_CONTAINER"' not in source
 
 
 def test_the_production_has_its_own_proxy_project():

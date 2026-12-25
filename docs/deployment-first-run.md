@@ -587,11 +587,12 @@ DUNA_ENVIRONMENT=production DUNA_ENV_FILE=/srv/app/production.env \
 
 ## 7. A rollback
 
-**Az automatikus rollback nem működik** (a `deploy.sh` visszaállítási ágai nem
-állítják helyre a korábbi image-eket és a sémaállapotot) — a részletek a
-[fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában. Migrációt visszavonni
-csak az érintett adatok, függőségek és mentés ellenőrzése, valamint eldobható
-környezetben végzett próba után szabad.
+**Az automatikus rollback a korábbi image-eket állítja vissza, a sémaállapotot nem**
+(a `deploy.sh` hiba esetén a deploy elején megjegyzett korábbi image taggel újraépíti
+az `api` és a `web` szolgáltatást; migráció után a régi kód az új sémán futna) — a
+részletek a [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában. Migrációt
+visszavonni csak az érintett adatok, függőségek és mentés ellenőrzése, valamint
+eldobható környezetben végzett próba után szabad.
 
 Az automatizált fizikai visszaállítási próba (`restore-drill.sh`) jelenleg hibával
 leáll. A watchdog A9 csak a `job_run` táblában rögzített sikertelen próbát jelzi.
@@ -638,8 +639,8 @@ staginges próba nincs igazolva.
 A teljes lista a [fejlesztési irányok](fejlesztesi-iranyok.md) dokumentumban van;
 a telepítést érintő pontok:
 
-1. **A `deploy.sh` rollback ágai** nem állítják helyre a korábbi image-eket és a
-   sémaállapotot.
+1. **A `deploy.sh` rollback ágai** a korábbi image-eket helyreállítják, a
+   sémaállapotot nem.
 2. **A production jóváhagyási kapu** (`check-production-approval.sh`) nem a deploy
    jóváhagyását igazolja.
 3. **A CI seedelt (hamis adatú) web image-et** publikál `staging-latest` /

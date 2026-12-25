@@ -239,15 +239,46 @@ if ! docker run --rm --pull never --user postgres \
   exit 1
 fi
 
-# **A KORABBI API-KONTENER** -> **a hiba eseten a REGIT indul vissza**
-# (a migracio tranzakciokent fut -> a sema a regi allapotban marad ->
-# a regi image-ek mukodnek) -> **a site nem marad le**.
+# **A KORABBI API-KONTENER ES A KORABBI IMAGE-EK** -> **a hiba eseten a
+# REGI image-ek indulnak vissza** (a migracio tranzakciokent fut -> a
+# sema a regi allapotban marad -> a regi image-ek mukodnek) -> **a site
+# nem marad le**.
+# **A `docker compose up -d` a kontenert UJRAEPITI** (a regit torli) ->
+# **a `docker start` a hibaagban mar nem talalna meg semmit** -> **a
+# korabbi image tagjet kell megjegyezni, es a compose-t azzal a taggel
+# ujrainditani**.
 PREVIOUS_API_CONTAINER=$(docker compose -f "$COMPOSE" ps -q api 2>/dev/null || true)
+PREVIOUS_API_IMAGE=""
+if [ -n "$PREVIOUS_API_CONTAINER" ]; then
+  PREVIOUS_API_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$PREVIOUS_API_CONTAINER" 2>/dev/null || true)
+fi
+PREVIOUS_API_TAG=""
+case "$PREVIOUS_API_IMAGE" in
+  *:* ) PREVIOUS_API_TAG="${PREVIOUS_API_IMAGE##*:}" ;;
+esac
+
+PREVIOUS_WEB_CONTAINER=$(docker compose -f "$COMPOSE" ps -q web 2>/dev/null || true)
+PREVIOUS_WEB_IMAGE=""
+if [ -n "$PREVIOUS_WEB_CONTAINER" ]; then
+  PREVIOUS_WEB_IMAGE=$(docker inspect --format '{{.Config.Image}}' "$PREVIOUS_WEB_CONTAINER" 2>/dev/null || true)
+fi
+PREVIOUS_WEB_TAG=""
+case "$PREVIOUS_WEB_IMAGE" in
+  *:* ) PREVIOUS_WEB_TAG="${PREVIOUS_WEB_IMAGE##*:}" ;;
+esac
 
 rollback() {
-  if [ -n "${PREVIOUS_API_CONTAINER:-}" ]; then
-    echo "HIBA: a deploy nem sikerult -> a korábbi API-kontener visszainditasa (${PREVIOUS_API_CONTAINER})" >&2
-    docker start "$PREVIOUS_API_CONTAINER" > /dev/null 2>&1 || true
+  # **A REGI API IMAGE-VEL** -> **a compose ujraepiti a kontenert** ->
+  # **a regi kontener mar nem letezik a recreate utan**.
+  if [ -n "${PREVIOUS_API_TAG:-}" ] && [ "${PREVIOUS_API_TAG}" != "${IMAGE_TAG}" ]; then
+    echo "HIBA: a deploy nem sikerult -> a korabbi API image visszaallitasa (${PREVIOUS_API_IMAGE})" >&2
+    IMAGE_TAG="${PREVIOUS_API_TAG}" docker compose -f "$COMPOSE" up -d --no-deps --wait --wait-timeout 120 api > /dev/null 2>&1 || true
+  fi
+  # **A WEB IS A REGI IMAGE-T KAPJA** (a teljes deploy a webet is
+  # uppalja) -> **a web nem publikalt uj oldalt**.
+  if [ -n "${PREVIOUS_WEB_TAG:-}" ] && [ "${PREVIOUS_WEB_TAG}" != "${WEB_IMAGE_TAG}" ]; then
+    echo "HIBA: a deploy nem sikerult -> a korabbi web image visszaallitasa (${PREVIOUS_WEB_IMAGE})" >&2
+    WEB_IMAGE_TAG="${PREVIOUS_WEB_TAG}" docker compose -f "$COMPOSE" up -d --no-deps web > /dev/null 2>&1 || true
   fi
 }
 trap 'if [ $? -ne 0 ]; then rollback; fi' EXIT

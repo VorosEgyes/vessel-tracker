@@ -134,11 +134,11 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 2.3 Üzem
 
-12. **A deploy rollback nem működik** (`infra/deploy.sh:245-253,286-299`). A smoke teszt
-    hibája esetén semmi nem áll vissza, a hibás verzió marad élesben; migrációhibánál
-    nincs downgrade. *Lépés:* a deploy elején mentsük az előző image taget, a rollback a
-    korábbi taggel indítsa újra az `api` és a `web` szolgáltatást, migrációhibánál pedig
-    fusson downgrade vagy backup-visszaállítás.
+12. **A deploy rollback a korábbi image-eket állítja vissza, a sémát nem**
+    (`infra/deploy.sh:250-284,318-320`). Hiba esetén a script a deploy elején
+    megjegyzett korábbi image taggel újraépíti az `api` és a `web` szolgáltatást;
+    migrációhibánál viszont nincs downgrade, és a lefutott migráció után a régi kód
+    az új sémán fut. *Lépés:* a migrációhoz downgrade vagy backup-visszaállítás.
 
 13. **A staging és a production ugyanazon a `/opt/duna` checkouton osztozik, lock
     nélkül** (`infra/deploy-nas.sh:112-114`). Az egyik deploy átállíthatja a fákat,
