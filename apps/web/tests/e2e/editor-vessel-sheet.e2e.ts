@@ -393,3 +393,27 @@ test("the picker lists the public catalogue and opens the editable sheet", async
   await expect(page.locator("#sheet-name")).toHaveValue("DUNA TESZT");
   expect(new URL(page.url()).searchParams.get("id")).toBe(String(vesselId));
 });
+
+test("a signed-out click shows the login message in the picker", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.route(/\/api\/admin\/v1\/vessels\/\d+$/, async (route) => {
+    await route.fulfill({
+      status: 401,
+      headers: {
+        "Access-Control-Allow-Origin": new URL(page.url()).origin,
+        "Access-Control-Allow-Credentials": "true",
+      },
+      json: { detail: "Unauthorized" },
+    });
+  });
+  await page.goto("/szerkeszto/adatlap/");
+  await expect(page.locator("#sheet-results")).toContainText("DUNA TESZT");
+  await page.locator("#sheet-results a").first().click();
+  await expect(page.locator("#sheet-editor")).toBeHidden();
+  const status = page.locator("#sheet-picker-status");
+  await expect(status).toBeVisible();
+  await expect(status).toContainText("jelentkezz be");
+  await expect(status).toHaveClass(/is-error/);
+});

@@ -825,15 +825,19 @@ function applyView(view: EditingView) {
   updateFieldOrigins();
 }
 
-async function fetchView(vesselId: number): Promise<EditingView | null> {
+async function fetchView(
+  vesselId: number,
+): Promise<{ view: EditingView | null; status: number }> {
   const result = await client.GET("/api/admin/v1/vessels/{vessel_id}", {
     params: { path: { vessel_id: vesselId } },
     credentials: "include",
     cache: "no-store",
     referrerPolicy: "no-referrer",
   });
-  if (!result.response.ok || !result.data) return null;
-  return result.data as EditingView;
+  if (!result.response.ok || !result.data) {
+    return { view: null, status: result.response.status };
+  }
+  return { view: result.data as EditingView, status: result.response.status };
 }
 
 function statusMessage(status: number): string {
@@ -852,12 +856,21 @@ async function openVessel(vesselId: number) {
   if (!Number.isSafeInteger(vesselId) || vesselId < 1) return;
   const requestId = ++viewRequestId;
   setMessage("A hajó betöltése…");
-  const view = await fetchView(vesselId);
+  const { view, status } = await fetchView(vesselId);
   if (requestId !== viewRequestId) return;
   if (!view) {
-    setMessage("A hajó nem tölthető be. " + statusMessage(0), "error");
+    // **A HIBA A LÁTHATÓ LISTÁNÁL JELENIK MEG** -> **a `#sheet-message`
+    // a rejtett szerkesztőn belül van** -> **kattintásra nem látszana
+    // semmi**.
+    pickerStatus.classList.add("is-error");
+    pickerStatus.textContent =
+      status === 401
+        ? "Érvényes szerkesztői munkamenet szükséges; jelentkezz be a szerkesztői felületen."
+        : `A hajó nem tölthető be. ${statusMessage(status)}`;
     return;
   }
+  pickerStatus.classList.remove("is-error");
+  pickerStatus.textContent = "";
   activeLang = "hu";
   applyView(view);
   picker.hidden = true;
@@ -869,6 +882,7 @@ async function openVessel(vesselId: number) {
 
 async function loadList() {
   const query = searchInput.value.trim();
+  pickerStatus.classList.remove("is-error");
   pickerStatus.textContent = "A hajólista betöltése…";
   try {
     const result = await client.GET("/api/v1/vessels", {
@@ -1051,7 +1065,7 @@ async function save() {
     }
     const anySaved = hasFieldChanges || savedLangs.length > 0;
     if (anySaved) {
-      const fresh = await fetchView(vesselId);
+      const { view: fresh } = await fetchView(vesselId);
       if (editing?.id !== vesselId) return;
       if (fresh) {
         editing = fresh;
