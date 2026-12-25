@@ -13,7 +13,6 @@ import {
 import { vesselMessages } from "../../../lib/vessel";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
-import SearchBar from "../../../components/SearchBar.astro";
 
 export async function getStaticPaths() {
   const apiUrl = import.meta.env.API_BASE_URL;
@@ -70,7 +69,7 @@ const filter = new URLSearchParams({ type: type.code }).toString();
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >dunaihajok<span>.hu</span></a
       >
-      <SearchBar {lang} />
+      <div class="site-header__banner" aria-hidden="true"></div>
       <nav class="languages" aria-label={t.languages}>
         {
           available.map((language) => (

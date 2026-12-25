@@ -361,6 +361,23 @@ export function referenceOptionLabel(
   return `${item.name} · ${notice}`;
 }
 
+/** **A LEGORDULO SZUROK ABC-SORRENDJE** -> **a megjelenitett cimke
+ * szerint rendez** (a magyar a megfelelo `lang` collatiot hasznalja)
+ * -> **a fo kategoria alatti alkategoriak is ezt kapjak**. */
+export function sortReferenceOptions<
+  T extends Pick<
+    components["schemas"]["VesselType"],
+    "name" | "name_fallback" | "name_language"
+  >,
+>(items: readonly T[], lang: Language): T[] {
+  return [...items].sort((left, right) =>
+    referenceOptionLabel(left, lang).localeCompare(
+      referenceOptionLabel(right, lang),
+      lang,
+    ),
+  );
+}
+
 /** **A MEGJELENÍTÉSI KATEGÓRIA** -> **a szerkesztői hajófajta, ha
  * van, különben a típusból számított gyűjtőkategória** -> **a
  * pontos AIS-típus a műszaki adatokban marad**. */

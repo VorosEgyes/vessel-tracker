@@ -10,18 +10,15 @@ import {
   languages,
   messages,
   referenceOptionLabel,
-  vesselStatuses,
-  verificationLevels,
+  sortReferenceOptions,
   vesselPathForLanguages,
   vesselOperatorLabel,
   vesselNameLabel,
   vesselTypeLabel,
-  type Area,
   type Language,
   type PublicArea,
 } from "../../../lib/catalog";
 import "../../../styles/catalog.css";
-import SearchBar from "../../../components/SearchBar.astro";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import { searchMessages } from "../../../lib/search";
 
@@ -53,14 +50,20 @@ const paginationPages = catalogPaginationPages(
 // **A RÉSZLETES TÍPUSOK KATEGÓRIÁK SZERINT CSOPORTOSÍTVA** -> **a
 // legördülő csak a használt típusokat mutatja** (`has_vessels=true`) ->
 // **kategóriánként `<optgroup>`**.
-const typeGroups = options.categories
+// **A SZŰRŐK ABC-SORRENDJE** -> **a kategóriák és az üzemeltetők a
+// megjelenített címke szerint rendezve** -> **a részletes típusnál a
+// fő kategóriák ABC-ben, azon belül az alkategóriák is ABC-ben**.
+const categories = sortReferenceOptions(options.categories, lang);
+const operators = sortReferenceOptions(options.operators, lang);
+const typeGroups = categories
   .map((category) => ({
     category,
-    types: options.types
-      .filter(
+    types: sortReferenceOptions(
+      options.types.filter(
         (item) => item.code !== "" && item.category_code === category.code,
-      )
-      .sort((left, right) => left.name.localeCompare(right.name, lang)),
+      ),
+      lang,
+    ),
   }))
   .filter((group) => group.types.length > 0);
 const site = Astro.site;
@@ -98,7 +101,7 @@ const alternatePaths = Object.fromEntries(
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >dunaihajok<span>.hu</span></a
       >
-      <SearchBar {lang} {area} />
+      <div class="site-header__banner" aria-hidden="true"></div>
       <nav class="languages" aria-label={t.languages}>
         {
           languages.map((language) => (
@@ -120,7 +123,6 @@ const alternatePaths = Object.fromEntries(
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
     >
       <section class="intro">
-        <p class="eyebrow">dunaihajok.hu / {t[area].toUpperCase()}</p>
         <h1>{t.title}</h1>
       </section>
       <section class="catalog-panel" aria-label={t.title}>
@@ -137,7 +139,7 @@ const alternatePaths = Object.fromEntries(
             <select name="category">
               <option value="">{t.all}</option>
               {
-                options.categories.map((item) => (
+                categories.map((item) => (
                   <option value={item.code}>
                     {referenceOptionLabel(item, lang)}
                   </option>
@@ -167,7 +169,7 @@ const alternatePaths = Object.fromEntries(
             <select name="operator">
               <option value="">{t.all}</option>
               {
-                options.operators.map((item) => (
+                operators.map((item) => (
                   <option value={String(item.id)}>
                     {referenceOptionLabel(item, lang)}
                   </option>
@@ -175,47 +177,6 @@ const alternatePaths = Object.fromEntries(
               }
             </select>
           </label>
-          <details id="advanced-filters" class="advanced-filters">
-            <summary>{t.advancedFilters}</summary>
-            <div class="advanced-filter-fields">
-              <label>
-                {t.status}
-                <select name="status">
-                  <option value="">{t.all}</option>
-                  {
-                    vesselStatuses.map((status) => (
-                      <option value={status}>{t[status]}</option>
-                    ))
-                  }
-                </select>
-              </label>
-              <label>
-                {t.verificationFilter}
-                <select
-                  name="verification"
-                  aria-describedby="verification-help"
-                >
-                  <option value="">{t.all}</option>
-                  {
-                    verificationLevels.map((level) => (
-                      <option value={level}>{t[level]}</option>
-                    ))
-                  }
-                </select>
-              </label>
-              <label>
-                {t.movement}
-                <select name="moving">
-                  <option value="">{t.all}</option>
-                  <option value="true">{t.moving}</option>
-                  <option value="false">{t.notMoving}</option>
-                </select>
-              </label>
-            </div>
-            <p id="verification-help" class="filter-help">
-              {t.verificationHelp}
-            </p>
-          </details>
           <label
             >{t.sort}
             <select name="sort">
@@ -233,7 +194,9 @@ const alternatePaths = Object.fromEntries(
             </select>
           </label>
           <button type="submit">{t.searchButton}</button>
-          <a href={`/${lang}/${area}/hajok/`}>{t.clearFilters}</a>
+          <button type="button" id="clear-filters" class="clear-filters">
+            {t.clearFilters}
+          </button>
         </form>
         <noscript><p class="notice">{t.nojs}</p></noscript>
         <p id="legacy-section-notice" class="notice" role="status" hidden>

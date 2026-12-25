@@ -20,7 +20,6 @@ import {
 } from "../../../lib/locks";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
-import SearchBar from "../../../components/SearchBar.astro";
 
 export async function getStaticPaths() {
   const apiUrl = import.meta.env.API_BASE_URL;
@@ -85,7 +84,7 @@ const riverKm =
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >dunaihajok<span>.hu</span></a
       >
-      <SearchBar {lang} {area} />
+      <div class="site-header__banner" aria-hidden="true"></div>
       <nav class="languages" aria-label={t.languages}>
         {
           availableLanguages.map((language) => (

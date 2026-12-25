@@ -1198,11 +1198,15 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(searchPage).toContain(
         `class="languages" aria-label="${expected.languages}"`,
       );
+      expect(searchPage).toContain('class="site-header__banner"');
+      expect(searchPage).toContain('class="global-search"');
       const html = await readFile(
         join(output, `${language}/${area}/hajok/index.html`),
         "utf8",
       );
-      expect(html).toContain('<select name="status">');
+      expect(html).toContain('id="clear-filters"');
+      expect(html).not.toContain('<select name="status">');
+      expect(html).not.toContain("dunaihajok.hu /");
       expect(html).toContain(
         `<thead><tr><th scope="col">${expected.vesselName}</th><th scope="col">${expected.typeLabel}</th><th scope="col">${expected.identifierLabel}</th><th scope="col">${expected.operatorLabel}</th><th scope="col">${expected.country}</th><th scope="col">${expected.lastAisDate}</th></tr></thead>`,
       );
@@ -1237,12 +1241,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).toContain(
         `<option value="type-4"> Type &lt;4&gt; ${language} · ${expected.fallbackLanguage}: &lt;X&amp;&gt; </option>`,
       );
-      expect(html).toContain(
-        '<select name="verification" aria-describedby="verification-help">',
-      );
-      expect(html).toContain('id="advanced-filters" class="advanced-filters"');
-      expect(html).toContain('<option value="scrapped">');
-      expect(html).toContain('<option value="ais_partial">');
+      expect(html).not.toContain('name="verification"');
+      expect(html).not.toContain('name="moving"');
+      expect(html).not.toContain('id="advanced-filters"');
+      expect(html).not.toContain('<option value="scrapped">');
+      expect(html).not.toContain('<option value="ais_partial">');
       const vessel = vessels.find((item) => item.operating_area === area)!;
       const linkLanguage = vessel.available_languages.includes(language)
         ? language
@@ -1308,6 +1311,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         `<link rel="alternate" hreflang="x-default" href="https://vessel.example/${vessel.available_languages[0]}/hajos/${vessel.slug}/">`,
       );
       expect(html).toContain('<script type="application/ld+json">');
+      expect(html).not.toContain("dunaihajok.hu /");
       const identifiersList = html.match(
         /<dl class="vessel-identifiers"[^>]*>([\s\S]*?)<\/dl>/,
       )?.[1];
@@ -1445,6 +1449,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   await expect(
     readFile(join(output, "en/hajos/balaton-one/index.html"), "utf8"),
   ).rejects.toThrow();
+  const rootLanding = await readFile(join(output, "index.html"), "utf8");
+  expect(rootLanding).toContain('http-equiv="refresh"');
+  expect(rootLanding).toContain("url=/hu/duna/hajok/");
+  expect(rootLanding).toContain(
+    '<link rel="canonical" href="https://vessel.example/hu/duna/hajok/">',
+  );
   const sitemapIndex = await readFile(join(output, "sitemap.xml"), "utf8");
   expect(sitemapIndex).toContain("https://vessel.example/sitemap-1.xml");
   const sitemap = await readFile(join(output, "sitemap-1.xml"), "utf8");
@@ -1459,7 +1469,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     "utf8",
   );
   expect(portDetail).toContain("Port &lt;BUD-1&gt;");
-  expect(portDetail).toContain('action="/de/duna/kereses/"');
+  expect(portDetail).toContain('class="site-header__banner"');
+  expect(portDetail).not.toContain('role="search"');
   expect(portDetail).toContain("https://vessel.example/de/kikotok/p-31/");
   expect(portDetail).toMatch(
     /href="\/hu\/zsilipek\/z-41\/" lang="hu">\s*Magyar zsilip\s*<\/a>\s* · Andere Sprache: HU/,
@@ -1499,7 +1510,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     );
   }
   expect(lockDetail).toContain('href="/hu/kikotok/p-31/"');
-  expect(lockDetail).toContain('action="/hu/duna/kereses/"');
+  expect(lockDetail).toContain('class="site-header__banner"');
+  expect(lockDetail).not.toContain('role="search"');
   const liveDetail = await readFile(
     join(output, "hu/hajoadatlap/index.html"),
     "utf8",
@@ -1518,6 +1530,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       "utf8",
     );
     expect(redirectPage).toContain("<noscript>");
+    expect(redirectPage).toContain('class="global-search"');
     for (const section of [
       "cikkek",
       "kikotok",
@@ -1529,7 +1542,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         join(output, `${lang}/${section}/index.html`),
         "utf8",
       );
-      expect(contentPage).toContain(`action="/${lang}/duna/kereses/"`);
+      expect(contentPage).toContain('class="site-header__banner"');
+      expect(contentPage).not.toContain('role="search"');
       expect(contentPage).not.toContain('name="area" required');
     }
   }
@@ -1563,13 +1577,15 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       join(output, `${language}/szakaszok/index.html`),
       "utf8",
     );
-    expect(list).toContain(`action="/${language}/duna/kereses/"`);
+    expect(list).toContain('class="site-header__banner"');
+    expect(list).not.toContain('role="search"');
     if (language !== "de") {
       const detail = await readFile(
         join(output, `${language}/szakaszok/s-1/index.html`),
         "utf8",
       );
-      expect(detail).toContain(`action="/${language}/duna/kereses/"`);
+      expect(detail).toContain('class="site-header__banner"');
+      expect(detail).not.toContain('role="search"');
     }
   }
   const firstType = vesselTypeSlug("Type <1> hu", "type-1");

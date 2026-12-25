@@ -91,23 +91,12 @@ test("language choice persists without overriding explicit URLs", async ({
     (await context.cookies()).find((item) => item.name === "site_lang")?.value,
   ).toBe("de");
   await page.goto("/");
-  await expect(page.locator("#language-preference")).toHaveText(
-    "Empfohlene Sprache: Deutsch",
-  );
-  await expect(
-    page.locator("[data-language-choices] li").first(),
-  ).toHaveAttribute("data-language", "de");
-  await page
-    .locator('[data-language="en"]')
-    .getByRole("link", { name: /English/ })
-    .click();
-  await page.goBack();
-  await expect(page.locator("#language-preference")).toHaveText(
-    "Suggested language: English",
-  );
+  await expect(page).toHaveURL(/\/hu\/duna\/hajok\/$/);
+  await expect(page.locator("html")).toHaveAttribute("lang", "hu");
+  await expect(page.locator("[data-language-choices]")).toHaveCount(0);
 });
 
-test("the landing page suggests the browser language only without a saved choice", async ({
+test("the root URL always opens the Hungarian catalogue, not a language chooser", async ({
   browser,
   page,
 }) => {
@@ -116,16 +105,13 @@ test("the landing page suggests the browser language only without a saved choice
   const context = await browser.newContext({ baseURL, locale: "en-US" });
   try {
     await context.addCookies([
-      { name: "site_lang", value: "invalid", url: baseURL },
+      { name: "site_lang", value: "de", url: baseURL },
     ]);
     const visitor = await context.newPage();
     await visitor.goto("/");
-    await expect(visitor.locator("#language-preference")).toHaveText(
-      "Suggested language: English",
-    );
-    await expect(
-      visitor.locator("[data-language-choices] li").first(),
-    ).toHaveAttribute("data-language", "en");
+    await expect(visitor).toHaveURL(/\/hu\/duna\/hajok\/$/);
+    await expect(visitor.locator("html")).toHaveAttribute("lang", "hu");
+    await expect(visitor.locator("[data-language-choices]")).toHaveCount(0);
   } finally {
     await context.close();
   }
@@ -144,10 +130,10 @@ test("language navigation remains usable without JavaScript", async ({
   try {
     const visitor = await context.newPage();
     await visitor.goto("/");
-    await expect(visitor.locator("#language-preference")).toBeHidden();
+    await expect(visitor).toHaveURL(/\/hu\/duna\/hajok\/$/);
     await visitor
-      .locator('[data-language="de"]')
-      .getByRole("link", { name: /Deutsch/ })
+      .locator("nav.languages")
+      .getByRole("link", { name: "DE" })
       .click();
     await expect(visitor).toHaveURL(/\/de\/duna\/hajok/);
     await visitor
@@ -480,12 +466,12 @@ test("the catalogue filters and opens the vessel detail", async ({ page }) => {
   await page.goto("/hu/duna/hajok/");
   await expect(page.locator("#results")).toContainText("DUNA TEST");
   await page.locator('#filters input[name="q"]').fill("NO SUCH VESSEL");
-  await page.locator("#filters").getByRole("button").click();
+  await page.locator('#filters button[type="submit"]').click();
   await expect(page.locator("#results a")).toHaveCount(0);
   await expect(page.locator("#empty")).toBeVisible();
   await expect(page.locator("#feedback")).toBeHidden();
   await page.locator('#filters input[name="q"]').fill("DUNA TEST");
-  await page.locator("#filters").getByRole("button").click();
+  await page.locator('#filters button[type="submit"]').click();
   await expect(page.locator("#results a")).toHaveCount(1);
   await page.locator("#results a").click();
   await expect(page).toHaveURL(/\/hu\/hajos\/browser-test-vessel\//);
@@ -510,7 +496,7 @@ test("catalogue submission preserves the exact type code", async ({ page }) => {
       url.searchParams.get("type") === code
     );
   });
-  await page.locator("#filters").getByRole("button").click();
+  await page.locator('#filters button[type="submit"]').click();
   expect((await response).ok()).toBe(true);
   expect(new URL(page.url()).searchParams.get("type")).toBe(code);
 });
@@ -566,18 +552,18 @@ test("catalogue search combines exact identifiers with area and operator filters
   const operator = page.locator('#filters select[name="operator"]');
   await operator.selectOption({ label: "Browser test operator" });
   await page.locator('#filters input[name="q"]').fill("REG-EXACT-123");
-  await page.locator("#filters").getByRole("button").click();
+  await page.locator('#filters button[type="submit"]').click();
   await expect(page.locator("#results a")).toHaveCount(1);
   await expect(page.locator("#results")).toContainText("DUNA TEST");
   await page.locator('#filters input[name="q"]').fill("REG-EXACT");
-  await page.locator("#filters").getByRole("button").click();
+  await page.locator('#filters button[type="submit"]').click();
   await expect(page.locator("#results a")).toHaveCount(0);
   await expect(page.locator("#empty")).toBeVisible();
   // **A CELKIKOTO UN/LOCODE-JA NEM SZURO** (a 2026-12-19-i DB-tisztitas
   // -> `destination_port_id` torolve) -> **a nev-szures az operatorral
   // kombinalva megmarad**.
   await page.locator('#filters input[name="q"]').fill("DUNA TEST");
-  await page.locator("#filters").getByRole("button").click();
+  await page.locator('#filters button[type="submit"]').click();
   await expect(page.locator("#results a")).toHaveCount(1);
   await expect(page.locator("#results")).toContainText("DUNA TEST");
 });
@@ -791,7 +777,10 @@ test("river section pages are accessible on mobile", async ({ page }) => {
   expect(sectionUrl).toBeTruthy();
   for (const path of ["/hu/szakaszok/", sectionUrl!]) {
     await page.goto(path);
-    await expect(page.getByRole("search")).toHaveCount(1);
+    await expect(page.locator(".site-header").getByRole("search")).toHaveCount(
+      0,
+    );
+    await expect(page.locator(".site-header__banner")).toHaveCount(1);
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -807,7 +796,7 @@ test("river section pages are accessible on mobile", async ({ page }) => {
   }
 });
 
-test("river section search keeps the language and Danube area", async ({
+test("river section pages rely on the dedicated search page", async ({
   page,
 }) => {
   await page.goto("/hu/szakaszok/");
@@ -817,52 +806,26 @@ test("river section search keeps the language and Danube area", async ({
   expect(sectionUrl).toBeTruthy();
   for (const path of ["/hu/szakaszok/", sectionUrl!]) {
     await page.goto(path);
-    await page.getByRole("search").getByRole("searchbox").fill("87654321");
-    await page.getByRole("search").getByRole("button").click();
-    await expect(page).toHaveURL(/\/hu\/duna\/kereses\/\?q=87654321$/);
-    await expect(page.locator("#search-results")).toContainText("DUNA TEST");
+    await expect(page.locator(".site-header").getByRole("search")).toHaveCount(
+      0,
+    );
   }
+  await page.goto("/hu/duna/kereses/");
+  await page.getByRole("search").getByRole("searchbox").fill("87654321");
+  await page.getByRole("search").getByRole("button").click();
+  await expect(page).toHaveURL(/\/hu\/duna\/kereses\/\?q=87654321$/);
+  await expect(page.locator("#search-results")).toContainText("DUNA TEST");
 });
 
-test("movement filtering preserves unknown positions and the catalogue URL", async ({
-  page,
-}) => {
+test("the catalogue has no advanced filter group", async ({ page }) => {
   await page.goto("/hu/duna/hajok/");
-  const movement = page.locator('#filters select[name="moving"]');
-  await expect(page.locator("#advanced-filters")).not.toHaveAttribute("open");
-  await page.locator("#advanced-filters summary").click();
-  await movement.selectOption("true");
-  await page.locator("#filters").getByRole("button").click();
-  await expect(page.locator("#results")).not.toContainText("DUNA TEST");
-  await movement.selectOption("false");
-  await page.locator("#filters").getByRole("button").click();
-  await expect(page.locator("#results")).toContainText("DUNA TEST");
-  await expect(page).toHaveURL(/moving=false/);
-  await page
-    .locator("#results")
-    .getByRole("link", { name: "DUNA TEST" })
-    .click();
-  await expect(page).toHaveURL(/\/hu\/hajos\/browser-test-vessel\//);
-  expect(
-    new URLSearchParams(
-      new URL(page.url()).searchParams.get("catalog_query") ?? "",
-    ).get("moving"),
-  ).toBe("false");
-  await page.goBack();
-  await expect(page.locator("#advanced-filters")).toHaveAttribute("open", "");
-  await expect(movement).toHaveValue("false");
-  await expect(page.locator("#results")).toContainText("DUNA TEST");
-});
-
-test("saved advanced filters open the filter group", async ({ page }) => {
-  for (const query of [
-    "status=active",
-    "verification=ais_partial",
-    "moving=false",
-  ]) {
-    await page.goto(`/hu/duna/hajok/?${query}`);
-    await expect(page.locator("#advanced-filters")).toHaveAttribute("open", "");
-  }
+  await expect(page.locator("#advanced-filters")).toHaveCount(0);
+  await expect(page.locator('#filters select[name="status"]')).toHaveCount(0);
+  await expect(
+    page.locator('#filters select[name="verification"]'),
+  ).toHaveCount(0);
+  await expect(page.locator('#filters select[name="moving"]')).toHaveCount(0);
+  await expect(page.locator("#filters")).not.toContainText("További szűrők");
 });
 
 test("legacy section links show a notice and keep other filters", async ({
@@ -1484,7 +1447,7 @@ test("live catalogue and search mark type and operator translations", async ({
 test("global search finds an exact ENI and respects the waterway", async ({
   page,
 }) => {
-  await page.goto("/hu/duna/hajok/");
+  await page.goto("/hu/duna/kereses/");
   await page.getByRole("search").getByRole("searchbox").fill("87654321");
   await page.getByRole("search").getByRole("button").click();
   await expect(page.locator("#search-results a")).toHaveText("DUNA TEST");
@@ -1805,20 +1768,16 @@ test("the port list preserves waterway, shows fallbacks and paginates", async ({
   await expect(page.locator('[data-ports-area="balaton"]')).toHaveCount(0);
 });
 
-test("port detail search uses the port's waterway", async ({ page }) => {
-  for (const [area, query, result] of [
-    ["duna", "87654321", "DUNA TEST"],
-  ] as const) {
+test("port detail pages have no header search", async ({ page }) => {
+  for (const area of ["duna"]) {
     await page.goto(`/hu/kikotok/?area=${area}`);
     const port = page.locator("#ports-results a").first();
     await expect(port).toBeVisible();
     await port.click();
-    await page.getByRole("search").getByRole("searchbox").fill(query);
-    await page.getByRole("search").getByRole("button").click();
-    await expect(page).toHaveURL(
-      new RegExp(`/hu/${area}/kereses/\\?q=${query}$`),
+    await expect(page.locator(".site-header").getByRole("search")).toHaveCount(
+      0,
     );
-    await expect(page.locator("#search-results")).toContainText(result);
+    await expect(page.locator(".site-header__banner")).toHaveCount(1);
   }
 });
 
@@ -1870,10 +1829,8 @@ test("port detail shows the translated vessel and operator connections", async (
     "href",
     /\/hu\/zsilipek\/z-\d+\/$/,
   );
-  await page.getByRole("search").getByRole("searchbox").fill("87654321");
-  await page.getByRole("search").getByRole("button").click();
-  await expect(page).toHaveURL(/\/hu\/duna\/kereses\/\?q=87654321$/);
-  await expect(page.locator("#search-results")).toContainText("DUNA TEST");
+  await expect(page.locator(".site-header").getByRole("search")).toHaveCount(0);
+  await expect(page.locator(".site-header__banner")).toHaveCount(1);
 });
 
 test("port vessel pagination, untrusted names, and identity errors", async ({

@@ -100,11 +100,6 @@ async function load() {
     hero.setAttribute("aria-labelledby", "vessel-title");
     const identity = document.createElement("div");
     identity.className = "vessel-hero__identity";
-    const eyebrow = textElement(
-      "p",
-      `dunaihajok.hu / ${vessel.operating_area.toUpperCase()}`,
-    );
-    eyebrow.className = "eyebrow";
     const title = document.createElement("div");
     title.className = "vessel-hero__title";
     const heading = textElement("h1", vessel.name);
@@ -138,7 +133,7 @@ async function load() {
     const state = textElement("li", translatedValue(lang!, vessel.status));
     state.className = "trait";
     traits.append(state);
-    identity.append(eyebrow, title, traits);
+    identity.append(title, traits);
     const operatorName = vessel.operator_name?.trim();
     if (operatorName) {
       const operator = textElement("p", `${t.operator}: `);

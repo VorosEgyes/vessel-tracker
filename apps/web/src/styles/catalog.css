@@ -35,6 +35,14 @@ a {
 .brand span {
   color: #a8d1c9;
 }
+/* **A FEJLEC BANNER-HELYE** -> **a kivett kereso helyen a jovo beli
+   banner szamara tartunk helyet** -> **a fejlec magassaga es a
+   jobbra tolt language valto marad**. */
+.site-header__banner {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: 2.75rem;
+}
 .global-search {
   display: flex;
   flex-wrap: wrap;
@@ -161,26 +169,10 @@ h1 {
 .filters label:first-child {
   flex: 2 1 220px;
 }
-.advanced-filters {
-  flex-basis: 100%;
-}
-.advanced-filters summary {
-  cursor: pointer;
-}
-.advanced-filter-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-  margin-top: 1rem;
-}
 .filters input,
 .filters select {
   min-width: 0;
   width: 100%;
-}
-.filter-help {
-  font-size: 0.8rem;
-  color: #526d78;
 }
 input,
 select,
@@ -200,6 +192,13 @@ button {
   border-color: #176f60;
   color: white;
   font-weight: 700;
+}
+/* **A SZUREK TORLESE MASODLAGOS GOMB** -> **a feher hatter + teal
+   keret** -> **a primary keres gombtol elter**. */
+.filters .clear-filters {
+  background: white;
+  border-color: #176f60;
+  color: #16564f;
 }
 button:disabled {
   opacity: 0.4;
@@ -439,10 +438,13 @@ td {
   gap: 1rem clamp(1.25rem, 3vw, 2.5rem);
   margin: 1.75rem 0 0;
 }
+/* **A HAJODATLAP ELOBB A NEV, ALATTA A KEP ES A FACTS** -> **az
+   identity teljes szelessegen a nev nem szorul a kep melle** ->
+   **a kep alatta bal oldalon, a facts jobb oldalon**. */
 .vessel-hero:has(> .vessel-hero__media:not([hidden])) {
   grid-template:
-    "media identity" auto "media facts" 1fr / minmax(0, 1.7fr)
-    minmax(0, 1fr);
+    "identity identity" auto
+    "media facts" 1fr / minmax(0, 1.7fr) minmax(0, 1fr);
 }
 .vessel-hero__identity {
   grid-area: identity;
@@ -457,13 +459,10 @@ td {
   align-items: center;
   gap: 0.75rem;
 }
-.vessel-hero__identity .eyebrow {
-  margin: 0;
-}
 .vessel-hero__name {
   margin: 0.3rem 0 0.65rem;
   font:
-    500 clamp(2.4rem, 6.5vw, 6rem) / 1.02 Georgia,
+    500 clamp(2.2rem, 5.2vw, 5rem) / 1.02 Georgia,
     serif;
   letter-spacing: -0.045em;
   overflow-wrap: anywhere;

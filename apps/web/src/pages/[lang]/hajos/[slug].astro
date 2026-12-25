@@ -4,7 +4,6 @@ import {
   messages,
   translatedValue,
   vesselPath,
-  type Area,
   type Language,
 } from "../../../lib/catalog";
 import {
@@ -29,7 +28,6 @@ import {
 } from "../../../lib/vessel-types";
 import PhotoLightbox from "../../../components/PhotoLightbox.astro";
 import TranslationNotice from "../../../components/TranslationNotice.astro";
-import SearchBar from "../../../components/SearchBar.astro";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import "../../../styles/catalog.css";
 
@@ -85,7 +83,6 @@ if (
   !availableLanguages.includes(lang)
 )
   throw new Error(`Inconsistent vessel data for ${Astro.props.vesselId}`);
-const area = vessel.operating_area as Area;
 const operator = vessel.operator_name?.trim();
 const operatorLink = vesselOperatorLink(vessel, lang);
 const flag = vesselFlag(vessel, lang);
@@ -157,7 +154,7 @@ const vesselJsonLd = JSON.stringify({
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >dunaihajok<span>.hu</span></a
       >
-      <SearchBar {lang} {area} />
+      <div class="site-header__banner" aria-hidden="true"></div>
       <nav class="languages" aria-label={t.languages}>
         {
           availableLanguages.map((language) => (
@@ -181,7 +178,6 @@ const vesselJsonLd = JSON.stringify({
       <a class="back-link" href={`/${lang}/duna/hajok/`}>← {detail.back}</a>
       <section class="vessel-hero" aria-labelledby="vessel-title">
         <div class="vessel-hero__identity">
-          <p class="eyebrow">dunaihajok.hu / {t[area].toUpperCase()}</p>
           <div class="vessel-hero__title">
             <h1 id="vessel-title" class="vessel-hero__name">{vessel.name}</h1>
             {

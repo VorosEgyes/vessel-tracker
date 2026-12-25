@@ -10,6 +10,7 @@ import {
   messages,
   parseQuery,
   referenceOptionLabel,
+  sortReferenceOptions,
   translatedValue,
   vesselPath,
   vesselPathForLanguages,
@@ -115,6 +116,25 @@ describe("catalogue", () => {
         ),
       ).toBe(`CODE · ${messages[lang].translationMissing}`);
     }
+  });
+  it("sorts reference dropdown options alphabetically by their display label", () => {
+    const options = [
+      { name: "tankhajó", name_fallback: false, name_language: "hu" },
+      { name: "Árvízi", name_fallback: false, name_language: "hu" },
+      { name: "Csónak", name_fallback: false, name_language: "hu" },
+      { name: "szállodahajó", name_fallback: false, name_language: "hu" },
+    ];
+    expect(
+      sortReferenceOptions(options, "hu").map((item) => item.name),
+    ).toEqual(["Árvízi", "Csónak", "szállodahajó", "tankhajó"]);
+    const fallback = [
+      { name: "Zulu", name_fallback: false, name_language: "en" },
+      { name: "Alfa", name_fallback: true, name_language: "en" },
+      { name: "Mikes", name_fallback: true, name_language: null },
+    ];
+    expect(
+      sortReferenceOptions(fallback, "hu").map((item) => item.name),
+    ).toEqual(["Alfa", "Mikes", "Zulu"]);
   });
   it("preserves only catalogue state in a safe internal return path", () => {
     const search =

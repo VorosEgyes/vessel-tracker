@@ -27,8 +27,8 @@ import {
 
 const root = document.querySelector<HTMLElement>("#catalog");
 const form = document.querySelector<HTMLFormElement>("#filters");
-const advancedFilters =
-  document.querySelector<HTMLDetailsElement>("#advanced-filters");
+const clearFilters =
+  document.querySelector<HTMLButtonElement>("#clear-filters");
 const results = document.querySelector<HTMLTableSectionElement>("#results");
 const feedback = document.querySelector<HTMLElement>("#feedback");
 const legacySectionNotice = document.querySelector<HTMLElement>(
@@ -46,7 +46,7 @@ const pagination = document.querySelector<HTMLElement>(".pagination");
 if (
   !root ||
   !form ||
-  !advancedFilters ||
+  !clearFilters ||
   !results ||
   !feedback ||
   !legacySectionNotice ||
@@ -196,9 +196,6 @@ async function load() {
   nextPages!.replaceChildren();
   try {
     const query = parseQuery(params, area, lang);
-    if (query.status || query.verification || query.moving !== undefined) {
-      advancedFilters!.open = true;
-    }
     for (const name of catalogFormFields) {
       const field = form!.elements.namedItem(name);
       if (
@@ -274,6 +271,11 @@ function navigate(params: URLSearchParams) {
   );
   void load();
 }
+
+clearFilters.addEventListener("click", () => {
+  form.reset();
+  navigate(new URLSearchParams());
+});
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();

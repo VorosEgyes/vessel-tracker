@@ -27,7 +27,7 @@ test("clearing filters restores the same waterway and default sort", async ({
 }) => {
   await page.goto("/en/duna/hajok/?q=Browser&sort=length&order=desc&page=2");
   await expect(page.locator('#filters input[name="q"]')).toHaveValue("Browser");
-  await page.getByRole("link", { name: "Clear filters" }).click();
+  await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/\/en\/duna\/hajok\/$/);
   await expect(page.locator('#filters input[name="q"]')).toBeEmpty();
   await expect(page.locator('#filters select[name="sort"]')).toHaveValue(

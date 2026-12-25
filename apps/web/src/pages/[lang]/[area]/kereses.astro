@@ -36,7 +36,7 @@ const search = searchMessages[lang];
       <a class="brand" href={`/${lang}/duna/hajok/`}
         >dunaihajok<span>.hu</span></a
       >
-      <SearchBar {lang} {area} />
+      <div class="site-header__banner" aria-hidden="true"></div>
       <nav class="languages" aria-label={t.languages}>
         {
           languages.map((language) => (
@@ -62,6 +62,7 @@ const search = searchMessages[lang];
         <h1>{search.title}</h1>
       </section>
       <section class="catalog-panel">
+        <SearchBar {lang} {area} />
         <p id="search-feedback" role="status">{search.prompt}</p>
         <button id="search-retry" type="button" hidden>{t.retry}</button>
         <div id="search-empty-actions" hidden>

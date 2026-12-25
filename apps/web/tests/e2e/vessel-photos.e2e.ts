@@ -30,7 +30,7 @@ test("the vessel detail shows the main photo and the gallery", async ({
   );
 });
 
-test("both vessel views place the photo beside the desktop title and before the mobile facts", async ({
+test("both vessel views place the title above the photo and the photo beside the desktop facts", async ({
   page,
 }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
@@ -48,9 +48,11 @@ test("both vessel views place the photo beside the desktop title and before the 
     const facts = page.locator(".vessel-facts");
     await expect(photo).toBeVisible();
     const desktop = (await photo.boundingBox())!;
+    const titleBox = (await name.boundingBox())!;
     expect(desktop.width).toBeGreaterThan(480);
-    expect(desktop.x + desktop.width).toBeLessThan(
-      (await name.boundingBox())!.x,
+    expect(titleBox.y + titleBox.height).toBeLessThan(desktop.y);
+    expect(desktop.x + desktop.width).toBeLessThanOrEqual(
+      (await facts.boundingBox())!.x,
     );
 
     await page.setViewportSize({ width: 390, height: 844 });
