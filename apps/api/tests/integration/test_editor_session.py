@@ -166,13 +166,16 @@ def test_editor_feedback_reading(
                 assert response.json()["data"][0]["id"] == ids[1]
                 assert response.json()["data"][0]["id_text"] == str(ids[1])
                 assert response.json()["meta"]["has_more"] is True
+                assert response.json()["meta"]["total"] == 2
                 response = client.get(
                     "/api/admin/v1/feedback?status=new&per_page=1&page=2", headers=cookie
                 )
                 assert response.json()["data"][0]["id"] == ids[0]
+                assert response.json()["meta"]["total"] == 2
                 accepted = client.get("/api/admin/v1/feedback?status=accepted", headers=cookie)
                 assert accepted.status_code == 200
                 assert accepted.json()["data"][0]["id"] == ids[2]
+                assert accepted.json()["meta"]["total"] == 1
                 detail = client.get(f"/api/admin/v1/feedback/{ids[0]}", headers=cookie)
                 assert detail.status_code == 200
                 assert (

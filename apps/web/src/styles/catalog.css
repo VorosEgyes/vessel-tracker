@@ -1257,3 +1257,112 @@ td {
   font-size: 0.78rem;
   color: #526d78;
 }
+
+/* ==================================================================
+   A SZERKESZTOI MUNKAFELULET (a `/szerkeszto/`)
+   ================================================================== */
+
+#dashboard-status {
+  min-height: 1.3em;
+  margin: 0.6rem 0 0;
+  font-size: 0.85rem;
+}
+#dashboard-retry[hidden],
+#dashboard-login[hidden] {
+  display: none;
+}
+.dashboard-group {
+  margin-top: 2.2rem;
+}
+.dashboard-group h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+}
+.dashboard-group__note {
+  max-width: 68ch;
+  margin: 0 0 0.9rem;
+  color: #526d78;
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+.dashboard-grid {
+  list-style: none;
+  display: grid;
+  gap: 0.9rem;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  margin: 0;
+  padding: 0;
+}
+.dashboard-grid > li {
+  display: grid;
+}
+.dashboard-card {
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+  padding: 1.1rem 1.25rem;
+  border: 1px solid #dce8e6;
+  border-radius: 0.9rem;
+  background: #ffffff;
+  color: #173144;
+  text-decoration: none;
+  box-shadow: 0 10px 30px #13384b0d;
+}
+.dashboard-card:hover,
+.dashboard-card:focus-visible {
+  border-color: #16564f;
+  box-shadow: 0 12px 32px #13384b1f;
+}
+.dashboard-card:focus-visible {
+  outline: 2px solid #16564f;
+  outline-offset: 2px;
+}
+.dashboard-card__title {
+  font-weight: 800;
+  font-size: 0.95rem;
+}
+.dashboard-card__figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.45rem;
+}
+.dashboard-card__count {
+  color: #113347;
+  font-size: 2.2rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-card__unit {
+  color: #526b76;
+  font-size: 0.9rem;
+}
+.dashboard-card__chip {
+  justify-self: start;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #e6f2ed;
+  color: #16564f;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.dashboard-card__chip[hidden] {
+  display: none;
+}
+.dashboard-card__note {
+  color: #526d78;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+.dashboard-card.is-loading .dashboard-card__count,
+.dashboard-card.is-unavailable .dashboard-card__count {
+  color: #8a9aa3;
+}
+.dashboard-card.is-clear .dashboard-card__count {
+  color: #357769;
+}
+.dashboard-card--tool .dashboard-card__title {
+  color: #16564f;
+}

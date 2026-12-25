@@ -156,6 +156,7 @@ def test_the_open_claims_are_listed(claim):
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["meta"]["has_more"] is False
+    assert payload["meta"]["total"] == 1
     assert payload["data"][0]["id"] == claim_id
     assert payload["data"][0]["vessel_id"] == vessel_id
     assert "helytelen" in payload["data"][0]["body"]

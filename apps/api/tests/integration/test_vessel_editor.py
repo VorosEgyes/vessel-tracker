@@ -701,6 +701,7 @@ def test_the_conflicts_are_listed_with_both_values(vessel):
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["meta"]["has_more"] is False
+    assert payload["meta"]["total"] == len(payload["data"])
     conflict = payload["data"][0]
     assert conflict["vessel_id"] == vessel_id
     assert conflict["field_name"] == "length_m"

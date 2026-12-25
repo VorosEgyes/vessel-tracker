@@ -432,14 +432,19 @@ async def list_vessel_conflicts(
     if offset > 9_223_372_036_854_775_807:
         raise HTTPException(status_code=422, detail="Conflict page offset is too large")
     try:
-        conflicts, _total = await list_conflicts(factory, limit=per_page + 1, offset=offset)
+        conflicts, total = await list_conflicts(factory, limit=per_page + 1, offset=offset)
     except (SQLAlchemyError, OSError, RuntimeError, ValueError):
         logger.error("Vessel editing unavailable")
         raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
     data = [VesselConflict.model_validate(item) for item in conflicts[:per_page]]
     return Page(
         data=data,
-        meta=PageMeta(page=page, per_page=per_page, has_more=len(conflicts) > per_page),
+        meta=PageMeta(
+            total=total,
+            page=page,
+            per_page=per_page,
+            has_more=len(conflicts) > per_page,
+        ),
     )
 
 
@@ -512,14 +517,19 @@ async def list_open_claims(
     if offset > 9_223_372_036_854_775_807:
         raise HTTPException(status_code=422, detail="Claim page offset is too large")
     try:
-        claims, _total = await list_claims(factory, limit=per_page + 1, offset=offset)
+        claims, total = await list_claims(factory, limit=per_page + 1, offset=offset)
     except (SQLAlchemyError, OSError, RuntimeError, ValueError):
         logger.error("Claim handling unavailable")
         raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
     data = [ClaimSummary.model_validate(item) for item in claims[:per_page]]
     return Page(
         data=data,
-        meta=PageMeta(page=page, per_page=per_page, has_more=len(claims) > per_page),
+        meta=PageMeta(
+            total=total,
+            page=page,
+            per_page=per_page,
+            has_more=len(claims) > per_page,
+        ),
     )
 
 

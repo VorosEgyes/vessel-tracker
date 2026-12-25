@@ -138,9 +138,24 @@ async def list_editor_feedback(
         .mappings()
         .all()
     )
+    # a teljes darabszam a szures utan, a lapozas nelkul (a dashboard
+    # ezt olvassa `per_page=1` mellett)
+    total = await session.scalar(
+        text("""
+            SELECT count(*)
+            FROM public.feedback
+            WHERE (CAST(:status AS text) IS NULL OR status = :status)
+        """),
+        {"status": status},
+    )
     return Page(
         data=[EditorFeedback.model_validate(row) for row in rows[:per_page]],
-        meta=PageMeta(page=page, per_page=per_page, has_more=len(rows) > per_page),
+        meta=PageMeta(
+            total=int(total or 0),
+            page=page,
+            per_page=per_page,
+            has_more=len(rows) > per_page,
+        ),
     )
 
 

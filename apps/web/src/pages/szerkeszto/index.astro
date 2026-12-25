@@ -1,0 +1,203 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Munkafelület · dunaihajok.hu</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
+    </header>
+    <main
+      id="editor-dashboard"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <p class="eyebrow">Szerkesztő</p>
+        <h1>Munkafelület</h1>
+        <p>
+          Innen indulnak a szerkesztés helyei. A számok a feldolgozásra váró
+          elemeket mutatják, a kártyára kattintva a saját lista nyílik meg.
+        </p>
+        <p id="dashboard-status" role="status" aria-live="polite"></p>
+        <button id="dashboard-retry" type="button" hidden>Újrapróbálás</button>
+        <p id="dashboard-login" hidden>
+          <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
+        </p>
+      </section>
+      <section class="dashboard-group" aria-labelledby="dashboard-tasks-title">
+        <h2 id="dashboard-tasks-title">Aktuális feladatok</h2>
+        <p class="dashboard-group__note">
+          A kérelmek a visszajelzések közül a hajóhoz kötött adatjavítási
+          kérelmek, ezért a visszajelzéseknél is megjelennek.
+        </p>
+        <ul class="dashboard-grid">
+          <li>
+            <a
+              class="dashboard-card"
+              href="/szerkeszto/visszajelzesek/"
+              data-dashboard-card="feedback"
+            >
+              <span class="dashboard-card__title">Visszajelzések</span>
+              <span class="dashboard-card__figure">
+                <span
+                  class="dashboard-card__count"
+                  id="dashboard-feedback-count"
+                  data-dashboard-count>–</span
+                >
+                <span class="dashboard-card__unit">új</span>
+              </span>
+              <span class="dashboard-card__chip" data-dashboard-chip hidden
+                >Nincs teendő</span
+              >
+              <span class="dashboard-card__note"
+                >Feldolgozásra váró visszajelzések.</span
+              >
+            </a>
+          </li>
+          <li>
+            <a
+              class="dashboard-card"
+              href="/szerkeszto/keresek/"
+              data-dashboard-card="claims"
+            >
+              <span class="dashboard-card__title">Kérelmek</span>
+              <span class="dashboard-card__figure">
+                <span
+                  class="dashboard-card__count"
+                  id="dashboard-claims-count"
+                  data-dashboard-count>–</span
+                >
+                <span class="dashboard-card__unit">nyitott</span>
+              </span>
+              <span class="dashboard-card__chip" data-dashboard-chip hidden
+                >Nincs teendő</span
+              >
+              <span class="dashboard-card__note"
+                >Jóváhagyásra váró üzemeltetői kérelmek.</span
+              >
+            </a>
+          </li>
+          <li>
+            <a
+              class="dashboard-card"
+              href="/szerkeszto/konfliktusok/"
+              data-dashboard-card="conflicts"
+            >
+              <span class="dashboard-card__title">Konfliktusok</span>
+              <span class="dashboard-card__figure">
+                <span
+                  class="dashboard-card__count"
+                  id="dashboard-conflicts-count"
+                  data-dashboard-count>–</span
+                >
+                <span class="dashboard-card__unit">eldöntendő</span>
+              </span>
+              <span class="dashboard-card__chip" data-dashboard-chip hidden
+                >Nincs teendő</span
+              >
+              <span class="dashboard-card__note"
+                >Mezők, ahol több aktuális eredet verseng.</span
+              >
+            </a>
+          </li>
+          <li>
+            <a
+              class="dashboard-card"
+              href="/szerkeszto/forditasok/"
+              data-dashboard-card="translations"
+            >
+              <span class="dashboard-card__title">Fordítási hiánylista</span>
+              <span class="dashboard-card__figure">
+                <span
+                  class="dashboard-card__count"
+                  id="dashboard-translations-count"
+                  data-dashboard-count>–</span
+                >
+                <span class="dashboard-card__unit">nyitott</span>
+              </span>
+              <span class="dashboard-card__chip" data-dashboard-chip hidden
+                >Nincs teendő</span
+              >
+              <span class="dashboard-card__note"
+                >Hiányzó vagy lektorálásra váró fordítási sorok.</span
+              >
+            </a>
+          </li>
+        </ul>
+      </section>
+      <section
+        class="dashboard-group"
+        aria-labelledby="dashboard-catalog-title"
+      >
+        <h2 id="dashboard-catalog-title">Katalógus és eszközök</h2>
+        <ul class="dashboard-grid">
+          <li>
+            <a
+              class="dashboard-card"
+              href="/szerkeszto/hajok/"
+              data-dashboard-card="vessels"
+            >
+              <span class="dashboard-card__title">Hajók</span>
+              <span class="dashboard-card__figure">
+                <span
+                  class="dashboard-card__count"
+                  id="dashboard-vessels-count"
+                  data-dashboard-count>–</span
+                >
+                <span class="dashboard-card__unit"
+                  >hajó a nyilvános katalógusban</span
+                >
+              </span>
+              <span class="dashboard-card__note"
+                >A katalógus hajóinak szerkesztése.</span
+              >
+            </a>
+          </li>
+          <li>
+            <a
+              class="dashboard-card dashboard-card--tool"
+              href="/szerkeszto/adatlap/"
+            >
+              <span class="dashboard-card__title">Adatlap szerkesztése</span>
+              <span class="dashboard-card__note"
+                >Egy hajó minden mezője egy helyen.</span
+              >
+            </a>
+          </li>
+          <li>
+            <a
+              class="dashboard-card dashboard-card--tool"
+              href="/szerkeszto/import/"
+            >
+              <span class="dashboard-card__title">Hajóimport (CSV)</span>
+              <span class="dashboard-card__note"
+                >Hajólista feltöltése CSV-fájlból.</span
+              >
+            </a>
+          </li>
+          <li>
+            <a
+              class="dashboard-card dashboard-card--tool"
+              href="/szerkeszto/jelszocsere/"
+            >
+              <span class="dashboard-card__title">Jelszócsere</span>
+              <span class="dashboard-card__note"
+                >A saját jelszó megváltoztatása.</span
+              >
+            </a>
+          </li>
+        </ul>
+      </section>
+    </main>
+    <script>
+      import "../../scripts/editor-dashboard";
+    </script>
+  </body>
+</html>

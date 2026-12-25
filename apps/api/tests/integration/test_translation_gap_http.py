@@ -117,6 +117,7 @@ async def test_translation_http_auth_pagination_and_report_parity(translation_ht
                 break
             page += 1
         assert rows == expected
+        assert payload["meta"]["total"] == len(expected)
         assert "secret source text" not in str(rows)
         assert "secret translation text" not in str(rows)
         assert (
@@ -126,6 +127,7 @@ async def test_translation_http_auth_pagination_and_report_parity(translation_ht
         ).status_code == 422
         empty = await client.get(path, params={"page": 100000}, headers=headers)
         assert empty.status_code == 200 and empty.json()["data"] == []
+        assert empty.json()["meta"]["total"] == len(expected)
         with owner.begin() as conn:
             conn.execute(
                 sa.text("UPDATE app_user SET password_change_required = true WHERE id = :id"),

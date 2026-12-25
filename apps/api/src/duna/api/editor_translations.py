@@ -175,12 +175,19 @@ async def list_translation_gaps(
                 .mappings()
                 .all()
             )
+            total = await session.scalar(text("SELECT count(*) FROM vt_translation_private.gaps"))
             data = [TranslationGap.model_validate(row) for row in rows[:per_page]]
     except (SQLAlchemyError, OSError, RuntimeError, ValueError):
         logger.error("Translation gap reading unavailable")
         raise HTTPException(status_code=503, detail="Translation gap reading unavailable") from None
     return Page(
-        data=data, meta=PageMeta(page=page, per_page=per_page, has_more=len(rows) > per_page)
+        data=data,
+        meta=PageMeta(
+            total=int(total or 0),
+            page=page,
+            per_page=per_page,
+            has_more=len(rows) > per_page,
+        ),
     )
 
 

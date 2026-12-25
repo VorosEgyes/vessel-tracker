@@ -81,7 +81,7 @@ test("a successful login opens the editor session", async ({ page }) => {
   const api = state();
   await mockApi(page, api);
   await signIn(page);
-  await expect(page).toHaveURL(/\/szerkeszto\/visszajelzesek\/$/);
+  await expect(page).toHaveURL(/\/szerkeszto\/$/);
   expect(api.logins).toBe(1);
 });
 

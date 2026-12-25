@@ -50,7 +50,7 @@ form.addEventListener("submit", async (event) => {
     }
     location.href = session.passwordChangeRequired
       ? "/szerkeszto/jelszocsere/"
-      : "/szerkeszto/visszajelzesek/";
+      : "/szerkeszto/";
   } catch {
     status.textContent = editorErrorMessage(0);
   } finally {
