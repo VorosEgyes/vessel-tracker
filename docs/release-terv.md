@@ -102,7 +102,8 @@ Az `infra/release.sh` a kanonikus út: preflight (a SHA a `main`-en vagy
 `check-production-approval.sh`), a jelenleg futó image tagek mentése, a
 `infra/deploy-nas.sh` (SSH, `/opt/duna` checkout), majd külső ellenőrzés (site URL,
 katalógus `meta.total`, health a NAS loopbackjén); hiba esetén a mentett tagekkel az
-`infra/rollback-nas.sh` állítja vissza az image-eket. A `just deploy-staging` /
+`infra/rollback-nas.sh` állítja vissza az image-eket (és a `deploy.sh` állapotfájlja
+alapján a korábbi Alembic-revízióra downgradel, ha a deploy migrált). A `just deploy-staging` /
 `just deploy-production` (a `deploy-nas.sh` közvetlen hívása) megmarad; a
 `deploy-nas.sh` a kézi és az automatikus deploy közös zárat (`flock
 /tmp/duna-deploy.lock`) használja, és a production deploy után a `/opt/duna`

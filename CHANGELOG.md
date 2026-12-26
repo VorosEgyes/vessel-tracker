@@ -19,7 +19,8 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   `infra/rollback-nas.sh` állítja vissza a mentett image-eket. `just
   release-staging [<sha>]` / `just release-production [<sha>]`.
 - **`infra/rollback-nas.sh`** — az előző api/web image-ek visszaállítása a NAS-on (a
-  DB sémája az új marad; a script jelzi).
+  deploy által rögzített séma-változás esetén a korábbi Alembic-revízióra
+  downgradel; ha a downgrade elbukik, jelzi, és a DB az új sémán marad).
 - **`infra/auto-deploy-staging.sh`** — a `main` → staging automatikus deploy a NAS
   `/etc/cron.d/duna-auto` cronjából (öt percenként, `flock`): csak az `origin/main`,
   a `vessel-tracker-api:<sha>` GHCR manifest után; hiba esetén rollback, és a hibás
@@ -138,6 +139,16 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A deploy rollback a sémát is visszaállítja.** A `deploy.sh` a migráció
+  előtt és után leolvassa az Alembic-revíziót, és ha a séma változott, a
+  `${DUNA_APP_ENV_FILE}.state` fájlba (`/srv/app/app-<env>.env.state`, 0644)
+  írja a korábbi és az új revíziót. Hiba esetén a `rollback` az új image-dzsel
+  `alembic downgrade <korábbi revízió>`-t futtat a régi image-ek visszaállítása
+  előtt; a `rollback-nas.sh` (a `release.sh` utólagos ellenőrzésének hibájánál
+  és kézi rollbacknél) a futó api image tagjével downgradel. Ha a downgrade
+  elbukik, figyelmeztet, és a régi image-eket akkor is visszaállítja (a DB az
+  új sémán marad). Ha a séma nem változott, az állapotfájl törlődik (a
+  fejlesztési irányok 12. pontja).
 - **Az audit-trigger `entity_id`-ja a tábla elsődleges kulcsából jön.** A 25
   `trg_*_audit` trigger `TG_ARGV[0]`-ban megkapja a PK-oszlop nevét, és az
   `audit_row_change()` függvény elsőként azt olvassa (a `0050` migráció); a

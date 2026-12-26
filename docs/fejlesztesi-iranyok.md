@@ -157,11 +157,22 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 2.3 Üzem
 
-12. **A deploy rollback a korábbi image-eket állítja vissza, a sémát nem**
-    (`infra/deploy.sh:250-284,318-320`). Hiba esetén a script a deploy elején
-    megjegyzett korábbi image taggel újraépíti az `api` és a `web` szolgáltatást;
-    migrációhibánál viszont nincs downgrade, és a lefutott migráció után a régi kód
-    az új sémán fut. *Lépés:* a migrációhoz downgrade vagy backup-visszaállítás.
+12. **Javítva:** a deploy rollback a korábbi image-ek mellett a sémát is visszaállítja
+    (`infra/deploy.sh`, `infra/rollback-nas.sh`). A `deploy.sh` a migráció előtt és
+    után is leolvassa az Alembic-revíziót; ha a séma változott, a
+    `${DUNA_APP_ENV_FILE}.state` fájlba (`/srv/app/app-staging.env.state` /
+    `app-production.env.state`, 0644) írja a korábbi és az új revíziót. Hiba esetén a
+    `rollback` a migrációt futtató (új) image-dzsel lefuttatja az
+    `alembic downgrade <korábbi revízió>`-t, míg a `rollback-nas.sh` (a `release.sh`
+    utólagos ellenőrzésének hibájánál és kézi rollbacknél) a futó api konténer image-éből
+    képzett taggel downgradel, majd állítja vissza a régi image-eket. Ha a downgrade
+    elbukik, mindkettő figyelmeztet, és a régi image-eket akkor is visszaállítja (a DB az
+    új sémán marad, kézi beavatkozás kell). Ha a séma nem változott, a
+    `deploy.sh` törli az állapotfájlt. A `test_nas_production_deploy.py` a
+    `rollback` függvényt és a teljes deploy-láncot hamis `docker` CLI-vel ellenőrzi
+    (a downgrade a régi image visszaállítása előtt, a downgrade-hiba és a revízió-
+    mentés esetei), a `test_operations_automation.py` a `rollback-nas.sh`
+    séma-downgrade ágát (siker és hiba).
 
 13. **Részben javítva:** az `infra/deploy-nas.sh` és az `infra/auto-deploy-staging.sh`
     ugyanazzal a `flock` záral (`/tmp/duna-deploy.lock`) fut, így a kézi és az

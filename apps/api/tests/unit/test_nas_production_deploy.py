@@ -197,6 +197,161 @@ def test_the_rollback_does_nothing_on_a_fresh_install(tmp_path):
     assert log == ""
 
 
+def _run_rollback_process(tmp_path: pathlib.Path, values: dict[str, str], docker_extra: str = ""):
+    """A `rollback` függvény futtatása hamis `docker` CLI-vel (a kimenet is kell)."""
+    source = DEPLOY.read_text()
+    match = re.search(r"^rollback\(\) \{.*?^\}", source, re.S | re.M)
+    assert match, "a rollback függvény nem található a deploy.sh-ban"
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker.log"
+    fake_docker = bin_dir / "docker"
+    fake_docker.write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s|%s|%s\\n" "${{IMAGE_TAG:-}}" "${{WEB_IMAGE_TAG:-}}" "$*" >> "{log}"\n'
+        + docker_extra
+    )
+    fake_docker.chmod(0o755)
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            *(f"export {key}={value}" for key, value in values.items()),
+            match.group(0),
+            "rollback",
+        ]
+    )
+    env = dict(os.environ)
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=env)
+    return result, (log.read_text() if log.exists() else "")
+
+
+def test_the_rollback_downgrades_the_schema_before_the_old_images(tmp_path):
+    """**A migráció után a régi kód nem futhat az új sémán** -> a rollback
+    az új image-dzsel a korábbi Alembic-revízióra downgradel, aztán állítja
+    vissza a régi image-eket (a 12. pont).
+    """
+    state = tmp_path / "app.env.state"
+    state.write_text("20261227_0049\n20261228_0050\n")
+    result, log = _run_rollback_process(
+        tmp_path,
+        {
+            "COMPOSE": "infra/compose/staging.yml",
+            "IMAGE_TAG": "newsha",
+            "WEB_IMAGE_TAG": "staging-newsha",
+            "PREVIOUS_API_IMAGE": "ghcr.io/vorosegyes/vessel-tracker-api:oldsha",
+            "PREVIOUS_API_TAG": "oldsha",
+            "PREVIOUS_WEB_IMAGE": "ghcr.io/vorosegyes/vessel-tracker-web:staging-oldsha",
+            "PREVIOUS_WEB_TAG": "staging-oldsha",
+            "SCHEMA_UPGRADED": "1",
+            "PREVIOUS_REVISION": "20261227_0049",
+            "CURRENT_REVISION": "20261228_0050",
+            "MIGRATION_DATABASE_URL": "postgresql://super:super@host/db",
+            "STATE_FILE": str(state),
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    lines = log.splitlines()
+    downgrade = [
+        index for index, line in enumerate(lines) if "api alembic downgrade 20261227_0049" in line
+    ]
+    assert downgrade, lines
+    assert lines[downgrade[0]].startswith("newsha|staging-newsha|")
+    assert "DATABASE_URL=postgresql://super:super@host/db" in lines[downgrade[0]]
+    restore = [index for index, line in enumerate(lines) if "up -d --no-deps" in line]
+    assert restore and downgrade[0] < restore[0]
+    assert any(line.startswith("oldsha|staging-newsha|") for line in lines)
+    assert "a DB sema visszaallitva: 20261227_0049" in result.stdout
+    assert not state.exists()
+
+
+def test_the_rollback_still_restores_the_images_when_the_downgrade_fails(tmp_path):
+    state = tmp_path / "app.env.state"
+    state.write_text("20261227_0049\n20261228_0050\n")
+    result, log = _run_rollback_process(
+        tmp_path,
+        {
+            "COMPOSE": "infra/compose/staging.yml",
+            "IMAGE_TAG": "newsha",
+            "WEB_IMAGE_TAG": "staging-newsha",
+            "PREVIOUS_API_IMAGE": "ghcr.io/vorosegyes/vessel-tracker-api:oldsha",
+            "PREVIOUS_API_TAG": "oldsha",
+            "PREVIOUS_WEB_IMAGE": "",
+            "PREVIOUS_WEB_TAG": "",
+            "SCHEMA_UPGRADED": "1",
+            "PREVIOUS_REVISION": "20261227_0049",
+            "CURRENT_REVISION": "20261228_0050",
+            "MIGRATION_DATABASE_URL": "postgresql://super:super@host/db",
+            "STATE_FILE": str(state),
+        },
+        docker_extra='if [[ "$*" == *"alembic downgrade"* ]]; then exit 1; fi\n',
+    )
+    assert result.returncode == 0, result.stderr
+    lines = log.splitlines()
+    assert any("api alembic downgrade 20261227_0049" in line for line in lines)
+    assert any(line.startswith("oldsha|staging-newsha|") for line in lines)
+    assert "FIGYELEM: a DB sema downgrade nem sikerult" in result.stderr
+    assert "FIGYELEM: a DB sema downgrade nem sikerult" not in result.stdout
+    assert state.exists()
+
+
+def test_the_deploy_records_the_revision_and_rolls_back_the_schema(tmp_path):
+    """**A deploy a migráció előtti és utáni revíziót összeveti** -> ha
+    változott, az állapotfájlba írja, és egy későbbi hiba esetén a
+    rollback a korábbi revízióra downgradel.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls"
+    counter = tmp_path / "counter"
+    docker = bin_dir / "docker"
+    docker.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "%s\\n" "$*" >> "$CALLS"\n'
+        'case "$*" in\n'
+        '  *"alembic current"*)\n'
+        '    n=$(cat "$COUNTER" 2>/dev/null || echo 0)\n'
+        '    echo $((n + 1)) > "$COUNTER"\n'
+        '    if [ "$n" = "0" ]; then echo "20261227_0049"; else echo "20261228_0050 (head)"; fi;;\n'
+        "esac\n"
+        "exit 0\n"
+    )
+    docker.chmod(0o755)
+    env_file = tmp_path / "env"
+    env_file.write_text(
+        "POSTGRES_PASSWORD=test\n"
+        "DATABASE_URL=postgresql://test:test@host/db\n"
+        "MIGRATION_DATABASE_URL=postgresql://super:super@host/db\n"
+    )
+    app_env = tmp_path / "app.env"
+    blocked = tmp_path / "blocked"
+    blocked.write_text("not a directory\n")
+    result = subprocess.run(
+        ["bash", str(DEPLOY), "staging"],
+        env=os.environ
+        | {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "CALLS": str(calls),
+            "COUNTER": str(counter),
+            "DUNA_ENV_FILE": str(env_file),
+            "DUNA_APP_ENV_FILE": str(app_env),
+            "BACKUP_DIR": str(tmp_path),
+            "DUNA_CRON_DIR": str(blocked),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    log = calls.read_text()
+    assert log.count("api alembic current") == 2
+    assert "api alembic upgrade head" in log
+    assert "api alembic downgrade 20261227_0049" in log
+    assert log.index("api alembic upgrade head") < log.index("api alembic downgrade 20261227_0049")
+    assert not (tmp_path / "app.env.state").exists()
+    assert "a DB sema visszaallitva: 20261227_0049" in result.stdout
+
+
 def test_the_previous_image_is_read_before_the_containers_are_stopped():
     """**A korábbi image tagjét a recreate ELŐTT kell megjegyezni** ->
     **a `docker compose stop api` és az `up -d` után már nincs régi

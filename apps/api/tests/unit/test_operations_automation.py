@@ -250,13 +250,85 @@ def test_rollback_restores_the_previous_api_and_web_tags(tmp_path):
     assert f"WEB_IMAGE_TAG=staging-{SHA_OLD}" in calls
     assert "docker compose -f infra/compose/staging.yml up -d --no-deps" in calls
     assert "api web" in calls
-    assert "a DB sémája az új marad" in result.stdout
+    assert "a DB sémája változatlan" in result.stdout
 
 
 def test_rollback_rejects_an_invalid_tag(tmp_path):
     result = _run(ROLLBACK, ["staging", "bad;tag;here"], {})
     assert result.returncode != 0
     assert "érvénytelen" in result.stderr
+
+
+def _rollback_schema_repo(tmp_path: pathlib.Path, *, failing_downgrade: bool = False):
+    repo = tmp_path / "repo"
+    (repo / "infra").mkdir(parents=True)
+    (repo / "infra/rollback-nas.sh").write_text(ROLLBACK.read_text())
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "log"
+    state = tmp_path / "app-staging.env.state"
+    state.write_text("20261227_0049\n20261228_0050\n")
+    downgrade_rc = 1 if failing_downgrade else 0
+    (repo / "nas-env.sh").write_text(
+        "export API_PORT=8001\n"
+        "export MIGRATION_DATABASE_URL=postgresql://super:super@host/db\n"
+        "deploy() {\n"
+        f'  printf "%s\\n" "$*" >> "{log}"\n'
+        '  case "$*" in\n'
+        '    *"ps -q api"*) echo "container-1";;\n'
+        '    *"docker inspect"*) echo "ghcr.io/vorosegyes/vessel-tracker-api:newsha";;\n'
+        f'    *"alembic downgrade"*) return {downgrade_rc};;\n'
+        '    *"rm -f"*) rm -f "${@: -1}";;\n'
+        "    *) : ;;\n"
+        "  esac\n"
+        "}\n"
+    )
+    _write_bin(bin_dir, "curl", 'echo \'{"status":"ok","database":"ok"}\'')
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "DUNA_APP_ENV_FILE": str(tmp_path / "app-staging.env"),
+    }
+    return repo, log, state, env
+
+
+def test_rollback_downgrades_the_schema_before_restoring_the_images(tmp_path):
+    repo, log, state, env = _rollback_schema_repo(tmp_path)
+    result = _run(
+        repo / "infra/rollback-nas.sh",
+        ["staging", SHA_OLD, f"staging-{SHA_OLD}"],
+        env,
+        cwd=repo,
+    )
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text()
+    assert "docker inspect --format {{.Config.Image}} container-1" in calls
+    assert "IMAGE_TAG=newsha docker compose -f infra/compose/staging.yml stop api" in calls
+    assert (
+        "IMAGE_TAG=newsha docker compose -f infra/compose/staging.yml run --rm "
+        "-e DATABASE_URL=postgresql://super:super@host/db api alembic downgrade 20261227_0049"
+        in calls
+    )
+    assert f"IMAGE_TAG={SHA_OLD}" in calls
+    assert calls.index("alembic downgrade") < calls.index("up -d --no-deps")
+    assert not state.exists()
+    assert "a DB séma visszaállítva: 20261227_0049" in result.stdout
+
+
+def test_rollback_keeps_the_images_when_the_schema_downgrade_fails(tmp_path):
+    repo, log, state, env = _rollback_schema_repo(tmp_path, failing_downgrade=True)
+    result = _run(
+        repo / "infra/rollback-nas.sh",
+        ["staging", SHA_OLD, f"staging-{SHA_OLD}"],
+        env,
+        cwd=repo,
+    )
+    assert result.returncode == 0, result.stderr
+    calls = log.read_text()
+    assert "alembic downgrade 20261227_0049" in calls
+    assert f"IMAGE_TAG={SHA_OLD}" in calls
+    assert state.exists()
+    assert "a DB séma downgrade nem sikerült" in result.stderr
+    assert "a DB sémája nem állt vissza" in result.stdout
 
 
 # =====================================================================

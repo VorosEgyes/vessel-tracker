@@ -17,7 +17,9 @@
 #    loopbackjén) — a `deploy.sh` smoke tesztje után, kívülről is;
 # 5. **rollback**: ha a deploy vagy az ellenőrzés elbukik, a mentett
 #    tagokkal `infra/rollback-nas.sh` (az image-ek visszaállítása; a DB
-#    sémája az új marad — a rollback jelzi).
+#    sémáját a `deploy.sh` állapotfájlja alapján a korábbi Alembic-
+#    revízióra downgradeli, ha a deploy migrált — lásd a
+#    `fejlesztesi-iranyok.md` 12. pontját).
 #
 # **HASZNÁLAT:** `infra/release.sh <staging|production> [<sha>]`
 #   - a SHA default: a `DEPLOY_SHA` env, vagy a helyi HEAD;

@@ -350,6 +350,23 @@ case "$PREVIOUS_WEB_IMAGE" in
 esac
 
 rollback() {
+  # **A SÉMA VISSZAÁLLÍTÁSA** (a `fejlesztesi-iranyok.md` 12. pontja):
+  # ha a migráció lefutott és a séma megváltozott, a régi image-ek nem
+  # tudnak az új sémán futni -> **a downgrade a migrációt futtató (új)
+  # image-dzsel történik, a régi image-ek visszaállítása ELŐTT** -> ha a
+  # downgrade elbukik, a script jelzi, és a régi image-eket akkor is
+  # visszaállítja.
+  if [ "${SCHEMA_UPGRADED:-0}" = "1" ] && [ -n "${PREVIOUS_REVISION:-}" ]; then
+    echo "HIBA: a deploy nem sikerult -> a DB sema visszaallitasa (${CURRENT_REVISION:-?} -> ${PREVIOUS_REVISION})" >&2
+    docker compose -f "$COMPOSE" stop api > /dev/null 2>&1 || true
+    if docker compose -f "$COMPOSE" run --rm \
+        -e DATABASE_URL="${MIGRATION_DATABASE_URL:-}" api alembic downgrade "${PREVIOUS_REVISION}" > /dev/null 2>&1; then
+      if [ -n "${STATE_FILE:-}" ]; then rm -f "${STATE_FILE}" 2>/dev/null || true; fi
+      echo "    a DB sema visszaallitva: ${PREVIOUS_REVISION}"
+    else
+      echo "FIGYELEM: a DB sema downgrade nem sikerult (${PREVIOUS_REVISION}) -> a DB az uj seman marad; kezi beavatkozas kell" >&2
+    fi
+  fi
   # **A REGI API IMAGE-VEL** -> **a compose ujraepiti a kontenert** ->
   # **a regi kontener mar nem letezik a recreate utan**.
   if [ -n "${PREVIOUS_API_TAG:-}" ] && [ "${PREVIOUS_API_TAG}" != "${IMAGE_TAG}" ]; then
@@ -377,12 +394,49 @@ echo "==> a DB egészségének megvárása"
 # visszatér).
 docker compose -f "$COMPOSE" up -d --wait --wait-timeout 180 postgres
 
+# **A SÉMA-REVÍZIÓ MENTÉSE A ROLLBACK PONTHOZ** (a `fejlesztesi-iranyok.md`
+# 12. pontja): a migráció előtt a jelenlegi Alembic-revíziót, utána a
+# újat; ha változott, a `STATE_FILE` megjegyzi a korábbi revíziót a
+# `rollback` és a `rollback-nas.sh` számára -> a régi image-ek a régi
+# sémán indulnak vissza. A fájl nem titok (revízió-azonosítók), ezért
+# 0644 (a `rollback-nas.sh` nem rootként olvassa).
+STATE_FILE="${DUNA_DEPLOY_STATE_FILE:-${DUNA_APP_ENV_FILE}.state}"
+SCHEMA_UPGRADED=0
+PREVIOUS_REVISION=$(docker compose -f "$COMPOSE" run --rm \
+  -e DATABASE_URL="${MIGRATION_DATABASE_URL}" api alembic current 2>/dev/null \
+  | awk 'NF { print $1; exit }')
+if [ -n "$PREVIOUS_REVISION" ] && ! [[ "$PREVIOUS_REVISION" =~ ^[A-Za-z0-9_]+$ ]]; then
+  echo "HIBA: a séma-revízió értelmezhetetlen: ${PREVIOUS_REVISION}" >&2
+  exit 1
+fi
+
 echo "==> a migráció"
 # **A `-e` felulirja a service kornyezetét** -> **a migracio a
 # superuserrel fut** -> **az app a szuk `public_api` szerepkorrel marad**
 # (a `02` §9).
 docker compose -f "$COMPOSE" run --rm \
   -e DATABASE_URL="${MIGRATION_DATABASE_URL}" api alembic upgrade head
+
+# **A MIGRÁCIÓ UTÁNI REVÍZIÓ** -> ha eltér a korábbitól, a rollbacknak
+# vissza kell állítania a korábbi sémát (a `rollback` és a
+# `rollback-nas.sh` a `PREVIOUS_REVISION`-re downgradel).
+if [ -n "$PREVIOUS_REVISION" ]; then
+  SCHEMA_UPGRADED=1
+  CURRENT_REVISION=$(docker compose -f "$COMPOSE" run --rm \
+    -e DATABASE_URL="${MIGRATION_DATABASE_URL}" api alembic current 2>/dev/null \
+    | awk 'NF { print $1; exit }')
+  if [ -n "$CURRENT_REVISION" ] && [ "$CURRENT_REVISION" = "$PREVIOUS_REVISION" ]; then
+    SCHEMA_UPGRADED=0
+    rm -f "$STATE_FILE" 2>/dev/null || true
+  else
+    (
+      umask 022
+      printf '%s\n%s\n' "$PREVIOUS_REVISION" "${CURRENT_REVISION:-?}" > "${STATE_FILE}.tmp.$$"
+    )
+    chmod 0644 "${STATE_FILE}.tmp.$$" 2>/dev/null || true
+    mv -f "${STATE_FILE}.tmp.$$" "$STATE_FILE"
+  fi
+fi
 
 # **A LOGIN SZEREPEK** -> **a migracio hozta letre a NOLOGIN
 # szerepeket** -> **a LOGIN szerepeknek ezek TAGJAINAK kell lenniuk**

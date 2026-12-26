@@ -80,7 +80,8 @@ pontjában.
 (`infra/auto-deploy-staging.sh`, öt percenként, `hermesadmin`): az `origin/main`
 SHA-ját akkor deployolja, ha a `vessel-tracker-api:<sha>` manifest már a GHCR-ben
 van; a deploy a `deploy-staging.sh`-t futtatja, hiba esetén az
-`infra/rollback-nas.sh` visszaállítja az előző image-eket, és a hibás SHA-t a
+`infra/rollback-nas.sh` visszaállítja az előző image-eket (és a `deploy.sh` állapotfájlja
+alapján a korábbi séma-revízióra downgradel), és a hibás SHA-t a
 `main` következő változásáig nem próbálja újra. A productiont nem érinti. Az éles
 futások 2026-12-26-án: 11:30–11:52 (`f35194e` → `35cad6a`), 12:00–12:12 (`35cad6a` →
 `cff7967`), 13:30–13:38 (`cff7967` → `2e2e970`), 14:50–14:57 (`2e2e970` → `ba8807b`),

@@ -633,12 +633,21 @@ DUNA_ENVIRONMENT=production DUNA_ENV_FILE=/srv/app/production.env \
 
 ## 7. A rollback
 
-**Az automatikus rollback a korábbi image-eket állítja vissza, a sémaállapotot nem**
-(a `deploy.sh` hiba esetén a deploy elején megjegyzett korábbi image taggel újraépíti
-az `api` és a `web` szolgáltatást; migráció után a régi kód az új sémán futna) — a
-részletek a [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában. Migrációt
-visszavonni csak az érintett adatok, függőségek és mentés ellenőrzése, valamint
-eldobható környezetben végzett próba után szabad.
+**Az automatikus rollback a korábbi image-eket és a sémát is visszaállítja.** A
+`deploy.sh` a migráció előtt és után leolvassa az Alembic-revíziót; ha a séma
+változott, a `${DUNA_APP_ENV_FILE}.state` fájlba (`/srv/app/app-staging.env.state` /
+`/srv/app/app-production.env.state`, 0644) írja a korábbi és az új revíziót. Hiba
+esetén a `rollback` az új image-dzsel lefuttatja az `alembic downgrade <korábbi
+revízió>`-t, majd visszaállítja a korábbi `api` és `web` image-et. A `release.sh`
+utólagos ellenőrzésének hibájánál (és kézi rollbacknél) a `rollback-nas.sh` a
+futó api konténer image-éből képzett taggel downgradel a régi image-ek
+visszaállítása előtt. Ha a downgrade elbukik (pl. a migráció nem visszafordítható,
+vagy az adat nem engedi), a script figyelmeztet, és a régi image-eket akkor is
+visszaállítja — ilyenkor a DB az új sémán marad, és kézi beavatkozás kell: a
+migráció visszavonása előtt ellenőrizni kell az érintett adatokat, függőségeket és
+a mentést. Ha a deploy nem migrált, az állapotfájl nem (vagy törölve) marad, és a
+rollback csak az image-eket állítja vissza. Részletek a
+[fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában.
 
 Az automatizált fizikai visszaállítási próba (`restore-drill.sh`) jelenleg hibával
 leáll. A watchdog A9 csak a `job_run` táblában rögzített sikertelen próbát jelzi.
