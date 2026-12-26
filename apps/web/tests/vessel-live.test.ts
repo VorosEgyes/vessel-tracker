@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { vesselLiveState } from "../src/lib/vessel";
 
 /** **A DOM-HARC** -> **a letrejott csomagokkal** ->
  * **a pozicios sorok ellenorzhetok** (a sor a `<div>` burkolatban van,
@@ -502,4 +503,147 @@ it("refreshes location and preserves translation notices even when the position 
       textContent: "Nincs fordítás",
     }),
   );
+});
+
+function snapshotFor(vessel: Record<string, unknown>) {
+  return JSON.stringify(
+    vesselLiveState(
+      vessel as unknown as Parameters<typeof vesselLiveState>[0],
+      "hu",
+    ),
+  );
+}
+
+function livePage(
+  root: { dataset: Record<string, string> },
+  options: {
+    vessel: Record<string, unknown>;
+    position?: { textContent: string };
+    location?: {
+      textContent: string;
+      replaceChildren: ReturnType<typeof vi.fn>;
+      append: ReturnType<typeof vi.fn>;
+    };
+  },
+) {
+  const position = options.position ?? { textContent: "snapshot position" };
+  const positionData = { replaceChildren: vi.fn(), append: vi.fn() };
+  const location = options.location ?? {
+    textContent: "snapshot location",
+    replaceChildren: vi.fn(),
+    append: vi.fn(),
+  };
+  const observations = { replaceChildren: vi.fn(), append: vi.fn() };
+  const gallery = { hidden: true, dataset: {} as Record<string, string> };
+  const status = { textContent: "snapshot", hidden: false };
+  const retry = { hidden: true, addEventListener: vi.fn() };
+  const locationRow = { hidden: true };
+  const timing = timingNodes(position);
+  const panelNodes: Record<string, object> = {
+    ...timing,
+    "[data-ais-position-data]": positionData,
+    "[data-ais-status]": status,
+    "[data-ais-retry]": retry,
+  };
+  const panel = {
+    querySelector: (selector: string) => panelNodes[selector],
+  };
+  const photo = {
+    hidden: true,
+    querySelector: () => ({ removeAttribute: vi.fn() }),
+  };
+  vi.stubGlobal("window", { location: { origin: "https://example.test" } });
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => createElement(tag),
+    querySelector: (selector: string) =>
+      ({
+        "[data-vessel-id]": root,
+        "#live-ais": panel,
+        "#vessel-photo": photo,
+        "[data-ais-location]": location,
+        "[data-ais-location-row]": locationRow,
+        "[data-ais-observations]": observations,
+        "[data-photo-gallery]": gallery,
+      })[selector],
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ data: options.vessel })),
+  );
+  return {
+    position,
+    positionData,
+    location,
+    observations,
+    gallery,
+    status,
+    locationRow,
+    timing,
+  };
+}
+
+it("leaves the DOM untouched when the live response matches the build snapshot", async () => {
+  const vessel = {
+    id: 7,
+    last_position_ts: "2026-11-30T12:00:00Z",
+    last_ais_received_at: "2026-11-30T12:00:00Z",
+    location_text: "Duna",
+    location_parts: [],
+    origins: [],
+    photos: [],
+  };
+  const root = {
+    dataset: {
+      vesselId: "7",
+      detailLang: "hu",
+      apiBase: "",
+      liveState: snapshotFor(vessel),
+    },
+  };
+  const page = livePage(root, { vessel });
+  await import("../src/scripts/vessel-live");
+  await vi.waitFor(() => expect(page.status.hidden).toBe(true));
+  expect(page.position.textContent).toBe("snapshot position");
+  expect(page.location.textContent).toBe("snapshot location");
+  expect(page.location.replaceChildren).not.toHaveBeenCalled();
+  expect(page.positionData.replaceChildren).not.toHaveBeenCalled();
+  expect(page.positionData.append).not.toHaveBeenCalled();
+  expect(page.observations.replaceChildren).not.toHaveBeenCalled();
+  expect(page.gallery.dataset.photos).toBeUndefined();
+});
+
+it("updates only the changed part of the DOM", async () => {
+  const vessel = {
+    id: 7,
+    last_position_ts: "2026-11-30T12:00:00Z",
+    last_ais_received_at: "2026-11-30T12:00:00Z",
+    last_position_lat_e7: 475000000,
+    last_position_lon_e7: 190000000,
+    location_text: "Duna",
+    location_parts: [],
+    origins: [],
+    photos: [],
+  };
+  const snapshot = {
+    ...(JSON.parse(snapshotFor(vessel)) as Record<string, unknown>),
+    position: "2026-11-30T10:00:00Z",
+  };
+  const root = {
+    dataset: {
+      vesselId: "7",
+      detailLang: "hu",
+      apiBase: "",
+      liveState: JSON.stringify(snapshot),
+    },
+  };
+  const page = livePage(root, { vessel });
+  await import("../src/scripts/vessel-live");
+  await vi.waitFor(() => expect(page.status.hidden).toBe(true));
+  expect(page.position.textContent).toContain("12:00");
+  expect(page.timing["[data-ais-position-row]"].hidden).toBe(false);
+  expect(page.timing["[data-ais-reception]"].textContent).toBe("");
+  expect(page.location.replaceChildren).not.toHaveBeenCalled();
+  expect(page.positionData.replaceChildren).not.toHaveBeenCalled();
+  expect(page.observations.replaceChildren).not.toHaveBeenCalled();
+  expect(page.gallery.dataset.photos).toBeUndefined();
 });

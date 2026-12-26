@@ -111,7 +111,7 @@ tagolt `location_parts` listát használja (ha van), és csak akkor esik vissza 
 
 ## 7. Fejlesztési irányok
 
-A hajóadatlapot érintő nyitott hibák és irányok (a cikkek és az üzemeltetői oldalak
-elérhetősége, a saját 404 oldal, az akadálymentességi javítások, a felesleges
-build-kérések) a [fejlesztési irányok](fejlesztesi-iranyok.md) 3.2 és 4. pontjában
-vannak.
+A hajóadatlapot érintő nyitott hibák és irányok (a felesleges build-kérések) a
+[fejlesztési irányok](fejlesztesi-iranyok.md) 4. pontjában vannak; a 3.2 pont (a
+cikkek és az üzemeltetői oldalak elérhetősége, a saját 404 oldal, az akadálymentességi
+javítások) javítva.

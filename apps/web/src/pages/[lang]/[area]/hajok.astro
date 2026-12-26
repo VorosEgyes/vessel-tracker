@@ -20,6 +20,8 @@ import {
 } from "../../../lib/catalog";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import { articleMessages } from "../../../lib/articles";
+import { operatorMessages } from "../../../lib/operators";
 import { searchMessages } from "../../../lib/search";
 
 export async function getStaticPaths() {
@@ -31,6 +33,8 @@ export async function getStaticPaths() {
 const lang = Astro.params.lang as Language;
 const area = Astro.params.area as PublicArea;
 const t = messages[lang];
+const article = articleMessages[lang];
+const operatorLabels = operatorMessages[lang];
 const apiUrl = import.meta.env.API_BASE_URL;
 if (!apiUrl) throw new Error("API_BASE_URL is required to build the catalogue");
 const [catalog, options] = await Promise.all([
@@ -124,6 +128,10 @@ const alternatePaths = Object.fromEntries(
     >
       <section class="intro">
         <h1>{t.title}</h1>
+        <p>
+          <a href={`/${lang}/cikkek/`}>{article.title}</a>
+          · <a href={`/${lang}/uzemeltetok/`}>{operatorLabels.title}</a>
+        </p>
       </section>
       <section class="catalog-panel" aria-label={t.title}>
         <form id="filters" class="filters" action="">

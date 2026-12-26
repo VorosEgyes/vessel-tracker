@@ -183,10 +183,7 @@ test("published articles use live localized content and safe Markdown", async ({
   await expect(page.locator("#article-translation")).toContainText(
     "Más nyelven: EN",
   );
-  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
-    "content",
-    "noindex",
-  );
+  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
   await page.route(/\/api\/v1\/article\?/, (route) =>
     route.fulfill({ status: 404, body: "not found" }),
   );

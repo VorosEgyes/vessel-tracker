@@ -10,6 +10,7 @@ import {
   type PublicArea,
   type Language,
 } from "./catalog";
+import { operatorFleetPath } from "./operators";
 
 type Vessel = components["schemas"]["VesselDetail"];
 type ListItem = components["schemas"]["VesselListItem"];
@@ -518,8 +519,40 @@ export function vesselOperatorLink(
 ): string | null {
   const id = vessel.operator_id;
   return id != null && Number.isSafeInteger(id) && id > 0
-    ? `/${lang}/${vessel.operating_area}/hajok/?operator=${id}`
+    ? operatorFleetPath(lang, id)
     : null;
+}
+
+/**
+ * **A LIVE FRISSITES ALLAPOTKULCSA** -> **a statikus oldal a
+ * `data-live-state` attributumban ugyanezt a kulcsot adja at** -> **a
+ * `vessel-live` a valaszbit legalabb egyezes eseten nem ir a DOM-ba** ->
+ * **csak a valtozott reszek frissulnek**.
+ */
+export interface VesselLiveState {
+  position: string | null;
+  reception: string | null;
+  location: string;
+  positionData: string;
+  observations: string;
+  photos: string;
+}
+
+export function vesselLiveState(
+  vessel: Vessel,
+  lang: Language,
+): VesselLiveState {
+  return {
+    position: vessel.last_position_ts ?? null,
+    reception: vessel.last_ais_received_at ?? null,
+    location: JSON.stringify([
+      vessel.location_text ?? null,
+      vessel.location_parts ?? [],
+    ]),
+    positionData: JSON.stringify(positionRows(vessel, lang)),
+    observations: JSON.stringify(vessel.origins ?? []),
+    photos: JSON.stringify(vessel.photos ?? []),
+  };
 }
 
 export function vesselFlag(vessel: Vessel, lang: Language) {

@@ -7,11 +7,11 @@ interface Props {
   area?: Area;
 }
 
-const { lang } = Astro.props;
+const { lang, area = "duna" } = Astro.props;
 const t = searchMessages[lang];
 ---
 
-<form class="global-search" role="search" action={`/${lang}/duna/kereses/`}>
+<form class="global-search" role="search" action={`/${lang}/${area}/kereses/`}>
   <label>
     <span class="sr-only">{t.label}</span>
     <input

@@ -17,6 +17,7 @@ import {
   vesselFlag,
   vesselHistory,
   vesselIdentifierItems,
+  vesselLiveState,
   vesselMessages,
   vesselOperatorLink,
   vesselStaticPaths,
@@ -174,6 +175,7 @@ const vesselJsonLd = JSON.stringify({
       data-detail-area="duna"
       data-vessel-id={vessel.id}
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+      data-live-state={JSON.stringify(vesselLiveState(vessel, lang))}
     >
       <a class="back-link" href={`/${lang}/duna/hajok/`}>← {detail.back}</a>
       <section class="vessel-hero" aria-labelledby="vessel-title">

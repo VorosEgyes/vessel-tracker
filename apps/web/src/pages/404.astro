@@ -1,0 +1,42 @@
+---
+import { languages } from "../lib/catalog";
+import "../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Az oldal nem található · dunaihajok.hu</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
+      <div class="site-header__banner" aria-hidden="true"></div>
+      <nav class="languages" aria-label="Nyelvek">
+        {
+          languages.map((language) => (
+            <a href={`/${language}/duna/hajok/`} lang={language}>
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+    </header>
+    <main>
+      <section class="intro">
+        <h1>Az oldal nem található</h1>
+        <p>
+          A keresett hajó vagy oldal nem szerepel a katalógusban. Lehet, hogy
+          törölték, vagy elírás történt az útvonalban.
+        </p>
+        <ul>
+          <li><a href="/hu/duna/hajok/">Hajókatalógus</a></li>
+          <li><a href="/hu/duna/kereses/">Hajókeresés</a></li>
+        </ul>
+      </section>
+    </main>
+  </body>
+</html>

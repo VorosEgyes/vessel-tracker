@@ -55,6 +55,19 @@ const fleets = await Promise.all(
 const t = messages[lang];
 const labels = operatorMessages[lang];
 const nameLabel = referenceOptionLabel(operator, lang);
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const canonical = new URL(Astro.url.pathname, site).href;
+const availableLanguages = Astro.props.availableLanguages as Language[];
+const alternateUrls = Object.fromEntries(
+  availableLanguages.map((language) => [
+    language,
+    new URL(operatorFleetPath(language, operator.id), site).href,
+  ]),
+);
+const defaultLanguage = languages.find((language) =>
+  availableLanguages.includes(language),
+)!;
 ---
 
 <!doctype html>
@@ -62,8 +75,22 @@ const nameLabel = referenceOptionLabel(operator, lang);
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
     <title>{operator.name} · {labels.fleet} · dunaihajok.hu</title>
+    <link rel="canonical" href={canonical} />
+    {
+      availableLanguages.map((language) => (
+        <link
+          rel="alternate"
+          hreflang={language}
+          href={alternateUrls[language]}
+        />
+      ))
+    }
+    <link
+      rel="alternate"
+      hreflang="x-default"
+      href={alternateUrls[defaultLanguage]}
+    />
   </head>
   <body>
     <header class="site-header">

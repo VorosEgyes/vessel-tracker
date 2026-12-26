@@ -99,13 +99,15 @@ const search = searchMessages[lang];
         <noscript>{search.nojs}</noscript>
         <div id="search-table" class="table-wrap" tabindex="0" hidden>
           <table>
-            <thead
-              ><tr
-                ><th>{t.name}</th><th>{t.type}</th><th>{t.identifier}</th><th
-                  >{t.operator}</th
-                ><th>{search.area}</th></tr
-              ></thead
-            >
+            <thead>
+              <tr>
+                <th scope="col">{t.name}</th>
+                <th scope="col">{t.type}</th>
+                <th scope="col">{t.identifier}</th>
+                <th scope="col">{t.operator}</th>
+                <th scope="col">{search.area}</th>
+              </tr>
+            </thead>
             <tbody id="search-results"></tbody>
           </table>
         </div>

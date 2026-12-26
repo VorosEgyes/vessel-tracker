@@ -1408,7 +1408,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         expect(cell(expected.length)).toContain(expected.formattedLength);
         expect(cell(expected.length)).not.toContain("87.00");
         expect(technicalPanel).not.toContain("&lt;fleet&gt;");
-        expect(html).toContain(`href="/${language}/duna/hajok/?operator=2"`);
+        expect(html).toContain(`href="/${language}/uzemeltetok/2/"`);
       } else {
         expect(cell(expected.operatorLabel)).toBeUndefined();
         expect(cell(expected.length)).toBeUndefined();
@@ -1470,6 +1470,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(rootLanding).toContain(
     '<link rel="canonical" href="https://vessel.example/hu/duna/hajok/">',
   );
+  const notFound = await readFile(join(output, "404.html"), "utf8");
+  expect(notFound).toContain("Az oldal nem található");
+  expect(notFound).toContain('href="/hu/duna/hajok/"');
+  expect(notFound).toContain('href="/hu/duna/kereses/"');
+  expect(notFound).toContain('name="robots" content="noindex"');
   const sitemapIndex = await readFile(join(output, "sitemap.xml"), "utf8");
   expect(sitemapIndex).toContain("https://vessel.example/sitemap-1.xml");
   const sitemap = await readFile(join(output, "sitemap-1.xml"), "utf8");
@@ -1479,6 +1484,13 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(sitemap).not.toContain("https://vessel.example/en/hajos/balaton-one/");
   expect(sitemap).toContain('hreflang="hu"');
   expect(sitemap).toContain('hreflang="x-default"');
+  expect(sitemap).toContain("https://vessel.example/hu/cikkek/");
+  expect(sitemap).toContain("https://vessel.example/en/cikkek/");
+  expect(sitemap).toContain("https://vessel.example/de/cikkek/");
+  expect(sitemap).toContain("https://vessel.example/hu/uzemeltetok/");
+  expect(sitemap).toContain("https://vessel.example/de/uzemeltetok/5/");
+  expect(sitemap).toContain("https://vessel.example/en/uzemeltetok/4/");
+  expect(sitemap).not.toContain("https://vessel.example/en/uzemeltetok/5/");
   const portDetail = await readFile(
     join(output, "de/kikotok/p-31/index.html"),
     "utf8",
@@ -1506,6 +1518,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       // 2026-12-08-i keres) -> **a katalogus oldalrol a zsilipek oldal
       // NEM elerheto egy kattintassal** -> **a zsilip lista oldalon van**.
       expect(catalog).not.toContain(`href="/${lang}/zsilipek/"`);
+      expect(catalog).toContain(`href="/${lang}/cikkek/"`);
+      expect(catalog).toContain(`href="/${lang}/uzemeltetok/"`);
     }
     const list = await readFile(
       join(output, `${lang}/zsilipek/index.html`),
@@ -1649,7 +1663,31 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   );
   expect(operatorDetail).toContain('href="/hu/uzemeltetok/5/"');
   expect(operatorDetail).not.toContain('href="/en/uzemeltetok/5/"');
-  expect(operatorList).toContain('name="robots" content="noindex"');
+  expect(operatorDetail).toContain(
+    '<link rel="canonical" href="https://vessel.example/de/uzemeltetok/5/">',
+  );
+  expect(operatorDetail).toContain(
+    '<link rel="alternate" hreflang="hu" href="https://vessel.example/hu/uzemeltetok/5/">',
+  );
+  expect(operatorDetail).toContain(
+    '<link rel="alternate" hreflang="x-default" href="https://vessel.example/hu/uzemeltetok/5/">',
+  );
+  expect(operatorDetail).not.toContain('hreflang="en"');
+  expect(operatorList).not.toContain('name="robots" content="noindex"');
+  expect(operatorList).toContain(
+    '<link rel="canonical" href="https://vessel.example/de/uzemeltetok/">',
+  );
+  const articleList = await readFile(
+    join(output, "hu/cikkek/index.html"),
+    "utf8",
+  );
+  expect(articleList).toContain(
+    '<link rel="canonical" href="https://vessel.example/hu/cikkek/">',
+  );
+  expect(articleList).toContain(
+    '<link rel="alternate" hreflang="en" href="https://vessel.example/en/cikkek/">',
+  );
+  expect(articleList).not.toContain('name="robots" content="noindex"');
   const hungarianPort = await readFile(
     join(output, "hu/kikotok/p-31/index.html"),
     "utf8",

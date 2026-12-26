@@ -8,6 +8,7 @@ import {
   renderPositionRows,
   renderPhotoThumbs,
   splitPhotos,
+  vesselLiveState,
   vesselMessages,
 } from "../lib/vessel";
 import { renderAisObservations } from "../lib/ais-observations";
@@ -95,6 +96,16 @@ const client = createApiClient({
   baseUrl: root!.dataset.apiBase || window.location.origin,
   fetch: (input: Request) => fetch(input, { cache: "no-store" }),
 });
+type LiveState = ReturnType<typeof vesselLiveState>;
+const snapshot = root!.dataset.liveState;
+let renderedState: LiveState | null = null;
+if (snapshot) {
+  try {
+    renderedState = JSON.parse(snapshot) as LiveState;
+  } catch {
+    renderedState = null;
+  }
+}
 async function refresh() {
   retry!.hidden = true;
   try {
@@ -106,78 +117,98 @@ async function refresh() {
         `AIS detail request failed: HTTP ${result.response.status}`,
       );
     const vessel = result.data.data;
-    positionRow!.hidden = !vessel.last_position_ts;
-    position!.textContent = formatTimestamp(vessel.last_position_ts, lang);
-    receptionRow!.hidden = !vessel.last_ais_received_at;
-    reception!.textContent = formatTimestamp(vessel.last_ais_received_at, lang);
+    const nextState = vesselLiveState(vessel, lang);
+    const previousState = renderedState;
+    // **A FRISSITES CSAK VALTOZASKOR** -> **a statikus oldal buildkori
+    // allapota a `data-live-state` attributumban van** -> **ha a valasz
+    // ugyanaz, a DOM erintetlen marad** -> **csak a valtozott reszek
+    // irhatok**.
+    if (previousState?.position !== nextState.position) {
+      positionRow!.hidden = !vessel.last_position_ts;
+      position!.textContent = formatTimestamp(vessel.last_position_ts, lang);
+    }
+    if (previousState?.reception !== nextState.reception) {
+      receptionRow!.hidden = !vessel.last_ais_received_at;
+      reception!.textContent = formatTimestamp(
+        vessel.last_ais_received_at,
+        lang,
+      );
+    }
     // **AZ URES HELY SOR** -> **a sor csak akkor latszik, ha van
     // hely** (a 2026-12-13-i adatlap-egyszerusites) -> **az elojeles
     // elrejtik, az elo frissites megjeleniti**.
-    locationRow!.hidden =
-      !vessel.location_parts.length && !vessel.location_text?.trim();
-    location!.replaceChildren();
-    if (vessel.location_parts.length) {
-      for (const [index, part] of vessel.location_parts.entries()) {
-        if (index) location!.append(", ");
-        const text = document.createElement("span");
-        if (part.translation?.used) text.lang = part.translation.used;
-        text.textContent =
-          part.kind === "river_km" && part.text != null
-            ? formatRiverKilometer(part.text, lang)
-            : (part.text ?? messages[lang].missing);
-        location!.append(text);
-        const translation = part.translation;
-        const notice = translation?.missing
-          ? messages[lang].translationMissing
-          : translation?.fallback && translation.used
-            ? `${messages[lang].fallbackLanguage}: ${translation.used.toUpperCase()}`
-            : null;
-        if (notice) {
-          const label = document.createElement("span");
-          label.className = "translation-notice";
-          label.textContent = notice;
-          location!.append(label);
+    if (previousState?.location !== nextState.location) {
+      locationRow!.hidden =
+        !vessel.location_parts.length && !vessel.location_text?.trim();
+      location!.replaceChildren();
+      if (vessel.location_parts.length) {
+        for (const [index, part] of vessel.location_parts.entries()) {
+          if (index) location!.append(", ");
+          const text = document.createElement("span");
+          if (part.translation?.used) text.lang = part.translation.used;
+          text.textContent =
+            part.kind === "river_km" && part.text != null
+              ? formatRiverKilometer(part.text, lang)
+              : (part.text ?? messages[lang].missing);
+          location!.append(text);
+          const translation = part.translation;
+          const notice = translation?.missing
+            ? messages[lang].translationMissing
+            : translation?.fallback && translation.used
+              ? `${messages[lang].fallbackLanguage}: ${translation.used.toUpperCase()}`
+              : null;
+          if (notice) {
+            const label = document.createElement("span");
+            label.className = "translation-notice";
+            label.textContent = notice;
+            location!.append(label);
+          }
         }
+      } else {
+        location!.textContent = vessel.location_text ?? messages[lang].missing;
       }
-    } else {
-      location!.textContent = vessel.location_text ?? messages[lang].missing;
     }
-    renderPositionRows(positionData!, vessel, lang);
-    if (observations)
+    if (previousState?.positionData !== nextState.positionData) {
+      renderPositionRows(positionData!, vessel, lang);
+    }
+    if (observations && previousState?.observations !== nextState.observations)
       renderAisObservations(observations, vessel.origins ?? [], lang);
     // **A KEPEK** (a `0039` bovites) -> **a pozicio 1 a FO KEP** (a
     // hero) -> **a 2-3 a galeria** -> **a live frissites a kepeket is
     // frissiti** -> **a lightbox a mindig aktualis listan lapoz**.
-    const { main, gallery } = splitPhotos(vessel.photos);
-    const apiBase = root!.dataset.apiBase || "";
-    const parts = [...(main ? [main] : []), ...gallery].map((photo) =>
-      photoParts(apiBase, id, photo),
-    );
-    photo!.hidden = !main;
-    galleryContainer!.hidden = !parts.length;
-    if (main) {
-      photoImage!.src = parts[0]!.src;
-      const source = photoSourceParts(main.source);
-      photoSource!.textContent = source.label;
-      if (source.url) photoSource!.href = source.url;
-      else photoSource!.removeAttribute("href");
-      photoRights!.textContent = main.rights;
-    } else {
-      photoImage!.removeAttribute("src");
-    }
-    if (gallery.length || thumbs) {
-      const list = ensureThumbs();
-      renderPhotoThumbs(
-        list,
-        parts,
-        main ? 1 : 0,
-        vesselMessages[lang].photoOpen,
+    if (previousState?.photos !== nextState.photos) {
+      const { main, gallery } = splitPhotos(vessel.photos);
+      const apiBase = root!.dataset.apiBase || "";
+      const parts = [...(main ? [main] : []), ...gallery].map((photo) =>
+        photoParts(apiBase, id, photo),
       );
-      list.hidden = !gallery.length;
+      photo!.hidden = !main;
+      galleryContainer!.hidden = !parts.length;
+      if (main) {
+        photoImage!.src = parts[0]!.src;
+        const source = photoSourceParts(main.source);
+        photoSource!.textContent = source.label;
+        if (source.url) photoSource!.href = source.url;
+        else photoSource!.removeAttribute("href");
+        photoRights!.textContent = main.rights;
+      } else {
+        photoImage!.removeAttribute("src");
+      }
+      if (gallery.length || thumbs) {
+        const list = ensureThumbs();
+        renderPhotoThumbs(
+          list,
+          parts,
+          main ? 1 : 0,
+          vesselMessages[lang].photoOpen,
+        );
+        list.hidden = !gallery.length;
+      }
+      // **A LIGHTBOX LISTÁJA** -> **a mindig aktualis** -> **a lapozás a
+      // valós képeken megy**.
+      galleryContainer!.dataset.photos = JSON.stringify(parts);
     }
-    // **A LIGHTBOX LISTÁJA** -> **a mindig aktualis** -> **a lapozás a
-    // valós képeken megy**.
-    galleryContainer!.dataset.photos = JSON.stringify(parts);
+    renderedState = nextState;
     status!.hidden = true;
   } catch (error) {
     console.error("AIS detail refresh failed", error);

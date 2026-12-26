@@ -4,6 +4,7 @@ import { listPortsForBuild, portPath } from "./ports";
 import { listLocksForBuild, lockPath } from "./locks";
 import { listSectionsForBuild, sectionPath } from "./sections";
 import { listVesselTypesForBuild, vesselTypePath } from "./vessel-types";
+import { listOperatorsForBuild, operatorFleetPath } from "./operators";
 
 export const sitemapChunkSize = 45_000;
 
@@ -32,13 +33,19 @@ export function getSitemapUrls(site: URL, apiBaseUrl: string) {
 }
 
 async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
-  const [vesselLists, ports, locks, sections, types] = await Promise.all([
-    Promise.all(publicAreas.map((area) => listAllVessels(apiBaseUrl, area))),
-    listPortsForBuild(apiBaseUrl),
-    listLocksForBuild(apiBaseUrl),
-    listSectionsForBuild(apiBaseUrl),
-    listVesselTypesForBuild(apiBaseUrl),
-  ]);
+  const [vesselLists, ports, locks, sections, types, operatorSnapshots] =
+    await Promise.all([
+      Promise.all(publicAreas.map((area) => listAllVessels(apiBaseUrl, area))),
+      listPortsForBuild(apiBaseUrl),
+      listLocksForBuild(apiBaseUrl),
+      listSectionsForBuild(apiBaseUrl),
+      listVesselTypesForBuild(apiBaseUrl),
+      Promise.all(
+        languages.map((language) =>
+          listOperatorsForBuild(apiBaseUrl, language),
+        ),
+      ),
+    ]);
   const vessels = vesselLists.flat();
   const seenSlugs = new Set<string>();
 
@@ -172,6 +179,51 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
       alternates,
     }));
   });
+  const staticListUrls = (segment: "cikkek" | "uzemeltetok"): SitemapUrl[] =>
+    languages.map((language) => {
+      const location = new URL(`/${language}/${segment}/`, site).href;
+      return {
+        location,
+        alternates: [
+          ...languages.map((alternateLanguage) => ({
+            language: alternateLanguage,
+            location: new URL(`/${alternateLanguage}/${segment}/`, site).href,
+          })),
+          {
+            language: "x-default",
+            location: new URL(`/hu/${segment}/`, site).href,
+          },
+        ],
+      };
+    });
+  const operatorUrls = operatorSnapshots.flatMap((operators, index) => {
+    const language = languages[index]!;
+    return operators.map((operator) => {
+      const available = languages.filter((_, languageIndex) =>
+        operatorSnapshots[languageIndex]!.some(
+          (item) => item.id === operator.id,
+        ),
+      );
+      const alternates = [
+        ...available.map((alternateLanguage) => ({
+          language: alternateLanguage,
+          location: new URL(
+            operatorFleetPath(alternateLanguage, operator.id),
+            site,
+          ).href,
+        })),
+        {
+          language: "x-default",
+          location: new URL(operatorFleetPath(available[0]!, operator.id), site)
+            .href,
+        },
+      ];
+      return {
+        location: new URL(operatorFleetPath(language, operator.id), site).href,
+        alternates,
+      };
+    });
+  });
   return [
     // **A KEZDOLAP** (a nyelvsemleges valaszto) -> **a canonicalja
     // sajat maga** -> **a `x-default` alternativaval** (a `05` §4.1).
@@ -190,6 +242,9 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
     ...lockUrls,
     ...sectionUrls,
     ...typeUrls,
+    ...staticListUrls("cikkek"),
+    ...staticListUrls("uzemeltetok"),
+    ...operatorUrls,
   ];
 }
 

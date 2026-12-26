@@ -488,23 +488,46 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 3.2 Publikus felület
 
-- A cikkek szekció legyen elérhető: fejléc- vagy katalóguslink, és felvétel a sitemapbe
-  (`apps/web/src/pages/[lang]/cikkek/index.astro:22`, `apps/web/src/lib/sitemap.ts:175-193`).
-- Az üzemeltetői lista és a flottaoldal kapjon befelé mutató linket és sitemap-bejegyzést
-  (`apps/web/src/pages/[lang]/uzemeltetok/[id].astro:66`).
-- A kezdőlap `SearchAction` JSON-LD-je kapjon konkrét, záró perjeles, `area=duna`-s
-  targetet (`apps/web/src/pages/index.astro:14-20`).
-- Saját 404 oldal (`src/pages/404.astro` és nginx `error_page`), hogy a törölt hajó és
-  az elütött slug ne zsákutca legyen (`infra/docker/nginx/default.conf:69`).
-- Akadálymentesség: `scope="col"` a találati táblázat fejléceire, `lang` attribútum a
-  többnyelvű kezdőlap mondataira
-  (`apps/web/src/pages/[lang]/[area]/kereses.astro:103-105`, `apps/web/src/pages/index.astro:52`).
-- A `SearchBar` `area` propja vagy legyen használatban, vagy kerüljön ki
-  (`apps/web/src/components/SearchBar.astro:5-10`).
-- Az élő hajóadatlap minden megtekintéskor feltétel nélkül újrakéri az adatlapot és
-  frissíti a DOM-ot (`apps/web/src/scripts/vessel-live.ts:98-188`,
-  `apps/web/src/pages/[lang]/hajos/[slug].astro:428-432`). *Lépés:* a frissítés csak
-  változáskor fusson, és a DOM-ot csak a változott csomópontokban frissítse.
+- **Javítva:** a cikkek szekció elérhető: a katalógus oldal intrójában link a cikkekre és
+  az üzemeltetőkre (`apps/web/src/pages/[lang]/[area]/hajok.astro`), a cikkek lista
+  `noindex`-e lekerült, a `<head>` canonical és `hreflang` alternates linkeket kapott
+  (`apps/web/src/pages/[lang]/cikkek/index.astro`), a sitemap pedig tartalmazza a
+  `/{lang}/cikkek/` oldalakat (`apps/web/src/lib/sitemap.ts`). Teszt: a build teszt a
+  cikkek oldal canonical/hreflang linkjeit, a katalógus linkjeit és a sitemap-bejegyzést
+  ellenőrzi.
+- **Javítva:** az üzemeltetői lista és a flottaoldal befelé mutató linket kapott: a
+  katalógus intrójából az üzemeltető listára, a hajóadatlap üzemeltetőlinkje
+  (`vesselOperatorLink`, `apps/web/src/lib/vessel.ts`) innentől a flottaoldalra
+  (`operatorFleetPath`) mutat; a lista és a flottaoldal `noindex`-e lekerült, canonical
+  és `hreflang` alternates került a `<head>`-be (`uzemeltetok/index.astro`,
+  `uzemeltetok/[id].astro`), és a sitemap tartalmazza a `/{lang}/uzemeltetok/` lista- és
+  flottaoldalakat (nyelvenként, ahol elérhetők). Teszt: build teszt (operátor link,
+  canonical/hreflang, sitemap).
+- **Javítva:** a kezdőlap `SearchAction` JSON-LD-je és a többnyelvű kezdőlap mondatai már
+  nincsenek a repóban: az `apps/web/src/pages/index.astro` 301-gyel a `/hu/duna/hajok/`-ra
+  irányít (`f35194e` óta), a `SearchAction` JSON-LD és a `lang` attribútumos mondatok is
+  eltávolításra kerültek. A pont az `index.astro` jelenlegi állapotában nem értelmezhető.
+- **Javítva:** saját 404 oldal: új `apps/web/src/pages/404.astro` (`dist/404.html`,
+  magyar szöveggel, katalógus- és kereséslinkkel, `noindex`-szel), és az nginx
+  `error_page 404 /404.html` + `location = /404.html` (`internal`, `no-cache`) az
+  `infra/docker/nginx/default.conf`-ban; a 404 státusz megmarad. Teszt: a build teszt a
+  `404.html` tartalmát és linkjeit ellenőrzi.
+- **Javítva:** akadálymentesség: a keresés táblázat fejlécei `scope="col"`-t kaptak
+  (`apps/web/src/pages/[lang]/[area]/kereses.astro`); a többnyelvű kezdőlap mondatainak
+  `lang` attribútuma a kezdőlap 301-es átirányítása miatt nem értelmezhető (lásd a
+  `SearchAction` pontot).
+- **Javítva:** a `SearchBar` `area` propja használatban van: az űrlap actionje
+  `/${lang}/${area}/kereses/`, az alapértelmezett `area` a `duna`
+  (`apps/web/src/components/SearchBar.astro`); a `[lang]/kereses.astro` `{lang}`-gal
+  (duna), a `[lang]/[area]/kereses.astro` `{lang} {area}`-val hívja.
+- **Javítva:** az élő hajóadatlap a buildkori állapotot `data-live-state` attribútumban
+  kapja (`apps/web/src/pages/[lang]/hajos/[slug].astro`, `vesselLiveState` a
+  `apps/web/src/lib/vessel.ts`-ben); a `vessel-live.ts` a válasz állapotkulcsát a
+  snapshot-tal (majd az előző válasszal) veti össze, és csak a változott részeket írja a
+  DOM-ba (pozíció, vétel, hely, pozíciós sorok, nyers AIS-mérések, képek). Ha a válasz
+  azonos a buildkorival, a DOM érintetlen marad. Tesztek:
+  `leaves the DOM untouched when the live response matches the build snapshot`,
+  `updates only the changed part of the DOM` (`apps/web/tests/vessel-live.test.ts`).
 
 ### 3.3 API
 
