@@ -195,11 +195,14 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 19. **Javítva:** a telepítő a mellette lévő boot segédszkriptet telepíti.
     Mindkét telepítési mód a napi state CSV-t küldi boot után.
 
-20. **A NAS `ais-data/` mappája korlátlanul nő**
-    (`scripts/ais-receiver/nas_receive_ais.sh:57-141`). A fogadó nem töröl régi fájlt,
-    így a heti ~762 MB-os nyers másolatok és a napi CSV-k felhalmozódnak. *Lépés:* a
-    fogadó egészítse ki a takarítást (a 35 naposnál régebbi `ais-*.db` és `state-*.csv`
-    törlése), vagy a NAS host cronja végezze.
+20. **Javítva:** a `nas_receive_ais.sh` sikeres fogadás után törli a `DEST_DIR`-ben
+    a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (`sudo find` a saját
+    mintákra, csak direkt a mappában, szabályos fájlokra; a friss fájlok és a más
+    mintájú fájlok érintetlenek). A teszt (`test_nas_receive_ais.py`) a 40 napos
+    fájlok törlését, a 2 naposak és az idegen fájl megtartását ellenőrzi. A NAS-on a
+    frissített fogadó a `/usr/local/bin/nas-receive-ais.sh`-ba került; a
+    2026-12-26-i fájlok még mind a 35 napos ablakban vannak, az első törlés a
+    következő fogadásnál az ablakon kívülre kerülő fájlokra fut.
 
 21. **Javítva:** a `start_measurement.sh` beégette a `miklos` felhasználót
     (`scripts/ais-receiver/start_measurement.sh:251,355`): a `User=miklos` és a
@@ -217,17 +220,21 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     oszlopaiba kerülnek, nem a megszűnt `position` táblába. A katalógusteszt
     hajónévre keres a nem támogatott célállomás-keresés helyett.
 
-27. **A `0036` downgrade nem állítja vissza a `0036` előtti `position` sémát**
-    (`db/migrations/versions/20261205_0036_drop_position_history.py:236-272`, a
-    `POSITION_COLUMNS` `:49-70`, a `CREATE TABLE` `:252-261`; az eredeti definíció:
-    `db/migrations/versions/20241124_0001_initial_schema.sql:710-789`). A visszaállított
-    táblából hiányzik a `PARTITION BY RANGE (ts)`, a havi és a `DEFAULT` partíció, a hét
-    `CHECK` megkötés, a négy FK és a grants, a típusok pedig eltérnek (`nav_status
-    integer` a `text` + CHECK helyett, `ais_accuracy_m numeric(5,1)` a `numeric(6,1)`
-    helyett). A `0035`-re visszaléptetett DB így nem egyezik egy `0035`-ig migrált DB-vel,
-    és a partíciós függvények hibára futnak rajta. *Lépés:* a downgrade a `0001` snapshot
-    `position` definícióját hozza létre (particionálás, partíciók, CHECK-ek, FK-k,
-    indexek, grants), vagy hivatkozzon közös SQL-konstansra. *Elfogadás:* a `0036`
+27. **Javítva:** a `0036` migráció downgrade-je a `0035`-ös `position` sémát
+    állítja vissza (`db/migrations/versions/20261205_0036_drop_position_history.py`):
+    a `0001` snapshot `position` definícióját (particionálás `PARTITION BY RANGE (ts)`,
+    a havi `position_p20261101` és a `position_default` partíció, a hét névvel
+    ellátott CHECK, a `nav_status` és a `source_kind` inline CHECK, a négy FK, a
+    `(vessel_id, ts)` elsődleges kulcs, a `geometry(Point,4326)`/`text` dinamikus
+    típus), a `0035`-ös `sog_mps` oszlopkommentet, a `position` és a partíciók
+    grantjeit (admin, etl, api_client, public_api; az `editor` a `position`-ról,
+    a partíciókról pedig a `public_api` és az `editor` visszavonva), valamint a
+    `vessel_last_position` nézetet a `position` előzménytáblára (egy `source_kind`
+    oszloppal, admin/admin_api/public_api granttel). Az új integrációs teszt
+    (`test_drop_position_history_migration.py`) a `0035`-ig migrált sémát
+    összehasonlítja a `0036` downgrade utáni sémával (oszlopok, megkötések,
+    indexek, partíciók, grantek, kommentek, nézetdefiníció), és ellenőrzi a
+    partícióválasztást, a CHECK-eket és a nézetet. *Elfogadás:* a `0036`
     downgrade utáni `\d+ position` megegyezik a `0035`-ig migrált sémával.
 
 28. **Részben javítva:** a staging adat a NAS rendszerkötetén volt (`/srv/app/data`,

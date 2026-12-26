@@ -48,11 +48,12 @@ beállítástól függnek.
 
 **A `position` tábla már nem létezik:** a `0036` migráció eldobta (a pozíció-
 előzmény helyett a legutolsó pozíció a `vessel.last_*` mezőiben van). A
-`drop-position-partitions` job azonban egy már migrált adatbázisban bent marad,
-és egy nem létező táblára hivatkozik; a friss DDL csak az első két jobot
-definiálja. A javítás új revízióval történhet (`cron.unschedule`), a
-`smoke.sh` és a séma teszt elvárásával együtt — lásd a
-[fejlesztési irányok](../../docs/fejlesztesi-iranyok.md) 2.3 pontját.
+`drop-position-partitions` pg_cron jobot a `0047` migráció `cron.unschedule`-pal
+törli (a downgrade újraütemezi); a friss DDL csak az első két jobot definiálja.
+A `0036` downgrade-je a `0035`-ös `position` sémát állítja vissza (particionálás,
+partíciók, CHECK-ek, FK-k, grants, `vessel_last_position` nézet); az
+integrációs teszt (`test_drop_position_history_migration.py`) ezt összeveti a
+`0035`-ig migrált sémával.
 
 A `pg_cron` csomagot telepíteni, a `shared_preload_libraries` beállításban
 betölteni, a `cron.database_name`-t az alkalmazás adatbázisára állítani, majd az

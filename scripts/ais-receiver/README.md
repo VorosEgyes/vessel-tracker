@@ -21,7 +21,7 @@ NAS-oldali fogadáshoz és a mérés elemzéséhez tartozó eszközök vannak.
 
 | A fájl | A szerepe |
 |---|---|
-| `nas_receive_ais.sh` | a fogadó: az első bájtok alapján CSV/SQLite felismerés, `.part` fájlba írás, méret- és fejléc-ellenőrzés, integritás-ellenőrzés, majd átnevezés; elutasítja az üres adatot. **A régi fájlokat nem törli** — a `ais-data/` mappa takarítása külön feladat |
+| `nas_receive_ais.sh` | a fogadó: az első bájtok alapján CSV/SQLite felismerés, `.part` fájlba írás, méret- és fejléc-ellenőrzés, integritás-ellenőrzés, majd átnevezés; elutasítja az üres adatot. Sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a `DEST_DIR`-ben) |
 
 ### A mérés elemzése (a Pi-n vagy a NAS-on)
 
@@ -74,8 +74,6 @@ sudo bash start_measurement.sh        # az üzemmód beállítása
 
 ## Ismert hibák
 
-- A `nas_receive_ais.sh` nem törli a régi `ais-*.db` és `state-*.csv` fájlokat, így
-  a `ais-data/` mappa korlátlanul nő (a heti ~762 MB-os másolatokkal).
 - A `check-pull.sh` nincs ütemezve.
 
 A javítások a [fejlesztési irányok](../../docs/fejlesztesi-iranyok.md) 2.3 pontjában

@@ -136,8 +136,10 @@ folyamata.
   staging 305 MB, production 303 MB.
 - **Pi-adat**: `/volume1/docker/hermes/data/martin/work/ais-data` = **7,7 GB** (7 db
   `ais-*.db` 762 MB–1,82 GB, 21 db `state-*.csv`); a legutóbbi `ais-*.db`
-  2026-12-14-i, a legutóbbi CSV 2026-12-26-i. A fogadó nem töröl
-  (`scripts/ais-receiver/nas_receive_ais.sh:57-141`), takarítás nincs ütemezve.
+  2026-12-14-i, a legutóbbi CSV 2026-12-26-i. A fogadó 2026-12-26-tól törli a
+  35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a következő sikeres
+  fogadásnál lép életbe; a NAS-on 2026-12-26-án a frissített
+  `/usr/local/bin/nas-receive-ais.sh` a repó változata).
 - Lemez: `/volume1` 2,6 TB, 2,2 TB használt, **439 GB szabad (84%)**; `/` 36%.
 - `/opt/duna` checkout **detached HEAD** `f35194e`, untracked fájlokkal
   (`nas-env.sh`, `nas-production-env.sh`, `.vt-env-body`, `deploy*.log`, `phase*.sh`,

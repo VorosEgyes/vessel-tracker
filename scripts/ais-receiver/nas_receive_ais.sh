@@ -140,6 +140,20 @@ else
     echo "$(date '+%F %T') a hajoallapot fogadva: ${DEST} (${FILE_SIZE} B)"
 fi
 
+# --- a TAKARITAS (a docs/fejlesztesi-iranyok.md 20. pont) ---
+# **A `ais-*.db` es a `state-*.csv` fajlok 35 napnal regebbiek torlese**
+# -> **a fogado mappa ne nojon korlatlanul** -> **a `load_measurement.py`
+# a heti nyers SQLite-ot, a `load_state.py` a napi CSV-t csak a megorzott
+# ablakon belul dolgozza fel** -> **csak a sajat mintaja (direkt a
+# DEST_DIR-ben, regularis fajl), a 35 napnal friss fajlok es a tobbi
+# fajl erintetlen marad**.
+if [ -n "${DEST_DIR:-}" ] && [ -d "$DEST_DIR" ]; then
+    REMOVED=$(sudo -n find "$DEST_DIR" -maxdepth 1 -type f \
+        \( -name 'ais-*.db' -o -name 'state-*.csv' \) -mtime +35 \
+        -print -delete 2>/dev/null | wc -l | tr -d ' ')
+    echo "$(date '+%F %T') a takaritas: ${REMOVED} 35 napnal regebbi db/CSV torolve"
+fi
+
 # --- a Pi nyilvanos kulcsa a stdout-on (a NAS kulcs atvitele a Pi-ra) ---
 if [ -n "${AIS_PULL_PUBKEY:-}" ]; then
     echo "AIS_PULL_PUBKEY_BEGIN"

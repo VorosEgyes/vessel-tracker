@@ -138,6 +138,21 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A `0036` downgrade visszaállítja a `0035`-ös `position` sémát.** A
+  `20261205_0036_drop_position_history.py` downgrade-je a `0001` snapshot
+  `position` definícióját hozza létre: `PARTITION BY RANGE (ts)`, a havi
+  `position_p20261101` és a `position_default` partíció, a hét névvel ellátott
+  CHECK, a `nav_status`/`source_kind` CHECK, a négy FK, a `(vessel_id, ts)` PK,
+  a dinamikus `geometry(Point,4326)`/`text` típus, a `0035`-ös `sog_mps`
+  oszlopkomment és a grantsorok (admin, etl, api_client, public_api; az
+  `editor` nélkül); a `vessel_last_position` nézet újra a `position`-ra mutat
+  (admin/admin_api/public_api). Az új integrációs teszt
+  (`test_drop_position_history_migration.py`) a `0035`-ig migrált és a
+  downgrade utáni sémát hasonlítja össze (a fejlesztési irányok 27. pontja).
+- **A NAS AIS-fogadója takarít.** A `nas_receive_ais.sh` sikeres fogadás után
+  törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat a `DEST_DIR`-ben;
+  a NAS-on a `/usr/local/bin/nas-receive-ais.sh` a frissített változat
+  (a fejlesztési irányok 20. pontja).
 - **Az API konténer nem kapja meg a DB superuser jelszavát.** A `deploy.sh`
   `write_app_env` függvénye a `DUNA_APP_ENV_FILE`-ba (`/srv/app/app-staging.env` /
   `/srv/app/app-production.env`) csak az app-szintű allowlistet írja; a
