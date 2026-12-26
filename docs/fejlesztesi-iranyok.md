@@ -97,12 +97,19 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 2.2 Biztonság
 
-6. **A nyilvános API-konténer környezetében ott a DB superuser jelszó**
-   (`infra/compose/staging.yml:68-69`, `infra/compose/production.yml:71-72`). Az `api`
-   service a teljes `.env`-et kapja, benne a `MIGRATION_DATABASE_URL`, a
-   `POSTGRES_PASSWORD` és a `GHCR_TOKEN`. *Lépés:* kettébontott env (app-env és
-   deploy-env), vagy explicit `environment:` allowlist az `api`-nál; a watchdog kapjon
-   külön, csak-olvasó kapcsolatot.
+6. **Javítva:** a staging és a production compose `api` service-e már nem a teljes
+   `.env`-et kapja: a `deploy.sh` `write_app_env` függvénye a
+   `DUNA_APP_ENV_FILE`-ba (`/srv/app/app-staging.env` /
+   `/srv/app/app-production.env`, 0600) csak az app-szintű allowlistet írja
+   (`apps/api/src/duna/config.py` mezői és a watchdog futásidejű változói); a
+   `MIGRATION_DATABASE_URL`, a `POSTGRES_PASSWORD`, a `BACKUP_DATABASE_URL`, a
+   `PG*` és a `GHCR_*` nem kerül a konténerbe. A watchdog külön, csak-olvasó
+   szerepet kapott: a `0049` migráció létrehozza a `vt_watchdog_reader`
+   NOLOGIN szerepet (`job_run`, `data_quality_event`, `ais_receiver_site`,
+   `vessel_last_position` SELECT, feltételes `pg_stat_statements`), a
+   `WATCHDOG_DATABASE_URL` a `create-login-roles.sh`-szal létrehozott LOGIN
+   szerepet használja, és a `watchdog.py` ezt olvassa először. A NAS
+   `staging` és `production` env-fájlja megkapta a `WATCHDOG_DATABASE_URL`-t.
 
 7. **Javítva:** a production jóváhagyási kapu a `deployments` lekérdezést
    szerveroldalon a SHA-ra szűri (`sha=${SHA}`), és a sikeres deployment

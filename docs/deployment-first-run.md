@@ -332,6 +332,7 @@ szerepekre) → **az `up -d`**.
 | `FEEDBACK_REVIEW_DATABASE_URL` | `vt_feedback_review_caller` | `NOINHERIT` |
 | `FEEDBACK_LIMITER_DATABASE_URL` | `vt_feedback_limiter` | `NOINHERIT` |
 | `TRANSLATION_READER_DATABASE_URL` | `vt_translation_gap_reader` | `NOINHERIT` |
+| `WATCHDOG_DATABASE_URL` | `vt_watchdog_reader` | `NOINHERIT` |
 
 **Az `INHERIT` és a `NOINHERIT` különbsége** (a script automatikusan dönt):
 
@@ -359,7 +360,18 @@ ADMIN_DATABASE_URL=...
 # a GHCR a privát képekhez
 GHCR_USER=...
 GHCR_TOKEN=...
+# a watchdog külön, csak-olvasó kapcsolata (a 6. pont) — a LOGIN szerep a
+# `vt_watchdog_reader` tagja; a `MIGRATION_DATABASE_URL` és a
+# `POSTGRES_PASSWORD` nem kerül az API konténerbe
+WATCHDOG_DATABASE_URL=postgresql+asyncpg://duna_watchdog:<jelszo>@postgres:5432/duna
 ```
+
+**Az API konténer külön app-env fájlt olvas.** A `deploy.sh` a `DUNA_APP_ENV_FILE`
+fájlba (`/srv/app/app-staging.env`, illetve `/srv/app/app-production.env`, 0600)
+a `.env`-ből csak az app-szintű változók allowlistjét írja (a `Settings` mezői és
+a watchdog változói); a `MIGRATION_DATABASE_URL`, a `POSTGRES_PASSWORD`, a
+`BACKUP_DATABASE_URL` és a `GHCR_TOKEN` kimarad. A fájlt a deploy generálja,
+kézzel nem kell karbantartani.
 
 A `/volume1/docker/duna-staging/backups/wal` könyvtárat (a konténerben
 `/srv/app/backups/wal`) külön elő kell készíteni úgy, hogy a PostgreSQL image

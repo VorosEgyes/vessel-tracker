@@ -144,6 +144,7 @@ def test_basebackup_receives_single_data_directory(tmp_path):
         "BACKUP_LOG": str(log),
         "BACKUP_DIR": str(tmp_path / "backups"),
         "DUNA_ENV_FILE": str(env_file),
+        "DUNA_APP_ENV_FILE": str(tmp_path / "app.env"),
         "DOCKER_LOG": str(docker_log),
         "DATABASE_URL": "postgresql://localhost/duna",
     }
@@ -204,6 +205,7 @@ def test_deploy_rejects_unwritable_wal_before_stopping_api(tmp_path):
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "CALLS": str(log),
             "DUNA_ENV_FILE": str(env_file),
+            "DUNA_APP_ENV_FILE": str(tmp_path / "app.env"),
             "BACKUP_DIR": str(wal.parent),
         },
         capture_output=True,
@@ -243,6 +245,7 @@ def test_the_pull_policy_is_opt_in(tmp_path, policy, expected):
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "CALLS": str(log),
         "DUNA_ENV_FILE": str(env_file),
+        "DUNA_APP_ENV_FILE": str(tmp_path / "app.env"),
         "BACKUP_DIR": str(tmp_path),
         # **A pull policy a registry-s uton vizsgalhato** -> a helyi web
         # image hianyzo `docker image inspect` miatt a `local` ag megallna
@@ -293,6 +296,7 @@ def test_the_deploy_waits_for_the_database_before_the_migration(tmp_path):
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "CALLS": str(log),
             "DUNA_ENV_FILE": str(env_file),
+            "DUNA_APP_ENV_FILE": str(tmp_path / "app.env"),
             "BACKUP_DIR": str(tmp_path),
         },
         capture_output=True,

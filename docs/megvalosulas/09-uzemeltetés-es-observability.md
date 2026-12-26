@@ -172,7 +172,13 @@ A riasztás hiánya nem igazolja, hogy a visszaállítási próba lefutott.
 
 A `infra/watchdog/watchdog.py` az **API konténerben** fut (a host cronja a
 `watchdog.sh`-val indítja, `docker compose exec -T api python
-infra/watchdog/watchdog.py`). A következő ellenőrzéseket végezheti:
+infra/watchdog/watchdog.py`). A DB-kapcsolata külön, csak-olvasó: a
+`WATCHDOG_DATABASE_URL` a `vt_watchdog_reader` NOLOGIN szerep tagja
+(`job_run`, `data_quality_event`, `ais_receiver_site`, `vessel_last_position`
+SELECT); a superuser `MIGRATION_DATABASE_URL` nincs az API konténerben (a 6.
+pont). Ha a `WATCHDOG_DATABASE_URL` nincs beállítva, a script visszaesik a
+`MIGRATION_DATABASE_URL`-re, majd a `DATABASE_URL`-re. A következő
+ellenőrzéseket végezheti:
 
 | # | Az ellenőrzés | A lekérdezés | A határ |
 |---|---|---|---|

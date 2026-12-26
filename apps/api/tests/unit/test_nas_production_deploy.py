@@ -403,3 +403,81 @@ def test_the_approval_check_rejects_a_missing_deployment(tmp_path):
     )
     assert result.returncode != 0
     assert "nincs jovahagyott production deploymentkent" in result.stderr
+
+
+def _run_write_app_env(tmp_path: pathlib.Path, env_content: str) -> pathlib.Path:
+    """A `deploy.sh` `write_app_env` függvénye a minta `.env`-ből."""
+    source = DEPLOY.read_text()
+    match = re.search(r"^APP_ENV_ALLOWLIST=.*?^write_app_env\(\) \{.*?^\}", source, re.S | re.M)
+    assert match, "a write_app_env függvény nem található a deploy.sh-ban"
+    env_file = tmp_path / "source.env"
+    app_env = tmp_path / "app.env"
+    env_file.write_text(env_content)
+    script = "\n".join(
+        [
+            "set -euo pipefail",
+            f"export DUNA_ENV_FILE={env_file}",
+            f"export DUNA_APP_ENV_FILE={app_env}",
+            match.group(0),
+            "write_app_env",
+        ]
+    )
+    result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return app_env
+
+
+def test_the_api_container_reads_only_the_allowlisted_app_env(tmp_path):
+    """**Az API konténer csak az allowlistelt app-env fájlt olvassa** ->
+    **a `MIGRATION_DATABASE_URL`, a `POSTGRES_PASSWORD` és a `GHCR_TOKEN`
+    nem kerülhet a publikus konténerbe** (a 6. pont).
+    """
+    app_env = _run_write_app_env(
+        tmp_path,
+        "MIGRATION_DATABASE_URL=postgresql+asyncpg://postgres:super@postgres:5432/duna\n"
+        "DATABASE_URL=postgresql+asyncpg://duna_public_api:first@postgres:5432/duna\n"
+        "POSTGRES_PASSWORD=super\n"
+        "GHCR_TOKEN=ghp_secret\n"
+        "BACKUP_DATABASE_URL=postgresql://postgres:super@127.0.0.1:5432/duna\n"
+        "PGPASSWORD=super\n"
+        "LOGIN_ENABLED=true\n"
+        "LOGIN_LIMITER_SECRET=secret123\n"
+        "FEEDBACK_LIMITER_MODE=shared\n"
+        'CORS_ORIGINS=["https://example.test"]\n'
+        "WATCHDOG_DATABASE_URL=postgresql+asyncpg://duna_watchdog:ro@postgres:5432/duna\n"
+        "DATABASE_URL=postgresql+asyncpg://duna_public_api:last@postgres:5432/duna\n"
+        "OTHER_SECRET=zzz\n",
+    )
+    content = app_env.read_text()
+    assert "DATABASE_URL=postgresql+asyncpg://duna_public_api:last@postgres:5432/duna" in content
+    assert "LOGIN_ENABLED=true" in content
+    assert "LOGIN_LIMITER_SECRET=secret123" in content
+    assert "FEEDBACK_LIMITER_MODE=shared" in content
+    assert "CORS_ORIGINS=" in content
+    assert (
+        "WATCHDOG_DATABASE_URL=postgresql+asyncpg://duna_watchdog:ro@postgres:5432/duna" in content
+    )
+    assert sum(1 for line in content.splitlines() if line.startswith("DATABASE_URL=")) == 1
+    for forbidden in (
+        "MIGRATION_DATABASE_URL=",
+        "POSTGRES_PASSWORD=",
+        "GHCR_TOKEN=",
+        "BACKUP_DATABASE_URL=",
+        "PGPASSWORD=",
+        "OTHER_SECRET=",
+    ):
+        assert forbidden not in content, forbidden
+    assert (app_env.stat().st_mode & 0o777) == 0o600
+
+
+def test_the_nas_compose_api_uses_the_app_env_file():
+    """**A staging és a production `api` service az app-env fájlt kapja**,
+    nem a teljes `.env`-et."""
+    for filename, default in (
+        ("staging.yml", "/srv/app/app-staging.env"),
+        ("production.yml", "/srv/app/app-production.env"),
+    ):
+        content = (ROOT / "infra/compose" / filename).read_text()
+        assert f"${{DUNA_APP_ENV_FILE:-{default}}}" in content
+        api_section = content.split("  api:", 1)[1].split("  web:", 1)[0]
+        assert "${DUNA_ENV_FILE" not in api_section

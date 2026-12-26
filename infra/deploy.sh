@@ -33,6 +33,14 @@ export WEB_IMAGE_TAG="${ENVIRONMENT}-${IMAGE_TAG}"
 # az adatok, a mentesek) -> **a kod a `/opt/duna` alatt van** (a
 # deploy workflow oda `cd`-el).
 export DUNA_ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
+# **AZ API KONTENER KULON APP-ENV FAJLJA** (a `docs/fejlesztesi-iranyok.md`
+# 6. pont) -> **a teljes `.env` a deploy-szintekul (superuser,
+# `POSTGRES_PASSWORD`, `GHCR_TOKEN`) -> a publikus API kontenebere nem
+# kerulhet** -> **a deploy csak az app-szintu kulcsok allowlistjet irja
+# a `DUNA_APP_ENV_FILE`-ba (0600, root)** -> **a compose `api`
+# `env_file` ezt olvassa** -> **a watchdog a sajat, csak-olvaso
+# `WATCHDOG_DATABASE_URL`-jet kapja az allowlistbol**.
+export DUNA_APP_ENV_FILE="${DUNA_APP_ENV_FILE:-/srv/app/app-${ENVIRONMENT}.env}"
 export BACKUP_DIR="${BACKUP_DIR:-/volume1/docker/duna-${ENVIRONMENT}/backups}"
 export DATA_DIR="${DATA_DIR:-/volume1/docker/duna-${ENVIRONMENT}/data}"
 # **A POSTGRES ES A WEB PORTJA IS A COMPOSE-VAL JON** -> **a napi
@@ -62,6 +70,45 @@ env_value() {
   printf '%s' "$value"
 }
 
+# **AZ APP-ENV ALLOWLIST** -> **csak az `apps/api/src/duna/config.py`
+# `Settings` mezoi es a watchdog futasideju valtozoi** -> **a
+# `MIGRATION_DATABASE_URL`, a `POSTGRES_PASSWORD`, a `BACKUP_DATABASE_URL`,
+# a `PG*` es a `GHCR_*` kimaradnak**.
+APP_ENV_ALLOWLIST="DATABASE_URL ANON_DATABASE_URL ADMIN_DATABASE_URL \
+LOGIN_SESSION_DATABASE_URL LOGIN_LIMITER_DATABASE_URL PASSWORD_CHANGE_DATABASE_URL \
+USER_ADMIN_DATABASE_URL VESSEL_EDITOR_DATABASE_URL TRANSLATION_EDITOR_DATABASE_URL \
+VESSEL_IMPORT_DATABASE_URL FEEDBACK_READER_DATABASE_URL FEEDBACK_REVIEW_DATABASE_URL \
+FEEDBACK_LIMITER_DATABASE_URL TRANSLATION_READER_DATABASE_URL \
+LOGIN_ENABLED LOGIN_ORIGINS LOGIN_LIMITER_SECRET LOGIN_TRUSTED_PROXY_CIDRS \
+FEEDBACK_LIMITER_MODE FEEDBACK_LIMITER_SECRET FEEDBACK_LIMITER_TRUSTED_PROXY_CIDRS \
+CORS_ORIGINS LOG_LEVEL \
+WATCHDOG_DATABASE_URL STALE_RECEIVER_INTERVAL STALE_POSITION_INTERVAL WATCHDOG_DISK_PATH"
+
+# **AZ APP-ENV FAJL IRASA** -> **a `.env`-bol csak az allowlist sorai
+# kerulnek at (az utolso elofordulas ervenyes, mint az `env_value`-nal)
+# -> **a fajl 0600-as, a temp fajlbol atomikus `mv`-vel**.
+write_app_env() {
+  local pattern tmp
+  pattern="^($(printf '%s' "$APP_ENV_ALLOWLIST" | tr -s ' \n' '|' | sed 's/|$//'))$"
+  tmp="${DUNA_APP_ENV_FILE}.tmp.$$"
+  mkdir -p "$(dirname "$DUNA_APP_ENV_FILE")"
+  (
+    umask 077
+    awk -v pattern="$pattern" '
+      match($0, /^[A-Z0-9_]+=/) {
+        key = substr($0, 1, RLENGTH - 1)
+        if (key ~ pattern) {
+          if (!(key in seen)) { order[++n] = key; seen[key] = 1 }
+          value[key] = substr($0, RLENGTH + 1)
+        }
+      }
+      END { for (i = 1; i <= n; i++) print order[i] "=" value[order[i]] }
+    ' "$DUNA_ENV_FILE" > "$tmp"
+  )
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$DUNA_APP_ENV_FILE"
+}
+
 if [ -f "$DUNA_ENV_FILE" ]; then
   export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-$(env_value POSTGRES_PASSWORD)}"
   export DATABASE_URL="${DATABASE_URL:-$(env_value DATABASE_URL)}"
@@ -78,6 +125,14 @@ if [ -f "$DUNA_ENV_FILE" ]; then
   fi
 else
   echo "HIBA: a ${DUNA_ENV_FILE} nem ltezik -> a deploy nem mehet (a `02` §9: a titkok a fajl rendszeren vannak)"
+  exit 1
+fi
+
+# **AZ APP-ENV FAJL** -> **a `docker compose` (a `run`/`up`) ezt olvassa**
+# -> **a migracio es az `up -d` elott kell leteznie** ->
+# **a hiba itt derul ki, nem a compose belsejeben**.
+if ! write_app_env; then
+  echo "HIBA: a ${DUNA_APP_ENV_FILE} nem irhato -> a deploy nem mehet" >&2
   exit 1
 fi
 

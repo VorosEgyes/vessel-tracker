@@ -65,8 +65,13 @@ services:
 
   api:
     image: ${REGISTRY:-ghcr.io}/vorosegyes/vessel-tracker-api:${IMAGE_TAG:-latest}
+    # **AZ API KONTENER KULON APP-ENV FAJLJA** (a `docs/fejlesztesi-iranyok.md`
+    # 6. pont) -> **a teljes `.env` (superuser, `POSTGRES_PASSWORD`,
+    # `GHCR_TOKEN`) nem kerul a kontenerbe** -> **a `deploy.sh` az
+    # allowlistbol irja a `DUNA_APP_ENV_FILE`-t** (alapbol
+    # `/srv/app/app-staging.env`).
     env_file:
-      - ${DUNA_ENV_FILE:-/srv/app/.env}
+      - ${DUNA_APP_ENV_FILE:-/srv/app/app-staging.env}
     environment:
       DATABASE_URL: ${DATABASE_URL:?a DATABASE_URL a .env-ben}
       # **A PUBLIKUS FEEDBACK-KORLATOZO A DEPLOYBAN KOTELEZOEN `shared`**

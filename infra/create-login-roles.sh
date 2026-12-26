@@ -84,6 +84,7 @@ MAPPING=(
   "FEEDBACK_REVIEW_DATABASE_URL|vt_feedback_review_caller|NOINHERIT"
   "FEEDBACK_LIMITER_DATABASE_URL|vt_feedback_limiter|NOINHERIT"
   "TRANSLATION_READER_DATABASE_URL|vt_translation_gap_reader|NOINHERIT"
+  "WATCHDOG_DATABASE_URL|vt_watchdog_reader|NOINHERIT"
 )
 
 if [ ! -f "$ENV_FILE" ]; then

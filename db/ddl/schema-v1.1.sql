@@ -1912,6 +1912,27 @@ $$;
 GRANT USAGE ON SCHEMA public TO vt_feedback_limiter;
 GRANT SELECT, INSERT, UPDATE, DELETE ON feedback_attempt_limit TO vt_feedback_limiter;
 
+-- A watchdog külön, csak-olvasó szerepe (a 6. pont: a superuser jelszó nem
+-- kerülhet az API konténerbe) -> a `job_run`, a `data_quality_event`,
+-- az `ais_receiver_site` és a `vessel_last_position` nézet olvasása.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_watchdog_reader') THEN
+        CREATE ROLE vt_watchdog_reader NOLOGIN NOINHERIT;
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_watchdog_reader;
+GRANT SELECT ON job_run, data_quality_event, ais_receiver_site,
+    vessel_last_position TO vt_watchdog_reader;
+DO $$
+BEGIN
+    IF to_regclass('public.pg_stat_statements') IS NOT NULL THEN
+        EXECUTE 'GRANT SELECT ON public.pg_stat_statements TO vt_watchdog_reader';
+    END IF;
+END
+$$;
+
 -- A szerkesztői feedbackolvasás nem használja a széles editor-szerepet.
 DO $$
 BEGIN

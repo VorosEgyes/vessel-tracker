@@ -151,10 +151,10 @@ async def check(conn: asyncpg.Connection) -> list[str]:
             SELECT count(*) AS n FROM pg_stat_statements
             WHERE mean_exec_time > 100 AND calls > 10
         """)
-    except asyncpg.UndefinedTableError:
+    except (asyncpg.UndefinedTableError, asyncpg.InsufficientPrivilegeError):
         print(
-            "FIGYELEM: a pg_stat_statements extension nincs a DB-ben -> "
-            "a lekérdezési latencia (A7) nem mérhető",
+            "FIGYELEM: a pg_stat_statements extension nincs a DB-ben vagy "
+            "a watchdog szerep nem olvashatja -> a lekérdezési latencia (A7) nem mérhető",
             file=sys.stderr,
         )
     else:
@@ -206,10 +206,11 @@ def _database_dsn() -> str:
     "permission denied for table job_run" hibaval elbukott -> **a
     visszaallitasi proba (az A9) ellenorzese SOHA nem futott le**.
 
-    **A sorrend:** **a `WATCHDOG_DATABASE_URL`** (a kesz
-    felhasznalo kulcs) -> **a `MIGRATION_DATABASE_URL`** (a superuser)
-    -> **a `DATABASE_URL`** (a kesz kulcs, a nem elegendo atmeneti
-    allapot).
+    **A sorrend:** **a `WATCHDOG_DATABASE_URL`** (a kesz, csak-olvaso
+    `vt_watchdog_reader` szerep; a `deploy.sh` az app-env allowlistjebe
+    teszi, a superuser jelszo nem kerul a kontenerbe) -> **a
+    `MIGRATION_DATABASE_URL`** (a superuser) -> **a `DATABASE_URL`** (a
+    kesz kulcs, a nem elegendo atmeneti allapot).
     """
     for name in ("WATCHDOG_DATABASE_URL", "MIGRATION_DATABASE_URL", "DATABASE_URL"):
         url = os.environ.get(name, "")

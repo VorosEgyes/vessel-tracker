@@ -138,6 +138,13 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **Az API konténer nem kapja meg a DB superuser jelszavát.** A `deploy.sh`
+  `write_app_env` függvénye a `DUNA_APP_ENV_FILE`-ba (`/srv/app/app-staging.env` /
+  `/srv/app/app-production.env`) csak az app-szintű allowlistet írja; a
+  `MIGRATION_DATABASE_URL`, a `POSTGRES_PASSWORD` és a `GHCR_TOKEN` kimarad. A
+  watchdog külön, csak-olvasó kapcsolatot kapott (`WATCHDOG_DATABASE_URL` →
+  `vt_watchdog_reader`, a `0049` migráció), a NAS env-fájljai tartalmazzák
+  (a fejlesztési irányok 6. pontja).
 - **A production jóváhagyási kapu a deploy jóváhagyását igazolja.** A
   `check-production-approval.sh` a `deployments` lekérdezést szerveroldalon a
   SHA-ra szűri, és a sikeres deployment statusából kinyert Actions futás
