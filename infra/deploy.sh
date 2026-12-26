@@ -169,14 +169,19 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 
 # a heti teljes mentes (a 09 §3.1) — vasarnap 03:00 (a hetfoi lehuzas ELOTT)
-17 3 * * 0 root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/backup.sh >> /var/log/@@LOG_PREFIX@@-backup.log 2>&1
+# **A KÖZÖS ZÁR** (`/tmp/duna-deploy.lock`, a `fejlesztesi-iranyok.md` 13. pontja):
+# a cron feladatok megosztott (`flock -s`) zárat tartanak -> a deploy
+# (`flock -x`, a `deploy-nas.sh`-ban) megvárja a futó feladatot, és a
+# cron feladat sem fut a deploy közben (a `/opt/duna` checkout és a DB
+# nem cserélődik alatta).
+17 3 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/backup.sh >> /var/log/@@LOG_PREFIX@@-backup.log 2>&1
 
 # **A NAPI BETOLTES** (a `docs/adatbetoltes-utmutato.md` 4. pontja) ->
 # **a Pi 04:17-kor teszi a CSV-t a NAS-ra** -> **a betoltes egy oraval
 # kesobb** -> **a `job_run` a `watchdog` A10 checke is ezt figyeli**
 # ("24 ora alatt nem futott egyetlen job_run sem") -> **a kimaradas a
 # riasztasban jelenik meg**.
-17 5 * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ POSTGRES_PORT=@@POSTGRES_PORT@@ API_PORT=@@API_PORT@@ WEB_PORT=@@WEB_PORT@@ DATA_DIR=@@DATA_DIR@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/load-state.sh >> /var/log/@@LOG_PREFIX@@-load-state.log 2>&1
+17 5 * * * root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ POSTGRES_PORT=@@POSTGRES_PORT@@ API_PORT=@@API_PORT@@ WEB_PORT=@@WEB_PORT@@ DATA_DIR=@@DATA_DIR@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/load-state.sh >> /var/log/@@LOG_PREFIX@@-load-state.log 2>&1
 
 # **A visszaallitasi proba** (a `09` §3.2) -> **JELENLEG BLOKKOLVA**
 # (a `infra/restore-drill.sh` a `staging` helyreallit utvonalat varja) ->
@@ -188,7 +193,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
 # (a `09` §5.1: az `asyncpg` ott van) -> **a riasztas a NAPLOBA megy**
 # (a `stderr` -> a `/var/log/duna-watchdog.log`).
-23 * * * * root DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/watchdog/watchdog.sh >> /var/log/@@LOG_PREFIX@@-watchdog.log 2>&1
+23 * * * * root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ /opt/duna/infra/watchdog/watchdog.sh >> /var/log/@@LOG_PREFIX@@-watchdog.log 2>&1
 CRON
   )
   # **A HEREDOK IDEZOJELES** -> **a valtozok NEM bonthatoak ki** ->
@@ -228,7 +233,9 @@ SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 
 # vasarnap 06:07 (a heti mentes es a napi betoltes utan)
-7 6 * * 0 root /opt/duna/infra/prune-images.sh --apply >> /var/log/duna-prune.log 2>&1
+# **A KÖZÖS ZÁR** -> a prune nem futhat a deploy alatt (az image-ek
+# cseréje és a prune versenyezne, a `fejlesztesi-iranyok.md` 13. pontja).
+7 6 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock /opt/duna/infra/prune-images.sh --apply >> /var/log/duna-prune.log 2>&1
 CRON
   )
   if [ -w "$(dirname "$PRUNE_FILE")" ]; then

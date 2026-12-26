@@ -174,12 +174,19 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     mentés esetei), a `test_operations_automation.py` a `rollback-nas.sh`
     séma-downgrade ágát (siker és hiba).
 
-13. **Részben javítva:** az `infra/deploy-nas.sh` és az `infra/auto-deploy-staging.sh`
-    ugyanazzal a `flock` záral (`/tmp/duna-deploy.lock`) fut, így a kézi és az
-    automatikus deploy nem futhat egyszerre. A staging és a production továbbra is
-    ugyanazon a `/opt/duna` checkouton osztozik, és a cron feladatok (mentés, betöltés,
-    watchdog) nem vesznek részt a zárban. Hátra: környezetenként külön checkout, vagy a
-    cronok bevonása a zárba.
+13. **Javítva:** az `infra/deploy-nas.sh` és az `infra/auto-deploy-staging.sh`
+    ugyanazzal a kizáró `flock` záral (`/tmp/duna-deploy.lock`, `flock -x`) fut, így a
+    kézi és az automatikus deploy nem futhat egyszerre. A cron feladatok mostantól
+    részt vesznek a zárban: a `deploy.sh` `install_crontab`-ja a heti mentést
+    (`backup.sh`), a napi betöltést (`load-state.sh`), az óránkénti watchdogot
+    (`watchdog.sh`) és a heti prune-ot (`prune-images.sh`) `flock -s -w 1800
+    /tmp/duna-deploy.lock` megosztott zár alatt indítja — a deploy megvárja a futó
+    cron feladatot, a cron feladat pedig nem fut a deploy alatt (a `/opt/duna`
+    checkout és a DB nem cserélődik alatta); a megosztott zár miatt a staging és a
+    production cronja egymással párhuzamosan futhat. A staging és a production
+    továbbra is ugyanazon a `/opt/duna` checkouton osztozik, de a közös zár miatt a
+    checkout nem íródik át futó feladat alatt. A `test_nas_production_deploy.py` a
+    cron-fájlokban ellenőrzi a megosztott zárat mind a négy feladatra.
 
 14. **Javítva:** a `web` job kikerült a `build.yml`-ből (mindkét környezet a NAS-on
     épül), a `latest` tagek elhagyva; a hiányzó helyi web image esetén a `deploy.sh`

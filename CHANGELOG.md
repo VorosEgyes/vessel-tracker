@@ -139,6 +139,13 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A cron feladatok részt vesznek a deploy zárában.** A `deploy.sh`
+  `install_crontab`-ja a heti mentést, a napi betöltést, a watchdogot és a
+  heti prune-ot `flock -s -w 1800 /tmp/duna-deploy.lock` megosztott zár alatt
+  indítja, a deploy-ok (`deploy-nas.sh`, `auto-deploy-staging.sh`) kizáró
+  zárával szemben; a cron feladat így nem fut a deploy közben (a `/opt/duna`
+  checkout és a DB nem cserélődik alatta), a deploy pedig megvárja a futót
+  (a fejlesztési irányok 13. pontja).
 - **A deploy rollback a sémát is visszaállítja.** A `deploy.sh` a migráció
   előtt és után leolvassa az Alembic-revíziót, és ha a séma változott, a
   `${DUNA_APP_ENV_FILE}.state` fájlba (`/srv/app/app-<env>.env.state`, 0644)

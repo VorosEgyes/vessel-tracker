@@ -104,6 +104,30 @@ def test_the_staging_crontab_keeps_its_own_log_files(tmp_path):
     assert "/var/log/duna-watchdog.log" in content
 
 
+def test_the_cron_jobs_take_the_shared_deploy_lock(tmp_path):
+    """**A cron feladatok és a deploy ne fussanak egyszerre** (a 13. pont):
+    a mentés, a napi betöltés, a watchdog és a prune megosztott
+    (`flock -s`) zárat tartanak a deploy kizáró (`flock -x`) zárával
+    szemben a `/tmp/duna-deploy.lock` fájlon.
+    """
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir()
+    _install_crontab("staging", cron_dir)
+
+    content = (cron_dir / "duna-ops").read_text()
+    for script in ("backup.sh", "load-state.sh", "watchdog.sh"):
+        line = next(
+            row
+            for row in content.splitlines()
+            if f"/opt/duna/infra/{script}" in row or f"watchdog/{script}" in row
+        )
+        assert "flock -s -w 1800 /tmp/duna-deploy.lock" in line, line
+        assert line.index("flock -s") < line.index("env DUNA_ENVIRONMENT="), line
+    prune = (cron_dir / "duna-prune").read_text()
+    prune_line = next(row for row in prune.splitlines() if "prune-images.sh" in row)
+    assert "flock -s -w 1800 /tmp/duna-deploy.lock /opt/duna/infra/prune-images.sh" in prune_line
+
+
 def test_the_web_image_is_not_pulled_from_the_registry():
     """**A registryben lévő web image a seedelt (1 hajós) DB-vel épül** ->
     **a productionben nem futhat** -> **a `pull` csak a postgres-t és az
