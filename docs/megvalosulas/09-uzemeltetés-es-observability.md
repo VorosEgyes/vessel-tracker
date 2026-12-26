@@ -68,7 +68,8 @@ dangling image-ek) és `docker builder prune -f --filter until=168h`. A
 `docker image prune -a` tilos (a NAS-on más appok image-ei is futnak). A script
 `--apply` nélkül dry-run (a törlés nélküli lista); az első kézi `--apply`
 2026-12-26-án lefutott: 12 tag és 15 dangling image törölve, 10 tag (3 api, 1
-postgres, 6 web) és 0 dangling maradt. A cron a következő deployjal települ. A
+postgres, 6 web) és 0 dangling maradt. A cron a 2026-12-26-i staging deployjal
+települt (`/etc/cron.d/duna-prune`); az első ütemezett futás 2026-12-27 06:07. A
 részletek a [build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.2
 pontjában.
 
@@ -77,9 +78,10 @@ pontjában.
 SHA-ját akkor deployolja, ha a `vessel-tracker-api:<sha>` manifest már a GHCR-ben
 van; a deploy a `deploy-staging.sh`-t futtatja, hiba esetén az
 `infra/rollback-nas.sh` visszaállítja az előző image-eket, és a hibás SHA-t a
-`main` következő változásáig nem próbálja újra. A productiont nem érinti. A kézi
-kiadás a Macről: `just release-staging` / `just release-production <sha>`
-(`infra/release.sh`).
+`main` következő változásáig nem próbálja újra. A productiont nem érinti. Az első
+éles futás 2026-12-26 11:30–11:52 között lefutott (`f35194e` → `35cad6a`); a staging
+a `35cad6a`-t futtatja (API 286 MB, web 78,6 MB). A kézi kiadás a Macről: `just
+release-staging` / `just release-production <sha>` (`infra/release.sh`).
 
 ---
 

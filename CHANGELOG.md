@@ -53,7 +53,15 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 - **A NAS image-takarítás lefutott (2026-12-26 11:13):** az
   `infra/prune-images.sh --apply` 12 régi taget és 15 dangling image-et törölt; a futó
   image-ek, a környezetenkénti legutóbbi 3 SHA tag és a postgres 1 tagja maradt (10 tag,
-  0 dangling). A `duna-prune` cron a következő deployjal települ.
+  0 dangling). A `duna-prune` cron a 2026-12-26-i staging deployjal települt
+  (`/etc/cron.d/duna-prune`).
+- **Az első automatikus staging deploy (2026-12-26 11:30–11:52):** a `main` a
+  `35cad6a`-ra állt (a `build.yml` 47 s alatt zöld: api 32 s, postgres 25 s
+  párhuzamosan; korábban 2m10s). A NAS `/etc/cron.d/duna-auto` cronja a `f35194e` →
+  `35cad6a` deployt futtatta (API-only, migráció, web build a NAS-on, teljes deploy);
+  a staging a `35cad6a`-t futtatja (API 286 MB, web 78,6 MB, postgres 719 MB), a
+  `/etc/cron.d/duna-prune` települt. A prune utáni első web build 712,5 s volt (a
+  `pnpm install` rétege újraépült), a `pnpm` 1129 oldalt 77,6 s alatt generált.
 - **`deploy-nas.sh`** — a kézi és az automatikus deploy közös `flock` zárat
   (`/tmp/duna-deploy.lock`) használ.
 - **`scripts/ci/build_web_image.py`** — időzíti és kiírja a web image build idejét.

@@ -2,12 +2,12 @@
 
 **Állapot:** a kód- és dokumentációs változások elkészültek (2026-12-26); a
 `copilot/photo-first-vessel-detail` ágon a kód (`2742f0a` óta) és a dokumentáció együtt
-van. Az első `prune-images.sh --apply` 2026-12-26 11:13-kor
-lefutott (12 tag és 15 dangling image törölve; 10 tag, 0 dangling maradt). A
-NAS-oldali élesítés — a `main`-re merge, a `duna-prune` cron (a következő deployjal) és
-a következő deploy — jóváhagyásra vár. A kiinduló állapot mérése 2026-12-26-i; a
-lépések állapotát a lenti Végrehajtási állapot táblázat követi. A mérési adatok a
-NAS-ról (Artemis, 192.168.0.207) származnak.
+van, a `main`-en a `35cad6a` óta ugyanez. Az első `prune-images.sh --apply`
+2026-12-26 11:13-kor lefutott (12 tag és 15 dangling image törölve; 10 tag, 0 dangling
+maradt). Az első automatikus staging deploy 2026-12-26 11:30–11:52 között lefutott
+(`f35194e` → `35cad6a`), a `duna-prune` cron települt. A kiinduló állapot mérése
+2026-12-26-i; a lépések állapotát a lenti Végrehajtási állapot táblázat követi. A
+mérési adatok a NAS-ról (Artemis, 192.168.0.207) származnak.
 **Hatókör:** a három image (api, web, postgres), a NAS-on futó két környezet
 (staging, production), az image-ek életciklusa, a tárolt adat helye és a deploy
 folyamata.
@@ -24,12 +24,12 @@ folyamata.
 
 | # | Lépés | Állapot |
 |---|---|---|
-| 0 | Mérés | részben: a `build_web_image.py` időzítése beépítve; a NAS-pillanatkép megvan (1.1); a NAS web build ideje 224 s (3m44s, cache-elt `pnpm install` mellett); a GHCR-ellenőrzés a token scope miatt nyitott |
-| 1 | Adatmigráció | **kész** (10:33): staging adat a `/volume1/docker/duna-staging/data` alatt, az API újraindítva; a compose/script defaultok a repóban átírva (NAS-ra a következő deployjal); a `nas-env.sh`/`nas-production-env.sh` sablon a repóban (`infra/nas/`); a `/srv/app/data.old` megvan (törlés jóváhagyással) |
-| 2 | API Dockerfile | **kész**: `useradd` a `COPY` előtt, `COPY --chown`, `--no-dev`; a NAS-on mérve 286 MB (406 MB helyett), a `docker history`-ben nincs `chown` réteg; a staging deploy a következő kiadásnál fut |
-| 3 | CI | **kész**: a `build.yml`-ben a `postgres` + `api` párhuzamos, a `web` job kivéve, a `latest` tagek elhagyva; a CI-idő a következő `main` push után mérhető |
-| 4 | Retenció | **kész** (kód + `--apply`): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on az első `--apply` (11:13) 12 taget és 15 dangling image-et törölt → 10 tag maradt (3 api, 1 postgres, 6 web), 0 dangling; a `duna-prune` cron a következő deployjal települ; a GHCR-retention nyitott (token scope) |
-| 5 | Deploy automatizálás | **kész** (kód + NAS timer): `infra/release.sh` + `just release-*`, `infra/rollback-nas.sh`, `infra/auto-deploy-staging.sh`; a `/etc/cron.d/duna-auto` a NAS-on telepítve (a `main` == futó SHA mellett nem deployol); a `deploy-nas.sh` `flock`-kal fut; éles kiadás még nem futott vele |
+| 0 | Mérés | részben: a `build_web_image.py` időzítése beépítve; a NAS-pillanatkép megvan (1.1); a NAS web build ideje 224 s (cache-elt `pnpm install` mellett), a prune utáni első build 712,5 s; a GHCR-ellenőrzés a token scope miatt nyitott |
+| 1 | Adatmigráció | **kész** (10:33): staging adat a `/volume1/docker/duna-staging/data` alatt, az API újraindítva; a compose/script defaultok a repóban átírva (a NAS-on a 2026-12-26-i staging deployjal élnek); a `nas-env.sh`/`nas-production-env.sh` sablon a repóban (`infra/nas/`); a `/srv/app/data.old` megvan (törlés jóváhagyással) |
+| 2 | API Dockerfile | **kész**: `useradd` a `COPY` előtt, `COPY --chown`, `--no-dev`; a NAS-on mérve 286 MB (406 MB helyett), a `docker history`-ben nincs `chown` réteg; a staging a 2026-12-26-i deploy óta a 286 MB-os image-en fut (`35cad6a`) |
+| 3 | CI | **kész**: a `build.yml`-ben a `postgres` + `api` párhuzamos, a `web` job kivéve, a `latest` tagek elhagyva; a main build 2026-12-26-án 47 s (api 32 s, postgres 25 s; korábban 2m10s), a release build ideje a következő release-nél mérhető |
+| 4 | Retenció | **kész** (kód + `--apply`): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on az első `--apply` (11:13) 12 taget és 15 dangling image-et törölt → 10 tag maradt (3 api, 1 postgres, 6 web), 0 dangling; a `duna-prune` cron a 2026-12-26-i staging deployjal települt (`/etc/cron.d/duna-prune`), az első ütemezett futás 2026-12-27 06:07; a GHCR-retention nyitott (token scope) |
+| 5 | Deploy automatizálás | **kész** (kód + NAS timer + éles próba): `infra/release.sh` + `just release-*`, `infra/rollback-nas.sh`, `infra/auto-deploy-staging.sh`; a `/etc/cron.d/duna-auto` a NAS-on telepítve; az első éles auto-deploy 2026-12-26 11:30–11:52 (`f35194e` → `35cad6a`); a `deploy-nas.sh` `flock`-kal fut; a `release.sh` éles próbája még hátra |
 | 6 | Dokumentáció | **kész**: ez a doksi, `09-…md`, `release-terv.md` (5–6., 9.), `deployment-first-run.md`, `adatbetoltes-utmutato.md`, `fejlesztesi-iranyok.md` 13–14. és 28–32., CHANGELOG, `infra/nas/` sablonok |
 
 ---
@@ -234,8 +234,11 @@ folyamata.
   build (API 286 MB, web 78,6 MB) 4 újabb dangling image-et hagyott (a buildelt teszt
   image-ek és a hozzájuk tartozó köztes rétegek), így 15 dangling image lett. Az első
   `--apply` (2026-12-26 11:13) a 12 taget és a 15 dangling image-et törölte; 10 tag
-  maradt (3 api, 1 postgres, 6 web), 0 dangling. A `duna-prune` cron a következő
-  deployjal települ. A GHCR-retention nyitott: a `gh` token `read:packages` scope-ja
+  maradt (3 api, 1 postgres, 6 web), 0 dangling. A `duna-prune` cron a 2026-12-26-i
+  staging deployjal települt (`/etc/cron.d/duna-prune`); az első ütemezett futás
+  2026-12-27 06:07. A prune a legacy builder köztes image-eit is törölte, ezért az
+  utána következő web build a `pnpm install` réteget újraépítette (712,5 s a cache-elt
+  224 s helyett). A GHCR-retention nyitott: a `gh` token `read:packages` scope-ja
   hiányzik (7. pont).
 
 ### 3.3 Üzemeltetési hatékonyság: **A + B**, mérve
@@ -271,6 +274,13 @@ folyamata.
   `build.yml`-ben a `postgres` és az `api` párhuzamos, a `web` job kivéve, `latest`
   nélkül; a `build_web_image.py` időzíti a web buildet (a NAS web build ideje 224 s,
   ebből a statikus build 1130 oldal generálása 73 s).
+- **Éles mérés (2026-12-26):** az első `main` push (`35cad6a`) `build.yml` futása
+  47 s alatt zöld lett (api 32 s, postgres 25 s, párhuzamosan; a korábbi main build
+  2m10s) → a main build ≤ 60 s feltétel teljesült; a release build ideje a következő
+  `release/*` kiadásnál mérhető. A staging deployban a NAS web build cache-elt
+  `pnpm install` mellett 224 s, a prune utáni első build 712,5 s volt (a `pnpm
+  install` rétege újraépült, 1m17s; a statikus build 1129 oldal 77,6 s, az image
+  78,6 MB).
 
 ### 3.4 Deploy automatizálás: **A** — script + staging timer, a gate marad
 
@@ -310,6 +320,14 @@ folyamata.
   fut, mint az auto-deploy. A release-gate (`check-production-approval.sh`)
   változatlan. Az `apps/api/tests/unit/test_operations_automation.py` hamis CLI-kkel
   igazolja a preflight, a rollback és az auto-deploy viselkedését.
+- **Éles próba (2026-12-26):** a `main` a `35cad6a`-ra állt; a `build.yml` 47 s alatt
+  zöld lett, a NAS `/etc/cron.d/duna-auto` 11:30:08-kor indította az
+  `auto-deploy-staging.sh`-t (`f35194e` → `35cad6a`), és 11:52:02-kor fejezte be: a
+  staging a `35cad6a`-t futtatja (API 286 MB, web 78,6 MB, postgres 719 MB), a három
+  szolgáltatás egészséges, a site 200, a katalógus `meta.total` = 258; a
+  `/etc/cron.d/duna-prune` települt. A 22 perces futásból a NAS web build 712,5 s
+  volt (a prune utáni első, cache nélküli `pnpm install` miatt). A `release.sh` éles
+  próbája (staging/production kiadás, rollback) még hátra.
 
 ---
 
@@ -436,7 +454,8 @@ rollback-tagek megléte miatt).
 - **A NAS-on a web build ideje** (2026-12-26, mérve): 224 s (3m44s) a
   `deploy-staging.sh` buildjével azonos körülmények között (`--network=host`, a staging
   API ellen, a `pnpm install` rétege cache-elt) — ebből a statikus build 1130 oldalt
-  73 s alatt generált, az image 78,6 MB. A cache nélküli (első) build hosszabb; a korábbi
-  CI `web` job 90 s-os mérése a seedelt DB-s build ideje volt, nem a NAS buildé.
+  73 s alatt generált, az image 78,6 MB. A prune utáni első build 712,5 s volt (a
+  `pnpm install` rétege újraépült, 1m17s). A korábbi CI `web` job 90 s-os mérése a
+  seedelt DB-s build ideje volt, nem a NAS buildé.
 - **A `Containers` 15,67 GB** a `docker system df`-ben igazolt: a `hermes` konténer
   14,9 GB-os írható rétege; a duna-konténereké elhanyagolható (`docker ps -s`, 2026-12-26).

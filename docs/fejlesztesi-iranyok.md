@@ -215,7 +215,8 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     megmaradt), a staging API az új mounttal fut, a `nas-env.sh` és a cron `DATA_DIR`
     átállítva. A compose és a scriptek defaultjai a repóban a konkrét
     `/volume1/docker/duna-<env>/{data,backups}` útvonalra változtak (a NAS-on a
-    következő deployjal élnek); a `nas-env.sh` és a `nas-production-env.sh` sablonja a
+    2026-12-26-i staging deployjal élnek); a `nas-env.sh` és a
+    `nas-production-env.sh` sablonja a
     repóban van (`infra/nas/`). Hátra: a `/srv/app/data.old` törlése a megfigyelési idő
     után (jóváhagyással). *Elfogadás:* a staging adat a `/volume1`-en,
     a rendszerkötet < 2 GB (a `data.old` törlése után), a napi betöltés zöld —
@@ -232,8 +233,9 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     kikerültek, a NAS web buildje már nem ad `latest` taget. A NAS-on a dry-run
     lefutott (12 tag és 11 dangling image a listán), majd az első `--apply`
     2026-12-26 11:13-kor 12 taget és 15 dangling image-et törölt: 10 tag maradt
-    (3 api, 1 postgres, 6 web), 0 dangling. A `duna-prune` cron a következő deployjal
-    települ. Nyitott: a GHCR-en lévő verziók és a `latest` tagek törlése (a `gh` token
+    (3 api, 1 postgres, 6 web), 0 dangling. A `duna-prune` cron a 2026-12-26-i staging
+    deployjal települt (`/etc/cron.d/duna-prune`); az első ütemezett futás 2026-12-27
+    06:07. Nyitott: a GHCR-en lévő verziók és a `latest` tagek törlése (a `gh` token
     `read:packages` scope hiánya miatt nem ellenőrizhető). *Elfogadás:* ≤ 3
     tag/környezet, 0 dangling, reclaimable < 500 MB —
     [terv](uzemeltetes-ujratervezes.md) 3.2.
@@ -242,19 +244,21 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     másolás `COPY --chown=duna:duna`, a `chown -R /app` törölve, az `uv sync --frozen
     --no-dev` (a dev dependency-group kimarad). A NAS-on az új Dockerfile-lal mért image
     **286 MB** (406 MB helyett), a `docker history`-ben nincs 114 MB-os `chown` réteg; a
-    staging deploy a következő kiadásnál fut. *Elfogadás:* API image ≤ 300 MB, a smoke
-    zöld — [terv](uzemeltetes-ujratervezes.md) 3.3.
+    staging a 2026-12-26-i deploy óta a 286 MB-os image-en fut (`35cad6a`).
+    *Elfogadás:* API image ≤ 300 MB, a smoke zöld —
+    [terv](uzemeltetes-ujratervezes.md) 3.3.
 
-31. **Javítva (a CI-idő a következő `main` push után mérhető):** a `build.yml`-ben a
-    `postgres` és az `api` párhuzamosan buildel (a `needs: [postgres]` levéve), a
-    `web` job kikerült (a web image a NAS-on épül, a 14. pont szerint), a `latest`
-    tagek elhagyva (csak SHA tag), és a `production` environment is kikerült a
-    `build.yml`-ből (a jóváhagyás kizárólag a `deploy-production.yml`-é). A main
-    build 2m10s és a release build 4m30s (2m21s jóváhagyási várakozás) a módosítás
-    előtti mérés. *Elfogadás:* main build ≤ 60 s, release build ≤ 90 s a jóváhagyási
-    várakozás nélkül, a release-gate (a `deploy-production.yml` +
-    `check-production-approval.sh`) változatlan — [terv](uzemeltetes-ujratervezes.md)
-    3.3.
+31. **Részben javítva:** a `build.yml`-ben a `postgres` és az `api` párhuzamosan
+    buildel (a `needs: [postgres]` levéve), a `web` job kikerült (a web image a
+    NAS-on épül, a 14. pont szerint), a `latest` tagek elhagyva (csak SHA tag), és a
+    `production` environment is kikerült a `build.yml`-ből (a jóváhagyás kizárólag a
+    `deploy-production.yml`-é). A módosítás előtti mérés: main build 2m10s, release
+    build 4m30s (2m21s jóváhagyási várakozás). A 2026-12-26-i `main` pushra
+    (`35cad6a`) a main build 47 s alatt zöld lett (api 32 s, postgres 25 s,
+    párhuzamosan), így a main build ≤ 60 s teljesült; a release build ideje a
+    következő `release/*` kiadásnál mérhető (≤ 90 s a jóváhagyási várakozás
+    nélkül). A release-gate (a `deploy-production.yml` + `check-production-approval.sh`)
+    változatlan — [terv](uzemeltetes-ujratervezes.md) 3.3.
 
 32. **Részben javítva:** elkészült az `infra/release.sh` + a `just release-staging` /
     `just release-production [<sha>]` (preflight: a SHA a `main`-en / `release/*`
@@ -266,8 +270,11 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     `flock`) és a `deploy-nas.sh` közös zára (`/tmp/duna-deploy.lock`). A NAS-on a
     `/etc/cron.d/duna-auto` és az `infra/auto-deploy-staging.sh` telepítve (a `main`
     == a futó SHA mellett nem deployol). A `deploy-production.sh` API-only + web
-    build hibáját a `release.sh` rollbackje kezeli. Hátra: a következő kiadás a
-    `release.sh`-val igazolja a smoke-ot és a rollbacket. *Elfogadás:* egy parancs,
+    build hibáját a `release.sh` rollbackje kezeli. Az első éles auto-deploy
+    2026-12-26 11:30–11:52 között lefutott (`f35194e` → `35cad6a`), a staging
+    egészséges (API 286 MB, web 78,6 MB, katalógus 258 hajó), a
+    `/etc/cron.d/duna-prune` települt. Hátra: a `release.sh` éles próbája (a következő
+    kiadás) igazolja a smoke-ot és a rollbacket. *Elfogadás:* egy parancs,
     szimulált hiba után a korábbi image visszaáll, a gate
     (`check-production-approval.sh`) változatlan —
     [terv](uzemeltetes-ujratervezes.md) 3.4.
