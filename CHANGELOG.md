@@ -62,6 +62,13 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   a staging a `35cad6a`-t futtatja (API 286 MB, web 78,6 MB, postgres 719 MB), a
   `/etc/cron.d/duna-prune` települt. A prune utáni első web build 712,5 s volt (a
   `pnpm install` rétege újraépült), a `pnpm` 1129 oldalt 77,6 s alatt generált.
+- **A második automatikus staging deploy (2026-12-26 12:00–12:12) és a `release.sh`
+  staging próba (12:27–12:35):** a `main` a `cff7967`-re állt (a `build.yml` 38 s
+  alatt zöld: api 31 s, postgres 21 s), a NAS cronja a `35cad6a` → `cff7967` deployt
+  futtatta (11 m 52 s, a web build 179,3 s, cache-elt). A `release.sh staging` éles
+  próbája: preflight, a futó tagek mentése (`api=cff7967`, `web=staging-cff7967`),
+  a NAS-on az API-only, a web build (176,4 s), a teljes deploy és a proxy, majd a
+  külső ellenőrzés `1/3` (health=1 site=200 katalógus=258) → a kiadás kész.
 - **`deploy-nas.sh`** — a kézi és az automatikus deploy közös `flock` zárat
   (`/tmp/duna-deploy.lock`) használ.
 - **`scripts/ci/build_web_image.py`** — időzíti és kiírja a web image build idejét.

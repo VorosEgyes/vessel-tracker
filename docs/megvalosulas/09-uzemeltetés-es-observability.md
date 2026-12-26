@@ -79,9 +79,11 @@ SHA-ját akkor deployolja, ha a `vessel-tracker-api:<sha>` manifest már a GHCR-
 van; a deploy a `deploy-staging.sh`-t futtatja, hiba esetén az
 `infra/rollback-nas.sh` visszaállítja az előző image-eket, és a hibás SHA-t a
 `main` következő változásáig nem próbálja újra. A productiont nem érinti. Az első
-éles futás 2026-12-26 11:30–11:52 között lefutott (`f35194e` → `35cad6a`); a staging
-a `35cad6a`-t futtatja (API 286 MB, web 78,6 MB). A kézi kiadás a Macről: `just
-release-staging` / `just release-production <sha>` (`infra/release.sh`).
+éles futás 2026-12-26 11:30–11:52 között lefutott (`f35194e` → `35cad6a`), a
+második 12:00–12:12 (`35cad6a` → `cff7967`); a staging a `cff7967`-et futtatja
+(API 286 MB, web 78,6 MB). A `release.sh staging` próbája 12:27–12:35 között
+sikeresen lefutott. A kézi kiadás a Macről: `just release-staging` / `just
+release-production <sha>` (`infra/release.sh`).
 
 ---
 

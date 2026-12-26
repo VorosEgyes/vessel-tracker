@@ -255,7 +255,8 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     `deploy-production.yml`-é). A módosítás előtti mérés: main build 2m10s, release
     build 4m30s (2m21s jóváhagyási várakozás). A 2026-12-26-i `main` pushra
     (`35cad6a`) a main build 47 s alatt zöld lett (api 32 s, postgres 25 s,
-    párhuzamosan), így a main build ≤ 60 s teljesült; a release build ideje a
+    párhuzamosan), a dokumentációs commit (`cff7967`) buildje 38 s (api 31 s,
+    postgres 21 s), így a main build ≤ 60 s teljesült; a release build ideje a
     következő `release/*` kiadásnál mérhető (≤ 90 s a jóváhagyási várakozás
     nélkül). A release-gate (a `deploy-production.yml` + `check-production-approval.sh`)
     változatlan — [terv](uzemeltetes-ujratervezes.md) 3.3.
@@ -273,8 +274,11 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     build hibáját a `release.sh` rollbackje kezeli. Az első éles auto-deploy
     2026-12-26 11:30–11:52 között lefutott (`f35194e` → `35cad6a`), a staging
     egészséges (API 286 MB, web 78,6 MB, katalógus 258 hajó), a
-    `/etc/cron.d/duna-prune` települt. Hátra: a `release.sh` éles próbája (a következő
-    kiadás) igazolja a smoke-ot és a rollbacket. *Elfogadás:* egy parancs,
+    `/etc/cron.d/duna-prune` települt. A második auto-deploy 12:00–12:12 között
+    (`35cad6a` → `cff7967`, web build 179,3 s), a `release.sh staging` éles próbája
+    12:27–12:35 között sikeresen lefutott (preflight, tagek mentése, deploy, külső
+    ellenőrzés 1/3; web build 176,4 s). Hátra: a production kiadás a
+    `release/nas-production` ágról és a rollback éles szimulációja. *Elfogadás:* egy parancs,
     szimulált hiba után a korábbi image visszaáll, a gate
     (`check-production-approval.sh`) változatlan —
     [terv](uzemeltetes-ujratervezes.md) 3.4.
