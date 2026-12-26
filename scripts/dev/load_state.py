@@ -383,6 +383,34 @@ def _flush_dimensions(
     return len(rows)
 
 
+def _update_receiver_heartbeat(conn, *, source_id: int | None, seen_at: dt.datetime | None) -> None:
+    """**A vevő heartbeatja** (`ais_receiver_site.last_seen_at`).
+
+    **A `last_seen_at` mezőt eddig semmi nem írta** -> **a watchdog A3
+    ellenőrzése nem tudott riasztani a vevő kiesésére** (a
+    `docs/fejlesztesi-iranyok.md` 17. pontja) -> **a napi betöltő a
+    betöltött CSV legfrissebb `received_at`-jéből írja** -> **a
+    `GREATEST` miatt visszafelé nem lép** -> **ha a Pi kiesik és a CSV
+    elavul, a `last_seen_at` nem frissül** -> **az A3 riaszt**.
+
+    **Csak a megadott forráshoz tartozó, aktív telephely** -> **a
+    több vevő (a későbbi F1) ugyanígy kapja a saját sorát** -> **a
+    `source_code` nélküli futás nem ír heartbeatot**.
+    """
+    import sqlalchemy as sa
+
+    if source_id is None or seen_at is None:
+        return
+    conn.execute(
+        sa.text("""
+            UPDATE ais_receiver_site
+               SET last_seen_at = GREATEST(last_seen_at, :seen_at)
+             WHERE source_id = :source_id AND status = 'active'
+        """),
+        {"source_id": source_id, "seen_at": seen_at},
+    )
+
+
 def _slug_for(name: str | None, mmsi: int) -> str:
     """A hajó slug-je (a `load_measurement.py` mintája)."""
     from duna.domain.slug import generate_slug
@@ -454,6 +482,7 @@ def load_state(
         database_url.replace("+asyncpg", "+psycopg"), poolclass=sa.pool.NullPool
     )
     updated = 0
+    latest_seen_at: dt.datetime | None = None
     origin_records: list[dict[str, object]] = []
     dimension_records: dict[tuple[int, str], dict[str, object]] = {}
     try:
@@ -501,6 +530,8 @@ def load_state(
                     # **a hibás időbélyeg nem buktatja el a betöltést** ->
                     # **a sor kimarad** (a `load_measurement.py` elve).
                     continue
+                if latest_seen_at is None or observed_at > latest_seen_at:
+                    latest_seen_at = observed_at
 
                 name = (row.get("shipname") or "").strip() or None
                 if name and not is_valid_ais_name(name):
@@ -784,6 +815,11 @@ def load_state(
                     dimensions=_ais_dimensions(row),
                 )
                 updated += 1
+
+            # **A VEVŐ HEARTBEATJA** (`ais_receiver_site.last_seen_at`) a
+            # betöltött CSV legfrissebb megfigyeléséből -> a watchdog A3
+            # ezt figyeli (a `docs/fejlesztesi-iranyok.md` 17. pontja).
+            _update_receiver_heartbeat(conn, source_id=source_id, seen_at=latest_seen_at)
 
             # **A MEZŐEREDET EGY LEKÉRDEZÉSBEN** (a heti betöltő mintája:
             # 1000 soros kötegekben, a `frissebb nyer` feltétellel).

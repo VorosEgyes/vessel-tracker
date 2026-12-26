@@ -30,6 +30,11 @@ export DUNA_PULL_POLICY=ignore-failures
 export DUNA_ENV_FILE=/srv/app/.env
 export BACKUP_DIR=/volume1/docker/duna-staging/backups
 export DATA_DIR=/volume1/docker/duna-staging/data
+# **AZ OFFSITE MASOLAT** (a `fejlesztesi-iranyok` 15. pontja) -> **a
+# külön fizikai kötetre** (USB) -> **a `backup.sh` a sikeres mentés után
+# oda is másolja a `full-<STAMP>`-et és a `schema-<STAMP>.sql`-t** ->
+# **a cron a `deploy.sh`-ból kapja**.
+export DUNA_OFFSITE_DIR=/volumeUSB1/usbshare/duna-offsite
 export PSQL_BIN=/usr/bin/psql
 export PGHOST=127.0.0.1
 export PGPORT=55432
@@ -48,6 +53,7 @@ deploy() {
     VT_SITE_HOST="$VT_SITE_HOST" \
     DUNA_PULL_POLICY="$DUNA_PULL_POLICY" DUNA_ENV_FILE="$DUNA_ENV_FILE" \
     BACKUP_DIR="$BACKUP_DIR" DATA_DIR="$DATA_DIR" \
+    DUNA_OFFSITE_DIR="$DUNA_OFFSITE_DIR" \
     POSTGRES_PASSWORD="$POSTGRES_PASSWORD" DATABASE_URL="$DATABASE_URL" \
     MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL" \
     PSQL_BIN="$PSQL_BIN" PGHOST="$PGHOST" PGPORT="$PGPORT" \

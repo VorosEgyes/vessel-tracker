@@ -123,9 +123,10 @@ a felhasználási feltételeik szerint.
   nincs ppm-drift. A feltétel: a kimenet tartalmazza az Inland AIS FI 10 bináris
   üzeneteket, mert az ENI abban van.
 - **A 162 MHz SAW szűrő** telepítése a túlterhelés és az LO-szivárgás ellen.
-- **A vevő heartbeatja**: az `ais_receiver_site.last_seen_at` mezőt ma semmi nem
-  írja, ezért a watchdog A3 ellenőrzése nem tud riasztani — lásd a
-  [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontját.
+- **A vevő heartbeatja** (kész): az `ais_receiver_site.last_seen_at` mezőt a napi
+  betöltő írja a CSV legfrissebb `received_at`-jéből, ezért a watchdog A3 riaszt a
+  vevő kiesésére — lásd a [fejlesztési irányok](fejlesztesi-iranyok.md)
+  17. pontját.
 - **A boot utáni lehúzás egységesítése** és a `start_measurement.sh` beégetett
   felhasználóneve — lásd a `PI-TELEPITES.md` fejlesztési irányait.
 - **A jelszó kivétele** a cloud-init sablonból és a dokumentumból.

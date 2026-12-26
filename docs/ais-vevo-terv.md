@@ -188,7 +188,7 @@ hatótávot** – ezért a vevőt a lehető legközelebb kell tenni az antennáh
 | Időszinkron | NTP (a Pi), GNSS-idő a hajópozícióban | a pozíció időbélyege a hajó GNSS-jéből jön – ezt nem kell szinkronizálni |
 | Központi tárolás | PostgreSQL (a termékadatbázis) + a NAS `ais-data/` archívum | a nyers SQLite a NAS-on, a normalizált állapot a Postgresben |
 | Dedup | a betöltő a frissebb megfigyelést tartja meg (`vessel_data_origin`) | azonos szabály a napi és a heti úton |
-| Monitorozás | a NAS host cronja: mentés, napi betöltés, watchdog | a vevő heartbeatja **nincs megvalósítva** (lásd a 9. fejezetet) |
+| Monitorozás | a NAS host cronja: mentés, visszaállítási próba, napi betöltés, watchdog | a vevő heartbeatja a napi betöltőből frissül (`ais_receiver_site.last_seen_at`), a watchdog A3 riaszt |
 
 ### 4.2 A „ghost" hajók kiszűrése
 
@@ -350,7 +350,7 @@ felhasználhat:
 | # | Feladat | Miért |
 |---|---|---|
 | 1 | **A go/no-go döntés dokumentálása** a `bud01` mérés metrikáiból | a bővítés (F1) előfeltétele; a döntés ma nincs a repóban |
-| 2 | **A vevő heartbeatja**: az `ais_receiver_site.last_seen_at` mezőt semmi nem írja, ezért a watchdog A3 ellenőrzése nem tud riasztani | a vevő kiesése ma néma adatveszteség |
+| 2 | **A vevő heartbeatja** (kész): a `20261229_0051` migráció `bud01` sora és a napi betöltő írja az `ais_receiver_site.last_seen_at`-et; a watchdog A3 `STALE_RECEIVER_INTERVAL=30 hours` mellett riaszt | a vevő kiesése már nem néma adatveszteség |
 | 3 | **A `check-pull.sh` ütemezése** a NAS-on | a heti lehúzás elmaradása ma nem riaszt |
 | 4 | **A valódi AIS-vevő** az SDR-dongle helyett | két csatorna, nagyobb érzékenység, nincs ppm-drift; a feltétel az Inland AIS FI 10 kimenet |
 | 5 | **A 162 MHz SAW szűrő** telepítése | a túlterhelés és az LO-szivárgás ellen |
@@ -495,11 +495,11 @@ másolás**, és a S-AIS feed minőségét is tudjuk validálni.
 | Hálózat (Wi-Fi/Ethernet) | a projekt |
 | NAS (fogadás + PostgreSQL) | a projekt |
 
-**A vevő kiesése ma nem észlelhető automatikusan:** az `ais_receiver_site`
-tábla `last_seen_at` mezőjét semmi nem írja, ezért a watchdog A3 ellenőrzése nem
-tud riasztani. A kiesés a napi CSV elmaradásából (a `job_run` tábla és a
-`/var/log/duna-load-state.log`) vehető észre — a heartbeat megvalósítása a 9.
-fejezet 2. pontja.
+**A vevő kiesése automatikusan észlelhető:** a `bud01` telephely
+`ais_receiver_site.last_seen_at` mezőjét a napi betöltő a CSV legfrissebb
+`received_at`-jéből írja; ha a Pi kiesik és a CSV elavul, a mező nem frissül, és
+a watchdog A3 `STALE_RECEIVER_INTERVAL` (30 óra) mellett riaszt (a
+[fejlesztési irányok](fejlesztesi-iranyok.md) 17. pontja).
 
 ---
 

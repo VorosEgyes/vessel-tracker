@@ -115,7 +115,7 @@ def test_the_cron_jobs_take_the_shared_deploy_lock(tmp_path):
     _install_crontab("staging", cron_dir)
 
     content = (cron_dir / "duna-ops").read_text()
-    for script in ("backup.sh", "load-state.sh", "watchdog.sh"):
+    for script in ("backup.sh", "load-state.sh", "restore-drill.sh", "watchdog.sh"):
         line = next(
             row
             for row in content.splitlines()

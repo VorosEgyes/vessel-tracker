@@ -33,15 +33,21 @@ def test_weekly_pull_check_uses_newest_snapshot(tmp_path, newest_age, exit_code)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failed_drill", [False, True])
-async def test_a9_only_reports_failed_drills(monkeypatch, failed_drill):
+@pytest.mark.parametrize(
+    ("failed", "succeeded", "expected"),
+    [
+        (0, 1, None),
+        (1, 1, "1 sikertelen visszaállítási próba (A9)"),
+        (0, 0, "8 napja nem volt sikeres visszaállítási próba (A9)"),
+    ],
+)
+async def test_a9_reports_failed_or_missing_drills(monkeypatch, failed, succeeded, expected):
     class Connection:
         async def fetchrow(self, query, *args):
             if "vessel_last_position" in query:
                 return {"stale": 0, "total": 0}
             if "job_name = 'restore-drill'" in query:
-                jobs = ["success", *(["failed"] if failed_drill else [])]
-                return {"n": sum(status != "success" for status in jobs)}
+                return {"failed": failed, "succeeded": succeeded}
             if "24 hours" in query and "status IN" not in query:
                 return {"n": 1}
             return {"n": 0}
@@ -49,7 +55,7 @@ async def test_a9_only_reports_failed_drills(monkeypatch, failed_drill):
     monkeypatch.setattr(watchdog, "disk_usage_percent", lambda: 10)
     problems = await watchdog.check(Connection())
 
-    assert problems == (["1 sikertelen visszaállítási próba (A9)"] if failed_drill else [])
+    assert problems == ([expected] if expected else [])
 
 
 @pytest.mark.asyncio
@@ -62,6 +68,8 @@ async def test_heartbeat_requires_configuration(monkeypatch, interval):
                 return {"n": 1}
             if "vessel_last_position" in query:
                 return {"total": 0}
+            if "job_name = 'restore-drill'" in query:
+                return {"failed": 0, "succeeded": 1}
             if "24 hours" in query and "status IN" not in query:
                 return {"n": 1}
             return {"n": 0}
@@ -84,7 +92,7 @@ async def test_the_disk_check_failure_does_not_hide_the_other_problems(monkeypat
             if "vessel_last_position" in query:
                 return {"stale": 0, "total": 0}
             if "job_name = 'restore-drill'" in query:
-                return {"n": 0}
+                return {"failed": 0, "succeeded": 1}
             if "24 hours" in query and "status IN" not in query:
                 return {"n": 0}
             return {"n": 0}

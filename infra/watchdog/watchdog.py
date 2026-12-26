@@ -173,14 +173,22 @@ async def check(conn: asyncpg.Connection) -> list[str]:
             problems.append(f"a lemez {disk_pct:.0f}%-on tele (a határ 85%) (A8)")
 
     # --- A9: a visszaallitasi proba (a job_run 'restore-drill') ---
+    # **KET ESET RIASZT**: (1) az elmult 8 napban volt sikertelen proba;
+    # (2) az elmult 8 napban EGYALTALAN NEM volt sikeres proba (a proba
+    # elmaradt / nincs utemezve) -> **a csendes "nincs sor" nem jelenti
+    # azt, hogy a visszaallithatosag rendben van** (a `fejlesztesi-iranyok`
+    # 16. pontja).
     r = await conn.fetchrow("""
-        SELECT count(*) AS n FROM job_run
+        SELECT count(*) FILTER (WHERE status <> 'success') AS failed,
+               count(*) FILTER (WHERE status = 'success') AS succeeded
+        FROM job_run
         WHERE job_name = 'restore-drill'
           AND started_at > now() - interval '8 days'
-          AND status <> 'success'
     """)
-    if r["n"] > 0:
-        problems.append(f"{r['n']} sikertelen visszaállítási próba (A9)")
+    if r["failed"] > 0:
+        problems.append(f"{r['failed']} sikertelen visszaállítási próba (A9)")
+    elif r["succeeded"] == 0:
+        problems.append("8 napja nem volt sikeres visszaállítási próba (A9)")
 
     # --- A10: a job_run 24 orara nem futott ---
     r = await conn.fetchrow("""

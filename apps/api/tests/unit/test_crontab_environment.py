@@ -43,6 +43,7 @@ def test_the_placeholders_are_substituted():
     assert "CRON_CONTENT=${CRON_CONTENT//@@ENVIRONMENT@@/${ENVIRONMENT}}" in source
     assert "CRON_CONTENT=${CRON_CONTENT//@@ENV_FILE@@/${DUNA_ENV_FILE}}" in source
     assert "CRON_CONTENT=${CRON_CONTENT//@@BACKUP_DIR@@/${BACKUP_DIR}}" in source
+    assert "CRON_CONTENT=${CRON_CONTENT//@@OFFSITE_DIR@@/${DUNA_OFFSITE_DIR:-}}" in source
 
 
 def test_the_log_prefix_is_substituted():
@@ -54,6 +55,7 @@ def test_the_log_prefix_is_substituted():
     assert "CRON_CONTENT=${CRON_CONTENT//@@LOG_PREFIX@@/${LOG_PREFIX}}" in source
     assert "@@LOG_PREFIX@@-backup.log" in source
     assert "@@LOG_PREFIX@@-load-state.log" in source
+    assert "@@LOG_PREFIX@@-restore-drill.log" in source
     assert "@@LOG_PREFIX@@-watchdog.log" in source
 
 

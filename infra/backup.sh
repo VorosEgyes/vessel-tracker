@@ -15,7 +15,14 @@
 #
 # **A KIÉPÍTETT LAYOUT VÁLTOZATLAN** -> **`full-<STAMP>/base.tar.gz`,
 # `full-<STAMP>/pg_wal.tar.gz`, `full-<STAMP>/backup_manifest`** ->
-# **a `09` §3.2 visszaállítási próba (a `restore-drill.sh`) ezt várja**.
+# **a `09` §2.2 visszaállítási próba (a `restore-drill.sh`) ezt várja**.
+#
+# **A MENTES INTEGRITASA A KONTENERBEN** -> **a `pg_basebackup` utan a
+# `pg_verifybackup` ellenorzi a manifestet es a WAL-t** -> **hiba eseten
+# a mentes nem kerul a hostra**.
+#
+# **AZ OFFSITE MASOLAT** a `DUNA_OFFSITE_DIR` (ha be van allitva) ala
+# kerul, ugyanazzal a 28 napos retencióval.
 set -euo pipefail
 
 STAMP=$(date +%Y%m%d-%H%M)
@@ -98,6 +105,7 @@ FULL_DIR="${BACKUP_DIR}/full-${STAMP}"
 SCHEMA_FILE="${BACKUP_DIR}/schema-${STAMP}.sql"
 SCHEMA_TMP="${SCHEMA_FILE}.tmp"
 CONTAINER_DIR="/tmp/duna-backup-${STAMP}"
+CONTAINER_VERIFY_DIR="/tmp/duna-verify-${STAMP}"
 
 # **A RESZLEGES MENTES NEM MARADHAT MEG** -> **egy felig kesz
 # `full-<STAMP>` konytar nem nezhat ervenyes mentesnek** -> **a `trap`
@@ -117,12 +125,14 @@ mkdir -p "$BACKUP_DIR"
 echo "==> a teljes mentes (a DB image kliensevel, a kontenerben)"
 compose exec -T \
   -e DUNA_BACKUP_DIR="${CONTAINER_DIR}" \
+  -e DUNA_VERIFY_DIR="${CONTAINER_VERIFY_DIR}" \
   -e DUNA_BACKUP_LABEL="full-${STAMP}" \
   postgres sh -c '
 set -eu
 # **A KORABBI FUTAS MARADVANYA** -> **a `rm -rf` a `-f` miatt nem hibazik**
 # -> **a kontener lemeze nem halmozodik**.
-rm -rf "$DUNA_BACKUP_DIR"
+rm -rf "$DUNA_BACKUP_DIR" "$DUNA_VERIFY_DIR"
+trap '"'"'rm -rf "$DUNA_VERIFY_DIR"'"'"' EXIT
 pg_basebackup \
   --username="${POSTGRES_USER:-postgres}" \
   --dbname="dbname=${POSTGRES_DB:-duna}" \
@@ -131,6 +141,16 @@ pg_basebackup \
   --wal-method=stream \
   --label="$DUNA_BACKUP_LABEL" \
   -D "$DUNA_BACKUP_DIR"
+# **A MENTES INTEGRITASANAK ELLENORZESE** (a `pg_verifybackup`) ->
+# **a tar formatumot kozvetlenul nem ertelmezi** -> **a base.tar.gz es
+# a pg_wal.tar.gz kicsomagolasa egy ideiglenes konyvtarba** -> **a
+# manifest ellenorzi az osszes fajlt es a WAL-t** -> **hiba eseten a
+# script elbukik, a reszleges mentes nem kerul a hostra**.
+mkdir -p "$DUNA_VERIFY_DIR/data/pg_wal"
+tar -xzf "$DUNA_BACKUP_DIR/base.tar.gz" -C "$DUNA_VERIFY_DIR/data"
+tar -xzf "$DUNA_BACKUP_DIR/pg_wal.tar.gz" -C "$DUNA_VERIFY_DIR/data/pg_wal"
+pg_verifybackup --manifest-path="$DUNA_BACKUP_DIR/backup_manifest" "$DUNA_VERIFY_DIR/data"
+rm -rf "$DUNA_VERIFY_DIR"
 '
 
 # **A MENTES A HOSTRA KERUL** -> **a `compose cp` a kontener tartalmat
@@ -146,9 +166,9 @@ for required in base.tar.gz pg_wal.tar.gz backup_manifest; do
   fi
 done
 
-# **A TELJES MENTES ITT MAR IGÉZETT** -> **a `backup_manifest` a
-# `pg_verifybackup`-nak megfelel** -> **a további hiba (a schema) nem
-# törölheti a valid teljes mentest**.
+# **A TELJES MENTES ITT MAR IGÉZETT** -> **a `pg_verifybackup` a
+# kontenerben ellenorizte** -> **a további hiba (a schema vagy az
+# offsite masolat) nem törölheti a valid teljes mentest**.
 BACKUP_COMPLETE=1
 
 # **A kontenerbeli maradvany** -> **a `compose cp` utan nem kell** ->
@@ -167,6 +187,29 @@ exec pg_dump \
 ' > "$SCHEMA_TMP"
 mv "$SCHEMA_TMP" "$SCHEMA_FILE"
 
+# **AZ OFFSITE MASOLAT** (a `fejlesztesi-iranyok` 15. pont) -> **ha a
+# `DUNA_OFFSITE_DIR` be van allitva (kulso lemez / masik NAS mountja),
+# a teljes mentes es a schema oda is atkerul** -> **ugyanaz a 28 napos
+# retencio** -> **ha a cel nem erheto el, a helyi mentes megvan, de a
+# script hibaval lep ki** (a cron naploban latszik).
+OFFSITE_DIR="${DUNA_OFFSITE_DIR:-}"
+OFFSITE_FAILED=0
+if [ -n "$OFFSITE_DIR" ]; then
+  OFFSITE_ENV_DIR="${OFFSITE_DIR}/${ENVIRONMENT}"
+  echo "==> az offsite masolat: ${OFFSITE_ENV_DIR}"
+  if mkdir -p "$OFFSITE_ENV_DIR" \
+    && rm -rf "${OFFSITE_ENV_DIR}/full-${STAMP}" \
+    && cp -R "$FULL_DIR" "${OFFSITE_ENV_DIR}/full-${STAMP}" \
+    && cp "$SCHEMA_FILE" "${OFFSITE_ENV_DIR}/"; then
+    find "$OFFSITE_ENV_DIR" -maxdepth 1 -name 'full-*' -mtime +28 -exec rm -rf {} +
+    find "$OFFSITE_ENV_DIR" -maxdepth 1 -name 'schema-*.sql' -mtime +28 -delete
+    echo "    az offsite masolat kesz: ${OFFSITE_ENV_DIR}/full-${STAMP}"
+  else
+    echo "HIBA: az offsite masolat sikertelen (${OFFSITE_ENV_DIR}) -> a helyi mentes megvan" >&2
+    OFFSITE_FAILED=1
+  fi
+fi
+
 # **A regi mentesek takaritasa** (a 4 hetesek meg tartasa)
 find "${BACKUP_DIR}" -maxdepth 1 -name 'full-*' -mtime +28 -exec rm -rf {} +
 find "${BACKUP_DIR}" -maxdepth 1 -name 'schema-*.sql' -mtime +28 -delete
@@ -182,3 +225,7 @@ if [ -d "$WAL_DIR" ]; then
 fi
 
 echo "==> a kesz: ${FULL_DIR} + ${SCHEMA_FILE}"
+
+if [ "$OFFSITE_FAILED" -eq 1 ]; then
+  exit 1
+fi

@@ -31,6 +31,11 @@ export DUNA_ENVIRONMENT=production
 export DUNA_ENV_FILE=/srv/app/production.env
 export BACKUP_DIR=/volume1/docker/duna-production/backups
 export DATA_DIR=/volume1/docker/duna-production/data
+# **AZ OFFSITE MASOLAT** (a `fejlesztesi-iranyok` 15. pontja) -> **a
+# külön fizikai kötetre** (USB) -> **a `backup.sh` a sikeres mentés után
+# oda is másolja a `full-<STAMP>`-et és a `schema-<STAMP>.sql`-t** ->
+# **a cron a `deploy.sh`-ból kapja**.
+export DUNA_OFFSITE_DIR=/volumeUSB1/usbshare/duna-offsite
 export PSQL_BIN=/usr/bin/psql
 export PGHOST=127.0.0.1
 export PGPORT=55433
@@ -49,6 +54,7 @@ deploy() {
     VT_SITE_HOST="$VT_SITE_HOST" \
     DUNA_PULL_POLICY="$DUNA_PULL_POLICY" DUNA_ENV_FILE="$DUNA_ENV_FILE" \
     BACKUP_DIR="$BACKUP_DIR" DATA_DIR="$DATA_DIR" \
+    DUNA_OFFSITE_DIR="$DUNA_OFFSITE_DIR" \
     DUNA_WEB_IMAGE_SOURCE="$DUNA_WEB_IMAGE_SOURCE" \
     DUNA_ENVIRONMENT="$DUNA_ENVIRONMENT" \
     POSTGRES_PASSWORD="$POSTGRES_PASSWORD" DATABASE_URL="$DATABASE_URL" \

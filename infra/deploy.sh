@@ -174,7 +174,7 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # (`flock -x`, a `deploy-nas.sh`-ban) megvárja a futó feladatot, és a
 # cron feladat sem fut a deploy közben (a `/opt/duna` checkout és a DB
 # nem cserélődik alatta).
-17 3 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/backup.sh >> /var/log/@@LOG_PREFIX@@-backup.log 2>&1
+17 3 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ DUNA_OFFSITE_DIR=@@OFFSITE_DIR@@ /opt/duna/infra/backup.sh >> /var/log/@@LOG_PREFIX@@-backup.log 2>&1
 
 # **A NAPI BETOLTES** (a `docs/adatbetoltes-utmutato.md` 4. pontja) ->
 # **a Pi 04:17-kor teszi a CSV-t a NAS-ra** -> **a betoltes egy oraval
@@ -183,11 +183,12 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # riasztasban jelenik meg**.
 17 5 * * * root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ POSTGRES_PORT=@@POSTGRES_PORT@@ API_PORT=@@API_PORT@@ WEB_PORT=@@WEB_PORT@@ DATA_DIR=@@DATA_DIR@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/load-state.sh >> /var/log/@@LOG_PREFIX@@-load-state.log 2>&1
 
-# **A visszaallitasi proba** (a `09` §3.2) -> **JELENLEG BLOKKOLVA**
-# (a `infra/restore-drill.sh` a `staging` helyreallit utvonalat varja) ->
-# **a cron bejegyzete NEM kerul a crontabba** -> **a heti hiba nem ismetlodik** ->
-# **ha a drill ujra engedélyezett, a bejegyzés VISSZAKERUL** (a `09` §3.2).
-# 17 5 * * 0 root /opt/duna/infra/restore-drill.sh >> /var/log/duna-restore-drill.log 2>&1
+# **A visszaallitasi proba** (a `09` §2.2) — vasarnap 04:47 (a 03:17-es
+# mentes utan, az 05:17-es betoltes elott) -> **a `restore-drill.sh` a
+# legfrissebb teljes mentest egy eldobhato kontenerbe tolti, ellenorzi es
+# az eredmenyt a `job_run`-ba (`restore-drill`) irja** -> **a watchdog A9
+# figyeli** (sikertelen proba vagy 8 napja nem volt sikeres).
+47 4 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/restore-drill.sh >> /var/log/@@LOG_PREFIX@@-restore-drill.log 2>&1
 
 # a riasztasi watchdog (a 09 §5.1) — orankent
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
@@ -202,6 +203,7 @@ CRON
   CRON_CONTENT=${CRON_CONTENT//@@LOG_PREFIX@@/${LOG_PREFIX}}
   CRON_CONTENT=${CRON_CONTENT//@@ENV_FILE@@/${DUNA_ENV_FILE}}
   CRON_CONTENT=${CRON_CONTENT//@@BACKUP_DIR@@/${BACKUP_DIR}}
+  CRON_CONTENT=${CRON_CONTENT//@@OFFSITE_DIR@@/${DUNA_OFFSITE_DIR:-}}
   CRON_CONTENT=${CRON_CONTENT//@@POSTGRES_PORT@@/${POSTGRES_PORT}}
   CRON_CONTENT=${CRON_CONTENT//@@API_PORT@@/${API_PORT}}
   CRON_CONTENT=${CRON_CONTENT//@@WEB_PORT@@/${WEB_PORT}}

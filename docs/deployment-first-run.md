@@ -38,7 +38,7 @@ futtatja más környezetben → **a staging hibái a helyi ellenőrzésben már 
 | **a domain és a valódi tanúsítvány** | a NAS-on nincs domain: a Caddy a **saját CA-jával** (`tls internal`) oldja meg → a böngésző figyelmeztet | a domain + a tanúsítvány (az üzemeltető adja) |
 | **a tartalom és a fordítások** | a német fordítások a tartalomcsapaté | a `just reference-translation-report` hiánylistája |
 | **a hajós adat** | **a seedben nincs hajó** | a mérési adat betöltése vagy a CSV-import |
-| **a mentés próbája** | a `restore-drill.sh` szándékosan leáll | a staging mentés-hozzáférése, elkülönített tárhely és a production `job_run` jelentés |
+| **a távoli (telephelyi) mentésmásolat és a titkosítás** | a mentés a NAS külön USB kötetére másol (`DUNA_OFFSITE_DIR`), a távoli másolat és a titkosítás nem | az üzemeltető döntése (külső cél, kulcskezelés) |
 | **a lemeztervezés** | a nyers AIS-archívum (`ais_message_raw`, 14 nap) és a heti mentések együtt terhelik a lemezt | a lemez mérete és a takarítási szabály |
 
 ---
@@ -364,6 +364,9 @@ GHCR_TOKEN=...
 # `vt_watchdog_reader` tagja; a `MIGRATION_DATABASE_URL` és a
 # `POSTGRES_PASSWORD` nem kerül az API konténerbe
 WATCHDOG_DATABASE_URL=postgresql+asyncpg://duna_watchdog:<jelszo>@postgres:5432/duna
+# a vevő-heartbeat A3 határa (a bud01 last_seen_at-jét a load_state írja;
+# 30 óra: a napi betöltéshez képest egy kimaradt napot is jelez)
+STALE_RECEIVER_INTERVAL=30 hours
 ```
 
 **Az API konténer külön app-env fájlt olvas.** A `deploy.sh` a `DUNA_APP_ENV_FILE`
@@ -517,10 +520,12 @@ curl -s http://127.0.0.1:8001/health | jq         # {"status":"ok","database":"o
 | Mikor | Mi |
 |---|---|
 | vasárnap 03:17 | `infra/backup.sh` → `/var/log/duna-backup.log` |
+| vasárnap 04:47 | `infra/restore-drill.sh` → `/var/log/duna-restore-drill.log` |
 | naponta 05:17 | `infra/load-state.sh` → `/var/log/duna-load-state.log` |
 | óránként :23 | `infra/watchdog/watchdog.sh` → `/var/log/duna-watchdog.log` |
 
-A `restore-drill.sh` **nincs** a crontabban (a script szándékosan leáll). A `deploy.sh`
+A cron-feladatok megosztott `flock -s` zárat tartanak a `/tmp/duna-deploy.lock` fájlon,
+a deploy (`flock -x`) alatt nem futnak. A `deploy.sh`
 a közös `/etc/cron.d/duna-prune` fájlt is telepíti (vasárnap 06:07:
 `infra/prune-images.sh --apply` → `/var/log/duna-prune.log`); a staging auto-deploy a
 NAS-on kézzel telepített `/etc/cron.d/duna-auto`-ból fut (öt percenként,
@@ -649,10 +654,13 @@ a mentést. Ha a deploy nem migrált, az állapotfájl nem (vagy törölve) mara
 rollback csak az image-eket állítja vissza. Részletek a
 [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában.
 
-Az automatizált fizikai visszaállítási próba (`restore-drill.sh`) jelenleg hibával
-leáll. A watchdog A9 csak a `job_run` táblában rögzített sikertelen próbát jelzi.
-A PITR és a production `job_run`-ba jelentő
-staginges próba nincs igazolva.
+A heti visszaállítási próba (`restore-drill.sh`) a legfrissebb teljes mentést egy
+eldobható `postgres` konténerbe tölti, `pg_verifybackup`-val és séma-/sor-ellenőrzéssel
+validálja, és az eredményt a környezet `job_run` táblájába írja (`restore-drill`); a
+watchdog A9 a sikertelen próbára és a 8 napja hiányzó sikeres próbára is riaszt. A
+`backup.sh` a `pg_basebackup` után `pg_verifybackup`-ot futtat, és a `DUNA_OFFSITE_DIR`
+alá (a NAS-on a külön USB kötetre) is másol. A PITR (a WAL-visszaállítás) még nincs
+igazolva; az RPO/RTO a `09` 2.4 pontjában van.
 
 ---
 
@@ -675,14 +683,14 @@ staginges próba nincs igazolva.
 2. **A `docker compose ps`** → mind a három szolgáltatás `running`.
 3. **A nyilvános oldal** (a `VT_SITE_ADDRESS`-en) → a katalógus betölt, és a
    böngésző **az API-t hívja**.
-4. **A `/etc/cron.d/duna-ops`** → a **három** cron sor a helyén (a heti mentés, a
-   napi betöltés, az óránkénti watchdog).
+4. **A `/etc/cron.d/duna-ops`** → a **négy** cron sor a helyén (a heti mentés, a
+   heti visszaállítási próba, a napi betöltés, az óránkénti watchdog).
 5. **A `git log -1` a `/opt/duna`-ban** → a deployolt sha.
 
 **A production után:**
 
 1. **A `check-production-approval.sh` kimenete** → a deployolt SHA jóváhagyott.
-2. **A `/etc/cron.d/duna-ops-production`** → a három cron sor a helyén, a
+2. **A `/etc/cron.d/duna-ops-production`** → a négy cron sor a helyén, a
    production portjaival.
 3. **A `/var/log/duna-production-*.log`** → a mentés és a betöltés futott.
 4. **A katalógus** → a `meta.total` nem 0.
@@ -694,14 +702,10 @@ staginges próba nincs igazolva.
 A teljes lista a [fejlesztési irányok](fejlesztesi-iranyok.md) dokumentumban van;
 a telepítést érintő pontok:
 
-1. **A `deploy.sh` rollback ágai** a korábbi image-eket helyreállítják, a
-   sémaállapotot nem.
-2. **A production jóváhagyási kapu** (`check-production-approval.sh`) nem a deploy
-   jóváhagyását igazolja.
-3. **A közös `/opt/duna` checkout** megosztott: a deployok közös `flock` zárat
-   használnak (`/tmp/duna-deploy.lock`), a cron feladatok nem.
-4. **A `restore-drill.sh` stub** és a mentés `pg_verifybackup` nélkül.
-5. **A `check-pull.sh` nincs ütemezve**, a watchdog A3 checknek nincs írója.
-6. **Az `api` konténer a teljes `.env`-et kapja**, benne a DB superuser jelszó.
-7. **A `.dockerignore` nem zárja a `.env`-et**, és az `.env.example` hiányzó
-   kulcsokat tartalmaz.
+1. **A `check-pull.sh` nincs ütemezve** (A1): a heti lehúzás elmaradását a watchdog
+   nem jelzi.
+2. **A távoli (telephelyi) mentésmásolat és a titkosítás**: az offsite másolat a
+   NAS külön USB kötetén van (`DUNA_OFFSITE_DIR`), a távoli másolat és a mentés
+   titkosítása üzemeltetői döntés.
+3. **A PITR nincs igazolva**: a heti drill a teljes mentés visszaállítását igazolja,
+   a WAL-visszaállítást nem.

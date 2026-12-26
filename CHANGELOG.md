@@ -6,6 +6,13 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Hozzáadva (added)
 
+- **`infra/restore-drill.sh` + `infra/restore-drill-inner.sh` + `20261229_0051`** — a
+  valódi heti visszaállítási próba: a legfrissebb teljes mentés eldobható postgres
+  konténerbe töltése (`pg_verifybackup` + séma- és sor-ellenőrzés), a `job_run`
+  eredmény (`restore-drill`), a cron visszakapcsolása (vasárnap 04:47) és a `bud01`
+  `ais_receiver_site` sor a watchdog A3 heartbeathez (`load_state` frissíti a
+  `last_seen_at`-et a CSV legfrissebb `received_at`-jéből). A mentés opcionálisan
+  külön kötetre másol (`DUNA_OFFSITE_DIR`, a NAS-on a USB kötet).
 - **`infra/prune-images.sh`** — a vessel-tracker image-ek életciklus-takarítása a
   NAS-on: dry-run alapértelmezés, `--apply` kapcsolóval; a futó konténerek image-ei,
   környezetenként a legutóbbi 3 SHA tag és a postgres legutóbbi 1 tagja marad meg,
@@ -139,6 +146,16 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A visszaállíthatóság próbája (15–17. pont).** A `backup.sh` a
+  `pg_basebackup` után a konténerben `pg_verifybackup`-val ellenőrzi a
+  `backup_manifest`-et és a WAL-t; a `restore-drill.sh` a legfrissebb
+  teljes mentést eldobható konténerbe tölti, ellenőrzi az alapvető
+  táblákat, az `alembic_version`-t és a referencia-seedet, és az
+  eredményt a `job_run`-ba (`restore-drill`) írja. A watchdog A9 a
+  sikertelen próbán kívül a 8 napja hiányzó sikeres próbát is jelzi. Az
+  új `20261229_0051` migráció létrehozza a `bud01` `ais_receiver_site`
+  sort, a napi betöltő a CSV legfrissebb `received_at`-jéből frissíti a
+  `last_seen_at`-et; a `STALE_RECEIVER_INTERVAL` 30 óra.
 - **A cron feladatok részt vesznek a deploy zárában.** A `deploy.sh`
   `install_crontab`-ja a heti mentést, a napi betöltést, a watchdogot és a
   heti prune-ot `flock -s -w 1800 /tmp/duna-deploy.lock` megosztott zár alatt

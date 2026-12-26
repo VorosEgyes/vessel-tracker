@@ -139,3 +139,30 @@ def test_the_dimension_records_keep_the_newest_observation_and_skip_impossible_v
             "observed_at": newer,
         }
     }
+
+
+def test_the_loader_updates_the_receiver_heartbeat_with_the_newest_observation() -> None:
+    """**A vevő heartbeatja** (`ais_receiver_site.last_seen_at`) a
+    megadott forrás aktív telephelyére íródik, a frissebb időbélyeggel
+    (a `GREATEST` miatt visszafelé nem lép)."""
+
+    class Connection:
+        def __init__(self) -> None:
+            self.calls: list[tuple[str, dict[str, object]]] = []
+
+        def execute(self, statement, params) -> None:
+            self.calls.append((str(statement), params))
+
+    conn = Connection()
+    seen = dt.datetime(2026, 12, 1, 10, tzinfo=dt.UTC)
+    loader._update_receiver_heartbeat(conn, source_id=3, seen_at=seen)
+    assert len(conn.calls) == 1
+    sql, params = conn.calls[0]
+    assert "UPDATE ais_receiver_site" in sql
+    assert "GREATEST(last_seen_at, :seen_at)" in sql
+    assert "source_id = :source_id AND status = 'active'" in sql
+    assert params == {"source_id": 3, "seen_at": seen}
+
+    loader._update_receiver_heartbeat(conn, source_id=None, seen_at=seen)
+    loader._update_receiver_heartbeat(conn, source_id=3, seen_at=None)
+    assert len(conn.calls) == 1

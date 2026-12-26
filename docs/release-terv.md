@@ -156,12 +156,18 @@ elérhetetlensége miatt figyelmeztetéssel kihagyja, ezért a tényleges deploy
 ## 8. A mentés és a visszaállítás
 
 - A heti mentés (`infra/backup.sh`) a postgres konténerben futó `pg_basebackup`
-  (tar+gzip, streamelt WAL), majd egy séma-mentés; a megőrzés 28 nap a teljes mentésre
-  és a sémára, 14 nap a WAL-ra.
-- A `restore-drill.sh` jelenleg nem végez visszaállítást, és a cronja ki van
-  kommentelve; a visszaállíthatóság ezért nincs igazolva. A javítás a
-  [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában van.
-- A mentés ugyanazon a gépen, titkosítás nélkül tárolódik; offsite másolat nincs.
+  (tar+gzip, streamelt WAL), majd egy séma-mentés; a `pg_basebackup` után a konténerben
+  a `pg_verifybackup` ellenőrzi a `backup_manifest`-et és a WAL-t; a megőrzés 28 nap a
+  teljes mentésre és a sémára, 14 nap a WAL-ra. A mentés a `DUNA_OFFSITE_DIR` alá
+  (a NAS-on a külön USB kötetre, `/volumeUSB1/usbshare/duna-offsite`) is másolódik.
+- A `restore-drill.sh` hetenként (vasárnap 04:47) egy eldobható postgres konténerbe
+  tölti a legfrissebb teljes mentést, `pg_verifybackup`-val és séma-/sor-ellenőrzéssel
+  validálja, és az eredményt a `job_run`-ba (`restore-drill`) írja; a watchdog A9 a
+  sikertelen vagy 8 napja hiányzó sikeres próbára riaszt.
+- A mentés titkosítatlan; a távoli (második telephelyi) másolat és a titkosítás
+  üzemeltetői döntés. Az RPO/RTO a
+  [üzemeltetési dokumentum](megvalosulas/09-uzemeltetés-es-observability.md) 2.4
+  pontjában van.
 
 ## 9. A kiadott commit, az image-címkék és a release ág
 

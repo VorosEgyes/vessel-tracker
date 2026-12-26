@@ -130,7 +130,8 @@ hatóköri korlátok:
 
 - A **központi, élő ingest** nincs kész; az R1 napi CSV-lehúzással és offline betöltővel
   dolgozik. Az adatút: [ingest-terv](ingest-terv.md).
-- A **mentés-visszaállítás** működése nincs igazolva (a drill letiltott, a mentés
-  titkosítás nélküli).
+- A **mentés-visszaállítás** a heti visszaállítási próbával igazolt (teljes mentés
+  visszatöltése eldobható konténerbe); a PITR és a távoli offsite másolat még nincs
+  igazolva, a mentés titkosítatlan.
 - A **nyilvános domain és TLS** nincs beállítva; a staging és a production LAN-címen
   érhető el.

@@ -9,41 +9,157 @@ import pytest
 ROOT = Path(__file__).resolve().parents[4]
 
 
-@pytest.mark.parametrize("environment", ["production", "staging"])
-@pytest.mark.parametrize("backup_exists", [False, True])
-def test_restore_drill_is_blocked_without_accessing_docker(tmp_path, environment, backup_exists):
+RESTORE_DOCKER_MOCK = """#!/usr/bin/env python3
+import os, pathlib, sys
+
+argv = sys.argv[1:]
+with open(os.environ["DOCKER_LOG"], "a") as fh:
+    fh.write("\\t".join(argv) + "\\n")
+
+if "ps" in argv and "-q" in argv:
+    print("postgres-container-id")
+    sys.exit(0)
+
+if "inspect" in argv:
+    print("ghcr.io/vorosegyes/vessel-tracker-postgres:test")
+    sys.exit(0)
+
+if "exec" in argv:
+    data = sys.stdin.read().strip()
+    with open(os.environ["JOB_RUN_LOG"], "a") as fh:
+        fh.write(data + "\\n")
+    sys.exit(0)
+
+if "run" in argv:
+    work_dir = None
+    for index, arg in enumerate(argv):
+        if arg == "-v" and argv[index + 1].endswith(":/restore"):
+            work_dir = argv[index + 1].split(":", 1)[0]
+    exit_code = int(os.environ.get("DRILL_RUN_EXIT", "0"))
+    if exit_code and work_dir:
+        (pathlib.Path(work_dir) / "error.txt").write_text(
+            os.environ.get("DRILL_ERROR", "a teszthez beallitott hiba")
+        )
+    sys.exit(exit_code)
+
+sys.exit(0)
+"""
+
+
+def _restore_drill_env(tmp_path, *, backup_dir, run_exit="0", error=""):
     bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    log = tmp_path / "docker-called"
-    mock = bin_dir / "docker"
-    mock.write_text('#!/bin/sh\nprintf called > "$COMMAND_LOG"\n')
-    mock.chmod(0o755)
-    backup_dir = tmp_path / "backups"
-    if backup_exists:
-        latest = backup_dir / "full-20261130-0317"
-        latest.mkdir(parents=True)
-        (latest / "base.tar.gz").write_bytes(b"backup")
-        (latest / "pg_wal.tar.gz").write_bytes(b"wal")
-    env = os.environ | {
+    bin_dir.mkdir(exist_ok=True)
+    docker = bin_dir / "docker"
+    docker.write_text(RESTORE_DOCKER_MOCK)
+    docker.chmod(0o755)
+    env_file = tmp_path / "env"
+    env_file.write_text("DATABASE_URL=postgresql://localhost/duna\n")
+    return os.environ | {
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        "COMMAND_LOG": str(log),
         "BACKUP_DIR": str(backup_dir),
-        "DUNA_ENVIRONMENT": environment,
+        "DUNA_ENV_FILE": str(env_file),
+        "DUNA_ENVIRONMENT": "staging",
+        "DOCKER_LOG": str(tmp_path / "docker.log"),
+        "JOB_RUN_LOG": str(tmp_path / "job-run.log"),
+        "DRILL_RUN_EXIT": run_exit,
+        "DRILL_ERROR": error,
     }
+
+
+def _make_complete_backup(path):
+    path.mkdir(parents=True, exist_ok=True)
+    for name in ("base.tar.gz", "pg_wal.tar.gz", "backup_manifest"):
+        (path / name).write_bytes(b"backup")
+    return path
+
+
+def test_restore_drill_restores_the_newest_complete_backup(tmp_path):
+    backup_dir = tmp_path / "backups"
+    older = _make_complete_backup(backup_dir / "full-20261130-0317")
+    newer = backup_dir / "full-20261207-0317"
+    newer.mkdir(parents=True)
+    (newer / "base.tar.gz").write_bytes(b"partial")
+    os.utime(older, (1_700_000_000, 1_700_000_000))
+    os.utime(newer, (1_700_100_000, 1_700_100_000))
+
     result = subprocess.run(
         ["bash", str(ROOT / "infra/restore-drill.sh")],
-        env=env,
+        env=_restore_drill_env(tmp_path, backup_dir=backup_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    run_call = next(call for call in calls if call.startswith("run\t"))
+    assert "--user\tpostgres" in run_call
+    assert "--entrypoint\tsh" in run_call
+    assert f"{older}:/backup:ro" in run_call
+    assert ":/restore" in run_call
+    assert "restore-drill-inner.sh:/drill.sh:ro" in run_call
+    assert "ghcr.io/vorosegyes/vessel-tracker-postgres:test" in run_call
+
+    job_run = (tmp_path / "job-run.log").read_text()
+    assert "INSERT INTO job_run" in job_run
+    assert "'restore-drill'" in job_run
+    assert "'success'" in job_run
+    assert ", NULL);" in job_run
+    assert not list(backup_dir.glob(".restore-drill-*"))
+
+
+def test_restore_drill_records_the_failure_and_exits_nonzero(tmp_path):
+    backup_dir = tmp_path / "backups"
+    _make_complete_backup(backup_dir / "full-20261130-0317")
+
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/restore-drill.sh")],
+        env=_restore_drill_env(
+            tmp_path,
+            backup_dir=backup_dir,
+            run_exit="1",
+            error="a mentes serult: 'teszt'",
+        ),
         capture_output=True,
         text=True,
         check=False,
     )
     assert result.returncode != 0
-    assert "blocked" in result.stderr
-    assert not result.stdout
-    assert not log.exists()
-    if backup_exists:
-        assert (latest / "base.tar.gz").read_bytes() == b"backup"
-        assert (latest / "pg_wal.tar.gz").read_bytes() == b"wal"
+    assert "a mentes serult" in result.stderr
+    job_run = (tmp_path / "job-run.log").read_text()
+    assert "'failed'" in job_run
+    assert "a mentes serult: ''teszt''" in job_run
+    assert not list(backup_dir.glob(".restore-drill-*"))
+
+
+def test_restore_drill_without_a_complete_backup_records_a_failure(tmp_path):
+    backup_dir = tmp_path / "backups"
+    incomplete = backup_dir / "full-20261130-0317"
+    incomplete.mkdir(parents=True)
+    (incomplete / "base.tar.gz").write_bytes(b"partial")
+
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/restore-drill.sh")],
+        env=_restore_drill_env(tmp_path, backup_dir=backup_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "nincs teljes mentes" in result.stderr
+    job_run = (tmp_path / "job-run.log").read_text()
+    assert "'failed'" in job_run
+    assert "nincs teljes mentes" in job_run
+
+
+def test_the_restore_drill_inner_script_checks_the_restored_database():
+    source = (ROOT / "infra/restore-drill-inner.sh").read_text()
+    assert "pg_verifybackup" in source
+    assert "pg_ctl" in source
+    assert "vessel_last_position" in source
+    assert "alembic_version" in source
+    subprocess.run(["sh", "-n", str(ROOT / "infra/restore-drill-inner.sh")], check=True)
+    subprocess.run(["bash", "-n", str(ROOT / "infra/restore-drill.sh")], check=True)
 
 
 @pytest.mark.parametrize("environment", ["staging", "production"])
@@ -128,10 +244,17 @@ def test_basebackup_receives_single_data_directory(tmp_path):
         'open(os.environ["BACKUP_LOG"], "w").write(json.dumps(sys.argv[1:]))\n'
     )
     basebackup.chmod(0o755)
-    for name in ("pg_dump", "find"):
+    for name in ("pg_dump", "find", "tar", "gzip"):
         command = bin_dir / name
         command.write_text("#!/bin/sh\nexit 0\n")
         command.chmod(0o755)
+    verify_log = tmp_path / "verify-args.json"
+    verify = bin_dir / "pg_verifybackup"
+    verify.write_text(
+        "#!/usr/bin/env python3\nimport json, os, sys\n"
+        'open(os.environ["VERIFY_LOG"], "w").write(json.dumps(sys.argv[1:]))\n'
+    )
+    verify.chmod(0o755)
     docker_log = tmp_path / "docker-calls.log"
     docker = bin_dir / "docker"
     docker.write_text(DOCKER_MOCK)
@@ -142,6 +265,7 @@ def test_basebackup_receives_single_data_directory(tmp_path):
     env = os.environ | {
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "BACKUP_LOG": str(log),
+        "VERIFY_LOG": str(verify_log),
         "BACKUP_DIR": str(tmp_path / "backups"),
         "DUNA_ENV_FILE": str(env_file),
         "DUNA_APP_ENV_FILE": str(tmp_path / "app.env"),
@@ -177,6 +301,52 @@ def test_basebackup_receives_single_data_directory(tmp_path):
     assert destination == str(tmp_path / "backups" / f"full-{stamp}")
     for name in ("base.tar.gz", "pg_wal.tar.gz", "backup_manifest"):
         assert (tmp_path / "backups" / f"full-{stamp}" / name).is_file()
+
+    verify_args = json.loads(verify_log.read_text())
+    assert f"--manifest-path={container_dir}/backup_manifest" in verify_args
+    assert any(arg.startswith("/tmp/duna-verify-") for arg in verify_args)
+
+
+def test_a_failed_backup_verification_does_not_publish_the_backup(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    basebackup = bin_dir / "pg_basebackup"
+    basebackup.write_text("#!/bin/sh\nexit 0\n")
+    basebackup.chmod(0o755)
+    for name in ("pg_dump", "find", "tar", "gzip"):
+        command = bin_dir / name
+        command.write_text("#!/bin/sh\nexit 0\n")
+        command.chmod(0o755)
+    verify = bin_dir / "pg_verifybackup"
+    verify.write_text("#!/bin/sh\necho 'corrupt' >&2\nexit 1\n")
+    verify.chmod(0o755)
+    docker_log = tmp_path / "docker-calls.log"
+    docker = bin_dir / "docker"
+    docker.write_text(DOCKER_MOCK)
+    docker.chmod(0o755)
+    env_file = tmp_path / "env"
+    env_file.write_text("DATABASE_URL=postgresql://localhost/duna\n")
+    backups = tmp_path / "backups"
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/backup.sh")],
+        env=os.environ
+        | {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "BACKUP_LOG": str(tmp_path / "backup-args.json"),
+            "BACKUP_DIR": str(backups),
+            "DUNA_ENV_FILE": str(env_file),
+            "DUNA_APP_ENV_FILE": str(tmp_path / "app.env"),
+            "DOCKER_LOG": str(docker_log),
+            "DATABASE_URL": "postgresql://localhost/duna",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    calls = docker_log.read_text().splitlines()
+    assert not [call for call in calls if "\tcp\t" in call]
+    assert not list(backups.glob("full-*"))
 
 
 def test_deploy_rejects_unwritable_wal_before_stopping_api(tmp_path):
@@ -310,3 +480,57 @@ def test_the_deploy_waits_for_the_database_before_the_migration(tmp_path):
     assert wait, f"a deploy nem var a DB-re: {calls}"
     assert migration, f"a migracio nem futott: {calls}"
     assert wait[0] < migration[0], f"a DB-varas a migracio UTAN van: {calls}"
+
+
+def _mock_backup_bins(bin_dir):
+    bin_dir.mkdir(exist_ok=True)
+    for name in ("pg_basebackup", "pg_dump", "find", "tar", "gzip", "pg_verifybackup"):
+        command = bin_dir / name
+        command.write_text("#!/bin/sh\nexit 0\n")
+        command.chmod(0o755)
+    docker = bin_dir / "docker"
+    docker.write_text(DOCKER_MOCK)
+    docker.chmod(0o755)
+
+
+def _run_backup(tmp_path, extra_env):
+    env_file = tmp_path / "env"
+    env_file.write_text("DATABASE_URL=postgresql://localhost/duna\n")
+    return subprocess.run(
+        ["bash", str(ROOT / "infra/backup.sh")],
+        env=os.environ
+        | {
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "BACKUP_DIR": str(tmp_path / "backups"),
+            "DUNA_ENV_FILE": str(env_file),
+            "DUNA_APP_ENV_FILE": str(tmp_path / "app.env"),
+            "DOCKER_LOG": str(tmp_path / "docker.log"),
+            "DATABASE_URL": "postgresql://localhost/duna",
+        }
+        | extra_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_an_optional_offsite_copy_receives_the_backup(tmp_path):
+    _mock_backup_bins(tmp_path / "bin")
+    offsite = tmp_path / "offsite"
+    result = _run_backup(tmp_path, {"DUNA_OFFSITE_DIR": str(offsite)})
+    assert result.returncode == 0, result.stderr
+    copies = list((offsite / "production").glob("full-*"))
+    assert len(copies) == 1
+    for name in ("base.tar.gz", "pg_wal.tar.gz", "backup_manifest"):
+        assert (copies[0] / name).is_file()
+    assert list((offsite / "production").glob("schema-*.sql"))
+
+
+def test_a_missing_offsite_target_fails_the_backup_but_keeps_the_local_copy(tmp_path):
+    _mock_backup_bins(tmp_path / "bin")
+    blocker = tmp_path / "blocked"
+    blocker.write_text("not a directory")
+    result = _run_backup(tmp_path, {"DUNA_OFFSITE_DIR": str(blocker / "offsite")})
+    assert result.returncode != 0
+    assert "offsite masolat sikertelen" in result.stderr
+    assert list((tmp_path / "backups").glob("full-*"))

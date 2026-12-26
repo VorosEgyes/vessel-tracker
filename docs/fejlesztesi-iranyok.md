@@ -196,19 +196,54 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     watchdog/smoke/backup compose hívásai nem adnak `WEB_IMAGE_TAG`-ot; a seedelt image
     a `deploy.sh` ellenőrzése miatt nem futhat.
 
-15. **A visszaállíthatóság nincs igazolva** (`infra/restore-drill.sh:1-4`,
-    `infra/backup.sh:118-172`). A drill stub, a cronja ki van kommentelve, a backup nem
-    futtat `pg_verifybackup`-ot, a mentés titkosítás nélkül, ugyanazon a gépen tárolódik.
-    *Lépés:* valódi drill eldobható konténerbe (`pg_verifybackup` + restore + séma- és
-    sor-ellenőrzés) `job_run` bejegyzéssel; a drill cron visszakapcsolása; dokumentált
-    RPO/RTO és offsite másolat.
+15. **Részben javítva:** a visszaállíthatóság igazolása (`infra/backup.sh`,
+    `infra/restore-drill.sh`, `infra/restore-drill-inner.sh`). A `backup.sh` a
+    `pg_basebackup` után a `postgres` konténerben `pg_verifybackup`-val ellenőrzi a
+    `backup_manifest`-et és a WAL-t (a tar-t ideiglenes könyvtárba csomagolja ki); hiba
+    esetén a mentés nem kerül a hostra. A `restore-drill.sh` a legfrissebb teljes
+    mentést egy eldobható postgres konténerbe tölti (`--rm`, a futó DB image-ével):
+    kicsomagol, `pg_verifybackup`-ot futtat, a szervert csak a saját unix socketjén
+    indítja, ellenőrzi az alapvető táblákat, az `alembic_version`-t, a referencia-seedet
+    (`language` ≥ 3, `vessel_type` ≥ 1) és a `vessel_last_position` nézetet, majd a
+    konténert és a munkakönyvtárat törli; az eredményt a `job_run`-ba írja
+    (`job_name = 'restore-drill'`, `status = success|failed`, `error_text`), hiba esetén
+    nem nulla kóddal lép ki. A cron visszakerült a `deploy.sh` `install_crontab`
+    sablonjába (vasárnap 04:47, a 03:17-es mentés után, a megosztott deploy-zárral,
+    `/var/log/<prefix>-restore-drill.log`). A mentés opcionálisan külön kötetre is
+    másol (`DUNA_OFFSITE_DIR`, 28 napos retencióval; a NAS-on
+    `/volumeUSB1/usbshare/duna-offsite`, külön fizikai USB kötet, a `nas-env.sh` /
+    `nas-production-env.sh`-ban beállítva). Az RPO/RTO és a visszaállítás lépései a
+    `09` 2.4 pontjában dokumentálva: RPO 7 nap a heti teljes mentéssel (a napi
+    betöltéssel 24 óra az AIS-adatra), a 14 napos WAL-archívummal a cél ≤ 15 perc
+    (`archive_timeout=900`), de a PITR még nincs igazolva; RTO ~30 perc (a drill
+    idejéből mérve). *Hátra:* a második telephelyi (távoli) másolat és a mentés
+    titkosítása — az USB kötet a lemezkiesés ellen véd, de nem távoli telephely.
+    *Elfogadás:* a drill zöld `job_run` sora, a `pg_verifybackup` a mentésben, az
+    offsite másolat a külön köteten.
 
-16. **A watchdog hibái jelenleg a cron naplójába kerülnek.** Az A9 csak ténylegesen
-    rögzített sikertelen visszaállítási próbát jelez. A próba továbbra sincs ütemezve.
+16. **Javítva:** a watchdog A9 mostantól a hiányzó sikeres próbát is jelzi
+    (`infra/watchdog/watchdog.py`, `test_watchdog_restore_drill.py`). A `check()` egy
+    lekérdezéssel számolja a 8 napon belüli sikertelen (`status <> 'success'`) és
+    sikeres (`status = 'success'`) `restore-drill` sorokat; sikertelen sor esetén
+    „N sikertelen visszaállítási próba (A9)”, sikeres sor nélkül „8 napja nem volt
+    sikeres visszaállítási próba (A9)” a riasztás. A próba a 15. ponttal ütemezve van
+    (vasárnap 04:47); a riasztás csatornája változatlanul a cron naplója
+    (`/var/log/<prefix>-watchdog.log`) és a nem nulla kilépési kód (a 2026-12-12-i
+    döntés: nincs külső csatorna). *Elfogadás:* `job_run` nélkül is riaszt az A9,
+    sikeres próba után nem.
 
-17. **Az A3 vevő-heartbeat ellenőrzésnek nincs írója.** Az A3 alapból nem fut.
-    A `STALE_RECEIVER_INTERVAL` csak akkor állítandó be, ha a telepített adatút
-    már frissíti az `ais_receiver_site.last_seen_at` mezőt.
+17. **Javítva:** az A3 heartbeat-nek van írója. Az új `20261229_0051` migráció
+    létrehozza a `bud01` aktív telephelyet (`ais_receiver_site`, a `DUNA` vízszakaszhoz
+    és az `own-ais-budapest` forráshoz kötve; a `schema-source.md` is tartalmazza). A
+    napi betöltő (`scripts/dev/load_state.py`) a betöltött CSV legfrissebb
+    `received_at` időbélyegéből frissíti a forráshoz tartozó aktív telephely(ek)
+    `last_seen_at` mezőjét (`GREATEST`, visszafelé nem lép); ha a Pi kiesik és a CSV
+    elavul, a mező nem frissül, és az A3 riaszt. A `STALE_RECEIVER_INTERVAL` 30 óra (a
+    NAS `.env`-jeiben és a `docs/deployment-first-run.md` 4.4 példájában; a `deploy.sh`
+    app-env allowlistje eddig is átadta). Az új integrációs teszt a valódi migrált DB-n
+    ellenőrzi a `bud01` sort, a frissítést és a visszafelé nem lépést. *Elfogadás:* a
+    `load_state` futása után `ais_receiver_site.last_seen_at` a CSV legfrissebb ideje, a
+    watchdog A3 a 30 óránál régebbi értékre riaszt.
 
 18. **Javítva:** a fogadó SQLite-mentést csak sikeres integritás-ellenőrzés után
     tesz elérhetővé a betöltőnek.

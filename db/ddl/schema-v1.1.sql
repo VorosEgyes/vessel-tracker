@@ -2728,6 +2728,14 @@ FROM (VALUES
 ) AS v(waterway_code, lang, name, description)
 JOIN waterway w ON w.code = v.waterway_code;
 
+-- Az AIS vevo telephelye (a bud01 — a watchdog A3 heartbeatjenek celja;
+-- a 0051 migracio is beszurja)
+INSERT INTO ais_receiver_site (code, name, waterway_id, status, source_id)
+SELECT 'bud01', 'Budapest - bud01', w.id, 'active', s.id
+FROM waterway w, data_source s
+WHERE w.code = 'DUNA' AND s.code = 'own-ais-budapest'
+ON CONFLICT (code) DO NOTHING;
+
 -- A folyoszakaszok (a `river_section` — a hajok hazai szakasza)
 INSERT INTO river_section
     (waterway_id, code, km_from, km_to, country_code, risk_level, max_draft_m, fairway_code)

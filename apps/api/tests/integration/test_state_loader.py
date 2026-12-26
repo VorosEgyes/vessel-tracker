@@ -1,5 +1,6 @@
 """A napi betöltő írja a statikus AIS-mezők eredetét a `vessel_data_origin`-ba."""
 
+import datetime as dt
 import importlib.util
 import os
 from collections.abc import Iterator
@@ -534,3 +535,65 @@ def test_the_state_loader_skips_unallocated_and_short_mmsi_rows(
         db.scalar(sa.text("SELECT count(*) FROM vessel_i18n WHERE name = 'JWKGIA FEL/3CEGNE'"))
         == names_before
     )
+
+
+def test_the_loader_updates_the_receiver_heartbeat(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A vevő heartbeatja** (a `fejlesztesi-iranyok` 17. pontja): a
+    `bud01` telephely a migrációkból létezik és aktív, a napi betöltő a
+    CSV legfrissebb `received_at`-jét írja a `last_seen_at`-be, a régebbi
+    betöltés nem írja vissza."""
+    site = db.execute(
+        sa.text("""
+            SELECT s.status, ds.code AS source_code
+              FROM ais_receiver_site s
+              JOIN data_source ds ON ds.id = s.source_id
+             WHERE s.code = 'bud01'
+        """)
+    ).one()
+    assert site.status == "active"
+    assert site.source_code == "own-ais-budapest"
+
+    mmsi = db.scalar(
+        sa.text("""
+            SELECT candidate FROM generate_series(201004000, 201004099) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    assert mmsi is not None
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    newer = tmp_path / "state-20261202-0930.csv"
+    newer.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/12/02 09:30:00,,47.5,19.04,0,,,0,"
+        "HEARTBEAT TEST,,70,,0,,0,0,0,0\n",
+        encoding="utf-8",
+    )
+    assert loader.load_state(newer, "postgresql://test", source_code="own-ais-budapest") == 1
+    seen = db.scalar(sa.text("SELECT last_seen_at FROM ais_receiver_site WHERE code = 'bud01'"))
+    assert seen == dt.datetime(2026, 12, 2, 9, 30, tzinfo=dt.UTC)
+
+    older = tmp_path / "state-20261201-0800.csv"
+    older.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/12/01 08:00:00,,47.5,19.04,0,,,0,"
+        "HEARTBEAT TEST,,70,,0,,0,0,0,0\n",
+        encoding="utf-8",
+    )
+    assert loader.load_state(older, "postgresql://test", source_code="own-ais-budapest") == 1
+    assert db.scalar(
+        sa.text("SELECT last_seen_at FROM ais_receiver_site WHERE code = 'bud01'")
+    ) == dt.datetime(2026, 12, 2, 9, 30, tzinfo=dt.UTC)

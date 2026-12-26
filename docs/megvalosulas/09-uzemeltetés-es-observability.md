@@ -52,12 +52,14 @@ PostgreSQL-be. A Pi soha nem ír a termékadatbázisba.
 | Mikor | Mi | A napló |
 |---|---|---|
 | vasárnap 03:17 | `infra/backup.sh` | `/var/log/<prefix>-backup.log` |
+| vasárnap 04:47 | `infra/restore-drill.sh` | `/var/log/<prefix>-restore-drill.log` |
 | naponta 05:17 | `infra/load-state.sh` | `/var/log/<prefix>-load-state.log` |
 | óránként :23 | `infra/watchdog/watchdog.sh` | `/var/log/<prefix>-watchdog.log` |
 | vasárnap 06:07 | `infra/prune-images.sh --apply` (a közös `/etc/cron.d/duna-prune`-ból) | `/var/log/duna-prune.log` |
 
-A `restore-drill.sh` **nincs** a crontabban (a script szándékosan leáll), a
-`check-pull.sh` **nincs ütemezve**.
+A `check-pull.sh` **nincs ütemezve**. A cron-feladatok megosztott (`flock -s`)
+zárat tartanak a `/tmp/duna-deploy.lock` fájlon, a deploy (`flock -x`) alatt nem
+futnak.
 
 **A host-szintű image-retenció** (`infra/prune-images.sh`, a közös
 `/etc/cron.d/duna-prune` fájlból, vasárnap 06:07, `--apply` kapcsolóval; a
@@ -106,9 +108,11 @@ release-staging` / `just release-production <sha>` (`infra/release.sh`).
 |---|---|
 | **A teljes mentés** | hetente `pg_basebackup` (tar + gzip, `--wal-method=stream`) |
 | **A séma külön** | `pg_dump --schema-only --no-owner --no-privileges` |
-| **A WAL-archívum** | `archive_mode = on` + az `archive_command` a tárolóba |
+| **A mentés integritása** | `pg_verifybackup` a konténerben a `backup_manifest` ellen (a tar kicsomagolva) |
+| **A WAL-archívum** | `archive_mode = on` + az `archive_command` a tárolóba (`archive_timeout = 900`) |
 | **A PITR-ablak** | a WAL-szegmensek 14 napig élnek |
-| **A takarítás** | a 28 naposnál régebbi `full-*` és `schema-*.sql` törlődik |
+| **A takarítás** | a 28 naposnál régebbi `full-*` és `schema-*.sql` törlődik (a helyi és az offsite köteten is) |
+| **Az offsite másolat** | `DUNA_OFFSITE_DIR` alá, a mentés után (a NAS-on `/volumeUSB1/usbshare/duna-offsite`, külön USB kötet) |
 
 **A mentés a DB image saját kliensével, a `postgres` konténerben fut** (a NAS
 DSM kliensével a `pg_basebackup` „incompatible server version" hibával elbukott),
@@ -118,37 +122,44 @@ a unix socketen csatlakozik, majd a `compose cp` a hostra másolja.
 `full-<STAMP>/backup_manifest` és `schema-<STAMP>.sql`.
 
 **A védelmek:**
+- a `pg_basebackup` után a konténerben a `pg_verifybackup` ellenőrzi a
+  `backup_manifest`-et és a WAL-t (a `base.tar.gz`-t és a `pg_wal.tar.gz`-t
+  ideiglenes könyvtárba csomagolja ki, majd törli); hiba esetén a mentés nem
+  kerül a hostra;
 - a `trap` a kilépéskor törli a részleges `full-<STAMP>` könyvtárat, hogy egy
   félig kész mentés ne nézzen érvényesnek;
 - a kötelező fájlok meglétét a script ellenőrzi (`base.tar.gz`, `pg_wal.tar.gz`,
   `backup_manifest`);
-- a séma-mentés hibája már nem törölheti a valid teljes mentést.
-
-> **A `pg_verifybackup` nem fut:** a script csak azt jegyzi meg, hogy a
-> `backup_manifest` a `pg_verifybackup` formátumának megfelel. A mentés
-> integritását így csak a visszaállítási próba igazolná — az pedig nem fut
-> (2.2).
+- a séma-mentés vagy az offsite másolat hibája nem törölheti a valid helyi teljes
+  mentést (az offsite hiba nem nulla kilépési kóddal jelzett).
 
 ### 2.2 A visszaállítási próba (`infra/restore-drill.sh`)
 
-**A script jelenleg egy stub:** hibaüzenettel kilép, és nem állít helyre semmit.
+A heti próba a legfrissebb **teljes** mentést (`full-<STAMP>`, a három kötelező
+fájllal) egy **eldobható** `postgres` konténerbe tölti (`--rm`, a futó postgres
+konténer image-ével, a mentés csak olvashatóan csatolva). A konténerbeli
+`infra/restore-drill-inner.sh`:
+1. kicsomagolja a `base.tar.gz`-t és a `pg_wal.tar.gz`-t egy ideiglenes
+   adatkönyvtárba;
+2. `pg_verifybackup`-ot futtat a `backup_manifest` ellen;
+3. a szervert a visszaállított adatkönyvtárból, csak a saját unix socketjén
+   indítja (a konténer nem publikál portot);
+4. ellenőrzi az alapvető táblákat (`vessel`, `vessel_i18n`, `vessel_identifier`,
+   `alembic_version`, `job_run`, `data_source`, `ais_receiver_site`), az
+   `alembic_version` nem üres voltát, a referencia-seedet (`language` ≥ 3,
+   `vessel_type` ≥ 1) és a `vessel_last_position` nézetet;
+5. a szervert leállítja és a konténer megszűnik; a munkakönyvtár a `trap`-ben
+   törlődik.
 
-```
-ERROR: restore-drill is blocked; staging backup access and production job_run
-reporting are not configured
-```
+**Az eredmény a környezet saját `job_run` táblájába kerül** (`job_name =
+'restore-drill'`, `started_at`, `ended_at`, `status = 'success' | 'failed'`,
+`error_text`), a `postgres` konténer `psql`-jével. Hiba esetén a script nem
+nulla kóddal lép ki (a napló a cron logja). A cron vasárnap 04:47-kor fut, a
+03:17-es mentés után. A production/staging adatbázisát a próba nem érinti.
 
-**Amit a működő próba megkövetelne:**
-1. egy eldobható `restore_test` DB a **staging** kompozban (a production lemezen
-   a teljes mentés méretét foglalná);
-2. a legutóbbi teljes mentés visszatöltése;
-3. a sorszámok ellenőrzése;
-4. a `restore_test` DB törlése;
-5. **az eredmény beírása a production `job_run` táblába** (`job_name =
-   'restore-drill'`), hogy a watchdog figyelni tudja.
-
-A watchdog csak a `job_run` táblában rögzített sikertelen próbát jelzi.
-A riasztás hiánya nem igazolja, hogy a visszaállítási próba lefutott.
+A watchdog **A9** a 8 napon belüli sikertelen (`status <> 'success'`) próbára
+és a 8 napon belüli sikeres próba hiányára is riaszt — a riasztás akkor sem
+marad el, ha a próba egyáltalán nem futott le.
 
 ### 2.3 A visszaállítás katasztrófája esetén
 
@@ -162,8 +173,25 @@ A riasztás hiánya nem igazolja, hogy a visszaállítási próba lefutott.
 6. a smoke teszt
 ```
 
-> **A PITR nincs igazolva:** a visszaállítási lánc egyetlen lépése sem futott
-> végig élesben. A 2.2 próba bevezetése ennek az előfeltétele.
+> **A PITR nincs igazolva:** a 2.2 próba a teljes mentés visszaállítását
+> igazolja, a WAL-visszajátszást (a PITR-t) nem; a PITR lánc éles próbája még
+> hátra van.
+
+### 2.4 RPO/RTO és offsite másolat
+
+| A mutató | Az érték | Az alap |
+|---|---|---|
+| **RPO (AIS-adat)** | ≤ 24 óra | a napi CSV-betöltés; a nyers adat a Pi-n 35 napig megőrződik, a heti SQLite másolat a NAS `ais-data/` mappájában |
+| **RPO (szerkesztői/adatbázis)** | ≤ 7 nap a heti teljes mentéssel; a cél ≤ 15 perc a 14 napos WAL-archívummal (`archive_timeout = 900`) | a heti `full-*` mentés visszaállítható; a WAL-visszajátszás (PITR) a 2.3 lánc szerint, még nincs igazolva |
+| **RTO** | ~30 perc (a szolgáltatás leállítása, a teljes mentés visszaállítása, a WAL-visszajátszás, a migráció és a smoke teszt) | a heti drill a `job_run` `started_at`/`ended_at` mezőjéből méri a visszaállítás és az ellenőrzés idejét; a valós helyreállítás ideje ezzel egy nagyságrendben van |
+
+**Az offsite másolat:** a `backup.sh` a sikeres mentés után a `DUNA_OFFSITE_DIR`
+alá (`<környezet>/full-<STAMP>` és `schema-<STAMP>.sql`) másolja a mentést,
+ugyanazzal a 28 napos retencióval; ha a cél nem érhető el, a helyi mentés
+megvan, de a script nem nulla kóddal lép ki. A NAS-on a
+`DUNA_OFFSITE_DIR=/volumeUSB1/usbshare/duna-offsite` (külön fizikai USB kötet).
+Ez a lemezkiesés ellen véd, de nem távoli telephely: a második telephelyi másolat
+és a mentés titkosítása üzemeltetői döntés (a jelenlegi mentés titkosítatlan).
 
 ---
 
@@ -190,12 +218,15 @@ ellenőrzéseket végezheti:
 | **A6** | egy reláció nagyobb 5 GB-nál | `pg_class` + `pg_total_relation_size` | > 0 |
 | **A7** | a lekérdezési latencia | `pg_stat_statements` `mean_exec_time > 100` és `calls > 10` | > 0 |
 | **A8** | a lemez megtelt | `os.statvfs` a DB könyvtárára | > 85% |
-| **A9** | a visszaállítási próba sikertelen | `job_run` `job_name = 'restore-drill'`, 8 napon belül, `status <> 'success'` | > 0 |
+| **A9** | a visszaállítási próba sikertelen vagy hiányzik | `job_run` `job_name = 'restore-drill'`, 8 napon belül: `status <> 'success'` > 0 **vagy** sikeres sor nincs | sikertelen > 0 vagy sikeres = 0 |
 | **A10** | a `job_run` 24 óra alatt nem futott | `job_run` `started_at > now() - interval '24 hours'` | = 0 |
 
-**Az A3 alapból ki van kapcsolva:** az `ais_receiver_site.last_seen_at` mezőt
-semmi nem frissíti. A `STALE_RECEIVER_INTERVAL` csak akkor állítandó be, ha a
-telepített adatút már frissíti ezt a mezőt.
+**Az A3 be van állítva** (`STALE_RECEIVER_INTERVAL=30 hours` a NAS
+`.env`-jeiben): az `ais_receiver_site.last_seen_at` mezőt a napi betöltő
+(`scripts/dev/load_state.py`) írja a betöltött CSV legfrissebb `received_at`-jéből
+a forráshoz tartozó aktív telephelyre (`bud01`, a `20261229_0051` migráció óta);
+ha a Pi kiesik és a CSV elavul, a mező nem frissül és az A3 riaszt. A watchdog
+addig nem futtatja az A3-at, amíg a `STALE_RECEIVER_INTERVAL` üres.
 
 **Az A1 (a heti lehúzás elmaradt) nem a watchdog része:** a
 `infra/watchdog/check-pull.sh` a NAS-on ellenőrizné a legutóbbi `ais-*.db`
@@ -247,13 +278,13 @@ hibája ne riasztás-ügyelet legyen).
 |---|---|---|---|---|
 | A1 | a heti lehúzás elmaradt | nincs fájl, vagy a legutóbbi legalább 7 napos | **kritikus** | `check-pull.sh` (**nincs ütemezve**) |
 | A2 | a feldolgozás hibás | `job_run.status` = `failed`/`partial` | kritikus | `check()` — a `job_run` |
-| A3 | a vevő nem ad heartbeatot | `STALE_RECEIVER_INTERVAL` (üres: kikapcsolva) | kritikus | `check()` — az `ais_receiver_site` (**nincs írója**) |
+| A3 | a vevő nem ad heartbeatot | `STALE_RECEIVER_INTERVAL` (a NAS-on 30 óra; üres: kikapcsolva) | kritikus | `check()` — az `ais_receiver_site` (a `load_state` írja a `last_seen_at`-et) |
 | A4 | a nyitott `critical` esemény | > 0 | magas | `check()` — a `data_quality_event` |
 | A5 | a pozíciófrissítés elmaradt | a legfrissebb pozíció is régebbi a beállított határnál | magas | `check()` — a `vessel_last_position` |
 | A6 | egy reláció > 5 GB | — | közepes | `check()` — a `pg_class` |
 | A7 | a `pg_stat_statements` latencia | a `mean_exec_time` > 100 ms | közepes | `check()` — a `pg_stat_statements` |
 | A8 | a lemez megtelt | > 85% | közepes | `check()` — a `disk_usage_percent()` |
-| A9 | a visszaállítási próba sikertelen | a `job_run` `restore-drill` ≠ `success` | kritikus | `check()` — a `job_run` (**a próba nem fut**) |
+| A9 | a visszaállítási próba sikertelen vagy 8 napja nem volt sikeres | a `job_run` `restore-drill` ≠ `success` vagy nincs sikeres sor | kritikus | `check()` — a `job_run` (a heti próba a `restore-drill.sh`) |
 | A10 | a `job_run` 24 óra alatt nem futott | — | magas | `check()` — a `job_run` |
 
 **A napi betöltés a `job_run` táblába ír** (`load_state.py`), ezért az A10 a
@@ -349,8 +380,10 @@ tail -5 ~/.ais-pull.log
 ```
 
 > **A `station_id` a lánc kulcsa**: a `ais_message.station_id` → az
-> `ais_receiver_site` → **a vevő azonosítható**. A `last_seen_at` frissítéséhez
-> ma nincs író — az új site-nál ezt is be kell kötni (a 9. fejezet 2. pontja).
+> `ais_receiver_site` → **a vevő azonosítható**. A `last_seen_at` mezőt a napi
+> betöltő írja a forráshoz tartozó aktív telephelyre; az új site-nál a
+> `data_source` és az `ais_receiver_site` sor felvétele szükséges (a `bud01`
+> mintája szerint, a `20261229_0051` migrációban).
 
 ---
 
@@ -448,12 +481,12 @@ dokumentumban van; az üzemeltetést érintő pontok:
 
 | # | Kérdés | A jelenlegi állapot |
 |---|---|---|
-| 1 | **A visszaállítási próba** | a `restore-drill.sh` nem végez visszaállítást |
-| 2 | **A vevő heartbeatja** | az `ais_receiver_site.last_seen_at` mezőt semmi nem írja → az A3 alapból nem fut |
+| 1 | **A visszaállítási próba** | javítva: a heti `restore-drill.sh` eldobható konténerbe tölti a legfrissebb teljes mentést (`pg_verifybackup` + séma- és sor-ellenőrzés) és a `job_run`-ba írja (2.2) |
+| 2 | **A vevő heartbeatja** | javítva: a `20261229_0051` migráció `bud01` sora és a `load_state` frissíti a `last_seen_at`-et; a `STALE_RECEIVER_INTERVAL` 30 óra (A3) |
 | 3 | **A heti lehúzás riasztása** | a `check-pull.sh` nincs ütemezve (A1) |
-| 4 | **A mentés integritása** | a `pg_verifybackup` nem fut; a mentés csak a visszaállítással lenne igazolható |
+| 4 | **A mentés integritása** | javítva: a `backup.sh` a konténerben `pg_verifybackup`-val ellenőriz; a heti drill a visszaállítást is igazolja |
 | 5 | **A `pg_cron` `drop-position-partitions` job** | javítva: a `0047` migráció törli (a `0036` után egy már eldobott táblára hivatkozott); a friss DDL csak két jobot definiál |
-| 6 | **A NAS `ais-data/` takarítása** | a fogadó nem töröl, a mappa korlátlanul nő |
+| 6 | **A NAS `ais-data/` takarítása** | javítva: a `nas_receive_ais.sh` a sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a 20. pont) |
 | 7 | **Az `ais_message_raw` írása** | a séma és a kód megvan, a betöltők nem írnak bele |
 | 8 | **A riasztási csatorna** | a napló + a kilépési kód; nincs külső csatorna (a döntés: a napló elég) |
 | 9 | **A naplórotáció** | üzemeltetői feladat, nincs a repóban |
