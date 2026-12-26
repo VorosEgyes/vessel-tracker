@@ -2092,6 +2092,12 @@ export interface components {
          */
         TranslationText: {
             /**
+             * Demote
+             * @description a publikált fordítás szándékos visszaminősítése piszkozatra
+             * @default false
+             */
+            demote: boolean;
+            /**
              * Status
              * @default draft
              * @enum {string}
@@ -2490,6 +2496,12 @@ export interface components {
                     [key: string]: string | null;
                 };
             };
+            /**
+             * Updated At
+             * Format: date-time
+             * @description a hajó utolsó módosításának ideje (az optimista záráshoz)
+             */
+            updated_at: string;
         };
         /**
          * VesselFieldUpdate
@@ -2512,6 +2524,8 @@ export interface components {
             engine_description?: string | null;
             /** Eni */
             eni?: string | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flag Country Code */
             flag_country_code?: string | null;
             /** Home Port Id */
@@ -3068,6 +3082,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description The claim was already handled */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description The reason is invalid */
             422: {
                 headers: {
@@ -3501,6 +3522,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Too many password change attempts */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Password change unavailable */
             503: {
                 headers: {
@@ -3675,6 +3703,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Published translation requires explicit demotion */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Invalid text or status */
             422: {
                 headers: {
@@ -3730,6 +3765,13 @@ export interface operations {
             };
             /** @description Unknown translation */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a translation in review can be published */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3927,6 +3969,13 @@ export interface operations {
             };
             /** @description Vessel not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The vessel was modified by another editor */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

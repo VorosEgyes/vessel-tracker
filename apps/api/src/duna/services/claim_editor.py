@@ -18,11 +18,13 @@ from duna.db.session import (
     require_restricted_system_functions,
     set_audit_actor,
 )
+from duna.schemas.vessel import CLAIM_VALUE_FIELDS
 from duna.services.vessel_editor import (
     EDITABLE_FIELDS,
     EDITORIAL_CONFIDENCE,
     InvalidFieldValueError,
     normalize_field_values,
+    validate_relation_references,
 )
 
 CLAIM_CATEGORY = "data_correction"
@@ -166,8 +168,8 @@ async def approve_claim(
             (
                 await session.execute(
                     text("""
-                        SELECT id, vessel_id, claimed_values FROM public.feedback
-                        WHERE id = :id AND category = :category AND status = 'new'
+                        SELECT id, vessel_id, status, claimed_values FROM public.feedback
+                        WHERE id = :id AND category = :category
                           AND vessel_id IS NOT NULL
                         FOR UPDATE
                     """),
@@ -179,6 +181,8 @@ async def approve_claim(
         )
         if claim is None:
             return "not_found"
+        if claim["status"] != "new":
+            return "already_handled"
         vessel_id = claim["vessel_id"]
         # **A kérelem maga is tartalmazhatja az értékeket** -> **ha a
         # kérés nem ad meg másikat, a kérelem értékei a jóváhagyandók.**
@@ -190,6 +194,7 @@ async def approve_claim(
         unknown = set(normalized) - set(EDITABLE_FIELDS)
         if unknown:
             raise InvalidFieldValueError("The field is not editable")
+        await validate_relation_references(session, normalized)
         assignments = ", ".join(f"{name} = :{name}" for name in normalized)
         await session.execute(
             text(f"UPDATE public.vessel SET {assignments} WHERE id = :vessel_id"),
@@ -218,10 +223,10 @@ async def approve_claim(
         handled = await session.scalar(
             text("""
                 UPDATE public.feedback
-                SET status = 'accepted', handled_at = now()
+                SET status = 'accepted', handled_at = now(), handled_by = :actor_id
                 WHERE id = :id AND status = 'new' RETURNING id
             """),
-            {"id": claim_id},
+            {"id": claim_id, "actor_id": actor_id},
         )
         if handled is None:
             return "already_handled"
@@ -268,14 +273,23 @@ async def reject_claim(
         rejected = await session.scalar(
             text("""
                 UPDATE public.feedback
-                SET status = 'rejected', handled_at = now()
+                SET status = 'rejected', handled_at = now(), handled_by = :actor_id
                 WHERE id = :id AND category = :category AND status = 'new'
                   AND vessel_id IS NOT NULL
                 RETURNING id
             """),
-            {"id": claim_id, "category": CLAIM_CATEGORY},
+            {"id": claim_id, "category": CLAIM_CATEGORY, "actor_id": actor_id},
         )
         if rejected is None:
+            existing = await session.scalar(
+                text("""
+                    SELECT 1 FROM public.feedback
+                    WHERE id = :id AND category = :category AND vessel_id IS NOT NULL
+                """),
+                {"id": claim_id, "category": CLAIM_CATEGORY},
+            )
+            if existing is not None:
+                return "already_handled"
             return "not_found"
         await session.execute(
             text("""
@@ -290,15 +304,22 @@ async def reject_claim(
 
 
 def _decode_claimed(value: object) -> dict[str, object]:
-    """A `claimed_values` jsonb dekódolása (az asyncpg szövegként adja)."""
+    """A `claimed_values` jsonb dekódolása (az asyncpg szövegként adja).
+
+    **Csak az ismert mezők maradnak** -> **a régi sorokban lévő ismeretlen
+    kulcs nem kerül a felületre** (a CSS-szelektorba / az űrlapba).
+    """
     if value is None:
         return {}
     if isinstance(value, str):
         if not value:
             return {}
         decoded = json.loads(value)
-        return decoded if isinstance(decoded, dict) else {}
-    return value if isinstance(value, dict) else {}
+    else:
+        decoded = value
+    if not isinstance(decoded, dict):
+        return {}
+    return {name: item for name, item in decoded.items() if name in CLAIM_VALUE_FIELDS}
 
 
 def _snapshot(value: object) -> str | None:

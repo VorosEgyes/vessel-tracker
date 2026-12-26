@@ -72,10 +72,14 @@ async def update_translation(
     value: str,
     status: str,
     actor_id: int,
+    demote: bool = False,
 ) -> str:
     """Write the text and the status of one translation.
 
-    The outcome is "updated", "not_found" or "unknown_language".
+    A published translation is never silently demoted: writing its text
+    returns "published_locked" unless `demote` is set. Every write clears the
+    reviewer, because the new text has not been reviewed yet. The outcome is
+    "updated", "not_found", "unknown_language" or "published_locked".
     """
     if actor_id <= 0:
         raise ValueError("An actor is required")
@@ -101,6 +105,15 @@ async def update_translation(
         )
         if language is None:
             return "unknown_language"
+        existing_status = await session.scalar(
+            text("""
+                SELECT status FROM public.content_text
+                WHERE content_key = :key AND lang = :lang
+            """),
+            {"key": key, "lang": lang},
+        )
+        if existing_status == "published" and not demote:
+            return "published_locked"
         await session.execute(
             text("""
                 INSERT INTO public.content_text
@@ -108,7 +121,8 @@ async def update_translation(
                 VALUES (:key, :lang, :value, :status, :actor_id, now())
                 ON CONFLICT (content_key, lang) DO UPDATE
                 SET text = EXCLUDED.text, status = EXCLUDED.status,
-                    author_id = EXCLUDED.author_id, updated_at = EXCLUDED.updated_at
+                    author_id = EXCLUDED.author_id, reviewed_by = NULL,
+                    updated_at = EXCLUDED.updated_at
             """),
             {
                 "key": key,
@@ -141,7 +155,11 @@ async def update_translation(
 async def publish_translation(
     factory: async_sessionmaker[AsyncSession], *, key: str, lang: str, actor_id: int
 ) -> str:
-    """Publish one translation; the outcome is "published" or "not_found"."""
+    """Publish one translation that is in review.
+
+    The outcome is "published", "not_found" or "not_reviewable" (the
+    translation exists but is not in the `review` status).
+    """
     if actor_id <= 0:
         raise ValueError("An actor is required")
     require_private_parameters(factory)
@@ -157,12 +175,21 @@ async def publish_translation(
             text("""
                 UPDATE public.content_text
                 SET status = 'published', reviewed_by = :actor_id, updated_at = now()
-                WHERE content_key = :key AND lang = :lang
+                WHERE content_key = :key AND lang = :lang AND status = 'review'
                 RETURNING content_key
             """),
             {"key": key, "lang": lang, "actor_id": actor_id},
         )
         if changed is None:
+            existing = await session.scalar(
+                text("""
+                    SELECT 1 FROM public.content_text
+                    WHERE content_key = :key AND lang = :lang
+                """),
+                {"key": key, "lang": lang},
+            )
+            if existing is not None:
+                return "not_reviewable"
             return "not_found"
         await session.execute(
             text("""

@@ -3043,6 +3043,12 @@
         "additionalProperties": false,
         "description": "A forditas szovege es a kovetkezo stausza.",
         "properties": {
+          "demote": {
+            "default": false,
+            "description": "a publikált fordítás szándékos visszaminősítése piszkozatra",
+            "title": "Demote",
+            "type": "boolean"
+          },
           "status": {
             "default": "draft",
             "enum": [
@@ -4033,6 +4039,12 @@
             "description": "a nyelvenkenti hivatalos nevek es leirasok",
             "title": "Translations",
             "type": "object"
+          },
+          "updated_at": {
+            "description": "a hajó utolsó módosításának ideje (az optimista záráshoz)",
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
           }
         },
         "required": [
@@ -4040,7 +4052,8 @@
           "slug",
           "status",
           "fields",
-          "translations"
+          "translations",
+          "updated_at"
         ],
         "title": "VesselEditingView",
         "type": "object"
@@ -4147,6 +4160,18 @@
               }
             ],
             "title": "Eni"
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
           },
           "flag_country_code": {
             "anyOf": [
@@ -5265,6 +5290,9 @@
           "404": {
             "description": "Claim not found"
           },
+          "409": {
+            "description": "The claim was already handled"
+          },
           "422": {
             "description": "The reason is invalid"
           },
@@ -5929,6 +5957,9 @@
           "422": {
             "description": "The new password does not meet the policy"
           },
+          "429": {
+            "description": "Too many password change attempts"
+          },
           "503": {
             "description": "Password change unavailable"
           }
@@ -6186,6 +6217,9 @@
           "404": {
             "description": "Unknown content key"
           },
+          "409": {
+            "description": "Published translation requires explicit demotion"
+          },
           "422": {
             "description": "Invalid text or status"
           },
@@ -6271,6 +6305,9 @@
           },
           "404": {
             "description": "Unknown translation"
+          },
+          "409": {
+            "description": "Only a translation in review can be published"
           },
           "422": {
             "content": {
@@ -6525,6 +6562,9 @@
           },
           "404": {
             "description": "Vessel not found"
+          },
+          "409": {
+            "description": "The vessel was modified by another editor"
           },
           "422": {
             "description": "No field was given or a field value is invalid"

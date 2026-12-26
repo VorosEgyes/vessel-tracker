@@ -122,6 +122,9 @@ class VesselFieldUpdate(BaseModel):
     eni: str | None = Field(default=None, max_length=20)
     imo: str | None = Field(default=None, max_length=20)
     callsign: str | None = Field(default=None, max_length=32)
+    # **Az optimista zaras** -> **a `GET /vessels/{id}` `updated_at`-jet
+    # kell visszakuldeni** -> **el avult adatlappal a mentes 409**.
+    expected_updated_at: datetime | None = None
 
 
 def get_vessel_editor_factory(request: Request) -> async_sessionmaker[AsyncSession]:
@@ -229,6 +232,7 @@ async def delete_vessel_photo(
         401: {"description": "Invalid or expired editor session"},
         403: {"description": "Invalid CSRF token or password change required"},
         404: {"description": "Vessel not found"},
+        409: {"description": "The vessel was modified by another editor"},
         422: {"description": "No field was given or a field value is invalid"},
         503: {"description": "Vessel editing unavailable"},
     },
@@ -243,12 +247,16 @@ async def update_vessel_fields(
     ],
 ) -> Response:
     """Correct the vessel fields and record the editorial origin of each change."""
-    values = payload.model_dump(exclude_unset=True)
+    values = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
     if not values:
         raise HTTPException(status_code=422, detail="At least one field is required")
     try:
         result = await patch_vessel_fields(
-            factory, vessel_id=vessel_id, values=values, actor_id=_identity.id
+            factory,
+            vessel_id=vessel_id,
+            values=values,
+            actor_id=_identity.id,
+            expected_updated_at=payload.expected_updated_at,
         )
     except InvalidFieldValueError:
         raise HTTPException(status_code=422, detail="Invalid field value") from None
@@ -257,6 +265,8 @@ async def update_vessel_fields(
         raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
     if result == "not_found":
         raise HTTPException(status_code=404, detail="Vessel not found")
+    if result == "conflict":
+        raise HTTPException(status_code=409, detail="Vessel was modified by another editor")
     return Response(status_code=204)
 
 
@@ -611,6 +621,7 @@ async def approve_open_claim(
         401: {"description": "Invalid or expired editor session"},
         403: {"description": "Invalid CSRF token or password change required"},
         404: {"description": "Claim not found"},
+        409: {"description": "The claim was already handled"},
         422: {"description": "The reason is invalid"},
         503: {"description": "Claim handling unavailable"},
     },
@@ -636,6 +647,8 @@ async def reject_open_claim(
         raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
     if result == "not_found":
         raise HTTPException(status_code=404, detail="Claim not found")
+    if result == "already_handled":
+        raise HTTPException(status_code=409, detail="The claim was already handled")
     return Response(status_code=204)
 
 

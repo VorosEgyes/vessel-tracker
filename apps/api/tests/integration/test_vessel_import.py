@@ -200,6 +200,7 @@ def test_the_import_writes_the_vessel_with_its_origin(import_client):
         ("beam_m", "operator_claimed", "15.25"),
         ("draught_max_m", "operator_claimed", "3.40"),
         ("length_m", "operator_claimed", "120.50"),
+        ("name.hu", "operator_claimed", "IMPORT HAJÓ"),
         ("operator_id", "operator_claimed", str(row[6])),
     ]
 
@@ -226,12 +227,12 @@ def test_the_empty_fields_do_not_modify_anything(import_client):
         ).one()
         origins = conn.execute(
             sa.text("""
-                SELECT count(*) FROM vessel_data_origin
+                SELECT field_name, origin, value_snapshot FROM vessel_data_origin
                 WHERE vessel_id = (SELECT id FROM vessel WHERE eni = '91234569')
             """)
-        ).scalar()
+        ).all()
     assert row == (None, None, None)
-    assert origins == 0
+    assert origins == [("name.hu", "operator_claimed", f"RESZ {operator_name}")]
 
 
 def test_the_invalid_rows_are_reported_and_skipped(import_client):
@@ -245,10 +246,66 @@ def test_the_invalid_rows_are_reported_and_skipped(import_client):
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["written"] == 1
-    assert payload["skipped"] == 1
+    # **A validáción elesett sor is a `skipped`-be számít.**
+    assert payload["skipped"] == 2
+    assert payload["records"] == 3
     codes = {error["code"] for error in payload["errors"]}
     assert "invalid_eni" in codes
     assert "unknown_type" in codes
+
+
+def test_an_ambiguous_operator_skips_the_row(import_client):
+    client, owner, _operator_name, type_code, _editor_id, token = import_client
+    duplicate = f"Duplicate Operator {uuid4().hex}"
+    with owner.begin() as conn:
+        for _ in range(2):
+            conn.execute(
+                sa.text("INSERT INTO operator (legal_name, country_code) VALUES (:name, 'HU')"),
+                {"name": duplicate},
+            )
+    try:
+        csv_text = HEADER + f"91234576,KETERTELMU,duna,{type_code},{duplicate},10,10,10\n"
+        response = upload(client, token, csv_text)
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["written"] == 0
+        assert payload["skipped"] == 1
+        assert payload["errors"][0]["code"] == "ambiguous_operator"
+        assert payload["errors"][0]["field"] == "operator_legal_name"
+    finally:
+        with owner.begin() as conn:
+            conn.execute(
+                sa.text("DELETE FROM operator WHERE legal_name = :name"), {"name": duplicate}
+            )
+
+
+def test_the_name_origin_surfaces_a_conflict_with_an_existing_origin(import_client):
+    client, owner, _owner_name, type_code, _editor_id, token = import_client
+    first = HEADER + f"91234577,ELSO NEV,duna,{type_code},,,,\n"
+    assert upload(client, token, first).json()["written"] == 1
+    with owner.begin() as conn:
+        conn.execute(
+            sa.text("""
+                UPDATE vessel_data_origin SET origin = 'editorial'
+                WHERE field_name = 'name.hu'
+                  AND vessel_id = (SELECT id FROM vessel WHERE eni = '91234577')
+            """)
+        )
+    second = HEADER + f"91234577,MASODIK NEV,duna,{type_code},,,,\n"
+    assert upload(client, token, second).json()["written"] == 1
+    with owner.connect() as conn:
+        origins = conn.execute(
+            sa.text("""
+                SELECT origin, value_snapshot FROM vessel_data_origin
+                WHERE field_name = 'name.hu'
+                  AND vessel_id = (SELECT id FROM vessel WHERE eni = '91234577')
+                ORDER BY origin
+            """)
+        ).all()
+    assert origins == [
+        ("editorial", "ELSO NEV"),
+        ("operator_claimed", "MASODIK NEV"),
+    ]
 
 
 def test_a_name_that_normalises_to_empty_skips_only_that_row(import_client):

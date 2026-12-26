@@ -616,6 +616,11 @@ function validate(changes: Changes): {
           field,
           `A(z) ${FIELD_LABELS[field]} szám legyen (mértékegység nélkül, ponttal).`,
         );
+      } else if (value.includes(".") && value.split(".")[1].length > 2) {
+        add(
+          field,
+          `A(z) ${FIELD_LABELS[field]} legfeljebb két tizedest tartalmazhat.`,
+        );
       }
     } else if (INTEGER_FIELDS.has(field)) {
       if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) {
@@ -854,6 +859,8 @@ function statusMessage(status: number): string {
   if (status === 403)
     return "A művelet nincs engedélyezve (pl. kötelező jelszócsere).";
   if (status === 404) return "A hajó nem található.";
+  if (status === 409)
+    return "A hajó adatait közben más szerkesztő módosította. Töltsd újra az oldalt, és próbáld újra.";
   if (status === 422)
     return "Érvénytelen mezőérték vagy már más hajóhoz tartozó azonosító.";
   if (status === 503) return "A szerkesztői felület jelenleg nem érhető el.";
@@ -1068,6 +1075,7 @@ async function save() {
   saveButton.disabled = true;
   discardButton.disabled = true;
   setMessage("Mentés…");
+  const expectedUpdatedAt = editing.updated_at;
   try {
     const session = await readEditorSession(client);
     if (editing?.id !== vesselId) return;
@@ -1085,7 +1093,10 @@ async function save() {
     if (hasFieldChanges) {
       const result = await client.PATCH("/api/admin/v1/vessels/{vessel_id}", {
         params: { path: { vessel_id: vesselId }, header: csrf },
-        body: changes.fields as unknown as FieldUpdate,
+        body: {
+          ...changes.fields,
+          expected_updated_at: expectedUpdatedAt,
+        } as unknown as FieldUpdate,
         credentials: "include",
         cache: "no-store",
         referrerPolicy: "no-referrer",

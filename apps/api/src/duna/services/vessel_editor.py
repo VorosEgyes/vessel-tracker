@@ -7,8 +7,9 @@ visible next to the corrected one (the F-ADM-03).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import cast
 
@@ -189,19 +190,7 @@ def _normalize(name: str, value: object) -> object:
     if name in IDENTIFIER_FIELDS:
         return _normalize_identifier(name, value)
     if name in NUMERIC_FIELDS:
-        if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
-            raise InvalidFieldValueError(f"{name} must be a number")
-        try:
-            number = Decimal(str(value))
-        except InvalidOperation:
-            raise InvalidFieldValueError(f"{name} must be a number") from None
-        # **A TARTOMANY** (a `02` §5.1 oszloptipusai) -> **a CSV-validator
-        # ugyanezeket ellenorzi** (`domain/csv_vessels.py`) -> **a ket
-        # iras ut egyezik** -> **a hiba 422, nem 503**.
-        maximum = NUMERIC_MAXIMA.get(name)
-        if maximum is not None and number > maximum:
-            raise InvalidFieldValueError(f"{name} is out of range")
-        return number
+        return _normalize_numeric(name, value)
     if name in INTEGER_FIELDS or name in RELATION_FIELDS:
         if isinstance(value, bool) or not isinstance(value, int):
             raise InvalidFieldValueError(f"{name} must be an integer")
@@ -224,6 +213,53 @@ def _normalize(name: str, value: object) -> object:
     if len(value) > 500:
         raise InvalidFieldValueError(f"{name} is too long")
     return value
+
+
+def _normalize_numeric(name: str, value: object) -> Decimal:
+    """Validate one numeric field the same way as the CSV prevalidator.
+
+    The stored columns are `numeric(p,2)` with a non-negative range, so the
+    accepted form is digits with at most two decimals: no sign, no exponent
+    notation and no non-finite value.
+    """
+    if isinstance(value, bool) or not isinstance(value, (str, int, float, Decimal)):
+        raise InvalidFieldValueError(f"{name} must be a number")
+    text_value = value.strip() if isinstance(value, str) else str(value)
+    if re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", text_value) is None:
+        raise InvalidFieldValueError(f"{name} must be a decimal number")
+    if "." in text_value and len(text_value.rsplit(".", 1)[1]) > 2:
+        raise InvalidFieldValueError(f"{name} must have at most two decimals")
+    try:
+        number = Decimal(text_value)
+    except InvalidOperation:
+        raise InvalidFieldValueError(f"{name} must be a number") from None
+    if not number.is_finite():
+        raise InvalidFieldValueError(f"{name} must be a number")
+    # **A TARTOMANY** (a `02` §5.1 oszloptipusai) -> **a CSV-validator
+    # ugyanezeket ellenorzi** (`domain/csv_vessels.py`) -> **a ket
+    # iras ut egyezik** -> **a hiba 422, nem 503**.
+    maximum = NUMERIC_MAXIMA.get(name)
+    if maximum is not None and number > maximum:
+        raise InvalidFieldValueError(f"{name} is out of range")
+    return number
+
+
+async def validate_relation_references(session: AsyncSession, values: Mapping[str, object]) -> None:
+    """Reject a missing operator or port before the foreign key would fail."""
+    if values.get("operator_id") is not None:
+        known = await session.scalar(
+            text("SELECT 1 FROM public.operator WHERE id = :id"),
+            {"id": values["operator_id"]},
+        )
+        if known is None:
+            raise InvalidFieldValueError("operator_id is not a known operator")
+    if values.get("home_port_id") is not None:
+        known = await session.scalar(
+            text("SELECT 1 FROM public.port WHERE id = :id"),
+            {"id": values["home_port_id"]},
+        )
+        if known is None:
+            raise InvalidFieldValueError("home_port_id is not a known port")
 
 
 def _normalize_identifier(name: str, value: object) -> str:
@@ -253,11 +289,14 @@ async def patch_vessel_fields(
     vessel_id: int,
     values: dict[str, object],
     actor_id: int,
+    expected_updated_at: datetime | None = None,
 ) -> str:
     """Write the given vessel fields and record the editorial origins.
 
-    The outcome is "updated" or "not_found". The origin rows and the audit
-    entry are written in the same transaction as the vessel row.
+    The outcome is "updated", "not_found" or "conflict". When
+    `expected_updated_at` is given and the vessel has been modified since,
+    nothing is written and "conflict" is returned. The origin rows and the
+    audit entry are written in the same transaction as the vessel row.
     """
     if vessel_id <= 0 or actor_id <= 0:
         raise ValueError("A vessel and an actor are required")
@@ -279,6 +318,20 @@ async def patch_vessel_fields(
         # hiba eseten megall**.
         await require_restricted_system_functions(session)
         await set_audit_actor(session, actor_id=actor_id)
+        locked = (
+            (
+                await session.execute(
+                    text("SELECT updated_at FROM public.vessel WHERE id = :vessel_id FOR UPDATE"),
+                    {"vessel_id": vessel_id},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        if locked is None:
+            return "not_found"
+        if expected_updated_at is not None and locked["updated_at"] != expected_updated_at:
+            return "conflict"
         if "vessel_type_code" in vessel_updates:
             known = await session.scalar(
                 text("SELECT 1 FROM public.vessel_type WHERE code = :code"),
@@ -293,6 +346,7 @@ async def patch_vessel_fields(
             )
             if known is None:
                 raise InvalidFieldValueError("flag_country_code is not a known country")
+        await validate_relation_references(session, vessel_updates)
         if vessel_updates:
             assignments = ", ".join(f"{name} = :{name}" for name in vessel_updates)
             parameters: dict[str, object] = {"vessel_id": vessel_id, **vessel_updates}
@@ -301,10 +355,7 @@ async def patch_vessel_fields(
                 parameters,
             )
         else:
-            updated = await session.scalar(
-                text("SELECT id FROM public.vessel WHERE id = :vessel_id"),
-                {"vessel_id": vessel_id},
-            )
+            updated = vessel_id
         if updated is None:
             return "not_found"
         for name, value in identifier_updates.items():
@@ -494,32 +545,30 @@ async def patch_vessel_translations(
         )
         if language is None:
             return "unknown_language"
-        existing = (
-            await session.execute(
-                text(
-                    "SELECT name FROM public.vessel_i18n "
-                    "WHERE vessel_id = :vessel_id AND lang = :lang"
-                ),
-                {"vessel_id": vessel_id, "lang": lang},
-            )
-        ).scalar_one_or_none()
-        name = values.get("name")
-        if existing is None and name is None:
-            return "name_required"
-        final_name = name if name is not None else existing
-        if final_name is None:
-            return "name_required"
-        description = values.get("description")
-        if "description" not in values:
-            description = None
-            if existing is not None:
-                description = await session.scalar(
+        existing_row = (
+            (
+                await session.execute(
                     text(
-                        "SELECT description FROM public.vessel_i18n "
+                        "SELECT name, description FROM public.vessel_i18n "
                         "WHERE vessel_id = :vessel_id AND lang = :lang"
                     ),
                     {"vessel_id": vessel_id, "lang": lang},
                 )
+            )
+            .mappings()
+            .one_or_none()
+        )
+        existing_name = existing_row["name"] if existing_row is not None else None
+        existing_description = existing_row["description"] if existing_row is not None else None
+        if "name" in values and values["name"] is None:
+            raise InvalidFieldValueError("name must not be empty")
+        name = values.get("name")
+        if existing_row is None and name is None:
+            return "name_required"
+        final_name = name if name is not None else existing_name
+        if final_name is None:
+            return "name_required"
+        description = values.get("description", existing_description)
         await session.execute(
             text("""
                 INSERT INTO public.vessel_i18n (vessel_id, lang, name, description)
@@ -534,7 +583,7 @@ async def patch_vessel_translations(
                 "description": description,
             },
         )
-        if lang == "hu" and name is not None and name != existing:
+        if lang == "hu" and name is not None and name != existing_name:
             await session.execute(
                 text("UPDATE public.vessel SET sort_name = :sort_name WHERE id = :vessel_id"),
                 {
@@ -595,7 +644,7 @@ async def read_vessel_editing_view(
                                operator_id, home_port_id,
                                length_m, beam_m, draught_max_m,
                                power_kw, engine_description, passenger_capacity, build_year,
-                               draught_reference, category_code
+                               draught_reference, category_code, updated_at
                         FROM public.vessel WHERE id = :vessel_id
                     """),
                     {"vessel_id": vessel_id},
@@ -683,6 +732,7 @@ async def read_vessel_editing_view(
         origins=[FieldOrigin.model_validate(row) for row in origins],
         certificates=[VesselCertDetail.model_validate(row) for row in certificates],
         photos=[VesselPhotoInfo.model_validate(row) for row in photos],
+        updated_at=vessel["updated_at"],
     )
 
 
@@ -719,13 +769,14 @@ async def add_vessel_certificate(
         )
         if vessel is None:
             return "not_found"
-        await session.execute(
+        cert_id = await session.scalar(
             text("""
                 INSERT INTO public.vessel_cert
                     (vessel_id, cert_type, authority, issued_at, expires_at, document_ref)
                 VALUES (:vessel_id, :cert_type, CAST(:authority AS text),
                         CAST(:issued_at AS date), CAST(:expires_at AS date),
                         CAST(:document_ref AS text))
+                RETURNING id
             """),
             {
                 "vessel_id": vessel_id,
@@ -746,7 +797,7 @@ async def add_vessel_certificate(
             """),
             {
                 "actor_id": actor_id,
-                "entity_id": vessel_id,
+                "entity_id": cert_id,
                 "vessel_id": vessel_id,
                 "cert_type": cert_type,
             },
@@ -910,10 +961,41 @@ async def decide_conflict(
         if len(rows) < 2:
             return "not_found"
         if decision == "both":
+            # **A "mindketto" dontes a konfliktus feloldasa** -> **a ket
+            # aktualis eredet megmarad** -> **a feloldas a
+            # `vessel_conflict_resolution` tablaba kerul** -> **a
+            # konfliktuslista nem mutatja tobbet** (amig ujabb eredet
+            # nem keletkezik).
+            await session.execute(
+                text("""
+                    INSERT INTO public.vessel_conflict_resolution
+                        (vessel_id, field_name, decision, resolved_by, resolved_at)
+                    VALUES (:vessel_id, :field_name, 'both', :actor_id, now())
+                    ON CONFLICT (vessel_id, field_name) DO UPDATE
+                    SET decision = EXCLUDED.decision,
+                        resolved_by = EXCLUDED.resolved_by,
+                        resolved_at = EXCLUDED.resolved_at
+                """),
+                {"vessel_id": vessel_id, "field_name": field_name, "actor_id": actor_id},
+            )
+            await session.execute(
+                text("""
+                    INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                    VALUES (:actor_id, 'UPDATE', 'vessel', :vessel_id,
+                            jsonb_build_object('operation', 'conflict_decision',
+                                               'field_name', CAST(:field_name AS text),
+                                               'decision', 'both'))
+                """),
+                {
+                    "actor_id": actor_id,
+                    "vessel_id": vessel_id,
+                    "field_name": field_name,
+                },
+            )
             return "decided"
         winner = next((row for row in rows if row["origin"] == decision), None)
         if winner is None:
-            return "not_found"
+            raise InvalidFieldValueError("The decision is not a present origin")
         value = winner["value_snapshot"]
         # **A celmezo ELORE ELLENORZESE** -> **a hiba meg a tranzakcio
         # modositasa elott derul ki** -> **nem marad felig archivalt
@@ -957,6 +1039,13 @@ async def decide_conflict(
                 "field_name": field_name,
                 "winner": decision,
             },
+        )
+        await session.execute(
+            text("""
+                DELETE FROM public.vessel_conflict_resolution
+                WHERE vessel_id = :vessel_id AND field_name = :field_name
+            """),
+            {"vessel_id": vessel_id, "field_name": field_name},
         )
         if translation is not None:
             field, lang = translation

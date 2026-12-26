@@ -194,7 +194,7 @@ def test_an_approval_writes_the_values_and_the_operator_origin(claim):
             {"id": vessel_id},
         ).all()
         feedback = conn.execute(
-            sa.text("SELECT status, handled_at FROM feedback WHERE id = :id"),
+            sa.text("SELECT status, handled_at, handled_by FROM feedback WHERE id = :id"),
             {"id": claim_id},
         ).one()
         audit = conn.execute(
@@ -207,12 +207,13 @@ def test_an_approval_writes_the_values_and_the_operator_origin(claim):
     assert origin == [("operator_claimed", "120.50")]
     assert feedback[0] == "accepted"
     assert feedback[1] is not None
+    assert feedback[2] == editor_id
     assert audit[0][0] == editor_id
     assert audit[0][1]["reason"] == "A hajotarto igazolja"
 
 
 def test_a_rejection_closes_the_claim_with_a_reason(claim):
-    client, owner, claim_id, _vessel_id, _editor_id, token = claim
+    client, owner, claim_id, _vessel_id, editor_id, token = claim
     csrf = csrf_token(client, token)
     response = client.post(
         f"/api/admin/v1/claims/{claim_id}/reject",
@@ -222,7 +223,7 @@ def test_a_rejection_closes_the_claim_with_a_reason(claim):
     assert response.status_code == 204, response.text
     with owner.connect() as conn:
         feedback = conn.execute(
-            sa.text("SELECT status FROM feedback WHERE id = :id"), {"id": claim_id}
+            sa.text("SELECT status, handled_by FROM feedback WHERE id = :id"), {"id": claim_id}
         ).one()
         audit = conn.execute(
             sa.text(
@@ -230,8 +231,35 @@ def test_a_rejection_closes_the_claim_with_a_reason(claim):
                 "AND after->>'operation' = 'claim_rejection'"
             ),
         ).all()
-    assert feedback[0] == "rejected"
+    assert feedback == ("rejected", editor_id)
     assert audit[0][0]["reason"] == "Nincs elegendo bizonyitek"
+
+
+def test_a_handled_claim_is_reported_as_a_conflict(claim):
+    """**A párhuzamos ág 409 legyen** -> **a már kezelt kérelem újabb
+    döntése nem 404**.
+    """
+    client, _owner, claim_id, _vessel_id, _editor_id, token = claim
+    csrf = csrf_token(client, token)
+    headers = {"cookie": f"vt_session={token}", "X-CSRF-Token": csrf}
+    first = client.post(
+        f"/api/admin/v1/claims/{claim_id}/reject",
+        json={"reason": "Nincs elegendo bizonyitek"},
+        headers=headers,
+    )
+    assert first.status_code == 204, first.text
+    again = client.post(
+        f"/api/admin/v1/claims/{claim_id}/approve",
+        json={"reason": "Ujra", "values": {"length_m": "120.50"}},
+        headers=headers,
+    )
+    assert again.status_code == 409, again.text
+    again = client.post(
+        f"/api/admin/v1/claims/{claim_id}/reject",
+        json={"reason": "Ujra"},
+        headers=headers,
+    )
+    assert again.status_code == 409, again.text
 
 
 def test_the_claimed_values_are_applied_without_a_new_request(claim):

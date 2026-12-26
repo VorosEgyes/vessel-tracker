@@ -198,6 +198,10 @@ class TranslationText(BaseModel):
 
     text: str = Field(min_length=1, max_length=4000)
     status: Literal["draft", "review"] = "draft"
+    demote: bool = Field(
+        default=False,
+        description="a publikált fordítás szándékos visszaminősítése piszkozatra",
+    )
 
 
 class TranslationView(BaseModel):
@@ -256,6 +260,7 @@ async def read_translation_text(
         401: {"description": "Invalid or expired editor session"},
         403: {"description": "Invalid CSRF token or password change required"},
         404: {"description": "Unknown content key"},
+        409: {"description": "Published translation requires explicit demotion"},
         422: {"description": "Invalid text or status"},
         503: {"description": "Translation editing unavailable"},
     },
@@ -276,6 +281,7 @@ async def write_translation_text(
             value=payload.text,
             status=payload.status,
             actor_id=_identity.id,
+            demote=payload.demote,
         )
     except InvalidTranslationError:
         raise HTTPException(status_code=422, detail="Invalid translation text or status") from None
@@ -286,6 +292,10 @@ async def write_translation_text(
         raise HTTPException(status_code=404, detail="Unknown content key")
     if result == "unknown_language":
         raise HTTPException(status_code=422, detail="Unknown language")
+    if result == "published_locked":
+        raise HTTPException(
+            status_code=409, detail="Published translation requires explicit demotion"
+        )
     return Response(status_code=204)
 
 
@@ -296,6 +306,7 @@ async def write_translation_text(
         401: {"description": "Invalid or expired editor session"},
         403: {"description": "Invalid CSRF token or password change required"},
         404: {"description": "Unknown translation"},
+        409: {"description": "Only a translation in review can be published"},
         503: {"description": "Translation editing unavailable"},
     },
 )
@@ -313,4 +324,6 @@ async def publish_translation_text(
         raise HTTPException(status_code=503, detail="Translation editing unavailable") from None
     if result == "not_found":
         raise HTTPException(status_code=404, detail="Unknown translation")
+    if result == "not_reviewable":
+        raise HTTPException(status_code=409, detail="Only a translation in review can be published")
     return Response(status_code=204)

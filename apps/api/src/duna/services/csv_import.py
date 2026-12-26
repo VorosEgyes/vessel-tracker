@@ -72,18 +72,22 @@ async def import_vessel_csv(
             if outcome == "written":
                 result.written += 1
                 continue
-            result.skipped += 1
             # **A HIBA MEZŐJE** -> **a hiba oka is a kimenetel**
             # (a `07` §3.6: a sor es a hibaja is a valaszban).
             field = {
                 "unknown": None,
                 "unknown_type": "hajotipus_code",
                 "unknown_operator": "operator_legal_name",
+                "ambiguous_operator": "operator_legal_name",
                 "invalid_name": "name",
                 "slug_conflict": "name",
             }.get(outcome)
             code = "unknown_reference" if outcome == "unknown" else outcome
             result.errors.append(issue(index, field, code))
+        # **A `skipped` a validáción elesett sorokat is számolja** ->
+        # **a `records` és a `written` különbsége** (a validációs hibák
+        # a `parse_rows`-ból, a referencihibák a `_write_row`-ból jönnek).
+        result.skipped = max(result.records - result.written, 0)
         await session.execute(
             text("""
                 INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
@@ -115,12 +119,26 @@ async def _write_row(session: AsyncSession, *, index: int, row: dict[str, str]) 
     operator_id = None
     operator_name = row["operator_legal_name"].strip()
     if operator_name:
-        operator_id = await session.scalar(
-            text("SELECT id FROM public.operator WHERE legal_name = :name"),
-            {"name": operator_name},
+        # **A `legal_name` nem egyedi** -> **a kétértelmű találat nem ír
+        # véletlenszerű üzemeltetőt** -> **a sor kimarad**.
+        operator_ids = (
+            (
+                await session.execute(
+                    text(
+                        "SELECT id FROM public.operator WHERE legal_name = :name "
+                        "ORDER BY id LIMIT 2"
+                    ),
+                    {"name": operator_name},
+                )
+            )
+            .scalars()
+            .all()
         )
-        if operator_id is None:
+        if not operator_ids:
             return "unknown_operator"
+        if len(operator_ids) > 1:
+            return "ambiguous_operator"
+        operator_id = operator_ids[0]
 
     eni = row["eni"].strip()
     name = row["name"].strip()
@@ -215,11 +233,15 @@ async def _write_row(session: AsyncSession, *, index: int, row: dict[str, str]) 
         )
 
     origins: dict[str, str | None] = dict.fromkeys(NUMERIC_FIELDS)
-    for name, value in measurements.items():
-        origins[name] = str(value)
+    for field_name, value in measurements.items():
+        origins[field_name] = str(value)
     if operator_id is not None:
         origins["operator_id"] = str(operator_id)
-    for name, snapshot in origins.items():
+    # **A név eredete is rögzül** -> **ha más forrásból már van aktív
+    # eredet**, a konfliktus listája mutatja (az `operator_claimed`
+    # melletti `editorial`/`ais` sor megmarad).
+    origins["name.hu"] = name
+    for field_name, snapshot in origins.items():
         if snapshot is None:
             continue
         await session.execute(
@@ -236,7 +258,7 @@ async def _write_row(session: AsyncSession, *, index: int, row: dict[str, str]) 
             """),
             {
                 "vessel_id": vessel_id,
-                "field_name": name,
+                "field_name": field_name,
                 "value_snapshot": snapshot,
             },
         )

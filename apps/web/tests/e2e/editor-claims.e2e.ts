@@ -53,10 +53,17 @@ const CLAIMS: ClaimFixture[] = [
   },
 ];
 
-async function setup(page: Page) {
+async function setup(page: Page, options: { holdCsrf?: boolean } = {}) {
   const state = {
     decisions: [] as { claimId: number; action: string; body: unknown }[],
+    releaseCsrf: undefined as (() => void) | undefined,
   };
+  let csrfGate: Promise<void> | undefined;
+  if (options.holdCsrf) {
+    csrfGate = new Promise<void>((resolve) => {
+      state.releaseCsrf = resolve;
+    });
+  }
   await page.route(/\/api\/admin\/v1\/(?:csrf|claims)/, async (route) => {
     const request = route.request();
     const headers = {
@@ -71,6 +78,7 @@ async function setup(page: Page) {
     }
     const path = new URL(request.url()).pathname;
     if (path.endsWith("/csrf")) {
+      if (csrfGate) await csrfGate;
       await route.fulfill({
         status: 200,
         headers,
@@ -230,6 +238,27 @@ test("an approval without a reason is rejected before the request", async ({
   await page.locator("#claim-approve").click();
   await expect(page.locator("#claim-editor-message")).toContainText(
     "indoklás hiányzik",
+  );
+  expect(state.decisions).toHaveLength(0);
+});
+
+test("a claim opened while the token loads does not receive the old decision", async ({
+  page,
+}) => {
+  const state = await setup(page, { holdCsrf: true });
+  await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
+  await expect(page.locator("#claim-editor")).toBeVisible();
+  await page.locator("#claim-length").fill("120.50");
+  await page.locator("#claim-reason").fill("A hajotarto igazolja");
+  await page.locator("#claim-approve").click();
+  await page.getByRole("button", { name: /MÁSIKHAJÓ/ }).click();
+  await expect(page.locator("#claim-editor-title")).toContainText("kérelem #4");
+  await expect(page.locator("#claim-length")).toHaveValue("");
+  state.releaseCsrf?.();
+  await expect(page.locator("#claim-editor-title")).toContainText("kérelem #4");
+  await expect(page.locator("#claim-length")).toHaveValue("");
+  await expect(page.locator("#claim-editor-message")).not.toContainText(
+    "jóváhagyva",
   );
   expect(state.decisions).toHaveLength(0);
 });

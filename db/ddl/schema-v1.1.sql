@@ -7,7 +7,7 @@
 -- **A forrás módosításakor a `just ddl-generate` futtatása kötelező**,
 -- különben a `git diff --exit-code` elbukik a CI-ban.
 
--- a táblák: 73 | az indexek: 66
+-- a táblák: 74 | az indexek: 66
 
 CREATE TABLE language (
     code        char(2) PRIMARY KEY,          -- 'hu', 'de', 'en'
@@ -661,14 +661,38 @@ FROM vessel_data_origin
 WHERE is_current
 ORDER BY vessel_id, field_name, confidence DESC NULLS LAST, observed_at DESC;
 
+-- A KONFLIKTUS FELOLDÁSA (a "mindkettő" döntés, a F-ADM-09) -> a
+-- mező a feloldás után nem látszik a konfliktuslistában, amíg újabb
+-- (a `resolved_at` utáni) aktív eredet nem keletkezik.
+CREATE TABLE vessel_conflict_resolution (
+    vessel_id   bigint NOT NULL REFERENCES vessel(id) ON DELETE CASCADE,
+    field_name  text NOT NULL,
+    decision    text NOT NULL
+                CHECK (decision IN ('ais','operator_claimed','official','editorial','both')),
+    resolved_by bigint REFERENCES app_user(id) ON DELETE SET NULL,
+    resolved_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (vessel_id, field_name)
+);
+
 -- A KONFLIKTUS nézete: azok a mezők, ahol egynél több forrás van
 CREATE VIEW vessel_data_origin_conflicts AS
-SELECT vessel_id, field_name, count(*) AS origin_count,
-       array_agg(DISTINCT origin) AS origins
-FROM vessel_data_origin
-WHERE is_current
-GROUP BY vessel_id, field_name
-HAVING count(*) > 1;
+SELECT conflict.vessel_id, conflict.field_name,
+       conflict.origin_count, conflict.origins
+FROM (
+    SELECT vessel_id, field_name, count(*) AS origin_count,
+           array_agg(DISTINCT origin) AS origins,
+           max(observed_at) AS last_observed_at
+    FROM vessel_data_origin
+    WHERE is_current
+    GROUP BY vessel_id, field_name
+    HAVING count(*) > 1
+) AS conflict
+WHERE NOT EXISTS (
+    SELECT 1 FROM vessel_conflict_resolution resolution
+    WHERE resolution.vessel_id = conflict.vessel_id
+      AND resolution.field_name = conflict.field_name
+      AND resolution.resolved_at >= conflict.last_observed_at
+);
 
 -- A **tulajdonosvaltasok** (H-7: a F-DET-05 "hajotortenet blokk"
 -- a tulajdonosvaltasokat is keri, datumtartomannyal).
@@ -2192,7 +2216,8 @@ GRANT SELECT (id, length_m, beam_m, draught_max_m,
               power_kw, engine_description, passenger_capacity, build_year,
               draught_reference, sort_name, category_code,
               slug, status, mmsi, eni, imo, callsign,
-              vessel_type_code, operating_area, flag_country_code),
+              vessel_type_code, operating_area, flag_country_code,
+              updated_at),
       -- **a `mmsi`/`eni`/`imo`/`callsign` a `vessel_identifier` kanonikus
       -- ertekbol jon** -> **a BEFORE UPDATE trigger betolti** ->
       -- **a triggerhoz kell a jog**, de az erteket a trigger irja felul.
@@ -2226,6 +2251,12 @@ GRANT SELECT (code, category_code, is_self_propelled, operating_area)
     ON vessel_type TO vt_vessel_editor;
 GRANT SELECT (code, name_local)
     ON country TO vt_vessel_editor;
+-- **Az operator es a kikoto ellenorzese** -> **a hianyzo kapcsolat 422
+-- legyen** (a szerkesztő a mező frissítése előtt ellenőrzi az `id`-t).
+GRANT SELECT (id)
+    ON operator TO vt_vessel_editor;
+GRANT SELECT (id)
+    ON port TO vt_vessel_editor;
 -- **AZ `id` OSZLOP SELECT JOGA** (a `0037` migracio utan) -> **a
 -- javított BEFORE trigger a `vessel_identifier` aktiv hivojeleit a
 -- `id` szerint rendezve olvassa** (`ORDER BY id DESC`) -> **a `0022`
@@ -2262,6 +2293,10 @@ GRANT SELECT (id, operator_id, home_port_id),
 GRANT UPDATE (is_current)
     ON vessel_data_origin TO vt_vessel_editor;
 GRANT SELECT ON vessel_data_origin_conflicts TO vt_vessel_editor;
+-- **A "mindkettő" konfliktusdöntés** -> **a feloldás rögzítése** (a
+-- nézet kizárja a feloldott mezőt) -> **a szerkesztő írja és törli**.
+GRANT SELECT, INSERT, UPDATE, DELETE
+    ON vessel_conflict_resolution TO vt_vessel_editor;
 -- **A forras rogzitese** (a `source_id` a `data_source` kodjarabol jon) ->
 -- **a forrasok listaja, hogy a szerkeszto ne az azonositot lassa.**
 -- (A kapcsolatok javitasanak a joga fent adott: a `0026` migracio.)
@@ -2276,7 +2311,7 @@ GRANT SELECT (id, code, name, is_primary, active)
 -- zarja le** -> **a statusz es a kezeles idobelyege a dontes resze.**
 GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handled_at,
               claimed_values),
-      UPDATE (status, handled_at)
+      UPDATE (status, handled_by, handled_at)
     ON feedback TO vt_vessel_editor;
 
 

@@ -31,7 +31,7 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   migrációk. A megállapítások olvasással igazoltak; a futással nem igazolt pontokat a
   6. fejezet sorolja fel.
 - A sémaforrás (`db/ddl/schema-source.md`) és a generált `db/ddl/schema-v1.1.sql`
-  egyezik, a revíziós lánc `0001`→`0043` elágazásmentes, az objektumkészlet a forrás és
+  egyezik, a revíziós lánc `0001`→`0054` elágazásmentes, az objektumkészlet a forrás és
   a migrációk között eltérés nélkül azonos. A `position` tábla csak a migrációkban él, a
   `0036` dobta el.
 
@@ -395,55 +395,96 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 3.1 Szerkesztő
 
-- Optimista zárás a `PATCH /vessels/{id}`-en (409), és a kliens csak a módosult mezőket
-  küldje (`apps/api/src/duna/api/editor_vessels.py:92-111`,
-  `apps/web/src/scripts/editor-vessels.ts:514-551`). Ma a később mentő szerkesztő
-  csendben felülírja a másik friss adatait.
-- A konfliktusdöntés csak a ténylegesen jelen lévő originök közül engedjen választani
-  (`apps/api/src/duna/services/vessel_editor.py:680-694`); a „mindkettő" döntés írjon
-  auditot, és ne maradjon a listában feloldatlanként (`:678-681`).
-- CSV-import: a `skipped` számolja a validáción elesett sorokat is
-  (`apps/api/src/duna/services/csv_import.py:56-86`); a névhez is készüljön
-  origin- és ütközéskezelés (`:172-179`); az üzemeltető-keresés legyen egyértelmű
-  (`:116-123`, a `operator.legal_name` nem egyedi).
-- Numerikus validáció: alsó korlát, legfeljebb két tizedes, kitevős alak tiltása, a
-  `decimal.InvalidOperation` elkapása 422-ként
-  (`apps/api/src/duna/services/vessel_editor.py:124-137`); a nem létező
-  `operator_id`/`home_port_id` 422 legyen 503 helyett (`:138-146`).
-- A `PATCH /vessels/{id}/i18n` `name: null` kérése meglévő fordításnál 422 legyen, és ne
-  írja felül az origin snapshotot (`:304-309`).
-- A `GET /vessels/{id}` `fields` térképe tartalmazza az `operator_id` és a `home_port_id`
-  értékeket (`:391-395`).
-- Claim: `handled_by` kitöltése, a párhuzamos ág 409 legyen 404 helyett
-  (`apps/api/src/duna/services/claim_editor.py:218-227`).
-- Fordítás: demotáláskor `reviewed_by = NULL`; a publikálás csak `review` státuszból
-  (`apps/api/src/duna/services/translation_editor.py:104-120`).
-- Egységes `entity_id` a tanúsítvány-auditnál
-  (`apps/api/src/duna/services/vessel_editor.py:536-547`).
-- A nyilvános `claimed_values` kulcsai ellenőrzés nélkül kerülnek CSS-szelektorba és a
-  `#claim-reason` mezőbe (`apps/web/src/scripts/editor-claims.ts:118-124`,
-  `apps/web/src/pages/szerkeszto/keresek.astro:76`,
-  `apps/api/src/duna/schemas/vessel.py:349-355`,
-  `apps/api/src/duna/services/claim_editor.py:86-133,293-302`): egy névtelen beküldő
-  meg tudja akadályozni a kérelem megnyitását. *Lépés:* a kliens csak a `VALUE_FIELDS`
-  kulcsokat fogadja el, az API pedig elveti a nem ismert kulcsokat.
-- Publikált fordítás mentése a szerkesztőben csendben piszkozatra minősíti vissza
-  (`apps/web/src/scripts/editor-translations.ts:229,268-271`,
-  `apps/web/src/pages/szerkeszto/forditasok.astro:56-59`,
-  `db/migrations/versions/20261129_0020_translation_gap_boundary.py:114-119`,
-  `apps/api/src/duna/services/translation_editor.py:104-120`,
-  `apps/api/src/duna/api/editor_translations.py:192-193`,
-  `apps/api/src/duna/services/content_service.py:8`). *Lépés:* a mentés őrizze meg a
-  `published` státuszt, vagy a felület kérjen explicit demotálást.
-- A szerkesztői műveletek elavult kijelölésre futnak az `await csrfToken()` után
-  (`apps/web/src/scripts/editor-claims.ts:93,150-166,184-203`,
-  `apps/web/src/scripts/editor-translations.ts:199-238,252-275,301-320`;
-  a hajószerkesztő már javított: a `saveFields` `:514-560`, az `addCertificate`
-  `:617-670` és a `removeCertificate` `:672-703` a `removePhoto` `:373-404`
-  mintája szerint a token-kérés **előtt** rögzíti a kiválasztott hajót, és a
-  válasz után nem frissíti a panelt, ha másik hajó nyílt meg). *Lépés:* a
-  kijelölést a token után olvassuk újra, vagy a token-kérést hozzuk a művelet
-  elejére.
+- **Javítva:** optimista zárás a `PATCH /vessels/{id}`-en. A `VesselEditingView` új
+  `updated_at` mezőt kap (`apps/api/src/duna/schemas/vessel.py:325-329`), a `PATCH`
+  teste a `VesselFieldUpdate.expected_updated_at` mezőben várja vissza
+  (`apps/api/src/duna/api/editor_vessels.py:127`), a `patch_vessel_fields` a hajósort
+  `SELECT ... FOR UPDATE`-dal olvassa, és eltérő `updated_at` esetén `"conflict"`-ot ad
+  (`apps/api/src/duna/services/vessel_editor.py:286`), amiből a végpont 409
+  `Vessel was modified by another editor` válasz lesz (`editor_vessels.py:268`). A
+  `vt_vessel_editor` szerep megkapta a `SELECT (updated_at)` jogot
+  (`db/migrations/versions/20261230_0054_vessel_updated_at_grant.py`). A kliens
+  (`apps/web/src/scripts/editor-vessel-sheet.ts`) csak a módosult mezőket küldi
+  (`computeChanges`), és a betöltéskori `updated_at`-et küldi `expected_updated_at`-ként;
+  a 409-et üzenettel jelzi. Teszt: `test_an_outdated_edit_is_rejected_with_conflict`
+  (`apps/api/tests/integration/test_vessel_editor.py`). *Elfogadás:* elavult adatlap
+  mentése 409, a másik szerkesztő friss adatai megmaradnak.
+- **Javítva:** a konfliktusdöntés csak a ténylegesen jelen lévő originök közül választ: a
+  nem létező origin `InvalidFieldValueError` (422) a `decide_conflict`-ben
+  (`apps/api/src/duna/services/vessel_editor.py:906`). A „mindkettő" döntés az új
+  `vessel_conflict_resolution` táblába upsert-ol
+  (`db/migrations/versions/20261230_0052_vessel_conflict_resolution.py`), és
+  `conflict_decision`/`both` auditot ír; a `vessel_data_origin_conflicts` nézet kizárja
+  a mezőt, amíg a feloldás `resolved_at >= max(observed_at)` (újabb aktív eredet
+  újranyitja), a nem-both döntés pedig törli a feloldást. Teszt:
+  `test_both_values_stay_current` és a hiányzó origin 422-es esete
+  (`apps/api/tests/integration/test_vessel_editor.py`).
+- **Javítva:** a CSV-import `skipped` értéke a validáción elesett sorokat is számolja
+  (`max(records - written, 0)`, `apps/api/src/duna/services/csv_import.py:90`); a névhez
+  (`name.hu`) is készül origin- és ütközéskezelés (`csv_import.py:237`), és az ütközés a
+  konfliktuslistában jelenik meg; az üzemeltető-keresés a `legal_name`-re egyértelmű
+  találatot kér: nincs → `unknown_operator`, több → `ambiguous_operator`
+  (`csv_import.py:81,140`). A `vt_vessel_editor` megkapta az `operator.id` és `port.id`
+  SELECT jogot (`20261230_0054_vessel_updated_at_grant.py`). Tesztek:
+  `test_an_ambiguous_operator_skips_the_row`,
+  `test_the_name_origin_surfaces_a_conflict_with_an_existing_origin`
+  (`apps/api/tests/integration/test_vessel_import.py`).
+- **Javítva:** numerikus validáció: a `_normalize_numeric`
+  (`apps/api/src/duna/services/vessel_editor.py:218`) a `[0-9]+(?:\.[0-9]+)?` alakot
+  fogadja el (alsó korlát, negatív és kitevős alak tiltva), legfeljebb két tizedesre,
+  `Decimal` + `InvalidOperation` esetén `InvalidFieldValueError` (422), `is_finite()`
+  és `NUMERIC_MAXIMA` ellenőrzéssel; a nem létező `operator_id`/`home_port_id` a
+  `validate_relation_references` (`vessel_editor.py:247`) miatt 422 (nem 503). Teszt:
+  `test_invalid_numeric_forms_and_unknown_relations_are_rejected`.
+- **Javítva:** a `PATCH /vessels/{id}/i18n` `name: null` kérése meglévő fordításnál 422
+  (`apps/api/src/duna/services/vessel_editor.py:564`), és nem írja felül az origin
+  snapshotot. Teszt: `test_clearing_the_name_of_an_existing_translation_is_rejected`.
+- **Javítva:** a `GET /vessels/{id}` `fields` térképe tartalmazza az `operator_id` és a
+  `home_port_id` értékeket (`vessel_editor.py:642-655,718`). Teszt: a szerkesztői
+  integrációs teszt a `fields`-ben ellenőrzi mindkettőt.
+- **Javítva:** a claim jóváhagyása és elutasítása kitölti a `handled_by`-t
+  (`apps/api/src/duna/services/claim_editor.py:226,276`); a zárolt SELECT után a nem
+  `new` státusz `"already_handled"` → 409 (`claim_editor.py:185,232,292`), nem 404. A
+  `vt_vessel_editor` megkapta a `feedback.handled_by` UPDATE jogot
+  (`db/migrations/versions/20261230_0053_feedback_handled_by_grant.py`). A kliens a
+  409-et külön üzenettel jelzi. Teszt: `test_a_handled_claim_is_reported_as_a_conflict`
+  (`apps/api/tests/integration/test_claim_editor.py`).
+- **Javítva:** a `content_text` fordítás: az `update_translation(..., demote=False)`
+  (`apps/api/src/duna/services/translation_editor.py:67`) a publikált fordítás írását
+  `"published_locked"` → 409 válasszal zárja, hacsak a kérés nem tartalmaz
+  `demote: true`-t; minden írás `reviewed_by = NULL`-lal történik (`:124`). A
+  `publish_translation` csak `review` státuszból publikál (`:155,192`), különben
+  `"not_reviewable"` → 409. Az `editor_translations.py` a `TranslationText.demote`
+  mezőt kapja és dokumentálja a 409-et. Tesztek:
+  `test_only_a_translation_in_review_can_be_published`,
+  `test_a_published_translation_needs_explicit_demotion`
+  (`apps/api/tests/integration/test_translation_editor.py`).
+- **Javítva:** egységes `entity_id` a tanúsítvány-auditnál: az `add_vessel_certificate`
+  `INSERT ... RETURNING id`-val rögzíti a tanúsítvány azonosítóját
+  (`apps/api/src/duna/services/vessel_editor.py:739`), ugyanúgy, mint a törlés; a
+  tesztek mindkettőnél a tanúsítvány `id`-jét várják.
+- **Javítva:** a nyilvános `claimed_values` kulcsai: a `FeedbackCreate` validátor elveti
+  az ismeretlen kulcsot (422, `apps/api/src/duna/schemas/vessel.py:401`), a
+  `_decode_claimed` csak a `CLAIM_VALUE_FIELDS` kulcsokat tartja meg
+  (`claim_editor.py:322`), a kliens (`apps/web/src/scripts/editor-claims.ts`) pedig csak
+  a `VALUE_FIELDS` kulcsokat prefill-ezi és listázza. Teszt:
+  `apps/api/tests/unit/test_feedback_schema.py`.
+- **Javítva:** a publikált `content_text` fordítás mentése nem minősül csendben vissza:
+  a 8. pont szerinti `demote` nélkül 409 `Published translation requires explicit
+  demotion`, `demote: true` mellett `reviewed_by = NULL`-lal ír. A review által
+  hivatkozott `apps/web/src/scripts/editor-translations.ts` a későbbi refaktorokkal
+  megszűnt; a `szerkeszto/forditasok.astro` a `VesselSheetPage mode="missing"`-t
+  mountolja, a hajófordítást (`vessel_i18n`) pedig a `PATCH /vessels/{id}/i18n` kezeli
+  (5. pont), ahol nincs publikált állapot.
+- **Javítva:** a szerkesztői műveletek nem futnak elavult kijelölésre: az
+  `editor-claims.ts` `decide()` a token-kérés előtt rögzíti a kérelem azonosítóját és a
+  beküldendő adatokat, majd a token és a válasz után csak akkor folytatja, ha még
+  ugyanaz a kérelem van nyitva (`current?.id === claimId`); az `openClaim()` eldobja a
+  lassú választ, ha közben másik kérelem nyílt meg. A 409-et külön üzenet jelzi. A
+  hajószerkesztő `save()`-e (`apps/web/src/scripts/editor-vessel-sheet.ts:1054`) már így
+  jár el (a `readEditorSession` után `if (editing?.id !== vesselId) return;`). E2E teszt:
+  `a claim opened while the token loads does not receive the old decision`
+  (`apps/web/tests/e2e/editor-claims.e2e.ts`).
 
 ### 3.2 Publikus felület
 

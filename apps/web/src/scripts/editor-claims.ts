@@ -107,6 +107,9 @@ async function openClaim(claim: Claim) {
       cache: "no-store",
       referrerPolicy: "no-referrer",
     });
+    // **Csak a még kiválasztott kérelem** -> **a lassú válasz nem írja
+    // felül a közben megnyitott másik kérelmet.**
+    if (current?.id !== claim.id) return;
     if (!result.response.ok || !result.data) {
       editorMessage!.textContent = "A kérelem nem érhető el. Próbáld újra.";
       return;
@@ -118,8 +121,14 @@ async function openClaim(claim: Claim) {
       string,
       unknown
     >;
+    // **Csak az ismert mezők** -> **az ismeretlen kulcs nem kerül a
+    // szelektorba / az űrlapba** (a nyilvános kérelem nem tudja
+    // megakadályozni a megnyitást).
+    const claimedEntries = Object.entries(claimed).filter(([name]) =>
+      (VALUE_FIELDS as readonly string[]).includes(name),
+    );
     // **A kérelmekben megadott értékek előtöltik a jóváhagyási űrlapot.**
-    for (const [name, value] of Object.entries(claimed)) {
+    for (const [name, value] of claimedEntries) {
       const input = approveForm!.querySelector<HTMLInputElement>(
         `[name="${name}"]`,
       );
@@ -132,7 +141,7 @@ async function openClaim(claim: Claim) {
       row.textContent = `${field}: ${String(vessel[field] ?? "nincs érték")}`;
       rows.append(row);
     }
-    for (const [name, value] of Object.entries(claimed)) {
+    for (const [name, value] of claimedEntries) {
       const row = document.createElement("li");
       row.textContent = `Kérelem szerinti ${name}: ${String(value)}`;
       rows.append(row);
@@ -146,23 +155,25 @@ async function openClaim(claim: Claim) {
     values!.append(rows);
     editorMessage!.textContent = "";
   } catch {
-    editorMessage!.textContent = "A kérelem nem érhető el. Próbáld újra.";
+    if (current?.id === claim.id) {
+      editorMessage!.textContent = "A kérelem nem érhető el. Próbáld újra.";
+    }
   }
 }
 
 async function decide(approveClaim: boolean) {
   if (!current) return;
-  if (!reason!.value.trim()) {
+  // **A kiválasztott kérelmet és a beküldendő adatokat a token-kérés
+  // előtt rögzítjük** -> **a token-kérés közben megnyitott másik kérelem
+  // nem kapja meg az elavult döntést.**
+  const claimId = current.id;
+  const decisionReason = reason!.value.trim();
+  if (!decisionReason) {
     editorMessage!.textContent = "Az indoklás hiányzik.";
     return;
   }
-  const token = await csrfToken();
-  if (!token) {
-    editorMessage!.textContent = "A biztonsági token nem érhető el.";
-    return;
-  }
   const body: { reason: string; values?: Record<string, string | number> } = {
-    reason: reason!.value.trim(),
+    reason: decisionReason,
   };
   if (approveClaim) {
     const values: Record<string, string | number> = {};
@@ -184,10 +195,16 @@ async function decide(approveClaim: boolean) {
     ? "A kérelem jóváhagyása…"
     : "A kérelem elutasítása…";
   try {
+    const token = await csrfToken();
+    if (current?.id !== claimId) return;
+    if (!token) {
+      editorMessage!.textContent = "A biztonsági token nem érhető el.";
+      return;
+    }
     const result = approveClaim
       ? await client.POST("/api/admin/v1/claims/{claim_id}/approve", {
           params: {
-            path: { claim_id: current.id },
+            path: { claim_id: claimId },
             header: { "X-CSRF-Token": token },
           },
           body,
@@ -197,7 +214,7 @@ async function decide(approveClaim: boolean) {
         })
       : await client.POST("/api/admin/v1/claims/{claim_id}/reject", {
           params: {
-            path: { claim_id: current.id },
+            path: { claim_id: claimId },
             header: { "X-CSRF-Token": token },
           },
           body,
@@ -205,19 +222,26 @@ async function decide(approveClaim: boolean) {
           cache: "no-store",
           referrerPolicy: "no-referrer",
         });
+    if (current?.id !== claimId) return;
     if (result.response.status !== 204) {
       editorMessage!.textContent =
         result.response.status === 404
           ? "A kérelem nem található."
-          : "A döntés nem sikerült. Próbáld újra.";
+          : result.response.status === 409
+            ? "A kérelmet időközben már kezelték. Frissítsd a listát."
+            : "A döntés nem sikerült. Próbáld újra.";
       return;
     }
     await loadClaims(page);
-    editorMessage!.textContent = approveClaim
-      ? "A kérelem jóváhagyva."
-      : "A kérelem elutasítva.";
+    if (current?.id === claimId) {
+      editorMessage!.textContent = approveClaim
+        ? "A kérelem jóváhagyva."
+        : "A kérelem elutasítva.";
+    }
   } catch {
-    editorMessage!.textContent = "A döntés nem sikerült. Próbáld újra.";
+    if (current?.id === claimId) {
+      editorMessage!.textContent = "A döntés nem sikerült. Próbáld újra.";
+    }
   }
 }
 

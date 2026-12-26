@@ -190,6 +190,10 @@ def test_an_editor_writes_a_translation_and_the_status_follows(translation):
 def test_the_review_publishes_the_translation(translation):
     client, owner, editor_id, token = translation
     csrf = csrf_token(client, token)
+    written = write_translation(
+        client, token, KEY, "hu", {"text": "forras szoveg", "status": "review"}, csrf
+    )
+    assert written.status_code == 204, written.text
     response = client.post(
         f"/api/admin/v1/translations/{KEY}/hu/review",
         headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
@@ -201,6 +205,56 @@ def test_the_review_publishes_the_translation(translation):
             {"key": KEY},
         ).one()
     assert row == ("published", editor_id)
+
+
+def test_only_a_translation_in_review_can_be_published(translation):
+    client, owner, _editor_id, token = translation
+    csrf = csrf_token(client, token)
+    response = client.post(
+        f"/api/admin/v1/translations/{KEY}/hu/review",
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert response.status_code == 409, response.text
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text("SELECT status, reviewed_by FROM content_text WHERE content_key = :key"),
+            {"key": KEY},
+        ).one()
+    assert row == ("draft", None)
+
+
+def test_a_published_translation_needs_explicit_demotion(translation):
+    client, owner, _editor_id, token = translation
+    csrf = csrf_token(client, token)
+    assert (
+        write_translation(
+            client, token, KEY, "hu", {"text": "forras szoveg", "status": "review"}, csrf
+        ).status_code
+        == 204
+    )
+    published = client.post(
+        f"/api/admin/v1/translations/{KEY}/hu/review",
+        headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
+    )
+    assert published.status_code == 204, published.text
+    locked = write_translation(client, token, KEY, "hu", {"text": "uj szoveg"}, csrf)
+    assert locked.status_code == 409, locked.text
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text("SELECT text, status FROM content_text WHERE content_key = :key"),
+            {"key": KEY},
+        ).one()
+    assert row == ("forras szoveg", "published")
+    demoted = write_translation(
+        client, token, KEY, "hu", {"text": "uj szoveg", "status": "draft", "demote": True}, csrf
+    )
+    assert demoted.status_code == 204, demoted.text
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text("SELECT text, status, reviewed_by FROM content_text WHERE content_key = :key"),
+            {"key": KEY},
+        ).one()
+    assert row == ("uj szoveg", "draft", None)
 
 
 def test_the_translation_is_readable_for_the_editor(translation):

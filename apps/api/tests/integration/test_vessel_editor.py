@@ -461,6 +461,33 @@ def test_an_editor_corrects_the_hungarian_name_and_the_sort_key(vessel):
     ]
 
 
+def test_clearing_the_name_of_an_existing_translation_is_rejected(vessel):
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    assert (
+        patch_translation(
+            client, token, vessel_id, {"lang": "hu", "name": "MEGLEVO NEV"}, csrf
+        ).status_code
+        == 204
+    )
+    response = patch_translation(client, token, vessel_id, {"lang": "hu", "name": None}, csrf)
+    assert response.status_code == 422
+    with owner.connect() as conn:
+        name = conn.execute(
+            sa.text("SELECT name FROM vessel_i18n WHERE vessel_id = :id AND lang = 'hu'"),
+            {"id": vessel_id},
+        ).one()[0]
+        snapshot = conn.execute(
+            sa.text(
+                "SELECT value_snapshot FROM vessel_data_origin "
+                "WHERE vessel_id = :id AND field_name = 'name.hu'"
+            ),
+            {"id": vessel_id},
+        ).one()[0]
+    assert name == "MEGLEVO NEV"
+    assert snapshot == "MEGLEVO NEV"
+
+
 def test_a_new_language_needs_a_name(vessel):
     client, owner, vessel_id, _editor_id, token = vessel
     csrf = csrf_token(client, token)
@@ -611,6 +638,14 @@ def test_an_editor_adds_and_removes_a_certificate(vessel):
     assert certs[0][2] == "hatosag"
     assert audit[0][0] == editor_id
     assert audit[0][1] == "INSERT"
+    with owner.connect() as conn:
+        add_record = conn.execute(
+            sa.text(
+                "SELECT entity_type, entity_id FROM audit_log "
+                "WHERE after->>'operation' = 'certificate_add'"
+            )
+        ).one()
+    assert add_record == ("vessel_cert", certs[0][0])
 
     response = client.delete(
         f"/api/admin/v1/vessels/{vessel_id}/certificates/{certs[0][0]}",
@@ -625,6 +660,13 @@ def test_an_editor_adds_and_removes_a_certificate(vessel):
             ).scalar()
             == 0
         )
+        remove_record = conn.execute(
+            sa.text(
+                "SELECT entity_type, entity_id FROM audit_log "
+                "WHERE entity_type = 'vessel_cert' AND after->>'operation' = 'certificate_remove'"
+            )
+        ).one()
+    assert remove_record == ("vessel_cert", certs[0][0])
 
 
 def test_a_certificate_of_another_vessel_is_not_removed(vessel):
@@ -776,6 +818,75 @@ def test_a_value_out_of_range_is_rejected(vessel):
     assert response.status_code == 422, response.text
 
 
+def test_invalid_numeric_forms_and_unknown_relations_are_rejected(vessel):
+    """**Alsó korlát, két tizedes, kitevős alak tiltása és a hiányzó
+    kapcsolat** -> **mind 422, nem 503**.
+    """
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    for body in (
+        {"length_m": "-5"},
+        {"length_m": "12.345"},
+        {"length_m": "1e2"},
+        {"length_m": "NaN"},
+        {"length_m": "Infinity"},
+        {"operator_id": 9223372036854775807},
+        {"home_port_id": 9223372036854775807},
+    ):
+        response = patch_vessel(client, token, vessel_id, body, csrf)
+        assert response.status_code == 422, (body, response.text)
+    with owner.connect() as conn:
+        row = conn.execute(
+            sa.text("SELECT length_m, operator_id FROM vessel WHERE id = :id"),
+            {"id": vessel_id},
+        ).one()
+        origins = conn.execute(
+            sa.text("SELECT count(*) FROM vessel_data_origin WHERE vessel_id = :id"),
+            {"id": vessel_id},
+        ).scalar()
+    assert row == (None, None)
+    assert origins == 0
+
+
+def test_an_outdated_edit_is_rejected_with_conflict(vessel):
+    """**Optimista zárás** -> **az elavult `expected_updated_at` 409** ->
+    **a későbbi mentés nem írja felül a másik szerkesztő adatát**.
+    """
+    client, owner, vessel_id, _editor_id, token = vessel
+    csrf = csrf_token(client, token)
+    first = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}", headers={"cookie": f"vt_session={token}"}
+    )
+    assert first.status_code == 200, first.text
+    stale = first.json()["updated_at"]
+    assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
+    response = patch_vessel(
+        client,
+        token,
+        vessel_id,
+        {"length_m": "91.50", "expected_updated_at": stale},
+        csrf,
+    )
+    assert response.status_code == 409, response.text
+    with owner.connect() as conn:
+        value = conn.execute(
+            sa.text("SELECT length_m FROM vessel WHERE id = :id"), {"id": vessel_id}
+        ).one()[0]
+    assert str(value) == "88.25"
+    fresh = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}", headers={"cookie": f"vt_session={token}"}
+    )
+    assert fresh.json()["updated_at"] != stale
+    response = patch_vessel(
+        client,
+        token,
+        vessel_id,
+        {"length_m": "91.50", "expected_updated_at": fresh.json()["updated_at"]},
+        csrf,
+    )
+    assert response.status_code == 204, response.text
+
+
 def test_the_ais_value_wins_and_the_editorial_origin_is_archived(vessel):
     client, owner, vessel_id, _editor_id, token = vessel
     csrf = csrf_token(client, token)
@@ -815,7 +926,7 @@ def test_selecting_a_missing_origin_preserves_the_conflict(vessel):
         json={"decision": "operator_claimed"},
         headers={"cookie": f"vt_session={token}", "X-CSRF-Token": csrf},
     )
-    assert response.status_code == 404
+    assert response.status_code == 422
     response = client.get("/api/admin/v1/conflicts", headers={"cookie": f"vt_session={token}"})
     assert {item["origin"] for item in response.json()["data"][0]["origins"]} == {
         "ais",
@@ -862,7 +973,7 @@ def test_the_operator_claim_wins_and_the_vessel_value_follows(vessel):
 
 
 def test_both_values_stay_current(vessel):
-    client, owner, vessel_id, _editor_id, token = vessel
+    client, owner, vessel_id, editor_id, token = vessel
     csrf = csrf_token(client, token)
     assert patch_vessel(client, token, vessel_id, {"length_m": "88.25"}, csrf).status_code == 204
     add_ais_origin(owner, vessel_id, "length_m", "85.50")
@@ -885,7 +996,58 @@ def test_both_values_stay_current(vessel):
             .scalars()
             .all()
         )
+        audit = conn.execute(
+            sa.text(
+                "SELECT actor_id, after FROM audit_log WHERE entity_type = 'vessel' "
+                "AND entity_id = :id AND after->>'operation' = 'conflict_decision'"
+            ),
+            {"id": vessel_id},
+        ).all()
+        resolution = conn.execute(
+            sa.text(
+                "SELECT decision, resolved_by FROM vessel_conflict_resolution "
+                "WHERE vessel_id = :id AND field_name = 'length_m'"
+            ),
+            {"id": vessel_id},
+        ).one()
     assert current == ["ais", "editorial"]
+    assert audit == [
+        (
+            editor_id,
+            {"operation": "conflict_decision", "field_name": "length_m", "decision": "both"},
+        )
+    ]
+    assert resolution == ("both", editor_id)
+    listed = client.get("/api/admin/v1/conflicts", headers={"cookie": f"vt_session={token}"})
+    assert listed.status_code == 200, listed.text
+    assert all(
+        not (c["vessel_id"] == vessel_id and c["field_name"] == "length_m")
+        for c in listed.json()["data"]
+    )
+    # **Egy későbbi aktív eredet újra megnyitja a konfliktust.**
+    with owner.begin() as conn:
+        conn.execute(
+            sa.text("""
+                INSERT INTO vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, confidence,
+                     observed_at, is_current)
+                VALUES (:vessel_id, 'length_m', 'official', '84.00', 0.95,
+                        now() + interval '1 minute', true)
+            """),
+            {"vessel_id": vessel_id},
+        )
+    listed = client.get("/api/admin/v1/conflicts", headers={"cookie": f"vt_session={token}"})
+    matches = [
+        c
+        for c in listed.json()["data"]
+        if c["vessel_id"] == vessel_id and c["field_name"] == "length_m"
+    ]
+    assert len(matches) == 1
+    assert {item["origin"] for item in matches[0]["origins"]} == {
+        "ais",
+        "editorial",
+        "official",
+    }
 
 
 def test_an_unknown_field_or_decision_is_rejected(vessel):
@@ -1121,6 +1283,13 @@ def test_an_editor_corrects_the_operator_and_the_ports(vessel):
         ).all()
     assert row == (operator_id, port_id)
     assert origin == [("editorial", str(operator_id))]
+    view = client.get(
+        f"/api/admin/v1/vessels/{vessel_id}", headers={"cookie": f"vt_session={token}"}
+    )
+    assert view.status_code == 200, view.text
+    fields = view.json()["fields"]
+    assert fields["operator_id"] == str(operator_id)
+    assert fields["home_port_id"] == str(port_id)
 
 
 def test_the_origins_are_listed_with_the_conflicts_and_the_sources(vessel):

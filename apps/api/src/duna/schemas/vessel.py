@@ -14,6 +14,15 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from duna.schemas.common import TranslationFallback
 
 VESSEL_DESCRIPTION_MAX_LENGTH = 1200
+# **A kérelemben megadható mezők** (a F-ADM-08) -> **a nyilvanos urlapon
+# a szerkesztoi urlap ugyanezeket kinalja** -> **az ismeretlen kulcs a
+# CSS-szelektorba kerulne** -> **az API 422-vel elutasitja**.
+CLAIM_VALUE_FIELDS = (
+    "length_m",
+    "beam_m",
+    "draught_max_m",
+    "passenger_capacity",
+)
 
 
 class VesselListItem(BaseModel):
@@ -313,6 +322,11 @@ class VesselEditingView(BaseModel):
         default_factory=list,
         description="a hajo kepei (a pozicio 1 a fo kep, a 2-3 a galeria)",
     )
+    # **Az optimista zaras alapja** -> **a `PATCH` az `expected_updated_at`
+    # mezoben ezt kuldi vissza** -> **el avult adatlap 409-cel jelez**.
+    updated_at: datetime = Field(
+        description="a hajó utolsó módosításának ideje (az optimista záráshoz)",
+    )
 
 
 class ConflictOrigin(BaseModel):
@@ -376,6 +390,18 @@ class FeedbackCreate(BaseModel):
         if len(normalized) < 3:
             raise ValueError("Feedback must contain at least three non-whitespace characters")
         return normalized
+
+    @field_validator("claimed_values")
+    @classmethod
+    def claimed_values_must_be_known_fields(
+        cls, value: dict[str, str | int | float | bool | None] | None
+    ) -> dict[str, str | int | float | bool | None] | None:
+        if value is None:
+            return value
+        unknown = sorted(set(value) - set(CLAIM_VALUE_FIELDS))
+        if unknown:
+            raise ValueError(f"Unknown claimed field: {unknown[0]}")
+        return value
 
 
 class FeedbackCreated(BaseModel):
