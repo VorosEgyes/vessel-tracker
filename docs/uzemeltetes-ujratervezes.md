@@ -1,12 +1,13 @@
 # A build- és üzemeltetési környezet újratervezése
 
 **Állapot:** a kód- és dokumentációs változások elkészültek (2026-12-26); a
-`2742f0a` commitban (`copilot/photo-first-vessel-detail` ág) a kód és a dokumentáció
-együtt van. A NAS-oldali élesítés — a `main`-re merge, az első
-`prune-images.sh --apply`, a `duna-prune` cron és a következő deploy — jóváhagyásra
-vár. A kiinduló állapot mérése 2026-12-26-i; a lépések állapotát a lenti Végrehajtási
-állapot táblázat követi. A mérési adatok a NAS-ról (Artemis, 192.168.0.207)
-származnak.
+`2742f0a` és `9a255b6` commitokban (`copilot/photo-first-vessel-detail` ág) a kód és a
+dokumentáció együtt van. Az első `prune-images.sh --apply` 2026-12-26 11:13-kor
+lefutott (12 tag és 15 dangling image törölve; 10 tag, 0 dangling maradt). A
+NAS-oldali élesítés — a `main`-re merge, a `duna-prune` cron (a következő deployjal) és
+a következő deploy — jóváhagyásra vár. A kiinduló állapot mérése 2026-12-26-i; a
+lépések állapotát a lenti Végrehajtási állapot táblázat követi. A mérési adatok a
+NAS-ról (Artemis, 192.168.0.207) származnak.
 **Hatókör:** a három image (api, web, postgres), a NAS-on futó két környezet
 (staging, production), az image-ek életciklusa, a tárolt adat helye és a deploy
 folyamata.
@@ -27,7 +28,7 @@ folyamata.
 | 1 | Adatmigráció | **kész** (10:33): staging adat a `/volume1/docker/duna-staging/data` alatt, az API újraindítva; a compose/script defaultok a repóban átírva (NAS-ra a következő deployjal); a `nas-env.sh`/`nas-production-env.sh` sablon a repóban (`infra/nas/`); a `/srv/app/data.old` megvan (törlés jóváhagyással) |
 | 2 | API Dockerfile | **kész**: `useradd` a `COPY` előtt, `COPY --chown`, `--no-dev`; a NAS-on mérve 286 MB (406 MB helyett), a `docker history`-ben nincs `chown` réteg; a staging deploy a következő kiadásnál fut |
 | 3 | CI | **kész**: a `build.yml`-ben a `postgres` + `api` párhuzamos, a `web` job kivéve, a `latest` tagek elhagyva; a CI-idő a következő `main` push után mérhető |
-| 4 | Retenció | **kész** (kód + dry-run): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on a dry-run 12 taget és 11 dangling image-et listáz (a mérési buildek 4 újabb dangling image-et hagytak → jelenleg 15); az első `--apply` és a cron élesítése jóváhagyásra vár; a GHCR-retention nyitott (token scope) |
+| 4 | Retenció | **kész** (kód + `--apply`): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on az első `--apply` (11:13) 12 taget és 15 dangling image-et törölt → 10 tag maradt (3 api, 1 postgres, 6 web), 0 dangling; a `duna-prune` cron a következő deployjal települ; a GHCR-retention nyitott (token scope) |
 | 5 | Deploy automatizálás | **kész** (kód + NAS timer): `infra/release.sh` + `just release-*`, `infra/rollback-nas.sh`, `infra/auto-deploy-staging.sh`; a `/etc/cron.d/duna-auto` a NAS-on telepítve (a `main` == futó SHA mellett nem deployol); a `deploy-nas.sh` `flock`-kal fut; éles kiadás még nem futott vele |
 | 6 | Dokumentáció | **kész**: ez a doksi, `09-…md`, `release-terv.md` (5–6., 9.), `deployment-first-run.md`, `adatbetoltes-utmutato.md`, `fejlesztesi-iranyok.md` 13–14. és 28–32., CHANGELOG, `infra/nas/` sablonok |
 
@@ -231,9 +232,11 @@ folyamata.
   NAS web buildje már nem ad `latest` taget. A NAS-on a dry-run a valós állapot
   ellen lefutott: 12 tag és 11 dangling image a listán, törlés nélkül. A két mérési
   build (API 286 MB, web 78,6 MB) 4 újabb dangling image-et hagyott (a buildelt teszt
-  image-ek és a hozzájuk tartozó köztes rétegek), így most 15 dangling image van; az
-  első `--apply` mindet törli. A GHCR-retention nyitott: a `gh` token `read:packages`
-  scope-ja hiányzik (7. pont).
+  image-ek és a hozzájuk tartozó köztes rétegek), így 15 dangling image lett. Az első
+  `--apply` (2026-12-26 11:13) a 12 taget és a 15 dangling image-et törölte; 10 tag
+  maradt (3 api, 1 postgres, 6 web), 0 dangling. A `duna-prune` cron a következő
+  deployjal települ. A GHCR-retention nyitott: a `gh` token `read:packages` scope-ja
+  hiányzik (7. pont).
 
 ### 3.3 Üzemeltetési hatékonyság: **A + B**, mérve
 

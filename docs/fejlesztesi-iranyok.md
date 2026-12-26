@@ -230,11 +230,13 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     until=168h`; a `prune -a` tilos), a heti `duna-prune` cron a `deploy.sh`
     `install_crontab` sablonjában, a `build.yml`-ből a `web` job és a `latest` tagek
     kikerültek, a NAS web buildje már nem ad `latest` taget. A NAS-on a dry-run
-    lefutott: 12 tag és 11 dangling image a listán (nem törölt); az első `--apply` és a
-    `duna-prune` cron élesítése jóváhagyásra vár. Nyitott: a GHCR-en lévő verziók és a
-    `latest` tagek törlése (a `gh` token `read:packages` scope hiánya miatt nem
-    ellenőrizhető). *Elfogadás:* ≤ 3 tag/környezet, 0 dangling, reclaimable
-    < 500 MB — [terv](uzemeltetes-ujratervezes.md) 3.2.
+    lefutott (12 tag és 11 dangling image a listán), majd az első `--apply`
+    2026-12-26 11:13-kor 12 taget és 15 dangling image-et törölt: 10 tag maradt
+    (3 api, 1 postgres, 6 web), 0 dangling. A `duna-prune` cron a következő deployjal
+    települ. Nyitott: a GHCR-en lévő verziók és a `latest` tagek törlése (a `gh` token
+    `read:packages` scope hiánya miatt nem ellenőrizhető). *Elfogadás:* ≤ 3
+    tag/környezet, 0 dangling, reclaimable < 500 MB —
+    [terv](uzemeltetes-ujratervezes.md) 3.2.
 
 30. **Javítva:** az `apps/api/Dockerfile`-ben a `useradd` a `COPY` elé került, minden
     másolás `COPY --chown=duna:duna`, a `chown -R /app` törölve, az `uv sync --frozen

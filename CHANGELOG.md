@@ -50,6 +50,10 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   `staging-latest` / `production-latest` taget; a `deploy.sh` a hiányzó helyi web
   image-et hibaként kezeli (nem húz seedelt registry image-et), a staging és a
   production `DUNA_WEB_IMAGE_SOURCE=local`.
+- **A NAS image-takarítás lefutott (2026-12-26 11:13):** az
+  `infra/prune-images.sh --apply` 12 régi taget és 15 dangling image-et törölt; a futó
+  image-ek, a környezetenkénti legutóbbi 3 SHA tag és a postgres 1 tagja maradt (10 tag,
+  0 dangling). A `duna-prune` cron a következő deployjal települ.
 - **`deploy-nas.sh`** — a kézi és az automatikus deploy közös `flock` zárat
   (`/tmp/duna-deploy.lock`) használ.
 - **`scripts/ci/build_web_image.py`** — időzíti és kiírja a web image build idejét.
