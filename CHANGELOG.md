@@ -94,6 +94,21 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   `production-latest` tagek megszűntek. A web csomagban 1 verzió maradt
   (1663453322): a GitHub nem engedi törölni (több mint 5000 letöltés) — dokumentált
   kivétel.
+- **A `1c4cf8e` production kiadása és a két esti staging auto-deploy (2026-12-26):**
+  a párhuzamos munkafolyamat `1c4cf8e` commitja („A regresszios baseline es a
+  CI-t blokkolo unit tesztek javitasa”) a `main`-re és a `release/nas-production`-ra
+  is felkerült (a build zöld, run 51986772098). A staging auto-deploy 18:05–18:20
+  között `886f305` → `1c4cf8e`, majd 18:25–18:49 között `1c4cf8e` → `5056544`
+  (24 m 37 s, a lassú api pull miatt, hiba nélkül). A `deploy-production.yml`
+  (`--ref release/nas-production`, run 51999648082) a `production` environment
+  jóváhagyása után (deployment #8868156895, `success`) zöld lett; a
+  `check-production-approval.sh 1c4cf8e…` exit 0; a `release.sh production 1c4cf8e…`
+  20:50–21:03 között futott (web build 220,9 s, 1140 oldal, a statikus build 88,21 s;
+  ellenőrzés 1/3: `health=1 site=200 katalógus=258`), a `/opt/duna` checkout a
+  `main`-re (`5056544`) állt vissza; a production a `1c4cf8e`-n fut, a staging a
+  `5056544`-ön. A NAS-on 34 tag és 14 dangling image van; a GHCR-en a két esti build
+  után 14 tag (api 7, postgres 7: az 5 megtartott build + `1c4cf8e` + `5056544`), a
+  web csomagban 0 tag.
 - **`deploy-nas.sh`** — a kézi és az automatikus deploy közös `flock` zárat
   (`/tmp/duna-deploy.lock`) használ.
 - **`scripts/ci/build_web_image.py`** — időzíti és kiírja a web image build idejét.

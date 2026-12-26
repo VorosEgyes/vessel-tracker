@@ -174,8 +174,9 @@ elérhetetlensége miatt figyelmeztetéssel kihagyja, ezért a tényleges deploy
   (`DUNA_WEB_IMAGE_SOURCE=local` a stagingen és a productionön is).
 - A **production a `release/*` ágról megy**, a deployolt commit a release ág HEAD-je.
   A `release/nas-production` ág a `main`-ből fast-forwarddal frissül (2026-12-26:
-  `f35194e` → `ba8807b`); a `ba8807b`-s production deploy óta új `production-latest`
-  tag nem keletkezik (a régi a `f35194e`-n marad, a pruning törli).
+  `f35194e` → `ba8807b` → `1c4cf8e`); a `ba8807b`-s production deploy óta új
+  `production-latest` tag nem keletkezik (a régi a `f35194e`-n marad, a pruning
+  törli). A production 2026-12-26 óta a `1c4cf8e`-n fut, a `main` csúcsa a `5056544`.
 - A kiadás mindig a SHA-hoz kötött címkét használja: a `release.sh` a cél SHA-ból
   képzi a taget, a rollbackhez pedig a futó image tagjét menti. A compose `IMAGE_TAG`
   defaultja (`latest`) deployra nem használható, mert `latest` tag nem készül.

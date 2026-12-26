@@ -298,8 +298,12 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     `release.sh production` a `f35194e`-re (14:26–14:35) és a `ba8807b`-re
     (17:45–17:56) sikeresen lefutott (ellenőrzés 1/3: `health=1 site=200
     katalógus=258`), a `ba8807b` deploy után a `/opt/duna` checkout automatikusan
-    visszaállt a `main`-re. *Elfogadás:* egy parancs, szimulált hiba után a korábbi
-    image visszaáll, a gate (`check-production-approval.sh`) változatlan —
+    visszaállt a `main`-re. A `release/nas-production` ág ezután a `1c4cf8e`-re
+    frissült; a `1c4cf8e` production kiadása 20:50–21:03 között futott (deployment
+    #8868156895, `success`; web build 220,9 s, 1140 oldal; ellenőrzés 1/3), a
+    `/opt/duna` checkout a `main`-re (`5056544`) állt vissza; a production a
+    `1c4cf8e`-n, a staging a `5056544`-ön fut. *Elfogadás:* egy parancs, szimulált hiba
+    után a korábbi image visszaáll, a gate (`check-production-approval.sh`) változatlan —
     [terv](uzemeltetes-ujratervezes.md) 3.4.
 
 ## 3. P1 – rövid táv (helyesség és használhatóság)
