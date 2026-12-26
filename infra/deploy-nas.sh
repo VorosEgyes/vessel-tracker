@@ -115,7 +115,27 @@ echo "==> a ${ENVIRONMENT} deploy (${HOST}, ${SHA})"
 # auto-deploy kihagyja az aktuális ciklust (a `fejlesztesi-iranyok.md` 13.
 # pontja).
 REMOTE_COMMAND="cd /opt/duna && git fetch --quiet origin ${REMOTE_BRANCH} && git checkout -- . && git checkout --force --quiet ${SHA} && DEPLOY_SHA=${SHA} bash ${REMOTE_SCRIPT}"
+# **A PRODUCTION DEPLOY UTÁN A CHECKOUT VISSZA A `main`-RE** -> **a
+# `/opt/duna` a staging auto-deploy (`/etc/cron.d/duna-auto`) és a
+# `duna-prune` cron forrása is** -> **a production release-ág
+# checkoutja után a main-en lévő scriptek (`auto-deploy-staging.sh`,
+# `rollback-nas.sh`, `prune-images.sh`) nem lennének meg** -> **a
+# cronok hibáznának, a rollback sem futna** -> **a deploy után
+# (sikeres és hibás esetben is) a checkout a `main`-re áll vissza**;
+# **a production konténerei a release image-ekkel futnak tovább**.
+DEPLOY_STATUS=0
 ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
   "${USER_NAME}@${HOST}" \
-  "flock -w 900 /tmp/duna-deploy.lock bash -c '${REMOTE_COMMAND}'"
+  "flock -w 900 /tmp/duna-deploy.lock bash -c '${REMOTE_COMMAND}'" || DEPLOY_STATUS=$?
+if [ "$REMOTE_BRANCH" != "main" ]; then
+  echo "==> a /opt/duna checkout visszaállítása a main-re"
+  ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+    "${USER_NAME}@${HOST}" \
+    "flock -w 900 /tmp/duna-deploy.lock bash -c 'cd /opt/duna && git fetch --quiet origin main && git checkout -- . && git checkout --force --quiet origin/main'" \
+    || echo "FIGYELEM: a /opt/duna checkout visszaállítása nem sikerült" >&2
+fi
+if [ "$DEPLOY_STATUS" -ne 0 ]; then
+  echo "HIBA: a ${ENVIRONMENT} deploy elbukott (${SHA})" >&2
+  exit "$DEPLOY_STATUS"
+fi
 echo "==> a ${ENVIRONMENT} deploy kesz (${SHA})"

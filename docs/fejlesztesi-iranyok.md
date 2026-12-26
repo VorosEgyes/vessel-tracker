@@ -268,8 +268,10 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     `infra/deploy-nas.sh`; külső ellenőrzés: site URL, katalógus `meta.total`,
     health; hiba esetén az `infra/rollback-nas.sh` a mentett tagokkal), az
     `infra/auto-deploy-staging.sh` (staging timer: `origin/main` + GHCR manifest,
-    `flock`) és a `deploy-nas.sh` közös zára (`/tmp/duna-deploy.lock`). A NAS-on a
-    `/etc/cron.d/duna-auto` és az `infra/auto-deploy-staging.sh` telepítve (a `main`
+    `flock`) és a `deploy-nas.sh` közös zára (`/tmp/duna-deploy.lock`); a
+    production deploy után a `deploy-nas.sh` a `/opt/duna` checkoutot a `main`-re
+    állítja vissza. A NAS-on a `/etc/cron.d/duna-auto` és az
+    `infra/auto-deploy-staging.sh` telepítve (a `main`
     == a futó SHA mellett nem deployol). A `deploy-production.sh` API-only + web
     build hibáját a `release.sh` rollbackje kezeli. Az első éles auto-deploy
     2026-12-26 11:30–11:52 között lefutott (`f35194e` → `35cad6a`), a staging

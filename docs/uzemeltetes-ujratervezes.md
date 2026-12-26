@@ -326,7 +326,9 @@ folyamata.
   ellenőrzés → rollback); `infra/rollback-nas.sh`; `infra/auto-deploy-staging.sh` a
   NAS `/etc/cron.d/duna-auto` cronjából (öt percenként, `flock`; a NAS-on mindkét
   fájl telepítve); a `deploy-nas.sh` ugyanazzal a `/tmp/duna-deploy.lock` záral
-  fut, mint az auto-deploy. A release-gate (`check-production-approval.sh`)
+  fut, mint az auto-deploy, és a production deploy után (sikeres és hibás esetben
+  is) a `/opt/duna` checkoutot a `main`-re állítja vissza (a staging auto-deploy és
+  a `duna-prune` cron forrása). A release-gate (`check-production-approval.sh`)
   változatlan. Az `apps/api/tests/unit/test_operations_automation.py` hamis CLI-kkel
   igazolja a preflight, a rollback és az auto-deploy viselkedését.
 - **Éles próba (2026-12-26):** a `main` a `35cad6a`-ra állt; a `build.yml` 47 s alatt

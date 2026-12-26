@@ -282,6 +282,20 @@ def test_the_checkout_overwrites_a_conflicting_untracked_file():
     assert "git checkout --force --quiet ${SHA}" in source
 
 
+def test_the_production_deploy_restores_the_main_checkout():
+    """**A `/opt/duna` a staging auto-deploy (`duna-auto`) és a
+    `duna-prune` cron forrása is** -> a production release-ág checkoutja
+    után a main-en lévő scriptek (`auto-deploy-staging.sh`,
+    `rollback-nas.sh`, `prune-images.sh`) nem lennének meg -> a cronok
+    hibáznának -> **a production deploy után (sikeres és hibás esetben
+    is) a checkout visszaáll a `main`-re**, a hibakód megőrzésével.
+    """
+    source = DEPLOY_NAS.read_text()
+    assert 'if [ "$REMOTE_BRANCH" != "main" ]; then' in source
+    assert "git checkout --force --quiet origin/main" in source
+    assert 'if [ "$DEPLOY_STATUS" -ne 0 ]; then' in source
+
+
 def test_the_deploy_values_are_validated_before_the_ssh_command():
     """**A SHA és a branch az SSH parancs szövegébe kerül** -> **egy
     oda nem tartozó érték shell parancsként futna a NAS-on** ->

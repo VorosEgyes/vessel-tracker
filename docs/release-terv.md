@@ -105,7 +105,9 @@ katalógus `meta.total`, health a NAS loopbackjén); hiba esetén a mentett tage
 `infra/rollback-nas.sh` állítja vissza az image-eket. A `just deploy-staging` /
 `just deploy-production` (a `deploy-nas.sh` közvetlen hívása) megmarad; a
 `deploy-nas.sh` a kézi és az automatikus deploy közös zárat (`flock
-/tmp/duna-deploy.lock`) használja.
+/tmp/duna-deploy.lock`) használja, és a production deploy után a `/opt/duna`
+checkoutot a `main`-re állítja vissza (a staging auto-deploy és a `duna-prune`
+cron forrása).
 
 **A staging automatikus deploy:** a NAS-on a `/etc/cron.d/duna-auto` öt percenként
 futtatja az `infra/auto-deploy-staging.sh`-t: ha a `main` új SHA-ja különbözik a futó
