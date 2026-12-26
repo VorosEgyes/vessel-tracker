@@ -138,6 +138,23 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A production jóváhagyási kapu a deploy jóváhagyását igazolja.** A
+  `check-production-approval.sh` a `deployments` lekérdezést szerveroldalon a
+  SHA-ra szűri, és a sikeres deployment statusából kinyert Actions futás
+  workflow-fájlját, commitját és eredményét is ellenőrzi: csak a
+  `.github/workflows/deploy-production.yml` sikeres futása számít jóváhagyottnak,
+  a korábbi `build.yml`-deployment nem (a fejlesztési irányok 7. pontja).
+- **A publikus feedback-korlátozó a deployban `shared` módban fut.** A staging
+  és a production compose `api` service `environment:` bejegyzése felülírja a
+  `.env` módját; a `FEEDBACK_LIMITER_*` beállítások a `.env.example`-be és a
+  telepítési dokumentumba kerültek. A NAS `.env` és `production.env`
+  `FEEDBACK_LIMITER_TRUSTED_PROXY_CIDRS` értéke a `LOGIN_TRUSTED_PROXY_CIDRS`
+  értékét kapta, így a limiter a valódi klienscímet látja (8. pont).
+- **A jelszócsere végponton próbálkozás-korlát van.** A `password_change`
+  hatókör a `login_attempt_limit` táblában (15 perces ablak, 5 próbálkozás; a
+  `0048` migráció bővíti a `scope` CHECK-et), a `vt_login_limiter` szereppel; a
+  korlát elérése 429 + `Retry-After`, a sikertelen jelenlegi jelszó audit
+  bejegyzést kap, a sikeres csere törli a vödröt (9. pont).
 - **A kérelem-jóváhagyó űrlap tiszta lappal indul.** Az `openClaim` az elején
   `reset()`-eli a jóváhagyó űrlapot és üríti az indoklást, majd a kérelem
   `claimed_values`-ét köti rá — a korábbi kérelem értékei és indoklása nem kerülnek át

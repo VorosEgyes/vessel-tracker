@@ -208,6 +208,55 @@ def test_a_wrong_current_password_keeps_the_credential(account):
     assert client.get("/api/admin/v1/csrf").status_code == 200
 
 
+def test_too_many_wrong_current_passwords_are_limited(account):
+    client, owner, user_id, email, _ = account
+    assert login(client, email, CURRENT_PASSWORD).status_code == 204
+    token = csrf_token(client)
+    for _ in range(5):
+        response = change_password(client, "a wrong password 123", NEW_PASSWORD, token)
+        assert response.status_code == 401, response.text
+    blocked = change_password(client, CURRENT_PASSWORD, NEW_PASSWORD, token)
+    assert blocked.status_code == 429
+    assert int(blocked.headers["retry-after"]) > 0
+    assert blocked.headers["cache-control"] == "no-store"
+    assert verify_password(CURRENT_PASSWORD, credential_row(owner, user_id)[0])
+    with owner.connect() as conn:
+        failures = conn.scalar(
+            sa.text(
+                "SELECT count(*) FROM audit_log "
+                "WHERE entity_type = 'app_user' AND entity_id = :id "
+                "AND after->>'operation' = 'password_change_failed'"
+            ),
+            {"id": user_id},
+        )
+        buckets = conn.execute(
+            sa.text(
+                "SELECT attempts, key_hash FROM login_attempt_limit WHERE scope = 'password_change'"
+            )
+        ).all()
+    assert failures == 5
+    assert len(buckets) == 1
+    assert buckets[0][0] == 5
+    assert len(buckets[0][1]) == 64
+    assert email.lower() not in buckets[0][1]
+
+
+def test_a_successful_change_clears_the_failure_bucket(account):
+    client, owner, _, email, _ = account
+    assert login(client, email, CURRENT_PASSWORD).status_code == 204
+    token = csrf_token(client)
+    for _ in range(2):
+        assert (
+            change_password(client, "a wrong password 123", NEW_PASSWORD, token).status_code == 401
+        )
+    assert change_password(client, CURRENT_PASSWORD, NEW_PASSWORD, token).status_code == 204
+    with owner.connect() as conn:
+        left = conn.scalar(
+            sa.text("SELECT count(*) FROM login_attempt_limit WHERE scope = 'password_change'")
+        )
+    assert left == 0
+
+
 def test_a_weak_new_password_is_rejected_before_the_credential_changes(account):
     client, owner, user_id, email, _ = account
     assert login(client, email, CURRENT_PASSWORD).status_code == 204

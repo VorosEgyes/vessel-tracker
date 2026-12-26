@@ -123,3 +123,28 @@ async def change_verified_password(
             {"user_id": user_id},
         )
     return True
+
+
+async def record_password_change_failure(
+    factory: async_sessionmaker[AsyncSession], *, user_id: int
+) -> None:
+    """Record a failed current-password verification in the audit log.
+
+    The failed attempt is written with the authenticated account as both the
+    actor and the entity, so the rate-limited guesses stay auditable after the
+    session is revoked or the bucket expires.
+    """
+    if user_id <= 0:
+        raise ValueError("A user id is required")
+    require_private_parameters(factory)
+    async with factory() as session, session.begin():
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=user_id)
+        await session.execute(
+            text("""
+                INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                VALUES (:user_id, 'UPDATE', 'app_user', :user_id,
+                        jsonb_build_object('operation', 'password_change_failed'))
+            """),
+            {"user_id": user_id},
+        )

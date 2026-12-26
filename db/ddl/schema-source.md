@@ -100,7 +100,7 @@ CREATE TABLE app_user (
 
 ```sql
 CREATE TABLE login_attempt_limit (
-    scope text NOT NULL CHECK (scope IN ('ip', 'account')),
+    scope text NOT NULL CHECK (scope IN ('ip', 'account', 'password_change')),
     key_hash text NOT NULL CHECK (key_hash ~ '^[0-9a-f]{64}$'),
     attempts integer NOT NULL CHECK (attempts > 0),
     expires_at timestamptz NOT NULL,

@@ -69,6 +69,14 @@ services:
       - ${DUNA_ENV_FILE:-/srv/app/.env}
     environment:
       DATABASE_URL: ${DATABASE_URL:?a DATABASE_URL a .env-ben}
+      # **A PUBLIKUS FEEDBACK-KORLATOZO A DEPLOYBAN KOTELEZOEN `shared`**
+      # (a `docs/fejlesztesi-iranyok.md` 8. pont) -> **a compose
+      # `environment` felulirja az `env_file` erteket** -> **a `.env`
+      # `FEEDBACK_LIMITER_MODE=local` erteke sem tudja a folyamatlocal
+      # vodorbe tenni a proxy mogotti latogatokat** -> **ha a tobbi
+      # limiter-beallitas hianyzik, az app `invalid` modban marad es a
+      # feedback 503-at ad (fail closed)**.
+      FEEDBACK_LIMITER_MODE: shared
     depends_on:
       postgres:
         condition: service_healthy

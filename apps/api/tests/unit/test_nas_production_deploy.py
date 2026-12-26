@@ -311,8 +311,95 @@ def test_the_deploy_values_are_validated_before_the_ssh_command():
 
 def test_the_approval_check_uses_the_production_environment():
     """**A jóváhagyás a `production` environment deploymentjeiben van** ->
-    **a staging deploymentjei nem számítanak**.
+    **a staging deploymentjei nem számítanak**, és a lekérdezés a SHA-ra szűr.
     """
     source = (ROOT / "infra/check-production-approval.sh").read_text()
-    assert "deployments?environment=production" in source
+    assert "deployments?environment=production&sha=${SHA}" in source
     assert 'state // "none"' in source
+    assert 'DEPLOY_WORKFLOW=".github/workflows/deploy-production.yml"' in source
+
+
+APPROVAL_SHA = "a" * 40
+APPROVAL_URL = "https://github.com/VorosEgyes/vessel-tracker/actions/runs/123456/job/987654"
+
+
+def _gate_with_fake_gh(tmp_path, *, deployments: str, status: str, run: str):
+    """A kapu futtatása hamis `gh`-val: a deployment/status/run válaszok fixek."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    gh = bin_dir / "gh"
+    gh.write_text(
+        "#!/usr/bin/env bash\n"
+        'if [ "$1 $2" = "auth status" ]; then exit 0; fi\n'
+        'case "$2" in\n'
+        '  *"/deployments?environment=production"*) printf "%s" "$FAKE_DEPLOYMENTS" ;;\n'
+        '  *"/statuses"*) printf "%s" "$FAKE_STATUS" ;;\n'
+        '  *"/actions/runs/"*) printf "%s" "$FAKE_RUN" ;;\n'
+        "  *) exit 1 ;;\n"
+        "esac\n"
+    )
+    gh.chmod(0o755)
+    env = dict(os.environ)
+    env.update(
+        PATH=f"{bin_dir}:{env['PATH']}",
+        FAKE_DEPLOYMENTS=deployments,
+        FAKE_STATUS=status,
+        FAKE_RUN=run,
+    )
+    return subprocess.run(
+        ["bash", str(ROOT / "infra/check-production-approval.sh"), APPROVAL_SHA],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+
+
+def test_the_approval_check_accepts_the_deploy_production_workflow(tmp_path):
+    """**A `deploy-production.yml` sikeres futásából származó deployment a
+    jóváhagyás** -> **a kapu 0-val tér vissza**."""
+    result = _gate_with_fake_gh(
+        tmp_path,
+        deployments=f"8868156895 {APPROVAL_SHA}\n",
+        status=f"success\t{APPROVAL_URL}\t{APPROVAL_URL}",
+        run=f".github/workflows/deploy-production.yml\t{APPROVAL_SHA}\tsuccess",
+    )
+    assert result.returncode == 0, result.stderr
+    assert "jovahagyott" in result.stdout
+
+
+def test_the_approval_check_rejects_a_build_workflow_deployment(tmp_path):
+    """**A `build.yml` egykori `production` environmentje** -> **a sikeres
+    build-deployment nem jóváhagyás** -> **a kapu elutasít**."""
+    result = _gate_with_fake_gh(
+        tmp_path,
+        deployments=f"8863748240 {APPROVAL_SHA}\n",
+        status=f"success\t{APPROVAL_URL}\t{APPROVAL_URL}",
+        run=f".github/workflows/build.yml\t{APPROVAL_SHA}\tsuccess",
+    )
+    assert result.returncode != 0
+    assert "nem szamit jovahagyottnak" in result.stdout
+    assert "HIBA" in result.stderr
+
+
+def test_the_approval_check_rejects_an_unsuccessful_status(tmp_path):
+    """**A nem sikeres deployment (in_progress / failure) nem jóváhagyás**."""
+    result = _gate_with_fake_gh(
+        tmp_path,
+        deployments=f"8868156895 {APPROVAL_SHA}\n",
+        status=f"failure\t{APPROVAL_URL}\t{APPROVAL_URL}",
+        run=f".github/workflows/deploy-production.yml\t{APPROVAL_SHA}\tsuccess",
+    )
+    assert result.returncode != 0
+    assert "nincs sikeres" in result.stdout
+
+
+def test_the_approval_check_rejects_a_missing_deployment(tmp_path):
+    """**A szerveroldalon SHA-ra szűrt lista üres** -> **nincs jóváhagyás**."""
+    result = _gate_with_fake_gh(
+        tmp_path,
+        deployments="",
+        status="",
+        run="",
+    )
+    assert result.returncode != 0
+    assert "nincs jovahagyott production deploymentkent" in result.stderr

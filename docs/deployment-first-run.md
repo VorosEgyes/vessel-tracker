@@ -367,6 +367,18 @@ A `/volume1/docker/duna-staging/backups/wal` könyvtárat (a konténerben
 ellenőrzi. Az archiválás ütköző vagy hiányos fájlt nem ír felül: ilyen hibát az
 üzemeltetőnek kell kivizsgálnia.
 
+**A publikus feedback-korlátozó** (a `docs/fejlesztesi-iranyok.md` 8. pontja) a
+staging és a production compose-ban a `shared` módra van kényszerítve (az `api`
+`environment:` bejegyzése felülírja az `env_file` értékét); a `.env`-ben a
+következők kellenek: `FEEDBACK_LIMITER_MODE=shared`, legalább 32 bájtos
+`FEEDBACK_LIMITER_SECRET`, és a `FEEDBACK_LIMITER_TRUSTED_PROXY_CIDRS` a
+fordított proxy (Caddy) címét tartalmazza — ugyanaz az érték, mint a
+`LOGIN_TRUSTED_PROXY_CIDRS` (a NAS-on a staging `192.168.128.5/32`, a production
+`192.168.144.5/32`). Üres lista mellett a limiter a Caddy konténer IP-jét látja,
+és minden látogató ugyanabba a vödörbe kerül (a hatodik kérésnél mindenki 429-et
+kap). Ha a limiter beállításai hiányosak, az app az `invalid` módban marad és a
+feedback 503-at ad (fail closed).
+
 ### 4.5 A lépések
 
 **0. A repó checkoutja**

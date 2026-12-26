@@ -219,6 +219,7 @@ def get_password_change_flow(request: Request) -> PasswordChangeFlow:
         401: {"description": "Invalid editor session or current password"},
         403: {"description": "Invalid CSRF token"},
         422: {"description": "The new password does not meet the policy"},
+        429: {"description": "Too many password change attempts"},
         503: {"description": "Password change unavailable"},
     },
 )

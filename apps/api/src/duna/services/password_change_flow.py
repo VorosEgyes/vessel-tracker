@@ -19,7 +19,16 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.services.argon2_slot import Argon2Slot
-from duna.services.password_change import change_verified_password, read_change_credential
+from duna.services.editor_login import require_login_connection
+from duna.services.login_limit import (
+    clear_password_change_attempts,
+    reserve_password_change_attempt,
+)
+from duna.services.password_change import (
+    change_verified_password,
+    read_change_credential,
+    record_password_change_failure,
+)
 from duna.services.passwords import hash_password, validate_password, verify_password
 
 logger = logging.getLogger(__name__)
@@ -47,9 +56,13 @@ class PasswordChangeFlow:
         self,
         factory: async_sessionmaker[AsyncSession],
         slot: Argon2Slot,
+        limiter: async_sessionmaker[AsyncSession],
+        limiter_secret: bytes,
     ) -> None:
         self.factory = factory
         self.slot = slot
+        self.limiter = limiter
+        self.limiter_secret = limiter_secret
 
     def _release_verification(self, _job: asyncio.Task[str | None]) -> None:
         if not _job.cancelled():
@@ -76,6 +89,21 @@ class PasswordChangeFlow:
                 "The new password must contain at least 12 characters and at most 1024 UTF-8 bytes",
                 headers={"Cache-Control": "no-store"},
             ) from None
+        try:
+            await require_login_connection(self.limiter, "vt_login_limiter")
+            retry = await reserve_password_change_attempt(
+                self.limiter, secret=self.limiter_secret, user_id=user_id
+            )
+        except (ValueError, RuntimeError, SQLAlchemyError, OSError):
+            logger.error("Password change limiter unavailable")
+            raise _unavailable() from None
+        if retry is not None:
+            logger.warning("Password change attempt limit reached for user %d", user_id)
+            raise HTTPException(
+                429,
+                "Too many password change attempts",
+                headers={"Retry-After": str(retry), "Cache-Control": "no-store"},
+            )
         try:
             credential = await read_change_credential(self.factory, user_id=user_id)
         except (SQLAlchemyError, OSError, RuntimeError):
@@ -107,6 +135,11 @@ class PasswordChangeFlow:
                 logger.error("Password change unavailable")
                 raise _unavailable() from None
             if new_hash is None:
+                try:
+                    await record_password_change_failure(self.factory, user_id=user_id)
+                except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+                    logger.error("Password change failure audit unavailable")
+                    raise _unavailable() from None
                 raise _unauthorized("Invalid credentials")
             try:
                 changed = await change_verified_password(
@@ -122,6 +155,13 @@ class PasswordChangeFlow:
                 raise _unavailable() from None
             if not changed:
                 raise _unauthorized("Invalid editor session")
+            try:
+                await clear_password_change_attempts(
+                    self.limiter, secret=self.limiter_secret, user_id=user_id
+                )
+            except (ValueError, RuntimeError, SQLAlchemyError, OSError):
+                # The credential is already replaced and the session revoked.
+                logger.error("Password change limiter cleanup failed")
         finally:
             # Native Argon2 cannot be cancelled; keep its slot until it really finishes.
             if job is not None and not job.done():

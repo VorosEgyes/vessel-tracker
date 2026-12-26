@@ -21,6 +21,7 @@ from sqlalchemy import (
     or_,
     select,
     text,
+    update,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -28,6 +29,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 WINDOW = timedelta(minutes=15)
 ACCOUNT_LIMIT = 10
 IP_LIMIT = 60
+PASSWORD_CHANGE_LIMIT = 5
+PASSWORD_CHANGE_SCOPE = "password_change"
 MAX_BUCKETS = 10_000
 _ADVISORY_LOCK_NAMESPACE = 1_448_375_628
 _buckets = Table(
@@ -114,3 +117,95 @@ async def reserve_login_attempt(
                 )
             )
     return None
+
+
+def _password_change_key(secret: bytes, user_id: int) -> str:
+    if len(secret) < 32:
+        raise ValueError("The password change rate-limit secret must be at least 32 bytes")
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise ValueError("A user id is required for the password change limiter")
+    return hmac.new(
+        secret, b"password_change\0" + str(user_id).encode("ascii"), hashlib.sha256
+    ).hexdigest()
+
+
+async def reserve_password_change_attempt(
+    factory: async_sessionmaker[AsyncSession], *, secret: bytes, user_id: int
+) -> int | None:
+    """Commit a password-change attempt for the account, or return retry seconds.
+
+    The bucket is bound to the user id, independent of the login bucket of the
+    same account, so a stolen session cannot lock the owner out of login and
+    cannot try the current password without bound.
+    """
+    key = _password_change_key(secret, user_id)
+    async with factory() as session, session.begin():
+        await session.execute(text("SET LOCAL search_path = pg_catalog, public"))
+        await session.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:namespace, 1)"),
+            {"namespace": _ADVISORY_LOCK_NAMESPACE},
+        )
+        now = await session.scalar(text("SELECT clock_timestamp()"))
+        await session.execute(delete(_buckets).where(_buckets.c.expires_at <= now))
+        row = (
+            await session.execute(
+                select(_buckets.c.attempts, _buckets.c.expires_at).where(
+                    and_(
+                        _buckets.c.scope == PASSWORD_CHANGE_SCOPE,
+                        _buckets.c.key_hash == key,
+                    )
+                )
+            )
+        ).first()
+        if row is not None:
+            attempts, expires_at = row
+            if attempts >= PASSWORD_CHANGE_LIMIT:
+                return max(1, math.ceil((expires_at - now).total_seconds()))
+            await session.execute(
+                update(_buckets)
+                .where(
+                    and_(
+                        _buckets.c.scope == PASSWORD_CHANGE_SCOPE,
+                        _buckets.c.key_hash == key,
+                    )
+                )
+                .values(attempts=attempts + 1)
+            )
+            return None
+        count = await session.scalar(select(func.count()).select_from(_buckets))
+        if count is None:
+            raise RuntimeError("The password change attempt count is unavailable")
+        if count + 1 > MAX_BUCKETS:
+            raise LoginLimitCapacityError("The shared login attempt limiter is full")
+        await session.execute(
+            insert(_buckets).values(
+                scope=PASSWORD_CHANGE_SCOPE,
+                key_hash=key,
+                attempts=1,
+                expires_at=now + WINDOW,
+            )
+        )
+    return None
+
+
+async def clear_password_change_attempts(
+    factory: async_sessionmaker[AsyncSession], *, secret: bytes, user_id: int
+) -> None:
+    """Drop the account's password-change bucket after a successful change."""
+    key = _password_change_key(secret, user_id)
+    async with factory() as session, session.begin():
+        await session.execute(text("SET LOCAL search_path = pg_catalog, public"))
+        await session.execute(text("SET LOCAL lock_timeout = '2s'"))
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(:namespace, 1)"),
+            {"namespace": _ADVISORY_LOCK_NAMESPACE},
+        )
+        await session.execute(
+            delete(_buckets).where(
+                and_(
+                    _buckets.c.scope == PASSWORD_CHANGE_SCOPE,
+                    _buckets.c.key_hash == key,
+                )
+            )
+        )

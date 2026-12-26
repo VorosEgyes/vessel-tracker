@@ -45,6 +45,7 @@ from duna.db.session import (
     create_feedback_limiter_engine,
     create_feedback_reader_engine,
     create_feedback_review_engine,
+    create_login_limiter_engine,
     create_password_change_engine,
     create_session_factory,
     create_translation_editor_engine,
@@ -91,6 +92,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     translation_reader_engine = None
     limiter_engine = None
     password_change_engine = None
+    password_change_limiter_engine = None
     user_admin_engine = None
     vessel_editor_engine = None
     translation_editor_engine = None
@@ -208,11 +210,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 ):
                     if other is not None and make_url(other).username == url.username:
                         raise ValueError("Password change requires a separate login")
+                if (
+                    settings.login_limiter_database_url is None
+                    or settings.login_limiter_secret is None
+                ):
+                    raise ValueError("Password change requires the login limiter")
+                limiter_secret = settings.login_limiter_secret.get_secret_value().encode("utf-8")
+                if len(limiter_secret) < 32:
+                    raise ValueError("Invalid password change limiter secret")
                 password_change_engine = create_password_change_engine(
                     change_url.get_secret_value()
                 )
+                password_change_limiter_engine = create_login_limiter_engine(
+                    settings.login_limiter_database_url.get_secret_value()
+                )
                 app.state.password_change = PasswordChangeFlow(
-                    create_session_factory(password_change_engine), app.state.argon2_slot
+                    create_session_factory(password_change_engine),
+                    app.state.argon2_slot,
+                    create_session_factory(password_change_limiter_engine),
+                    limiter_secret,
                 )
             except (ValueError, ArgumentError):
                 logger.error("Invalid password change configuration")
@@ -367,6 +383,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await limiter_engine.dispose()
         if password_change_engine is not None:
             await password_change_engine.dispose()
+        if password_change_limiter_engine is not None:
+            await password_change_limiter_engine.dispose()
         if user_admin_engine is not None:
             await user_admin_engine.dispose()
         if vessel_editor_engine is not None:

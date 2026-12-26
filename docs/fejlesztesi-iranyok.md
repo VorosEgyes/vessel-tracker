@@ -104,26 +104,35 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
    deploy-env), vagy explicit `environment:` allowlist az `api`-nál; a watchdog kapjon
    külön, csak-olvasó kapcsolatot.
 
-7. **A production jóváhagyási kapu nem a deploy jóváhagyását igazolja**
-   (`infra/check-production-approval.sh:30-49`, `.github/workflows/build.yml:108`,
-   `.github/workflows/deploy-production.yml:122-127`). A `build.yml` `web` jobja
-   `environment: production`-t kap, így bármely sikeres futása létrehozza a sikeres
-   deployment rekordot ugyanarra a SHA-ra; a `deploy-production.yml` pedig
-   `::warning::` + `exit 0` mellett zöld marad, ha a NAS nem érhető el. *Lépés:* a kapu
-   a deployment `task`/workflow mezőjét is ellenőrizze, a `build.yml`-ből kerüljön ki a
-   `production` environment, és a lekérdezés szűrjön SHA-ra.
+7. **Javítva:** a production jóváhagyási kapu a `deployments` lekérdezést
+   szerveroldalon a SHA-ra szűri (`sha=${SHA}`), és a sikeres deployment
+   statusából kinyert Actions futás (`target_url`/`log_url`) workflow-fájlját,
+   commitját és eredményét is ellenőrzi: csak a
+   `.github/workflows/deploy-production.yml` sikeres futása számít
+   jóváhagyottnak. A `build.yml`-ből a `web` job (és vele a `production`
+   environment) már a 14. pontban kikerült, így sikeres build-deployment nem
+   keletkezik. A `test_nas_production_deploy.py` hamis `gh`-val ellenőrzi az
+   elfogadás és az elutasítás eseteit (build-deployment, sikertelen status,
+   hiányzó deployment).
 
-8. **A publikus feedback-korlátozó proxy mögött egyetlen vödörbe sorol mindenkit**
-   (`apps/api/src/duna/api/v1/feedback.py:55`). A `request.client.host` a Caddy
-   konténer IP-je, így a hatodik kéréstől minden látogató 429-et kap. *Lépés:*
-   `FEEDBACK_LIMITER_MODE=shared` kötelező a deployban, vagy a `login_client_ip`
-   használata a local ágban is; a beállítás kerüljön be a `.env.example`-be és a
-   telepítési dokumentumba.
+8. **Javítva:** a publikus feedback-korlátozó a deployban kötelezően `shared`
+   módban fut (a staging és a production compose `api` service-ének
+   `environment:` bejegyzése felülírja a `.env` értékét), a `FEEDBACK_LIMITER_*`
+   beállítások a `.env.example`-be és a `docs/deployment-first-run.md` 4.4
+   szakaszába kerültek. A NAS `/srv/app/.env` és `/srv/app/production.env`
+   fájljában a `FEEDBACK_LIMITER_TRUSTED_PROXY_CIDRS` a
+   `LOGIN_TRUSTED_PROXY_CIDRS` értékét kapta (staging `192.168.128.5/32`,
+   production `192.168.144.5/32`), így a limiter a valódi klienscímet látja, nem
+   a Caddy konténerét.
 
-9. **A jelszócsere végponton nincs próbálkozás-korlát**
-   (`apps/api/src/duna/api/auth.py:215`). Lopott session mellett a jelenlegi jelszó
-   korlátlanul találgatható. *Lépés:* a login limiterhez hasonló, felhasználóhoz kötött
-   számláló, auditálva.
+9. **Javítva:** a jelszócsere végponton felhasználóhoz kötött próbálkozás-korlát
+   fut a login limiter tábláján (`password_change` hatókör, 15 perces ablak,
+   5 próbálkozás; a `0048` migráció bővíti a `login_attempt_limit` `scope`
+   CHECK-jét). A limiter a `vt_login_limiter` szereppel kapcsolódik (a
+   `vt_password_change` előtt ellenőrizve); a korlát elérése 429 +
+   `Retry-After`, a sikertelen jelenlegi jelszó `audit_log` bejegyzést kap
+   (`password_change_failed`), a sikeres csere törli a vödröt. A flow a limiter
+   konfigurációja nélkül nem indul el (503).
 
 10. **Javítva:** a feedback `vessel_id` ellenőrzése terület-szűrő nélkül futott
     (`apps/api/src/duna/api/v1/feedback.py:90`), így a nem publikált hajók létezése
