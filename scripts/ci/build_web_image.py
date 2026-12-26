@@ -121,7 +121,10 @@ def main() -> int:
     if args.latest_tag:
         command.extend(["-t", args.latest_tag])
     command.append(".")
+    started = time.monotonic()
     subprocess.run(command, cwd=REPO_ROOT, env=dict(os.environ), check=True)
+    elapsed = time.monotonic() - started
+    print(f"a web image buildje: {elapsed:.1f} s ({args.tag})")
     return 0
 
 

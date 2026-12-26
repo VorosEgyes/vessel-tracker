@@ -1,17 +1,20 @@
 import { expect, test, type Page } from "@playwright/test";
 
-type Key = "feedback" | "claims" | "conflicts" | "translations" | "vessels";
+type Key = "feedback" | "claims" | "conflicts" | "translations";
+
+type VesselItem = { id: number; available_languages: string[] };
 
 type State = {
   statuses: Record<Key, number>;
   totals: Record<Key, number | null>;
   requests: Record<Key, number>;
   queries: Record<Key, string>;
+  vesselPages: VesselItem[][];
+  vesselMalformed: boolean;
 };
 
 function pathKey(pathname: string): Key {
-  if (pathname.endsWith("/vessels")) return "vessels";
-  if (pathname.endsWith("/translation-gaps")) return "translations";
+  if (pathname.endsWith("/vessels")) return "translations";
   const last = pathname.split("/").pop();
   if (last === "feedback" || last === "claims" || last === "conflicts")
     return last;
@@ -25,32 +28,36 @@ async function mount(page: Page): Promise<State> {
       claims: 200,
       conflicts: 200,
       translations: 200,
-      vessels: 200,
     },
     totals: {
       feedback: 0,
       claims: 0,
       conflicts: 4,
-      translations: 12,
-      vessels: 256,
+      translations: 0,
     },
     requests: {
       feedback: 0,
       claims: 0,
       conflicts: 0,
       translations: 0,
-      vessels: 0,
     },
     queries: {
       feedback: "",
       claims: "",
       conflicts: "",
       translations: "",
-      vessels: "",
     },
+    vesselPages: [
+      [
+        { id: 1, available_languages: ["hu"] },
+        { id: 2, available_languages: ["hu", "en", "de"] },
+        { id: 3, available_languages: ["hu", "de"] },
+      ],
+    ],
+    vesselMalformed: false,
   };
   await page.route(
-    /\/api\/(?:admin\/v1\/(?:feedback|claims|conflicts|translation-gaps)|v1\/vessels)(?:\?.*)?$/,
+    /\/api\/(?:admin\/v1\/(?:feedback|claims|conflicts)|v1\/vessels)(?:\?.*)?$/,
     async (route) => {
       const request = route.request();
       const headers = {
@@ -69,6 +76,24 @@ async function mount(page: Page): Promise<State> {
       state.queries[key] = url.search;
       if (state.statuses[key] !== 200) {
         await route.fulfill({ status: state.statuses[key], headers });
+        return;
+      }
+      if (key === "translations") {
+        const requestedPage = Number(url.searchParams.get("page") ?? "1");
+        const data = state.vesselPages[requestedPage - 1] ?? [];
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: {
+            data,
+            meta: {
+              total: 0,
+              page: state.vesselMalformed ? 999 : requestedPage,
+              per_page: Number(url.searchParams.get("per_page") ?? "200"),
+              has_more: requestedPage < state.vesselPages.length,
+            },
+          },
+        });
         return;
       }
       await route.fulfill({
@@ -97,8 +122,7 @@ test("the dashboard shows the pending counts and links to the editors", async ({
   await expect(page.locator("#dashboard-feedback-count")).toHaveText("0");
   await expect(page.locator("#dashboard-claims-count")).toHaveText("0");
   await expect(page.locator("#dashboard-conflicts-count")).toHaveText("4");
-  await expect(page.locator("#dashboard-translations-count")).toHaveText("12");
-  await expect(page.locator("#dashboard-vessels-count")).toHaveText("256");
+  await expect(page.locator("#dashboard-translations-count")).toHaveText("2");
   await expect(page.locator("#dashboard-status")).toHaveText("");
   await expect(page.locator("#dashboard-retry")).toBeHidden();
   await expect(page.locator("#dashboard-login")).toBeHidden();
@@ -114,12 +138,18 @@ test("the dashboard shows the pending counts and links to the editors", async ({
   await expect(
     page.locator('[data-dashboard-card="translations"] [data-dashboard-chip]'),
   ).toBeHidden();
+  await expect(page.locator('[data-dashboard-card="vessels"]')).toHaveCount(0);
+  await expect(
+    page.locator('[data-dashboard-card="translations"]'),
+  ).toContainText("Hajók, amelyeknek valamelyik nyelvük hiányzik.");
+  await expect(
+    page.locator('a.dashboard-card[href="/szerkeszto/adatlap/"]'),
+  ).toContainText("Adatlapok szerkesztése");
   for (const [key, href] of [
     ["feedback", "/szerkeszto/visszajelzesek/"],
     ["claims", "/szerkeszto/keresek/"],
     ["conflicts", "/szerkeszto/konfliktusok/"],
     ["translations", "/szerkeszto/forditasok/"],
-    ["vessels", "/szerkeszto/hajok/"],
   ]) {
     await expect(
       page.locator(`[data-dashboard-card="${key}"]`),
@@ -128,14 +158,41 @@ test("the dashboard shows the pending counts and links to the editors", async ({
   const feedback = new URLSearchParams(state.queries.feedback);
   expect(feedback.get("status")).toBe("new");
   expect(feedback.get("per_page")).toBe("1");
-  for (const key of ["claims", "conflicts", "translations"] as const) {
+  for (const key of ["claims", "conflicts"] as const) {
     expect(new URLSearchParams(state.queries[key]).get("per_page")).toBe("1");
   }
+  const vessels = new URLSearchParams(state.queries.translations);
+  expect(vessels.get("area")).toBe("duna");
+  expect(vessels.get("lang")).toBe("hu");
+  expect(vessels.get("per_page")).toBe("200");
+  expect(vessels.get("page")).toBe("1");
   expect(state.requests.feedback).toBe(1);
   expect(state.requests.claims).toBe(1);
   expect(state.requests.conflicts).toBe(1);
   expect(state.requests.translations).toBe(1);
-  expect(state.requests.vessels).toBe(1);
+});
+
+test("the missing-language count follows every public list page", async ({
+  page,
+}) => {
+  const state = await mount(page);
+  state.vesselPages = [
+    [
+      { id: 1, available_languages: ["hu"] },
+      { id: 2, available_languages: ["hu", "en", "de"] },
+    ],
+    [
+      { id: 3, available_languages: ["hu", "en"] },
+      { id: 4, available_languages: ["en"] },
+    ],
+  ];
+  await page.goto("/szerkeszto/");
+  await expect(page.locator("#dashboard-translations-count")).toHaveText("3");
+  await expect(page.locator("#dashboard-status")).toHaveText("");
+  const vessels = new URLSearchParams(state.queries.translations);
+  expect(vessels.get("page")).toBe("2");
+  expect(vessels.get("per_page")).toBe("200");
+  expect(state.requests.translations).toBe(2);
 });
 
 test("a failed count stays a dash and the retry reloads only the failed card", async ({
@@ -146,7 +203,7 @@ test("a failed count stays a dash and the retry reloads only the failed card", a
   await page.goto("/szerkeszto/");
   await expect(page.locator("#dashboard-conflicts-count")).toHaveText("–");
   await expect(page.locator("#dashboard-feedback-count")).toHaveText("0");
-  await expect(page.locator("#dashboard-vessels-count")).toHaveText("256");
+  await expect(page.locator("#dashboard-translations-count")).toHaveText("2");
   await expect(page.locator("#dashboard-status")).toContainText(
     "nem érhetők el",
   );
@@ -162,19 +219,13 @@ test("a failed count stays a dash and the retry reloads only the failed card", a
   expect(state.requests.feedback).toBe(1);
   expect(state.requests.claims).toBe(1);
   expect(state.requests.translations).toBe(1);
-  expect(state.requests.vessels).toBe(1);
 });
 
-test("an expired session asks for login while the public catalogue count stays visible", async ({
+test("an expired session asks for login while the public vessel list count stays visible", async ({
   page,
 }) => {
   const state = await mount(page);
-  for (const key of [
-    "feedback",
-    "claims",
-    "conflicts",
-    "translations",
-  ] as const)
+  for (const key of ["feedback", "claims", "conflicts"] as const)
     state.statuses[key] = 401;
   await page.goto("/szerkeszto/");
   await expect(page.locator("#dashboard-status")).toContainText(
@@ -185,7 +236,7 @@ test("an expired session asks for login while the public catalogue count stays v
     "href",
     "/szerkeszto/bejelentkezes/",
   );
-  await expect(page.locator("#dashboard-vessels-count")).toHaveText("256");
+  await expect(page.locator("#dashboard-translations-count")).toHaveText("2");
   await expect(page.locator("#dashboard-feedback-count")).toHaveText("–");
   await expect(page.locator("#dashboard-conflicts-count")).toHaveText("–");
   await expect(page.locator("#dashboard-retry")).toBeVisible();
@@ -195,7 +246,7 @@ test("a missing or negative total is not shown as a number", async ({
   page,
 }) => {
   const state = await mount(page);
-  state.totals.translations = null;
+  state.vesselMalformed = true;
   state.totals.claims = -1;
   await page.goto("/szerkeszto/");
   await expect(page.locator("#dashboard-translations-count")).toHaveText("–");
@@ -222,7 +273,6 @@ test("every editor page links back to the dashboard", async ({ page }) => {
     "/szerkeszto/keresek/",
     "/szerkeszto/konfliktusok/",
     "/szerkeszto/forditasok/",
-    "/szerkeszto/hajok/",
     "/szerkeszto/adatlap/",
     "/szerkeszto/import/",
     "/szerkeszto/jelszocsere/",

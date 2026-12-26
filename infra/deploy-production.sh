@@ -65,9 +65,10 @@ if [ "${CATALOGUE:-0}" -lt 1 ]; then
 fi
 
 echo "==> a web image buildje (a NAS-on, a valós API-hoz csatlakozva)"
+# **A `--latest-tag` NINCS** -> a `latest` tagek kivezetve (a deploy a SHA
+# taget használja, a `docs/uzemeltetes-ujratervezes.md` 3.2).
 deploy python3 scripts/ci/build_web_image.py \
   --tag "ghcr.io/vorosegyes/vessel-tracker-web:production-${IMAGE_TAG}" \
-  --latest-tag "ghcr.io/vorosegyes/vessel-tracker-web:production-latest" \
   --site-url "$VT_SITE_ADDRESS" \
   --public-api-base-url "$VT_SITE_ADDRESS" \
   --build-api-base-url "http://127.0.0.1:${API_PORT}"

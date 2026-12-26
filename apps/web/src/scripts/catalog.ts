@@ -29,6 +29,7 @@ const root = document.querySelector<HTMLElement>("#catalog");
 const form = document.querySelector<HTMLFormElement>("#filters");
 const clearFilters =
   document.querySelector<HTMLButtonElement>("#clear-filters");
+const head = document.querySelector<HTMLTableSectionElement>("thead");
 const results = document.querySelector<HTMLTableSectionElement>("#results");
 const feedback = document.querySelector<HTMLElement>("#feedback");
 const legacySectionNotice = document.querySelector<HTMLElement>(
@@ -47,6 +48,7 @@ if (
   !root ||
   !form ||
   !clearFilters ||
+  !head ||
   !results ||
   !feedback ||
   !legacySectionNotice ||
@@ -69,6 +71,30 @@ const area = root.dataset.area as PublicArea;
 const t = messages[lang];
 const apiBase = root.dataset.apiBase || window.location.origin;
 let requestId = 0;
+
+const SORT_KEYS = ["name", "type", "operator", "updated_at"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
+function isSortKey(value: string | undefined): value is SortKey {
+  return (
+    value !== undefined && (SORT_KEYS as readonly string[]).includes(value)
+  );
+}
+
+function updateSortHeaders(sort: string, order: string) {
+  for (const th of head!.querySelectorAll<HTMLTableCellElement>("th")) {
+    const button = th.querySelector<HTMLButtonElement>("button[data-sort-key]");
+    if (!button) continue;
+    const active = button.dataset.sortKey === sort;
+    th.setAttribute(
+      "aria-sort",
+      active ? (order === "desc" ? "descending" : "ascending") : "none",
+    );
+    const indicator = button.querySelector<HTMLElement>(".sort-indicator");
+    if (indicator)
+      indicator.textContent = active ? (order === "desc" ? "↓" : "↑") : "↕";
+  }
+}
 
 function render(catalog: Catalog, paths: Set<string> | null) {
   results!.replaceChildren();
@@ -196,6 +222,7 @@ async function load() {
   nextPages!.replaceChildren();
   try {
     const query = parseQuery(params, area, lang);
+    updateSortHeaders(query.sort ?? "name", query.order ?? "asc");
     for (const name of catalogFormFields) {
       const field = form!.elements.namedItem(name);
       if (
@@ -224,7 +251,6 @@ async function load() {
         field.value = selected;
       }
     }
-    parseQuery(params, area, lang);
     const [data, paths] = await Promise.all([
       fetchCatalog(
         apiBase,
@@ -262,6 +288,24 @@ async function load() {
 
 retry.addEventListener("click", () => void load());
 
+head.addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const button = event.target.closest<HTMLButtonElement>(
+    "button[data-sort-key]",
+  );
+  if (!button || !isSortKey(button.dataset.sortKey)) return;
+  const key = button.dataset.sortKey;
+  const params = new URLSearchParams(window.location.search);
+  const current = parseQuery(params, area, lang);
+  params.set("sort", key);
+  params.set(
+    "order",
+    current.sort === key && current.order === "asc" ? "desc" : "asc",
+  );
+  params.delete("page");
+  navigate(params);
+});
+
 function navigate(params: URLSearchParams) {
   const query = params.toString();
   history.pushState(
@@ -286,6 +330,17 @@ form.addEventListener("submit", (event) => {
     if (typeof value !== "string") continue;
     const normalized = name === "type" ? value : value.trim();
     if (normalized) params.set(name, normalized);
+  }
+  const current = parseQuery(
+    new URLSearchParams(window.location.search),
+    area,
+    lang,
+  );
+  const sort = current.sort ?? "name";
+  const order = current.order ?? "asc";
+  if (sort !== "name" || order !== "asc") {
+    params.set("sort", sort);
+    params.set("order", order);
   }
   navigate(params);
 });

@@ -118,6 +118,9 @@ DATABASE_URL=... .venv/bin/python scripts/dev/load_measurement.py --db <meresi.d
 - **A `git` a NAS-i checkoutban nem a forrás:** a NAS-on lévő untracked segédscriptek
   (`phase*.sh`, `nas-env.sh`, `build-images.sh`) nem részei a repónak; a `git
   checkout`/`reset` nem törli őket, de a `git status` mutatja őket.
+- **A build- és üzemeltetési környezet újratervezésének terve:**
+  [uzemeltetes-ujratervezes.md](../uzemeltetes-ujratervezes.md) — a jelenlegi állapot
+  mérése, az image-életciklus, az adat helye és a deploy automatizálás lépései.
 
 ## 7. A dokumentáció szabálya
 

@@ -462,6 +462,81 @@ test("a stale article response cannot override a newer withdrawal", async ({
   );
 });
 
+test("the catalogue column headers set and indicate the sort order", async ({
+  page,
+}) => {
+  await page.goto("/hu/duna/hajok/");
+  await expect(page.locator('#filters select[name="sort"]')).toHaveCount(0);
+  await expect(page.locator('#filters select[name="order"]')).toHaveCount(0);
+  const nameHeader = page.locator('th:has(button[data-sort-key="name"])');
+  const typeHeader = page.locator('th:has(button[data-sort-key="type"])');
+  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
+  await expect(nameHeader.locator(".sort-indicator")).toHaveText("↑");
+  await expect(typeHeader).toHaveAttribute("aria-sort", "none");
+  await expect(typeHeader.locator(".sort-indicator")).toHaveText("↕");
+  await expect(page.locator("thead button")).toHaveCount(4);
+  await expect(
+    page.locator('th:has(button[data-sort-key="identifier"])'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('th:has(button[data-sort-key="country"])'),
+  ).toHaveCount(0);
+  const typeRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === "/api/v1/vessels" &&
+      url.searchParams.get("sort") === "type"
+    );
+  });
+  await typeHeader.locator("button").click();
+  const request = await typeRequest;
+  expect(new URL(request.url()).searchParams.get("order")).toBe("asc");
+  await expect(typeHeader).toHaveAttribute("aria-sort", "ascending");
+  await expect(typeHeader.locator(".sort-indicator")).toHaveText("↑");
+  await expect(nameHeader).toHaveAttribute("aria-sort", "none");
+  await expect(nameHeader.locator(".sort-indicator")).toHaveText("↕");
+  expect(new URL(page.url()).searchParams.get("sort")).toBe("type");
+  expect(new URL(page.url()).searchParams.get("order")).toBe("asc");
+  const descRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === "/api/v1/vessels" &&
+      url.searchParams.get("sort") === "type" &&
+      url.searchParams.get("order") === "desc"
+    );
+  });
+  await typeHeader.locator("button").click();
+  await descRequest;
+  await expect(typeHeader).toHaveAttribute("aria-sort", "descending");
+  await expect(typeHeader.locator(".sort-indicator")).toHaveText("↓");
+  await page.locator('#filters input[name="q"]').fill("DUNA");
+  const searchRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === "/api/v1/vessels" && url.searchParams.get("q") === "DUNA"
+    );
+  });
+  await page.locator('#filters button[type="submit"]').click();
+  const search = await searchRequest;
+  expect(new URL(search.url()).searchParams.get("sort")).toBe("type");
+  expect(new URL(search.url()).searchParams.get("order")).toBe("desc");
+  const nameRequest = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    return (
+      url.pathname === "/api/v1/vessels" &&
+      url.searchParams.get("sort") === "name"
+    );
+  });
+  await nameHeader.locator("button").click();
+  const nameSort = await nameRequest;
+  expect(new URL(nameSort.url()).searchParams.get("order")).toBe("asc");
+  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
+  await expect(nameHeader.locator(".sort-indicator")).toHaveText("↑");
+  expect(new URL(page.url()).searchParams.get("sort")).toBe("name");
+  expect(new URL(page.url()).searchParams.get("order")).toBe("asc");
+  expect(new URL(page.url()).searchParams.get("q")).toBe("DUNA");
+});
+
 test("the catalogue filters and opens the vessel detail", async ({ page }) => {
   await page.goto("/hu/duna/hajok/");
   await expect(page.locator("#results")).toContainText("DUNA TEST");
@@ -961,7 +1036,7 @@ test("the detail shows known draught references without caveats or destination f
   const german = page.locator("main");
   await expect(german.locator(".vessel-technical")).toContainText("RNW");
   await expect(german).not.toContainText(
-    "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
+    "Eine aus AIS stammende Abmessung kann sich auf einen Schiffsverband beziehen.",
   );
   await expect(german).not.toContainText("Land des Betreibers");
   await expect(german).not.toContainText("Deutschland (DE)");

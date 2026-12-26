@@ -44,15 +44,19 @@ echo "==> a DB és az API (a bootstrap)"
 deploy ./infra/deploy.sh staging --api-only
 
 echo "==> a web image buildje (a NAS-on, a valós API-hoz csatlakozva)"
+# **A `--latest-tag` NINCS** -> a `latest` tagek kivezetve (a deploy a SHA
+# taget használja, a `docs/uzemeltetes-ujratervezes.md` 3.2).
 deploy python3 scripts/ci/build_web_image.py \
   --tag "ghcr.io/vorosegyes/vessel-tracker-web:staging-${IMAGE_TAG}" \
-  --latest-tag "ghcr.io/vorosegyes/vessel-tracker-web:staging-latest" \
   --site-url "$VT_SITE_ADDRESS" \
   --public-api-base-url "$VT_SITE_ADDRESS" \
   --build-api-base-url "http://127.0.0.1:${API_PORT}"
 
 echo "==> a deploy (a migráció, a konténerek, a cron, a smoke teszt)"
-deploy ./infra/deploy.sh staging
+# **A `DUNA_WEB_IMAGE_SOURCE=local` KÖTELEZŐ** -> a web image a NAS-on épült
+# (a registry seedelt image-e nem futhat) -> a `deploy.sh` a helyi image-et
+# ellenőrzi, és hiányában nem indít (a `fejlesztesi-iranyok.md` 14. pontja).
+DUNA_WEB_IMAGE_SOURCE=local deploy ./infra/deploy.sh staging
 
 echo "==> a proxy"
 deploy docker compose -f infra/compose/nas-proxy.yml up -d

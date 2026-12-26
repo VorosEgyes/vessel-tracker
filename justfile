@@ -274,6 +274,17 @@ check-type-case:
 deploy-staging:
     bash infra/deploy-nas.sh staging
 
+# a staging kiadás egy paranccsal (preflight -> deploy -> ellenőrzés -> rollback)
+#
+# **A KANONIKUS ÚT** -> a `infra/release.sh` a build.yml zöld futását
+# ellenőrzi a SHA-ra, menti a futó image tageket, deployol, majd kívülről
+# is ellenőriz (site URL, katalógus, health); hiba esetén visszaállítja a
+# mentett image-eket (az `infra/rollback-nas.sh`-val).
+#
+# `just release-staging [<sha>]` — a default a helyi HEAD.
+release-staging sha="":
+    bash infra/release.sh staging {{sha}}
+
 # a production deploy a NAS-ra (a LAN-on lévő hoszton)
 #
 # **A CI NEM ÉRI EL A NAS-T** -> **a deploy innen fut** -> **a jóváhagyás
@@ -289,3 +300,13 @@ deploy-staging:
 # `DEPLOY_SHA=<sha> just deploy-production`.
 deploy-production:
     bash infra/deploy-nas.sh production
+
+# a production kiadás egy paranccsal (preflight -> deploy -> ellenőrzés -> rollback)
+#
+# **A GATE VÁLTOZATLAN** -> a `check-production-approval.sh` a release.sh
+# preflightjában is fut (és a `deploy-nas.sh`-ban is) -> csak jóváhagyott
+# (sikeres `production` deployment) SHA-ra mehet.
+#
+# `just release-production <sha>` — a release branch commitja.
+release-production sha="":
+    bash infra/release.sh production {{sha}}

@@ -115,7 +115,7 @@ export const portMessages = {
     invalidPage: "Invalid page number.",
     resetPage: "Return to the first page",
     found: (count: number) => `${count} places on this page.`,
-    empty: "No places match these filters on this page for this waterway.",
+    empty: "No places on this page match these filters for this waterway.",
     error: "The list is unavailable. Check the address and try again later.",
     nojs: "JavaScript is required to display the list.",
     country: "Country code",
@@ -172,7 +172,7 @@ export const portMessages = {
     resetPage: "Zurück zur ersten Seite",
     found: (count: number) => `${count} Orte auf dieser Seite.`,
     empty:
-      "Auf dieser Seite entsprechen keine Orte für dieses Gewässer den Filtern.",
+      "Auf dieser Seite entsprechen keine Orte den Filtern für dieses Gewässer.",
     error:
       "Die Liste ist nicht verfügbar. Bitte prüfen Sie die Adresse und versuchen Sie es später erneut.",
     nojs: "Für die Anzeige der Liste ist JavaScript erforderlich.",

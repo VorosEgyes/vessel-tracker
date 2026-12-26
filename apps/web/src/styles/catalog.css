@@ -219,6 +219,36 @@ th {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
+th .sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 0.2rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+th .sort-button:hover,
+th .sort-button:focus-visible {
+  color: #16564f;
+}
+th .sort-button:focus-visible {
+  outline: 2px solid #176f60;
+  outline-offset: 2px;
+}
+.sort-indicator {
+  font-size: 0.9em;
+  opacity: 0.55;
+}
+th[aria-sort="ascending"] .sort-indicator,
+th[aria-sort="descending"] .sort-indicator {
+  opacity: 1;
+  color: #176f60;
+}
 th,
 td {
   padding: 0.95rem 0.6rem;
@@ -943,6 +973,11 @@ td {
 .sheet-result-meta {
   font-size: 0.82rem;
   color: #526d78;
+}
+.sheet-result-missing {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #b42318;
 }
 .sheet-toolbar {
   position: sticky;

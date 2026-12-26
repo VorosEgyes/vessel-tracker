@@ -57,7 +57,7 @@ export const articleMessages = {
     back: "Zurück zu den Artikeln",
     page: "Seite",
     category: "Kategorie",
-    categoryFilter: "Kategoriefilter aktiv.",
+    categoryFilter: "Kategorienfilter aktiv.",
     allCategories: "Alle Artikel",
     categoryList: "Artikelkategorien",
     categoryError: "Kategorien sind nicht verfügbar.",

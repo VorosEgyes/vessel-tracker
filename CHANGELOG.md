@@ -2,6 +2,35 @@
 
 A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változásnaplója.
 
+## [UNRELEASED] — 2026-12-26
+
+### Dokumentálva (documented)
+
+- **A build- és üzemeltetési környezet újratervezésének terve:**
+  [docs/uzemeltetes-ujratervezes.md](docs/uzemeltetes-ujratervezes.md) — a jelenlegi
+  állapot mérése (image-méretek, rétegek, tagek, adat-helyek), az opciók, a
+  választott út, a fejlesztési lépések, kockázatok és elfogadási feltételek.
+- **A 09 – üzemeltetés pontosítása:** a staging mentés a
+  `/volume1/docker/duna-staging/backups` alatt van, a staging adat a NAS
+  rendszerkötetén (`/srv/app/data`, 940 MB); az `ais-data/` mérete 7,7 GB.
+- **A fejlesztési irányok 2.3 pontja:** új pontok (28–32) a staging adat helyére, a
+  build-életciklusra, az API image méretére, a CI láncra és a deploy automatizálásra.
+
+### Javítva (fixed)
+
+- **Angol és német nyelvi átvizsgálás.** A felületi szótárak (`apps/web/src/lib`):
+  `call sign`, `manoeuvre`, „ETA-Angaben", „Balaton-Bezug", „laut AIS",
+  „Kategorienfilter", „Es sind keine Schleusen verzeichnet.", a „Suche nach
+  Schiffsnamen" és „Geben Sie Schiffsnamen … an" ragozás, a kikötő-lista angol
+  szórendje; az AIS-mezőcímkék német kötőjelezése (`Klasse-A-…`, `Typ-18-…`,
+  `Binnen-AIS-Verbandslänge`, …). A build- és e2e-tesztek elvárásai frissítve.
+- **Referencia-fordítások javítása az adatbázisban (a `0046` migráció).** Az angol
+  hajótípus-nevek (`pusher pushing …`), a `river cruise ship`, a `law enforcement
+  vessel`, a német `schnelles Tagesausflugsschiff` és `Strafverfolgungsboot`, a
+  rakománytípusok, a medence- és vízterület-nevek ékezetei, a `Unbekannt oder
+  Sonstiges`, valamint az első öt üzemeltető neve; a javítás a production és a
+  staging adatbázison is lefutott.
+
 ## [UNRELEASED] — 2026-12-24
 
 ### Hozzáadt (added)

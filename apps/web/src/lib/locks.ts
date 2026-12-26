@@ -40,7 +40,7 @@ export const lockMessages = {
     title: "Schleuse",
     listTitle: "Schleusen",
     back: "Zurück zu den Schleusen",
-    empty: "Keine Schleusen sind verzeichnet.",
+    empty: "Es sind keine Schleusen verzeichnet.",
     listNotice:
       "Schleusenliste vom Build. Sie zeigt keinen aktuellen Schleusenstatus und bestätigt keine Schiffsdurchfahrt.",
     port: "Zugeordneter Hafen",

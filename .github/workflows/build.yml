@@ -3,6 +3,12 @@
 # A push a main-re + a release/* agra  -> a Docker
 # image-ek buildje es pushja a registry-be (a GHCR-be
 # titkaival).
+#
+# **A WEB IMAGE NEM ITT ÉPÜL** -> a CI web jobja seedelt (1 hajós) DB-vel
+# buildelt, a NAS-on nincs használva, és a `production` environment
+# jóváhagyásra várt -> a web image a NAS-on, a valós API ellen épül
+# (`infra/deploy-staging.sh`, `infra/deploy-production.sh`) -> a `web`
+# job kikerült (a `docs/fejlesztesi-iranyok.md` 14., 31. pontja).
 name: Build
 
 on:
@@ -57,9 +63,10 @@ jobs:
           context: .
           file: infra/docker/postgres/Dockerfile
           push: true
+          # **CSAK SHA TAG** (a `latest` kivezetve, a deploy SHA-t használ) ->
+          # a retenció a SHA tagekre épül (a `docs/uzemeltetes-ujratervezes.md` 3.2).
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-postgres:${{ github.sha }}
-            ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-postgres:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
@@ -68,7 +75,8 @@ jobs:
   # ==================================================================
   api:
     runs-on: ubuntu-latest
-    needs: [postgres]
+    # **A `needs: [postgres]` LEVÉVE** -> a postgres és az api egymástól
+    # függetlenül, párhuzamosan buildel -> a main build ideje ~1 perc.
     permissions:
       contents: read
       packages: write
@@ -91,120 +99,8 @@ jobs:
           if [ -f apps/api/Dockerfile ]; then
             docker build -f apps/api/Dockerfile \
               -t ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:${{ github.sha }} \
-              -t ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:latest \
               .
             docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:${{ github.sha }}
-            docker push ${{ env.REGISTRY }}/${{ env.IMAGE_PREFIX }}/vessel-tracker-api:latest
           else
             echo "az API Dockerfile meg nincs a repoban -> a build kihagyva"
-          fi
-
-  # ==================================================================
-  # A web image 
-  # ==================================================================
-  web:
-    runs-on: ubuntu-latest
-    needs: [postgres]
-    environment: ${{ (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v')) && 'production' || 'staging' }}
-    env:
-      SITE_URL: ${{ vars.SITE_URL }}
-      PUBLIC_API_BASE_URL: ${{ vars.PUBLIC_API_BASE_URL }}
-      # **A BUILD SAJAT POSTGRES-E** -> **a GitHub-hosted runner NEM
-      # ERi EL a LAN-cimet** (a staging a te LAN-on van) -> **a static
-      # build a buildbeli API-t hívja** (a `getStaticPaths`) ->
-      # **a buildnek a SAJAT halozatanaban kell DB-nek es API-nak
-      # lennie** -> **a `CI` `test` jobjanak mintaja**.
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/duna_build
-    services:
-      postgres:
-        image: ghcr.io/baosystems/postgis:16-3.4
-        env:
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: duna_build
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # **A UVICORN** (a buildbeli API) -> **a `uv sync` adja a venvet** ->
-      # **a Python 3.12 kell** (a `pgserver` csak cp312 wheel).
-      - uses: astral-sh/setup-uv@v5
-        with:
-          version: "0.5"
-          python-version: "3.12"
-      - uses: extractions/setup-just@v1
-      - run: uv sync --frozen --extra dev
-      # **A MIGRACIO** (a sajat DB-be) -> **a schema a `0037`-ig** ->
-      # **a `just db-migrate` a `DATABASE_URL`-bol olvas**.
-      - name: Restrict PostGIS metadata in the build database
-        env:
-          PGPASSWORD: postgres
-        run: psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d duna_build -f scripts/ci/prepare_postgis.sql
-      - run: just db-migrate
-      # **A SEED** (egy hajo) -> **a static buildnek NEM lehet ures
-      # katalogusa** (a `build_web_image.py` ezt ellenorzi) ->
-      # **a `run_e2e.py` mintaja** (a `anon` tagja a login role).
-      - name: a build katalogusának seedelése
-        run: |
-          python3 scripts/ci/seed_build_catalogue.py \
-            --database-url "$DATABASE_URL" \
-            --database-url-file "$RUNNER_TEMP/build-db-url"
-      # **A BUILD API** (a `getStaticPaths` hívja) -> **a localhoston** ->
-      # **a `--build-api-base-url` erre mutat** -> **a build a sajat
-      # halozatanaban dolgozik** -> **a LAN-cimre nincs szukseg**.
-      # **A DB A SUPERUSER** (a `DATABASE_URL`) -> **a login szerepek
-      # a buildben nem jonnek** -> **a sajat DB-jet a superuser latja**.
-      - name: a build API indítása
-        run: |
-          set -euo pipefail
-          echo "BUILD_API_URL=http://127.0.0.1:8099" >> "$GITHUB_ENV"
-          cd apps/api/src
-          nohup python -m uvicorn duna.main:app --host 127.0.0.1 --port 8099 \
-            --log-level warning &
-          echo $! > "$RUNNER_TEMP/api.pid"
-          for _ in $(seq 1 60); do
-            if curl -fsS "http://127.0.0.1:8099/health" > /dev/null 2>&1; then
-              echo "a build API elindult"
-              exit 0
-            fi
-            sleep 1
-          done
-          echo "HIBA: a build API nem indult el" >&2
-          exit 1
-      - name: a web image buildje
-        run: |
-          set -euo pipefail
-          : "${SITE_URL:?a SITE_URL a célkörnyezetben kötelező}"
-          : "${PUBLIC_API_BASE_URL:?a PUBLIC_API_BASE_URL a célkörnyezetben kötelező}"
-          case "$GITHUB_REF" in
-            refs/heads/main) target=staging ;;
-            refs/heads/release/*|refs/tags/v*) target=production ;;
-            *) echo "HIBA: a web image csak main vagy release ref alapján építhető"; exit 1 ;;
-          esac
-          image="${REGISTRY}/${IMAGE_PREFIX}/vessel-tracker-web"
-          python3 scripts/ci/build_web_image.py \
-            --tag "${image}:${target}-${GITHUB_SHA}" \
-            --latest-tag "${image}:${target}-latest" \
-            --site-url "$SITE_URL" \
-            --public-api-base-url "$PUBLIC_API_BASE_URL" \
-            --build-api-base-url "$BUILD_API_URL"
-          docker push "${image}:${target}-${GITHUB_SHA}"
-          docker push "${image}:${target}-latest"
-      - name: a build API leállítása
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/api.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/api.pid")" 2>/dev/null || true
           fi

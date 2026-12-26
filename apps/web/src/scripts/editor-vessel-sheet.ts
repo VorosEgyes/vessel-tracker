@@ -1,5 +1,9 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
-import { countryFlag, countryName } from "../lib/catalog";
+import {
+  countryFlag,
+  countryName,
+  missingVesselLanguages,
+} from "../lib/catalog";
 import { readEditorSession } from "../lib/editor-session";
 import {
   formatTimestamp,
@@ -27,6 +31,10 @@ function required<T extends HTMLElement>(selector: string): T {
 }
 
 const root = required<HTMLElement>("#vessel-sheet");
+const missingOnly = root.dataset.filter === "missing-languages";
+const pickerPath = missingOnly
+  ? "/szerkeszto/forditasok/"
+  : "/szerkeszto/adatlap/";
 const picker = required<HTMLElement>("#sheet-picker");
 const searchForm = required<HTMLFormElement>("#sheet-search");
 const searchInput = required<HTMLInputElement>('#sheet-search input[name="q"]');
@@ -876,40 +884,76 @@ async function openVessel(vesselId: number) {
   picker.hidden = true;
   editor.hidden = false;
   setMessage("");
-  history.replaceState(null, "", `?id=${view.id}`);
+  history.replaceState(null, "", `${pickerPath}?id=${view.id}`);
   window.scrollTo({ top: 0 });
 }
 
-async function loadList() {
-  const query = searchInput.value.trim();
-  pickerStatus.classList.remove("is-error");
-  pickerStatus.textContent = "A hajólista betöltése…";
-  try {
+async function fetchListItems(query: string): Promise<ListItem[]> {
+  const items: ListItem[] = [];
+  const seen = new Set<number>();
+  const perPage = missingOnly ? 200 : 50;
+  for (let page = 1; ; page++) {
     const result = await client.GET("/api/v1/vessels", {
       params: {
         query: {
           area: "duna",
           lang: "hu",
           q: query || undefined,
-          page: 1,
-          per_page: 50,
+          page,
+          per_page: perPage,
         },
       },
       credentials: "include",
       cache: "no-store",
       referrerPolicy: "no-referrer",
     });
-    if (!result.response.ok || !result.data) {
-      pickerStatus.textContent =
-        "A hajólista nem tölthető be. Próbáld újra később.";
-      return;
+    if (!result.response.ok || !result.data)
+      throw new Error(`Vessel list request failed: ${result.response.status}`);
+    const { data, meta } = result.data;
+    if (
+      !meta ||
+      meta.page !== page ||
+      typeof meta.has_more !== "boolean" ||
+      !Array.isArray(data) ||
+      (meta.has_more && data.length === 0)
+    )
+      throw new Error("Invalid vessel list response");
+    for (const item of data as ListItem[]) {
+      if (
+        !item ||
+        typeof item.id !== "number" ||
+        typeof item.name !== "string" ||
+        !Array.isArray(item.available_languages)
+      )
+        throw new Error("Invalid vessel list item");
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      items.push(item);
     }
-    const items = result.data.data as ListItem[];
+    if (!missingOnly || !meta.has_more) break;
+    if (page >= 100) throw new Error("Too many vessel list pages");
+  }
+  return missingOnly
+    ? items.filter(
+        (item) => missingVesselLanguages(item.available_languages).length > 0,
+      )
+    : items;
+}
+
+async function loadList() {
+  const query = searchInput.value.trim();
+  pickerStatus.classList.remove("is-error");
+  pickerStatus.textContent = missingOnly
+    ? "A hiánylista betöltése…"
+    : "A hajólista betöltése…";
+  results.replaceChildren();
+  try {
+    const items = await fetchListItems(query);
     const rows = document.createDocumentFragment();
     for (const item of items) {
       const row = document.createElement("li");
       const link = document.createElement("a");
-      link.href = `/szerkeszto/adatlap/?id=${item.id}`;
+      link.href = `${pickerPath}?id=${item.id}`;
       const name = document.createElement("span");
       name.className = "sheet-result-name";
       name.textContent = item.name;
@@ -922,7 +966,17 @@ async function loadList() {
       ]
         .filter((part): part is string => Boolean(part))
         .join(" · ");
-      link.append(name, meta);
+      link.append(name);
+      if (meta.textContent) link.append(meta);
+      const missing = missingVesselLanguages(item.available_languages);
+      if (missing.length) {
+        const missingLabel = document.createElement("span");
+        missingLabel.className = "sheet-result-missing";
+        missingLabel.textContent = `Hiányzó: ${missing
+          .map((lang) => LANG_SHORT[lang])
+          .join(", ")}`;
+        link.append(missingLabel);
+      }
       link.addEventListener("click", (event) => {
         event.preventDefault();
         void openVessel(item.id);
@@ -931,10 +985,19 @@ async function loadList() {
       rows.append(row);
     }
     results.replaceChildren(rows);
-    pickerStatus.textContent = items.length ? "" : "Nincs találat.";
+    if (items.length) {
+      pickerStatus.textContent = missingOnly
+        ? `${items.length} hajó hiányzik legalább egy nyelv`
+        : "";
+    } else {
+      pickerStatus.textContent = missingOnly
+        ? "Nincs hiányzó nyelvű hajó."
+        : "Nincs találat.";
+    }
   } catch {
-    pickerStatus.textContent =
-      "A hajólistát nem sikerült betölteni. Próbáld újra később.";
+    pickerStatus.textContent = missingOnly
+      ? "A hiánylistát nem sikerült betölteni. Próbáld újra később."
+      : "A hajólistát nem sikerült betölteni. Próbáld újra később.";
   }
 }
 
@@ -1153,7 +1216,7 @@ backButton.addEventListener("click", () => {
   editor.hidden = true;
   picker.hidden = false;
   setMessage("");
-  history.replaceState(null, "", "/szerkeszto/adatlap/");
+  history.replaceState(null, "", pickerPath);
   void loadList();
 });
 

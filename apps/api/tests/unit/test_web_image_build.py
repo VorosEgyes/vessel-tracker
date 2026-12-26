@@ -194,102 +194,56 @@ def test_image_build_rejects_missing_or_unsafe_api(monkeypatch, api):
         runner.main()
 
 
-@pytest.mark.parametrize(
-    ("ref", "target"),
-    [
-        ("refs/heads/main", "staging"),
-        ("refs/heads/release/1", "production"),
-        ("refs/tags/v1", "production"),
-    ],
-)
-def test_workflow_publishes_separate_environment_tags(tmp_path, ref, target):
-    workflow = (ROOT / ".github/workflows/build.yml").read_text()
-    # **A CSAK A BUILD PARANCS** (a lepesek egyeb resze - a build API
-    # leallitasa - nem a buildhoz tartozik) -> **a szelet a `run: |`
-    # blokk elejetol a következo lepesig** (a `docker push` a blokk
-    # vege).
-    match = re.search(
-        r"      - name: a web image buildje\n        run: \|\n(.*?)(?=\n      - name:)",
-        workflow,
-        re.S,
-    )
-    assert match
-    script = textwrap.dedent(match.group(1))
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
-    for name in ("python3", "docker"):
-        command = bindir / name
-        command.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n')
-        command.chmod(0o755)
-    log = tmp_path / "calls"
-    env = os.environ | {
-        "PATH": f"{bindir}:{os.environ['PATH']}",
-        "CALLS": str(log),
-        "SITE_URL": "https://site.example",
-        "PUBLIC_API_BASE_URL": "https://api.example",
-        "REGISTRY": "ghcr.io",
-        "IMAGE_PREFIX": "example",
-        "GITHUB_REF": ref,
-        "GITHUB_SHA": "a" * 40,
-        # **A BUILD OLDALI API-CIM** (a workflow a SAJAT halozatanaban
-        # dolgozik -> **a buildbeli API a localhoston**) -> **a
-        # `--build-api-base-url` erre mutat** -> **a static build a
-        # buildbeli API-t hívja** -> **a LAN-cimre nincs szukseg**.
-        "BUILD_API_URL": "http://127.0.0.1:8099",
-    }
-    result = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert f"vessel-tracker-web:{target}-{'a' * 40}" in log.read_text()
-    assert f"vessel-tracker-web:{target}-latest" in log.read_text()
-    # **A BUILD A SAJAT API-JAT HIVJA** -> **a build oldali cim a
-    # `--build-api-base-url` argumentum** -> **a public cim (a
-    # bongeszooldali) kulon marad**.
-    calls = log.read_text()
-    assert "--build-api-base-url http://127.0.0.1:8099" in calls
-    assert "--public-api-base-url https://api.example" in calls
-
-
-def test_the_workflow_builds_the_web_image_on_its_own_database():
-    """**A web image a GitHub-hosted runneren is epul** -> **a jobnak
-    a SAJAT PostgreSQL-je kell** -> **a migracio** -> **a seed** ->
-    **a buildbeli API** -> **a `--build-api-base-url` erre mutat**.
-
-    **A LAN-cimre NEM kell** -> **a runner a GitHub halozatan van, a
-    staging a te LAN-on** -> **a korábbi "connection refused" megszunt**.
+def test_the_build_workflow_builds_the_images_in_parallel_without_latest_tags():
+    """**A main build ~1 perc** -> a `postgres` és az `api` párhuzamosan
+    buildel (nincs `needs: [postgres]`), és csak SHA taget publikál ->
+    a `latest` tagek kivezetve (a deploy SHA-t használ).
     """
+    yaml = pytest.importorskip("yaml")
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
-    # **A SAJAT DB** -> **a PostgreSQL service a jobban**
-    assert "duna_build" in workflow
-    assert "ghcr.io/baosystems/postgis:16-3.4" in workflow
-    # **A MIGRACIO** -> **a sajat DB-be**
-    assert "just db-migrate" in workflow
-    # **A SEED** (a static buildnek nem lehet ures katalogusa)
-    assert "seed_build_catalogue.py" in workflow
-    # **A BUILD API A LOCALHOSTON** -> **a `--build-api-base-url` erre
-    # mutat** -> **a static build a buildbeli API-t hívja**
-    assert "--build-api-base-url" in workflow
-    assert "BUILD_API_URL" in workflow
-    # **A SEED SCRIPT MEGLIK** (a script a repoban van)
-    assert (ROOT / "scripts/ci/seed_build_catalogue.py").exists()
+    jobs = yaml.safe_load(workflow)["jobs"]
+    assert all("needs" not in job for job in jobs.values())
+    assert "vessel-tracker-api:latest" not in workflow
+    assert "vessel-tracker-postgres:latest" not in workflow
+    assert "vessel-tracker-api:${{ github.sha }}" in workflow
+    assert "vessel-tracker-postgres:${{ github.sha }}" in workflow
 
 
-def test_workflow_does_not_publish_when_api_is_unconfigured(tmp_path):
+def test_the_build_workflow_has_no_web_job_and_no_production_gate():
+    """**A web image a NAS-on épül** (a seedelt DB-s CI web image nincs
+    használva) -> a `web` job kikerült a `build.yml`-ből -> ezzel a
+    `production` environment sem szerepel a build workflow-ban (a
+    jóváhagyás a `deploy-production.yml`-é marad).
+    """
+    yaml = pytest.importorskip("yaml")
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
-    script = textwrap.dedent(
-        re.search(
-            r"      - name: a web image buildje\n        run: \|\n(.*?)(?=\n      - name:)",
-            workflow,
-            re.S,
-        ).group(1)
+    jobs = yaml.safe_load(workflow)["jobs"]
+    assert set(jobs) == {"postgres", "api"}
+    assert "environment:" not in workflow
+    assert "vessel-tracker-web" not in workflow
+    assert "duna_build" not in workflow
+    assert "seed_build_catalogue.py" not in workflow
+
+
+def test_the_nas_deploy_scripts_build_the_web_image_without_latest_tags():
+    """**A web image a NAS-on, a valós API ellen épül** -> a deploy
+    scriptek hívják a `build_web_image.py`-t, `latest` tag nélkül (a
+    deploy a `staging-<sha>` / `production-<sha>` taget használja).
+    """
+    for name, env in (
+        ("infra/deploy-staging.sh", "staging"),
+        ("infra/deploy-production.sh", "production"),
+    ):
+        source = (ROOT / name).read_text()
+        assert "build_web_image.py" in source
+        assert f"vessel-tracker-web:{env}-${{IMAGE_TAG}}" in source
+        assert not any(line.strip().startswith("--latest-tag") for line in source.splitlines()), (
+            f"{name}: a --latest-tag kivezetve"
+        )
+    assert (
+        "seed_build_catalogue.py" in (ROOT / "scripts/ci").glob("*.py").__str__()
+        or (ROOT / "scripts/ci/seed_build_catalogue.py").exists()
     )
-    result = subprocess.run(
-        ["bash", "-c", script],
-        env=os.environ | {"SITE_URL": "https://site.example", "PUBLIC_API_BASE_URL": ""},
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode != 0
-    assert "PUBLIC_API_BASE_URL" in result.stderr
 
 
 def test_the_build_passes_the_data_version_so_the_cached_html_is_refreshed(monkeypatch):

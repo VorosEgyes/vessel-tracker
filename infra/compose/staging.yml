@@ -44,7 +44,7 @@ services:
       - restore_command=cp /srv/app/backups/wal/%f %p
     volumes:
       - duna-postgres:/var/lib/postgresql/data
-      - ${BACKUP_DIR:-/srv/app/backups}/wal:/srv/app/backups/wal
+      - ${BACKUP_DIR:-/volume1/docker/duna-staging/backups}/wal:/srv/app/backups/wal
     # **A DB a HOSTROL is elerheto**  -> **csak a localhoston** (a DB nem
     # publikus) -> **a `127.0.0.1` a kulcs**.
     ports:
@@ -75,7 +75,7 @@ services:
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
-      - ${DATA_DIR:-/srv/app/data}:/srv/app/data
+      - ${DATA_DIR:-/volume1/docker/duna-staging/data}:/srv/app/data
       # **A NAPI CSV** (a Pi -> NAS lehuzas) -> **a betolto a
       # kontenerben olvassa** (`infra/load-state.sh`) -> **a
       # `/opt/data/martin/work/ais-data/` a loader sajat default

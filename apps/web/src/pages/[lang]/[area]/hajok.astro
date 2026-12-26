@@ -177,22 +177,6 @@ const alternatePaths = Object.fromEntries(
               }
             </select>
           </label>
-          <label
-            >{t.sort}
-            <select name="sort">
-              <option value="name">{t.name}</option>
-              <option value="type">{t.type}</option>
-              <option value="length">{t.length}</option>
-              <option value="updated_at">{t.updated}</option>
-            </select>
-          </label>
-          <label
-            >{t.order}
-            <select name="order">
-              <option value="asc">{t.ascending}</option>
-              <option value="desc">{t.descending}</option>
-            </select>
-          </label>
           <button type="submit">{t.searchButton}</button>
           <button type="button" id="clear-filters" class="clear-filters">
             {t.clearFilters}
@@ -206,15 +190,57 @@ const alternatePaths = Object.fromEntries(
         <button id="catalog-retry" type="button" hidden>{t.retry}</button>
         <div class="table-wrap">
           <table>
-            <thead
-              ><tr
-                ><th scope="col">{t.name}</th><th scope="col">{t.type}</th><th
-                  scope="col">{t.identifier}</th
-                ><th scope="col">{t.operator}</th><th scope="col"
-                  >{t.country}</th
-                ><th scope="col">{t.lastAisDate}</th></tr
-              ></thead
-            >
+            <thead>
+              <tr>
+                <th scope="col" aria-sort="ascending">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    data-sort-key="name"
+                  >
+                    {t.name}<span class="sort-indicator" aria-hidden="true"
+                      >↑</span
+                    >
+                  </button>
+                </th>
+                <th scope="col" aria-sort="none">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    data-sort-key="type"
+                  >
+                    {t.type}<span class="sort-indicator" aria-hidden="true"
+                      >↕</span
+                    >
+                  </button>
+                </th>
+                <th scope="col">{t.identifier}</th>
+                <th scope="col" aria-sort="none">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    data-sort-key="operator"
+                  >
+                    {t.operator}<span class="sort-indicator" aria-hidden="true"
+                      >↕</span
+                    >
+                  </button>
+                </th>
+                <th scope="col">{t.country}</th>
+                <th scope="col" aria-sort="none">
+                  <button
+                    type="button"
+                    class="sort-button"
+                    data-sort-key="updated_at"
+                  >
+                    {t.lastAisDate}<span
+                      class="sort-indicator"
+                      aria-hidden="true">↕</span
+                    >
+                  </button>
+                </th>
+              </tr>
+            </thead>
             <tbody id="results">
               {
                 catalog.data.map((vessel) => (

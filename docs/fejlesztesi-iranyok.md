@@ -208,6 +208,68 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     indexek, grants), vagy hivatkozzon közös SQL-konstansra. *Elfogadás:* a `0036`
     downgrade utáni `\d+ position` megegyezik a `0035`-ig migrált sémával.
 
+28. **Részben javítva:** a staging adat a NAS rendszerkötetén volt (`/srv/app/data`,
+    940 MB; `infra/compose/staging.yml:78`, `production.yml:71`, `infra/deploy.sh:36`;
+    a `/dev/md0` 7,9 GB). 2026-12-26-án a `/srv/app/data` átkerült a
+    `/volume1/docker/duna-staging/data` alá (md5 egyezés; a `/srv/app/data.old`
+    megmaradt), a staging API az új mounttal fut, a `nas-env.sh` és a cron `DATA_DIR`
+    átállítva. A compose és a scriptek defaultjai a repóban a konkrét
+    `/volume1/docker/duna-<env>/{data,backups}` útvonalra változtak (a NAS-on a
+    következő deployjal élnek); a `nas-env.sh` és a `nas-production-env.sh` sablonja a
+    repóban van (`infra/nas/`). Hátra: a `/srv/app/data.old` törlése a megfigyelési idő
+    után (jóváhagyással). *Elfogadás:* a staging adat a `/volume1`-en,
+    a rendszerkötet < 2 GB (a `data.old` törlése után), a napi betöltés zöld —
+    [terv](uzemeltetes-ujratervezes.md) 3.1/4.
+
+29. **Részben javítva:** a NAS-on 22 vessel-tracker tag (5 API, 10 web, 5 postgres —
+    utóbbiak egy image ID-re) és 11 dangling image volt; a `docker system df`
+    2,281 GB visszanyerhetőt mutatott, a build cache 352 MB. 2026-12-26-án elkészült
+    az `infra/prune-images.sh` (dry-run alapértelmezés, `--apply`; a futó konténerek
+    image-ei + környezetenként a legutóbbi 3 SHA tag + a postgres legutóbbi 1 tagja
+    marad; utána `docker image prune -f` és `docker builder prune -f --filter
+    until=168h`; a `prune -a` tilos), a heti `duna-prune` cron a `deploy.sh`
+    `install_crontab` sablonjában, a `build.yml`-ből a `web` job és a `latest` tagek
+    kikerültek, a NAS web buildje már nem ad `latest` taget. A NAS-on a dry-run
+    lefutott: 12 tag és 11 dangling image a listán (nem törölt); az első `--apply` és a
+    `duna-prune` cron élesítése jóváhagyásra vár. Nyitott: a GHCR-en lévő verziók és a
+    `latest` tagek törlése (a `gh` token `read:packages` scope hiánya miatt nem
+    ellenőrizhető). *Elfogadás:* ≤ 3 tag/környezet, 0 dangling, reclaimable
+    < 500 MB — [terv](uzemeltetes-ujratervezes.md) 3.2.
+
+30. **Az API image 406 MB, ebből 114 MB a `chown -R /app` duplikált rétege**
+    (`apps/api/Dockerfile:69-70`); a `uv sync --frozen` a dev dependency-groupot is
+    telepíti (`pyproject.toml:51-55`, `Dockerfile:21-23`). *Lépés:* `useradd` a
+    `COPY` elé, `COPY --chown=duna:duna`, a `chown -R` törlése, `uv sync --frozen
+    --no-dev`. *Elfogadás:* API image ≤ 300 MB, a `docker history`-ben nincs 114 MB-os
+    réteg, a smoke zöld — [terv](uzemeltetes-ujratervezes.md) 3.3.
+
+31. **Javítva (a CI-idő a következő `main` push után mérhető):** a `build.yml`-ben a
+    `postgres` és az `api` párhuzamosan buildel (a `needs: [postgres]` levéve), a
+    `web` job kikerült (a web image a NAS-on épül, a 14. pont szerint), a `latest`
+    tagek elhagyva (csak SHA tag), és a `production` environment is kikerült a
+    `build.yml`-ből (a jóváhagyás kizárólag a `deploy-production.yml`-é). A main
+    build 2m10s és a release build 4m30s (2m21s jóváhagyási várakozás) a módosítás
+    előtti mérés. *Elfogadás:* main build ≤ 60 s, release build ≤ 90 s a jóváhagyási
+    várakozás nélkül, a release-gate (a `deploy-production.yml` +
+    `check-production-approval.sh`) változatlan — [terv](uzemeltetes-ujratervezes.md)
+    3.3.
+
+32. **Részben javítva:** elkészült az `infra/release.sh` + a `just release-staging` /
+    `just release-production [<sha>]` (preflight: a SHA a `main`-en / `release/*`
+    ágon, a `build.yml` zöld futása, production esetén a
+    `check-production-approval.sh`; a futó image tagek mentése; a
+    `infra/deploy-nas.sh`; külső ellenőrzés: site URL, katalógus `meta.total`,
+    health; hiba esetén az `infra/rollback-nas.sh` a mentett tagokkal), az
+    `infra/auto-deploy-staging.sh` (staging timer: `origin/main` + GHCR manifest,
+    `flock`) és a `deploy-nas.sh` közös zára (`/tmp/duna-deploy.lock`). A NAS-on a
+    `/etc/cron.d/duna-auto` és az `infra/auto-deploy-staging.sh` telepítve (a `main`
+    == a futó SHA mellett nem deployol). A `deploy-production.sh` API-only + web
+    build hibáját a `release.sh` rollbackje kezeli. Hátra: a következő kiadás a
+    `release.sh`-val igazolja a smoke-ot és a rollbacket. *Elfogadás:* egy parancs,
+    szimulált hiba után a korábbi image visszaáll, a gate
+    (`check-production-approval.sh`) változatlan —
+    [terv](uzemeltetes-ujratervezes.md) 3.4.
+
 ## 3. P1 – rövid táv (helyesség és használhatóság)
 
 ### 3.1 Szerkesztő

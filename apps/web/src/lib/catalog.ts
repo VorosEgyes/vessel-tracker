@@ -74,6 +74,12 @@ export function vesselPathForLanguages(
   return vesselPath(pathLanguage, slug);
 }
 
+export function missingVesselLanguages(
+  availableLanguages: readonly string[],
+): Language[] {
+  return languages.filter((language) => !availableLanguages.includes(language));
+}
+
 export function vesselLanguageForLanguages(
   lang: Language,
   availableLanguages: readonly Language[],
@@ -201,7 +207,7 @@ export const messages = {
     duna: "Danube",
     balaton: "Lake Balaton",
     search:
-      "Search by vessel name or exact identifier (MMSI, ENI, IMO, callsign)",
+      "Search by vessel name or exact identifier (MMSI, ENI, IMO, call sign)",
     searchButton: "Search",
     clearFilters: "Clear filters",
     advancedFilters: "More filters",
@@ -221,12 +227,12 @@ export const messages = {
     restaurant: "Onboard restaurant",
     reportedAccessibility: "Reported accessibility",
     accessibilityNote:
-      "A general claim reported by the source; it does not establish suitability for a specific disability or current availability.",
+      "A general claim reported by the source; it does not establish suitability for people with a specific disability or current availability.",
     yes: "Yes",
     no: "No",
     amenityError: "Invalid amenity filter.",
     capacityError:
-      "Invalid passenger capacity range. Enter nonnegative whole-number bounds with the minimum no greater than the maximum.",
+      "Invalid passenger capacity range. Enter non-negative whole numbers; the minimum must not exceed the maximum.",
     status: "Status",
     movement: "Movement (from AIS)",
     section: "Home Danube section",
@@ -275,7 +281,7 @@ export const messages = {
     duna: "Donau",
     balaton: "Balaton",
     search:
-      "Suche nach Schiffsname oder genauer Kennung (MMSI, ENI, IMO, Rufzeichen)",
+      "Suche nach Schiffsnamen oder genauer Kennung (MMSI, ENI, IMO, Rufzeichen)",
     searchButton: "Suchen",
     clearFilters: "Filter zurücksetzen",
     advancedFilters: "Weitere Filter",
@@ -295,18 +301,18 @@ export const messages = {
     restaurant: "Bordrestaurant",
     reportedAccessibility: "Gemeldete Barrierefreiheit",
     accessibilityNote:
-      "Eine allgemeine Angabe der Quelle; sie belegt weder die Eignung für eine bestimmte Behinderung noch die aktuelle Verfügbarkeit.",
+      "Eine allgemeine Angabe der Quelle; sie belegt weder die Eignung für Menschen mit einer bestimmten Behinderung noch die aktuelle Verfügbarkeit.",
     yes: "Ja",
     no: "Nein",
     amenityError: "Ungültiger Ausstattungsfilter.",
     capacityError:
       "Ungültiger Fahrgastkapazitätsbereich. Geben Sie nichtnegative ganze Zahlen ein; das Minimum darf das Maximum nicht überschreiten.",
     status: "Status",
-    movement: "Bewegung (nach AIS)",
+    movement: "Bewegung (laut AIS)",
     section: "Heimatabschnitt der Donau",
     sectionFilterRemoved:
       "Der Abschnittsfilter ist nicht mehr verfügbar; andere Filter bleiben aktiv.",
-    basin: "Heimatbecken des Balaton",
+    basin: "Heimatbecken am Balaton",
     moving: "In Bewegung",
     notMoving: "Bewegung nicht bestätigt",
     verification: "Verifizierung",
@@ -314,9 +320,9 @@ export const messages = {
     unlisted: "Nicht in der Auswahl zum Buildzeitpunkt",
     fallbackLanguage: "Andere Sprache",
     translationMissing: "Übersetzung nicht verfügbar",
-    verificationFilter: "Gespeicherte Bewertung",
+    verificationFilter: "Gespeicherte Verifizierungsstufe",
     verificationHelp:
-      "Der Filter verwendet die gespeicherte Bewertung, die von der angezeigten berechneten Bewertung abweichen kann.",
+      "Der Filter verwendet die gespeicherte Verifizierungsstufe, die von der angezeigten berechneten Stufe abweichen kann.",
     length: "Länge",
     updated: "Aktualisierung",
     order: "Reihenfolge",
@@ -596,7 +602,10 @@ export function parseQuery(
     ...(type ? { type } : {}),
     ...(Number.isSafeInteger(operator) && operator > 0 ? { operator } : {}),
     sort:
-      sort === "type" || sort === "length" || sort === "updated_at"
+      sort === "type" ||
+      sort === "operator" ||
+      sort === "length" ||
+      sort === "updated_at"
         ? sort
         : "name",
     order: order === "desc" ? "desc" : "asc",

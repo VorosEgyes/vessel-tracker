@@ -40,8 +40,8 @@ CONTAINER_AIS_DIR="/opt/data/martin/work/ais-data"
 export POSTGRES_PORT="${POSTGRES_PORT:-5432}"
 export API_PORT="${API_PORT:-8000}"
 export WEB_PORT="${WEB_PORT:-8080}"
-export DATA_DIR="${DATA_DIR:-/srv/app/data}"
-export BACKUP_DIR="${BACKUP_DIR:-/srv/app/backups}"
+export DATA_DIR="${DATA_DIR:-/volume1/docker/duna-${ENVIRONMENT}/data}"
+export BACKUP_DIR="${BACKUP_DIR:-/volume1/docker/duna-${ENVIRONMENT}/backups}"
 
 # **A DOCKER BINARYJAT A WRAPPER KERESI** -> **a cron PATH-je nem
 # tartalmazza a Synology ContainerManager mappajat** -> **a hiba a

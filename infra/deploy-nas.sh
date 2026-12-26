@@ -109,7 +109,13 @@ echo "==> a ${ENVIRONMENT} deploy (${HOST}, ${SHA})"
 # overwritten") -> **a deploy nem indulna el** -> **a `--force` az
 # ütköző untracked fájlt felülírja a commit változatával**, a többi
 # untracked fájl (a NAS env fájljai) érintetlen marad.
+# **A ZÁR** -> az `auto-deploy-staging.sh` (a NAS cronja) UGYANEZT a zárat
+# használja -> a kézi és az automatikus deploy nem fut egyszerre ugyanazon
+# a checkouton (`/opt/duna`) -> a kézi deploy vár (max. 15 perc), az
+# auto-deploy kihagyja az aktuális ciklust (a `fejlesztesi-iranyok.md` 13.
+# pontja).
+REMOTE_COMMAND="cd /opt/duna && git fetch --quiet origin ${REMOTE_BRANCH} && git checkout -- . && git checkout --force --quiet ${SHA} && DEPLOY_SHA=${SHA} bash ${REMOTE_SCRIPT}"
 ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
   "${USER_NAME}@${HOST}" \
-  "cd /opt/duna && git fetch --quiet origin ${REMOTE_BRANCH} && git checkout -- . && git checkout --force --quiet ${SHA} && DEPLOY_SHA=${SHA} bash ${REMOTE_SCRIPT}"
+  "flock -w 900 /tmp/duna-deploy.lock bash -c '${REMOTE_COMMAND}'"
 echo "==> a ${ENVIRONMENT} deploy kesz (${SHA})"

@@ -25,15 +25,17 @@ test("catalog language changes retain filters after submit and history navigatio
 test("clearing filters restores the same waterway and default sort", async ({
   page,
 }) => {
-  await page.goto("/en/duna/hajok/?q=Browser&sort=length&order=desc&page=2");
+  await page.goto("/en/duna/hajok/?q=Browser&sort=type&order=desc&page=2");
   await expect(page.locator('#filters input[name="q"]')).toHaveValue("Browser");
+  const typeHeader = page.locator('th:has(button[data-sort-key="type"])');
+  const nameHeader = page.locator('th:has(button[data-sort-key="name"])');
+  await expect(typeHeader).toHaveAttribute("aria-sort", "descending");
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/\/en\/duna\/hajok\/$/);
   await expect(page.locator('#filters input[name="q"]')).toBeEmpty();
-  await expect(page.locator('#filters select[name="sort"]')).toHaveValue(
-    "name",
-  );
-  await expect(page.locator('#filters select[name="order"]')).toHaveValue(
-    "asc",
-  );
+  await expect(page.locator('#filters select[name="sort"]')).toHaveCount(0);
+  await expect(nameHeader).toHaveAttribute("aria-sort", "ascending");
+  await expect(nameHeader.locator(".sort-indicator")).toHaveText("↑");
+  await expect(typeHeader).toHaveAttribute("aria-sort", "none");
+  await expect(typeHeader.locator(".sort-indicator")).toHaveText("↕");
 });

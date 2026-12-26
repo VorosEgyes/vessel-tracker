@@ -312,7 +312,7 @@ export const vesselMessages = {
     unitMeter: "m",
     observations: "AIS-Meldungen",
     observationNote:
-      "Binnenmaße können einen Verband beschreiben; der Tiefgang ist aktuell, nicht maximal. ETA-Teile können aus verschiedenen Meldungen stammen; das Jahr ist unbekannt.",
+      "Binnenmaße können einen Verband beschreiben; der Tiefgang ist aktuell, nicht maximal. ETA-Angaben können aus verschiedenen Meldungen stammen; das Jahr ist unbekannt.",
     receptionSnapshot:
       "Daten vom Build; JavaScript ist zur Aktualisierung erforderlich.",
     receptionError:
@@ -350,11 +350,11 @@ export const vesselMessages = {
     draughtReference: "Tiefgangsbezug",
     draughtReferences: {
       RNW: "RNW",
-      lake_operator: "Betreiberangabe, Seebezug",
+      lake_operator: "Betreiberangabe, Balaton-Bezug",
       unknown: "Unbekannt",
     },
     aisDimensionWarning:
-      "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
+      "Eine aus AIS stammende Abmessung kann sich auf einen Schiffsverband beziehen.",
     grossTonnage: "Bruttoraumzahl",
     deadweight: "Tragfähigkeit",
     teu: "Containerkapazität",

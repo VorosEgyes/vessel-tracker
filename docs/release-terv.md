@@ -93,25 +93,45 @@ vannak, súlyosság szerint rendezve.
 LAN-on), ezért a deploy a LAN-on lévő gépről fut:
 
 ```bash
-just deploy-staging                       # a helyi HEAD, vagy DEPLOY_SHA=<sha>
-PRODUCTION_BRANCH=release/<nev> DEPLOY_SHA=<sha> just deploy-production
+just release-staging                       # preflight → deploy → ellenőrzés → rollback
+just release-production [<sha>]            # a jóváhagyott release commitja
 ```
 
-A `deploy-nas.sh` SSH-n átállítja a NAS-on lévő `/opt/duna` checkoutot a kért
-commitra, majd a `deploy-staging.sh` vagy a `deploy-production.sh` fut. A GitHub
-`deploy-staging.yml` és `deploy-production.yml` workflow-k a hálózati elérést
+Az `infra/release.sh` a kanonikus út: preflight (a SHA a `main`-en vagy
+`release/*` ágon van; a `build.yml` zöld futása a SHA-ra; production esetén a
+`check-production-approval.sh`), a jelenleg futó image tagek mentése, a
+`infra/deploy-nas.sh` (SSH, `/opt/duna` checkout), majd külső ellenőrzés (site URL,
+katalógus `meta.total`, health a NAS loopbackjén); hiba esetén a mentett tagekkel az
+`infra/rollback-nas.sh` állítja vissza az image-eket. A `just deploy-staging` /
+`just deploy-production` (a `deploy-nas.sh` közvetlen hívása) megmarad; a
+`deploy-nas.sh` a kézi és az automatikus deploy közös zárat (`flock
+/tmp/duna-deploy.lock`) használja.
+
+**A staging automatikus deploy:** a NAS-on a `/etc/cron.d/duna-auto` öt percenként
+futtatja az `infra/auto-deploy-staging.sh`-t: ha a `main` új SHA-ja különbözik a futó
+staging API image tagjétől, és a `vessel-tracker-api:<sha>` manifest elérhető a
+GHCR-ben, akkor a checkoutot a cél SHA-ra állítja és lefuttatja a
+`deploy-staging.sh`-t; hiba esetén az `infra/rollback-nas.sh` visszaállítja az előző
+image-eket, és a hibás SHA-t a `main` következő változásáig nem próbálja újra. A
+`main` és a `release/*` építését a `build.yml` végzi (`postgres` + `api`, SHA tagen,
+párhuzamosan); a web image a NAS-on épül.
+
+A GitHub `deploy-staging.yml` és `deploy-production.yml` workflow-k a hálózati elérést
 ellenőrzik, és ha a NAS nem érhető el, figyelmeztetéssel, zöld státusszal lépnek ki —
-a CI zöld futása tehát önmagában nem jelenti, hogy a deploy megtörtént.
+a CI zöld futása tehát önmagában nem jelenti, hogy a deploy megtörtént. A
+`build.yml`-ben nincs `web` job és nincs `production` environment (a jóváhagyás
+kizárólag a `deploy-production.yml`-é).
 
 ## 6. A staging deploy
 
-1. A NAS-on lévő `nas-env.sh` (nem része a repónak) és az `IMAGE_TAG=<sha>`.
+1. A NAS-on lévő `nas-env.sh` (a sablonja a repóban: `infra/nas/nas-env.sh`) és az
+   `IMAGE_TAG=<sha>`.
 2. `deploy.sh staging --api-only`: az image-ek húzása, a WAL-könyvtár előkészítése, a
    postgres indítása, a migráció, a login-szerepek, az API újraindítása, a crontab
    telepítése, a smoke teszt.
-3. A web image **helyben** épül a valós API ellen, `staging-<sha>` és `staging-latest`
-   címkével.
-4. `deploy.sh staging`: a teljes stack újraindítása.
+3. A web image **helyben** épül a valós API ellen, `staging-<sha>` címkével (a
+   `staging-latest` kivezetve; a `--latest-tag` nincs átadva).
+4. `deploy.sh staging` (`DUNA_WEB_IMAGE_SOURCE=local`): a teljes stack újraindítása.
 5. A `nas-proxy.yml` indítása.
 
 ## 7. A production jóváhagyás

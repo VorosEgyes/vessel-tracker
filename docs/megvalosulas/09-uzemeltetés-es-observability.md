@@ -31,7 +31,13 @@ privát címet.
 | **a `.env`** | `/srv/app/.env` | `/srv/app/production.env` |
 | **a cron-fájl** | `/etc/cron.d/duna-ops` | `/etc/cron.d/duna-ops-production` |
 | **a naplók** | `/var/log/duna-*.log` | `/var/log/duna-production-*.log` |
-| **a mentés és az adat** | `/srv/app/backups`, `/srv/app/data` | `/volume1/docker/duna-production/{backups,data}` |
+| **a mentés és az adat** | `/volume1/docker/duna-staging/{backups,data}` | `/volume1/docker/duna-production/{backups,data}` |
+
+> **A staging adat 2026-12-26-án a `/volume1`-re került:** a korábbi `/srv/app/data`
+> (940 MB, `ais-latest.db` 937 MB) átmozgatva a `/volume1/docker/duna-staging/data`
+> alá, a staging API az új mounttal fut; a `/srv/app/data.old` a megfigyelési idő
+> végéig megmarad. A `/srv/app/backups` nem létezik. A részletek a
+> [build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.1 és 4. pontjában.
 
 **Az üzemeltető:** egy ember + a watchdog. A riasztás csatornája a **napló**
 (`stderr` → a cron naplója) és a nem nulla kilépési kód; nincs külső
@@ -48,9 +54,29 @@ PostgreSQL-be. A Pi soha nem ír a termékadatbázisba.
 | vasárnap 03:17 | `infra/backup.sh` | `/var/log/<prefix>-backup.log` |
 | naponta 05:17 | `infra/load-state.sh` | `/var/log/<prefix>-load-state.log` |
 | óránként :23 | `infra/watchdog/watchdog.sh` | `/var/log/<prefix>-watchdog.log` |
+| vasárnap 06:07 | `infra/prune-images.sh --apply` (a közös `/etc/cron.d/duna-prune`-ból) | `/var/log/duna-prune.log` |
 
 A `restore-drill.sh` **nincs** a crontabban (a script szándékosan leáll), a
 `check-pull.sh` **nincs ütemezve**.
+
+**A host-szintű image-retenció** (`infra/prune-images.sh`, a közös
+`/etc/cron.d/duna-prune` fájlból, vasárnap 06:07, `--apply` kapcsolóval; a
+`deploy.sh` telepíti mindkét környezet deployjánál): a vessel-tracker image-ek
+közül a futó konténerek image-ei, környezetenként a legutóbbi 3 SHA tag és a
+postgres legutóbbi 1 tagja marad meg; utána `docker image prune -f` (csak a
+dangling image-ek) és `docker builder prune -f --filter until=168h`. A
+`docker image prune -a` tilos (a NAS-on más appok image-ei is futnak). A script
+`--apply` nélkül dry-run (a törlés nélküli lista); a részletek a
+[build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.2 pontjában.
+
+**A staging automatikus deploy** a `/etc/cron.d/duna-auto` fájlból fut
+(`infra/auto-deploy-staging.sh`, öt percenként, `hermesadmin`): az `origin/main`
+SHA-ját akkor deployolja, ha a `vessel-tracker-api:<sha>` manifest már a GHCR-ben
+van; a deploy a `deploy-staging.sh`-t futtatja, hiba esetén az
+`infra/rollback-nas.sh` visszaállítja az előző image-eket, és a hibás SHA-t a
+`main` következő változásáig nem próbálja újra. A productiont nem érinti. A kézi
+kiadás a Macről: `just release-staging` / `just release-production <sha>`
+(`infra/release.sh`).
 
 ---
 
@@ -282,6 +308,7 @@ tail -5 ~/.ais-pull.log
 | A feladat | A gyakoriság |
 |---|---|
 | **az `ais-data/` fájlok törlése** (a heti ~762 MB-os másolatok) | **hetente** — a fogadó nem töröl, a takarítás kézi |
+| **a vessel-tracker image-ek retenciója** (`infra/prune-images.sh --apply`) | hetente (vasárnap 06:07, `/etc/cron.d/duna-prune`) |
 | a fogadó script (`/usr/local/bin/nas-receive-ais.sh`) ellenőrzése | a Pi cseréjénél |
 | a `command=` kulcs rotációja | évente |
 
@@ -330,7 +357,7 @@ legnagyobb táblái így:
 | az élő DB | a katalógus + a `job_run` + az `audit_log` (néhány száz MB) |
 | **a heti mentés** (`pg_basebackup`, tömörítve) | a DB méretével arányos |
 | **a WAL-archívum** (a PITR-hez, 14 nap) | a DB méretével arányos |
-| **a NAS `ais-data/`** | a heti ~762 MB-os nyers másolatok — **nincs takarítás** |
+| **a NAS `ais-data/`** | 7,7 GB a NAS-on (2026-12-26: 7 db `ais-*.db`, 21 db `state-*.csv`); a heti ~762 MB-os nyers másolatok — **nincs takarítás** |
 | **a `restore_test` DB** (a drill, ha bevezetjük) | a teljes mentés mérete → **a staging lemezén** |
 
 **A skálázási trigger:** a heti mentés idejére **duplán kell hely** (a DB + a

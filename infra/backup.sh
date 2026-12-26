@@ -19,9 +19,9 @@
 set -euo pipefail
 
 STAMP=$(date +%Y%m%d-%H%M)
-BACKUP_DIR="${BACKUP_DIR:-/srv/app/backups}"
 ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
 ENVIRONMENT="${DUNA_ENVIRONMENT:-production}"
+BACKUP_DIR="${BACKUP_DIR:-/volume1/docker/duna-${ENVIRONMENT}/backups}"
 
 # **A `compose` fajl a repó gyökere alatt van** -> **a script a repó
 # gyökerébe `cd`-el** -> **a `docker compose` a fájlt a `cwd`-ből

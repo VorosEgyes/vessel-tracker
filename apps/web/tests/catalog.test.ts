@@ -8,6 +8,7 @@ import {
   formatAisDate,
   liveVesselPath,
   messages,
+  missingVesselLanguages,
   parseQuery,
   referenceOptionLabel,
   sortReferenceOptions,
@@ -185,6 +186,27 @@ describe("catalogue", () => {
       page: 2,
       per_page: 50,
     });
+    for (const sort of ["name", "type", "operator", "updated_at"]) {
+      expect(
+        parseQuery(new URLSearchParams(`sort=${sort}&order=asc`), "duna", "hu")
+          .sort,
+      ).toBe(sort);
+    }
+    expect(
+      parseQuery(
+        new URLSearchParams("sort=unknown&order=sideways"),
+        "duna",
+        "hu",
+      ),
+    ).toMatchObject({ sort: "name", order: "asc" });
+  });
+
+  it("lists the vessel name languages missing from the editor sheet", () => {
+    expect(missingVesselLanguages(["hu", "en", "de"])).toEqual([]);
+    expect(missingVesselLanguages(["hu"])).toEqual(["en", "de"]);
+    expect(missingVesselLanguages(["hu", "de"])).toEqual(["en"]);
+    expect(missingVesselLanguages(["en"])).toEqual(["hu", "de"]);
+    expect(missingVesselLanguages([])).toEqual(["hu", "en", "de"]);
   });
 
   it("drops the retired Balaton and section filters from the catalogue query", () => {

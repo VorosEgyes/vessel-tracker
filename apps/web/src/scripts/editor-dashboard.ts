@@ -1,15 +1,13 @@
-import { createApiClient } from "@vessel-tracker/api-client";
+import { createApiClient, type components } from "@vessel-tracker/api-client";
+import { missingVesselLanguages } from "../lib/catalog";
 
-type CardKey = "feedback" | "claims" | "conflicts" | "translations" | "vessels";
+type CardKey = "feedback" | "claims" | "conflicts" | "translations";
+type VesselListItem = components["schemas"]["VesselListItem"];
 type CountResult = { status: number; total: number | null };
 
-const KEYS: CardKey[] = [
-  "feedback",
-  "claims",
-  "conflicts",
-  "translations",
-  "vessels",
-];
+const KEYS: CardKey[] = ["feedback", "claims", "conflicts", "translations"];
+const VESSELS_PER_PAGE = 200;
+const MAX_VESSEL_PAGES = 100;
 
 const root = document.querySelector<HTMLElement>("#editor-dashboard");
 const status = document.querySelector<HTMLElement>("#dashboard-status");
@@ -61,6 +59,56 @@ function totalFrom(
   };
 }
 
+async function countMissingLanguageVessels(
+  signal: AbortSignal,
+): Promise<CountResult> {
+  const seen = new Set<number>();
+  let missing = 0;
+  for (let page = 1; page <= MAX_VESSEL_PAGES; page++) {
+    const result = await client.GET("/api/v1/vessels", {
+      params: {
+        query: {
+          area: "duna",
+          lang: "hu",
+          page,
+          per_page: VESSELS_PER_PAGE,
+        },
+      },
+      credentials: "include",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      signal,
+    });
+    if (!result.response.ok || !result.data)
+      return { status: result.response.status, total: null };
+    const { data, meta } = result.data;
+    if (
+      !meta ||
+      meta.page !== page ||
+      typeof meta.has_more !== "boolean" ||
+      !Array.isArray(data)
+    )
+      return { status: result.response.status, total: null };
+    for (const item of data as VesselListItem[]) {
+      if (
+        !item ||
+        typeof item.id !== "number" ||
+        !Array.isArray(item.available_languages)
+      )
+        return { status: result.response.status, total: null };
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      if (missingVesselLanguages(item.available_languages).length > 0)
+        missing++;
+    }
+    if (!meta.has_more)
+      return { status: result.response.status, total: missing };
+    if (data.length === 0)
+      return { status: result.response.status, total: null };
+  }
+  return { status: 200, total: null };
+}
+
 async function readCount(
   key: CardKey,
   signal: AbortSignal,
@@ -93,20 +141,8 @@ async function readCount(
       });
       return totalFrom(result.response, result.data);
     }
-    case "translations": {
-      const result = await client.GET("/api/admin/v1/translation-gaps", {
-        params: { query: { page: 1, per_page: 1 } },
-        ...options,
-      });
-      return totalFrom(result.response, result.data);
-    }
-    case "vessels": {
-      const result = await client.GET("/api/v1/vessels", {
-        params: { query: { area: "duna", lang: "hu", page: 1, per_page: 1 } },
-        ...options,
-      });
-      return totalFrom(result.response, result.data);
-    }
+    case "translations":
+      return countMissingLanguageVessels(signal);
   }
 }
 

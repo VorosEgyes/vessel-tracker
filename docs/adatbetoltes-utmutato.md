@@ -299,6 +299,12 @@ docker compose -f infra/compose/staging.yml exec \
     --source-code own-ais-budapest
 ```
 
+> **A `--db` a KONTÉNEREN BELÜLI útvonal** (a compose `DATA_DIR:/srv/app/data`
+> mount célja) → a host-oldali `DATA_DIR` migrációja (pl. a staging adat
+> átmozgatása a `/volume1/docker/duna-staging/data` alá, lásd a
+> [build- és üzemeltetési terv](uzemeltetes-ujratervezes.md)) után is
+> `/srv/app/data/ais-latest.db` marad.
+
 **A heti betöltő pótolja, amit a napi nem tud:**
 - **a hajók nevei** (a statikus 5-ös üzenetből, NMEA-dekódolással)
 - **az ENI és az IMO** (a valódi IMO a NMEA-ből jön)
@@ -410,7 +416,9 @@ SELECT count(*), min(ts), max(ts) FROM vessel_last_position WHERE ts IS NOT NULL
 
 **A fogadó NEM töröl régi fájlokat.** A NAS `ais-data/` mappája a napi CSV-ket
 (~0,1 MB) és a heti nyers SQLite másolatokat (~762 MB) korlátlanul gyűjti —
-**a takarítás külön feladat, ma nincs ütemezve**.
+**a takarítás külön feladat, ma nincs ütemezve**. A mérés 2026-12-26-án:
+7,7 GB (7 db `ais-*.db`, 21 db `state-*.csv`); a legutóbbi `ais-*.db` 2026-12-14-i,
+a legutóbbi CSV 2026-12-26-i.
 
 > **A `RETENTION 35` a Pi-n** → a nyers adat 35 napig él a Pi-n → **ha a heti
 > lehúzás egy hétig kimarad, a nyers adat elvész.** A lehúzás elmaradásának
@@ -418,7 +426,8 @@ SELECT count(*), min(ts), max(ts) FROM vessel_last_position WHERE ts IS NOT NULL
 
 **A fejlesztési irány:** a fogadó egészítse ki a takarítást (a 35 naposnál
 régebbi `ais-*.db` és `state-*.csv` törlése), vagy a NAS host cronja végezze —
-lásd a [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontját.
+lásd a [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontját és a
+[build- és üzemeltetési terv](uzemeltetes-ujratervezes.md) 1.3/4. pontját.
 
 ---
 

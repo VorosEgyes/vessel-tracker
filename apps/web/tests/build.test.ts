@@ -1107,7 +1107,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         country: "Country",
         hungary: "Hungary",
         search:
-          "Search by vessel name or exact identifier (MMSI, ENI, IMO, callsign)",
+          "Search by vessel name or exact identifier (MMSI, ENI, IMO, call sign)",
         lastAisDate: "AIS update",
         print: "Print / save as PDF",
         date1980: "1 Jan 1980",
@@ -1137,9 +1137,9 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         draught: "Tiefgang",
         draughtReference: "Tiefgangsbezug",
         unknownReference: "Unbekannt",
-        lakeReference: "Betreiberangabe, Seebezug",
+        lakeReference: "Betreiberangabe, Balaton-Bezug",
         aisDimensionWarning:
-          "Eine AIS-Abmessung kann sich auf einen Schiffsverband beziehen.",
+          "Eine aus AIS stammende Abmessung kann sich auf einen Schiffsverband beziehen.",
         missingOrigin: "Die aktuelle Herkunft dieses Wertes ist nicht erfasst.",
         missingSource: "Die genaue Quelle ist nicht erfasst.",
         fieldSources: "Feldquellen",
@@ -1175,7 +1175,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         country: "Land",
         hungary: "Ungarn",
         search:
-          "Suche nach Schiffsname oder genauer Kennung (MMSI, ENI, IMO, Rufzeichen)",
+          "Suche nach Schiffsnamen oder genauer Kennung (MMSI, ENI, IMO, Rufzeichen)",
         lastAisDate: "AIS-Aktualisierung",
         print: "Datenblatt drucken / als PDF speichern",
         date1980: "1. Jan. 1980",
@@ -1207,9 +1207,24 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).toContain('id="clear-filters"');
       expect(html).not.toContain('<select name="status">');
       expect(html).not.toContain("dunaihajok.hu /");
+      expect(html).toContain("<thead>");
+      expect(html).toContain('<th scope="col" aria-sort="ascending">');
       expect(html).toContain(
-        `<thead><tr><th scope="col">${expected.vesselName}</th><th scope="col">${expected.typeLabel}</th><th scope="col">${expected.identifierLabel}</th><th scope="col">${expected.operatorLabel}</th><th scope="col">${expected.country}</th><th scope="col">${expected.lastAisDate}</th></tr></thead>`,
+        `<th scope="col">${expected.identifierLabel}</th>`,
       );
+      expect(html).toContain(`<th scope="col">${expected.country}</th>`);
+      for (const [key, label] of [
+        ["name", expected.vesselName],
+        ["type", expected.typeLabel],
+        ["operator", expected.operatorLabel],
+        ["updated_at", expected.lastAisDate],
+      ] as const) {
+        expect(html).toContain(`data-sort-key="${key}"`);
+        expect(html).toContain(label);
+      }
+      expect(html).not.toContain('<select name="sort">');
+      expect(html).not.toContain('<select name="order">');
+      expect(html.match(/class="sort-button"/g)).toHaveLength(4);
       expect(html).toContain(expected.search);
       expect(html.match(/class="vessel-flag"/g)).toHaveLength(1);
       expect(html).toContain(`aria-label="${expected.hungary}"`);
@@ -1720,7 +1735,7 @@ it("renders all three empty lock lists without broken detail links", async () =>
     for (const [lang, message] of [
       ["hu", "Nincs nyilvántartott zsilip."],
       ["en", "No locks are registered."],
-      ["de", "Keine Schleusen sind verzeichnet."],
+      ["de", "Es sind keine Schleusen verzeichnet."],
     ]) {
       const html = await readFile(
         join(output, `${lang}/zsilipek/index.html`),

@@ -32,8 +32,8 @@ export WEB_IMAGE_TAG="${ENVIRONMENT}-${IMAGE_TAG}"
 # az adatok, a mentesek) -> **a kod a `/opt/duna` alatt van** (a
 # deploy workflow oda `cd`-el).
 export DUNA_ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
-export BACKUP_DIR="${BACKUP_DIR:-/srv/app/backups}"
-export DATA_DIR="${DATA_DIR:-/srv/app/data}"
+export BACKUP_DIR="${BACKUP_DIR:-/volume1/docker/duna-${ENVIRONMENT}/backups}"
+export DATA_DIR="${DATA_DIR:-/volume1/docker/duna-${ENVIRONMENT}/data}"
 # **A POSTGRES ES A WEB PORTJA IS A COMPOSE-VAL JON** -> **a napi
 # betolto (`infra/load-state.sh`) a futo kontenerekkel azonos
 # kornyezetet needsz** -> **a cron sorban atadva kell lennie**.
@@ -158,6 +158,30 @@ CRON
   fi
   chmod 0644 "$CRON_FILE"
   chown root:root "$CRON_FILE" 2>/dev/null || true
+
+  # **A HOST-SZINTŰ IMAGE-RETENCIÓ** (nem környezetfüggő) -> külön fájl
+  # (`duna-prune`), hogy a staging és a production cronja ne írja felül
+  # egymást, és ne is duplikálódjon -> heti egyszer, vasárnap 06:07
+  # (a 03:17-es mentés és a napi 05:17-es betöltés után) ->
+  # a `prune-images.sh --apply` (a `docs/uzemeltetes-ujratervezes.md` 3.2).
+  local PRUNE_FILE="${CRON_DIR}/duna-prune"
+  local PRUNE_CONTENT
+  PRUNE_CONTENT=$(cat <<'CRON'
+# a vessel-tracker image-retrecio (heti) — a docs/uzemeltetes-ujratervezes.md 3.2
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
+
+# vasarnap 06:07 (a heti mentes es a napi betoltes utan)
+7 6 * * 0 root /opt/duna/infra/prune-images.sh --apply >> /var/log/duna-prune.log 2>&1
+CRON
+  )
+  if [ -w "$(dirname "$PRUNE_FILE")" ]; then
+    printf '%s\n' "$PRUNE_CONTENT" > "$PRUNE_FILE"
+  elif command -v sudo > /dev/null 2>&1; then
+    printf '%s\n' "$PRUNE_CONTENT" | sudo -n tee "$PRUNE_FILE" > /dev/null
+  fi
+  chmod 0644 "$PRUNE_FILE" 2>/dev/null || true
+  chown root:root "$PRUNE_FILE" 2>/dev/null || true
 }
 
 echo "==> a registry bejelentkezés"
@@ -208,7 +232,12 @@ elif [ "$WEB_IMAGE_SOURCE" = "local" ]; then
   # marad**.
   echo "    (a web image-et nem húzzuk -> a gazdán épült helyi image marad)"
   if ! docker image inspect "${REGISTRY}/vorosegyes/vessel-tracker-web:${WEB_IMAGE_TAG}" > /dev/null 2>&1; then
-    echo "FIGYELEM: a helyi web image (${WEB_IMAGE_TAG}) nem található -> az 'up -d' a registryből húzná a seedelt image-et" >&2
+    # **A HIÁNYZÓ HELYI WEB IMAGE HIBA** -> a régi viselkedés csak
+    # figyelmeztetett, és az `up -d` a registryből a seedelt (1 hajós)
+    # image-et húzta volna -> a site üres katalógust mutatott volna ->
+    # **a deploy itt megáll** (a `fejlesztesi-iranyok.md` 14. pontja).
+    echo "HIBA: a helyi web image (${WEB_IMAGE_TAG}) nem található -> a deploy nem mehet (a registry seedelt image-e nem használható)" >&2
+    exit 1
   fi
   docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}" postgres api
 else

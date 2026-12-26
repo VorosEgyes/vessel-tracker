@@ -18,12 +18,17 @@ FROM python:3.14-slim AS builder
 WORKDIR /app
 COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
 COPY pyproject.toml uv.lock README.md ./
-RUN uv sync --frozen --no-install-project
+# **A `--no-dev`** -> **a runtime image a venv-et a builderből örökli** ->
+# **a `[dependency-groups] dev` (a pytest) nem kell** -> **kisebb venv**.
+RUN uv sync --frozen --no-install-project --no-dev
 COPY apps/api ./apps/api
-RUN uv sync --frozen
+RUN uv sync --frozen --no-dev
 
 FROM python:3.14-slim
-WORKDIR /app
+# **A nem root felhasznalo a COPY ELOTT** -> **a `COPY --chown` adja a
+# tulajdonjogot** -> **nincs külön `chown -R /app` réteg** (a régi
+# `chown -R` a teljes /app-ot egy új, ~114 MB-os rétegbe másolta).
+RUN useradd --create-home --uid 10001 duna
 # **A `postgresql-client` KELL** -> **az elso migracio (`0001`) a
 # `psql` subprocessszel futtatja a semat** (a `psycopg` a simple query
 # protokollban nem engedi a tobbos statementes SQL-t) ->
@@ -35,7 +40,8 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /app /app
+COPY --chown=duna:duna --from=builder /app /app
+WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH"
 # **A Python ne buffereljen** (a `docker logs` azonnal lassa a sort) ->
 # **a `PYTHONDONTWRITEBYTECODE` a futasido alatti .pyc-irasat tiltja**.
@@ -43,31 +49,29 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 # **A migracio a containeren belul fut** (a `07` §5.3) ->
 # **a `script_location` a `db/migrations/`** -> **a `db/` a root alatt kell**.
-COPY alembic.ini ./alembic.ini
-COPY db/migrations ./db/migrations
+COPY --chown=duna:duna alembic.ini ./alembic.ini
+COPY --chown=duna:duna db/migrations ./db/migrations
 # **A `db/tools/` is kell:** a `just ddl-validate` a containerben is
 # futtathato (a smoke teszt nem, de az operatores ellenorzes igen).
-COPY db/tools ./db/tools
+COPY --chown=duna:duna db/tools ./db/tools
 # **A BETOLTOK A KEPBEN** (a `scripts/dev/load_state.py` a napi CSV-ut,
 # a `load_measurement.py` a heti nyers SQLite-ut) -> **a NAS-on a hoston
 # nincs Python kornyezet** -> **a betolto a kontenerben fut**
 # (`infra/load-state.sh` a compose `run`-nal inditja) ->
 # **a betolto a `db/ddl/schema-source.md`-t is olvassa** (a hajotipus-
 # mapping) -> **a `db/ddl` is a kepben kell legyen**.
-COPY db/ddl ./db/ddl
-COPY scripts/dev ./scripts/dev
+COPY --chown=duna:duna db/ddl ./db/ddl
+COPY --chown=duna:duna scripts/dev ./scripts/dev
 # **A watchdog a KONTENERBEN fut** (a `09` §5.1: az `asyncpg` es az
 # `httpx` itt van) -> **a host cronja a `docker compose exec`-tel
 # hívja** -> **a scriptnek a image-ben kell lennie**.
-COPY infra/watchdog ./infra/watchdog
+COPY --chown=duna:duna infra/watchdog ./infra/watchdog
 # **A bootstrap script** (az elsso admin letrehozasa, a `02` §5.3) ->
 # **a `duna` csomag a venvben van, a scriptnek is a kepben kell
 # lennie** -> **a kontenerbol futtathato** (a `docker compose exec`
 # TTY-vel).
-COPY scripts/bootstrap_local_admin.py ./scripts/bootstrap_local_admin.py
+COPY --chown=duna:duna scripts/bootstrap_local_admin.py ./scripts/bootstrap_local_admin.py
 # **A nem root felhasznalo** (a `09` §4.1: a kontener nem fut rootkent).
-RUN useradd --create-home --uid 10001 duna \
-    && chown -R duna:duna /app
 USER duna
 EXPOSE 8000
 # **A health check a `/health` vegpontot szolja** (a `07` §9 a

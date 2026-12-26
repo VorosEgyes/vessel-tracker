@@ -75,7 +75,7 @@ export const searchMessages = {
     ports: "Häfen und Wasseranlagen ansehen",
     correction: "Fehlendes Schiff melden",
     correctionHelp:
-      "Geben Sie Schiffsname oder Kennung und Gewässer an. Bitte keine persönlichen oder vertraulichen Daten angeben.",
+      "Geben Sie Schiffsnamen oder Kennung und Gewässer an. Bitte keine persönlichen oder vertraulichen Daten angeben.",
     correctionLabel: "Hinweis",
     correctionSubmit: "Hinweis senden",
     error:
