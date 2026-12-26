@@ -65,19 +65,18 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
    `infra/smoke.sh:71-72` valamint a `test_retention_schedule.py` hármat vár. *Lépés:*
    migráció a `cron.unschedule`-ra, a smoke és a teszt igazítása a két valós jobhoz.
 
-24. **A jóváhagyó űrlap nem áll vissza a következő kérelemre nyitáskor**
+24. **Javítva:** a jóváhagyó űrlap nem állt vissza a következő kérelemre nyitáskor
     (`apps/web/src/scripts/editor-claims.ts:92-147`, `:163-178`,
     `apps/web/src/pages/szerkeszto/keresek.astro:47-80`,
     `apps/api/src/duna/services/claim_editor.py:185-197`). Az `openClaim` csak a
-    `claimed_values` kulcsaihoz tartozó mezőket írja felül, a többi input és a
-    `#claim-reason` mező az előző kérelem értékét tartja meg, a `decide` pedig a teljes
-    űrlapot küldi el. Így az előző kérelem értéke és indoklása átkerül az új kérelem
-    hajójára `operator_claimed` eredetként — csendes adatkorrupció. Az e2e teszt egyetlen
-    kérelmet használ (`apps/web/tests/e2e/editor-claims.e2e.ts:97-151`), ezért nem fogja
-    meg. *Lépés:* az `openClaim` elején az űrlap `reset()`-je és a `#claim-reason`
-    ürítése, majd a `claimed_values` rákötése; az e2e teszt egészüljön ki két egymást
-    követő kérelemmel. *Elfogadás:* a második kérelem jóváhagyása nem tartalmazza az első
-    kérelem egyetlen értékét sem.
+    `claimed_values` kulcsaihoz tartozó mezőket írta felül, a többi input és a
+    `#claim-reason` mező az előző kérelem értékét tartotta meg, a `decide` pedig a
+    teljes űrlapot küldte el. Így az előző kérelem értéke és indoklása átkerült az új
+    kérelem hajójára `operator_claimed` eredetként — csendes adatkorrupció. Az
+    `openClaim` most az elején az űrlapot `reset()`-eli és üríti a `#claim-reason`
+    mezőt, majd a `claimed_values`-t köti rá; az e2e teszt két egymást követő
+    kérelemmel ellenőrzi, hogy a második kérelem jóváhagyása nem tartalmazza az első
+    kérelem egyetlen értékét sem (`apps/web/tests/e2e/editor-claims.e2e.ts`).
 
 25. **A megosztott audit-trigger `entity_id`-ja a FK-t előbbre veszi, mint a PK-t**
     (`db/ddl/schema-source.md:1588-1595`, a 25 trigger `:1604-1707`; ugyanez a

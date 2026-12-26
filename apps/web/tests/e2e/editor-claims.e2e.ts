@@ -2,6 +2,57 @@ import { expect, test, type Page } from "@playwright/test";
 
 const csrfToken = "A".repeat(43);
 
+type ClaimFixture = {
+  id: number;
+  vesselId: number;
+  sortName: string;
+  slug: string;
+  body: string;
+  vessel: {
+    length_m: string | null;
+    beam_m: string | null;
+    draught_max_m: string | null;
+    passenger_capacity: number | null;
+  };
+  claimedValues: Record<string, string>;
+  origins: { field_name: string; origin: string; value_snapshot: string }[];
+};
+
+const CLAIMS: ClaimFixture[] = [
+  {
+    id: 3,
+    vesselId: 7,
+    sortName: "TESZTHAJÓ",
+    slug: "test-vessel",
+    body: "Az operator neve helytelen.",
+    vessel: {
+      length_m: "85.50",
+      beam_m: null,
+      draught_max_m: null,
+      passenger_capacity: null,
+    },
+    claimedValues: {},
+    origins: [
+      { field_name: "length_m", origin: "ais", value_snapshot: "85.50" },
+    ],
+  },
+  {
+    id: 4,
+    vesselId: 8,
+    sortName: "MÁSIKHAJÓ",
+    slug: "other-vessel",
+    body: "A szélesség helytelen.",
+    vessel: {
+      length_m: "60.00",
+      beam_m: null,
+      draught_max_m: "1.80",
+      passenger_capacity: 120,
+    },
+    claimedValues: { beam_m: "11.20" },
+    origins: [{ field_name: "beam_m", origin: "ais", value_snapshot: "10.50" }],
+  },
+];
+
 async function setup(page: Page) {
   const state = {
     decisions: [] as { claimId: number; action: string; body: unknown }[],
@@ -37,36 +88,38 @@ async function setup(page: Page) {
       await route.fulfill({ status: 204, headers });
       return;
     }
-    if (/\/claims\/\d+$/.test(path)) {
+    const detailMatch = /\/claims\/(\d+)$/.exec(path);
+    if (detailMatch) {
+      const fixture = CLAIMS.find(
+        (claim) => claim.id === Number(detailMatch[1]),
+      );
+      if (!fixture) {
+        await route.fulfill({ status: 404, headers });
+        return;
+      }
       await route.fulfill({
         status: 200,
         headers,
         json: {
           claim: {
-            id: 3,
-            vessel_id: 7,
+            id: fixture.id,
+            vessel_id: fixture.vesselId,
             subject: "data_correction",
-            body: "Az operator neve helytelen.",
+            body: fixture.body,
             created_at: "2026-01-01T00:00:00Z",
+            claimed_values: fixture.claimedValues,
           },
           vessel: {
-            id: 7,
-            slug: "test-vessel",
-            length_m: "85.50",
-            beam_m: null,
-            draught_max_m: null,
-            passenger_capacity: null,
+            id: fixture.vesselId,
+            slug: fixture.slug,
+            ...fixture.vessel,
           },
-          origins: [
-            {
-              field_name: "length_m",
-              origin: "ais",
-              value_snapshot: "85.50",
-              observed_at: "2026-01-01T00:00:00Z",
-              confidence: 0.9,
-              source_name: null,
-            },
-          ],
+          origins: fixture.origins.map((origin) => ({
+            ...origin,
+            observed_at: "2026-01-01T00:00:00Z",
+            confidence: 0.9,
+            source_name: null,
+          })),
         },
       });
       return;
@@ -75,17 +128,15 @@ async function setup(page: Page) {
       status: 200,
       headers,
       json: {
-        data: [
-          {
-            id: 3,
-            vessel_id: 7,
-            subject: "data_correction",
-            body: "Az operator neve helytelen.",
-            created_at: "2026-01-01T00:00:00Z",
-            sort_name: "TESZTHAJÓ",
-            slug: "test-vessel",
-          },
-        ],
+        data: CLAIMS.map((fixture) => ({
+          id: fixture.id,
+          vessel_id: fixture.vesselId,
+          subject: "data_correction",
+          body: fixture.body,
+          created_at: "2026-01-01T00:00:00Z",
+          sort_name: fixture.sortName,
+          slug: fixture.slug,
+        })),
         meta: { page: 1, per_page: 50, has_more: false },
       },
     });
@@ -122,6 +173,38 @@ test("the editor approves a claim with the values and the reason", async ({
   expect(state.decisions[0]?.body).toEqual({
     reason: "A hajotarto igazolja",
     values: { length_m: "120.50" },
+  });
+});
+
+test("the next claim does not inherit the previous values or reason", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.getByRole("button", { name: /TESZTHAJÓ/ }).click();
+  await expect(page.locator("#claim-editor")).toBeVisible();
+  await page.locator("#claim-length").fill("120.50");
+  await page.locator("#claim-reason").fill("A hajotarto igazolja");
+  await page.locator("#claim-approve").click();
+  await expect(page.locator("#claim-editor-message")).toContainText(
+    "jóváhagyva",
+  );
+
+  await page.getByRole("button", { name: /MÁSIKHAJÓ/ }).click();
+  await expect(page.locator("#claim-editor-title")).toContainText("kérelem #4");
+  await expect(page.locator("#claim-length")).toHaveValue("");
+  await expect(page.locator("#claim-draught")).toHaveValue("");
+  await expect(page.locator("#claim-reason")).toHaveValue("");
+  await expect(page.locator("#claim-beam")).toHaveValue("11.20");
+  await page.locator("#claim-reason").fill("A szelesseg igazolt");
+  await page.locator("#claim-approve").click();
+  await expect(page.locator("#claim-editor-message")).toContainText(
+    "jóváhagyva",
+  );
+  expect(state.decisions).toHaveLength(2);
+  expect(state.decisions[1]?.claimId).toBe(4);
+  expect(state.decisions[1]?.body).toEqual({
+    reason: "A szelesseg igazolt",
+    values: { beam_m: "11.20" },
   });
 });
 

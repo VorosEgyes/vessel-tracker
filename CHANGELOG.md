@@ -138,6 +138,12 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A kérelem-jóváhagyó űrlap tiszta lappal indul.** Az `openClaim` az elején
+  `reset()`-eli a jóváhagyó űrlapot és üríti az indoklást, majd a kérelem
+  `claimed_values`-ét köti rá — a korábbi kérelem értékei és indoklása nem kerülnek át
+  az új kérelem hajójára `operator_claimed` eredetként (a fejlesztési irányok 24.
+  pontja). Az e2e teszt két egymást követő kérelemmel ellenőrzi, hogy a második
+  kérelem jóváhagyása nem tartalmazza az első kérelem értékeit.
 - **Angol és német nyelvi átvizsgálás.** A felületi szótárak (`apps/web/src/lib`):
   `call sign`, `manoeuvre`, „ETA-Angaben", „Balaton-Bezug", „laut AIS",
   „Kategorienfilter", „Es sind keine Schleusen verzeichnet.", a „Suche nach

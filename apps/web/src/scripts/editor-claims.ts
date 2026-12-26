@@ -90,6 +90,10 @@ async function csrfToken(): Promise<string | null> {
 }
 
 async function openClaim(claim: Claim) {
+  // **Minden kérelem tiszta űrlappal indul** -> **az előző kérelem
+  // értékei és indoklása nem kerülhetnek át az új kérelembe.**
+  approveForm!.reset();
+  reason!.value = "";
   current = claim;
   editor!.hidden = false;
   editorTitle!.textContent = `${claim.sort_name} · kérelem #${claim.id}`;
