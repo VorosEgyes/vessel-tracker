@@ -27,7 +27,7 @@ def test_the_api_image_has_the_postgres_client():
     migracio a kontenerben futtathato** -> **a deploy mukodik**.
     """
     dockerfile = (ROOT / "apps/api/Dockerfile").read_text()
-    runtime = dockerfile.split("FROM python:3.14-slim\nWORKDIR /app", 1)
+    runtime = dockerfile.split("\nFROM python:3.14-slim\n", 1)
     assert len(runtime) == 2, "a runtime stage nem lathato a Dockerfile-ban"
     assert "postgresql-client" in runtime[1], (
         "a runtime image-be kell a postgresql-client (a migracio a psql-t a PATH-bol keresi)"

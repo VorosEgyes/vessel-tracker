@@ -4,7 +4,7 @@
     "rows": 4
   },
   "basin_i18n": {
-    "checksum": "7625c2d7d02fd0a1879c93453c253315",
+    "checksum": "1d61ed9ab89e0b854ffc2fead832d7d2",
     "rows": 8
   },
   "cargo_type": {
@@ -12,7 +12,7 @@
     "rows": 8
   },
   "cargo_type_i18n": {
-    "checksum": "cdf56fd86bda2bdb3214eaf4abd81369",
+    "checksum": "7641de7a43f36a6f7f4e55392bc0be28",
     "rows": 16
   },
   "country": {
@@ -48,7 +48,7 @@
     "rows": 13
   },
   "vessel_category_i18n": {
-    "checksum": "e66ac7a851d33741b41558cf9ba0345d",
+    "checksum": "5eda9efa059194dde0208db13de69927",
     "rows": 39
   },
   "vessel_type": {
@@ -56,7 +56,7 @@
     "rows": 93
   },
   "vessel_type_i18n": {
-    "checksum": "d3fd327c175b7598d5ccf1b0d4531cb9",
+    "checksum": "5134f97bdf9340f8e8394636b03f1dee",
     "rows": 279
   },
   "waterway": {
@@ -68,7 +68,7 @@
     "rows": 0
   },
   "waterway_i18n": {
-    "checksum": "cf11e4ff13a7bfc6c71a670a29eff188",
+    "checksum": "2942a078bc5af252f132127c12c1411a",
     "rows": 6
   }
 }

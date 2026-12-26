@@ -244,6 +244,10 @@ def test_the_pull_policy_is_opt_in(tmp_path, policy, expected):
         "CALLS": str(log),
         "DUNA_ENV_FILE": str(env_file),
         "BACKUP_DIR": str(tmp_path),
+        # **A pull policy a registry-s uton vizsgalhato** -> a helyi web
+        # image hianyzo `docker image inspect` miatt a `local` ag megallna
+        # a pull elott (a `test_nas_production_deploy.py` fedi).
+        "DUNA_WEB_IMAGE_SOURCE": "registry",
     }
     if policy:
         env["DUNA_PULL_POLICY"] = policy
