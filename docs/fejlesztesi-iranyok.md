@@ -80,20 +80,23 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     kérelemmel ellenőrzi, hogy a második kérelem jóváhagyása nem tartalmazza az első
     kérelem egyetlen értékét sem (`apps/web/tests/e2e/editor-claims.e2e.ts`).
 
-25. **A megosztott audit-trigger `entity_id`-ja a FK-t előbbre veszi, mint a PK-t**
-    (`db/ddl/schema-source.md:1588-1595`, a 25 trigger `:1604-1707`; ugyanez a
-    `db/migrations/versions/20241124_0001_initial_schema.sql:1456-1463`). A `COALESCE`
-    sorrend `vessel_id` → `port_id` → `id`, és egyik trigger sem ad át `TG_ARGV`-ot, így
-    a 25 auditált táblából hat rossz `entity_id`-t kap (`vessel_cert`,
-    `vessel_service_period`, `event`, `marina`, `berth`, `terminal` — az `event` nem
-    determinisztikus), hét pedig `NULL`-t (`notice_i18n`, `event_i18n`, `article_i18n`,
-    `route_i18n`, `content_text`, `vessel_type`, `cargo_type`). A függvény kommentje
-    (`:1584-1587`) csak a `vessel_i18n`/`port_i18n` esetet nevezi meg. A 3.1 pont
-    tanúsítvány-audit hibája ugyanennek a tünetnek az alkalmazásoldali párja; itt a
-    megosztott trigger a gyökér. *Lépés:* a trigger kapja `TG_ARGV`-ban a PK-oszlop
-    nevét (`id`, `vessel_id`/`port_id`, `content_key`, `code`), és az legyen a `COALESCE`
-    első tagja; új revízió a 25 triggerre. *Elfogadás:* `UPDATE marina …` után
-    `audit_log.entity_id = marina.id`, a `*_i18n` tábláknál a szülő azonosítója.
+25. **Javítva:** a megosztott audit-trigger `entity_id`-ja mostantól a tábla elsődleges
+    kulcsából jön (`db/migrations/versions/20261228_0050_audit_entity_id.py`,
+    `db/ddl/schema-source.md`). Mind a 25 `trg_*_audit` trigger `TG_ARGV[0]`-ban
+    megkapja a PK-oszlop nevét (`id`, `vessel_id`, `port_id`, `notice_id`, `event_id`,
+    `article_id`, `route_id`, `content_key`, `code`), és az `audit_row_change()`
+    függvény elsőként azt olvassa; csak a numerikus azonosító kerül a `bigint`
+    `entity_id`-ba (a szöveges PK-jú `content_text`, `vessel_type`, `cargo_type` továbbra
+    is `NULL`), a `TG_ARGV` nélküli triggerek a régi `COALESCE` sorrenddel működnek
+    tovább. A `0045`-ös `SECURITY DEFINER` + `search_path` hardening és a `PUBLIC`
+    EXECUTE visszavonása megmaradt. Az új integrációs teszt
+    (`test_audit_entity_id.py`) a 25 trigger definíciójában ellenőrzi a PK-argumentumot,
+    a `marina`/`berth`/`terminal` (port_id FK), a `vessel_cert`/`vessel_service_period`
+    (vessel_id FK) és az `event` (port_id + vessel_id) `UPDATE`/`INSERT`/`DELETE`
+    auditjában az `entity_id = <tábla>.id` egyezést, a `*_i18n` tábláknál a szülő
+    azonosítóját, valamint a szöveges PK-jú táblák `NULL` `entity_id`-ját és a downgrade
+    visszaállítását. *Elfogadás:* `UPDATE marina …` után `audit_log.entity_id = marina.id`,
+    a `*_i18n` tábláknál a szülő azonosítója.
 
 ### 2.2 Biztonság
 

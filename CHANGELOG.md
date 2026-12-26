@@ -138,6 +138,15 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **Az audit-trigger `entity_id`-ja a tábla elsődleges kulcsából jön.** A 25
+  `trg_*_audit` trigger `TG_ARGV[0]`-ban megkapja a PK-oszlop nevét, és az
+  `audit_row_change()` függvény elsőként azt olvassa (a `0050` migráció); a
+  `marina`, `berth`, `terminal`, `vessel_cert`, `vessel_service_period`, `event`
+  már a saját `id`-jét naplózza az FK helyett, a `*_i18n` táblák a szülő
+  azonosítóját, a szöveges PK-jú táblák `entity_id`-ja `NULL` marad. A
+  `0045`-ös `SECURITY DEFINER` + `search_path` hardening megmarad; az
+  integrációs teszt (`test_audit_entity_id.py`) a 25 triggert és a valós
+  audit-sorokat is ellenőrzi (a fejlesztési irányok 25. pontja).
 - **A `0036` downgrade visszaállítja a `0035`-ös `position` sémát.** A
   `20261205_0036_drop_position_history.py` downgrade-je a `0001` snapshot
   `position` definícióját hozza létre: `PARTITION BY RANGE (ts)`, a havi

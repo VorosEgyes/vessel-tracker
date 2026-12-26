@@ -1521,18 +1521,31 @@ BEGIN
         v_new := NULL;
     END IF;
 
-    -- Az entity_id a **PK oszlopokbol** jon, nem egy fix 'id'
-    -- mezobol (H-9): a `vessel_i18n`/`port_i18n` nincs `id` oszlopuk
-    -- (a PK: (vessel_id, lang) / (port_id, lang)) → a korabbi
-    -- megoldas NULL entity_id-t irt minden forditas-modositásra.
-    v_entity := COALESCE(
-        (pg_catalog.to_jsonb(NEW)->>'vessel_id')::bigint,
-        (pg_catalog.to_jsonb(OLD)->>'vessel_id')::bigint,
-        (pg_catalog.to_jsonb(NEW)->>'port_id')::bigint,
-        (pg_catalog.to_jsonb(OLD)->>'port_id')::bigint,
-        (pg_catalog.to_jsonb(NEW)->>'id')::bigint,
-        (pg_catalog.to_jsonb(OLD)->>'id')::bigint
-    );
+    -- **Az entity_id a trigger TG_ARGV[0]-jaban megadott PK-oszlop**
+    -- (a 25. pont). A `vessel_i18n`/`port_i18n` nincs `id` oszlopuk
+    -- (a PK: (vessel_id, lang) / (port_id, lang)) -> a trigger a
+    -- szulő azonositojet adja at. Csak a numerikus ertek kerul a
+    -- bigint mezobe; a szoveges PK-jú tablaknal (`content_key`,
+    -- `code`) NULL marad.
+    v_entity := NULL;
+    IF TG_NARGS >= 1 THEN
+        v_entity := COALESCE(
+            CASE WHEN (pg_catalog.to_jsonb(NEW)->>TG_ARGV[0]) ~ '^[0-9]+$'
+                 THEN (pg_catalog.to_jsonb(NEW)->>TG_ARGV[0])::bigint END,
+            CASE WHEN (pg_catalog.to_jsonb(OLD)->>TG_ARGV[0]) ~ '^[0-9]+$'
+                 THEN (pg_catalog.to_jsonb(OLD)->>TG_ARGV[0])::bigint END
+        );
+    ELSE
+        -- **A TG_ARGV nelkuli (korabbi) triggerek utja** (H-9).
+        v_entity := COALESCE(
+            (pg_catalog.to_jsonb(NEW)->>'vessel_id')::bigint,
+            (pg_catalog.to_jsonb(OLD)->>'vessel_id')::bigint,
+            (pg_catalog.to_jsonb(NEW)->>'port_id')::bigint,
+            (pg_catalog.to_jsonb(OLD)->>'port_id')::bigint,
+            (pg_catalog.to_jsonb(NEW)->>'id')::bigint,
+            (pg_catalog.to_jsonb(OLD)->>'id')::bigint
+        );
+    END IF;
 
     INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, before, after)
     VALUES (v_actor, TG_OP, TG_TABLE_NAME, v_entity, v_old, v_new);
@@ -1550,27 +1563,27 @@ REVOKE ALL ON FUNCTION public.audit_row_change() FROM PUBLIC;
 
 CREATE TRIGGER trg_vessel_audit
     AFTER INSERT OR UPDATE OR DELETE ON vessel
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_vessel_i18n_audit
     AFTER INSERT OR UPDATE OR DELETE ON vessel_i18n
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('vessel_id');
 
 CREATE TRIGGER trg_port_audit
     AFTER INSERT OR UPDATE OR DELETE ON port
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_port_i18n_audit
     AFTER INSERT OR UPDATE OR DELETE ON port_i18n
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('port_id');
 
 CREATE TRIGGER trg_vessel_cert_audit
     AFTER INSERT OR UPDATE OR DELETE ON vessel_cert
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_vessel_service_period_audit
     AFTER INSERT OR UPDATE OR DELETE ON vessel_service_period
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 -- **A további, kézzel módosítható referenciatáblák** (P1-27):
 -- a README 7.4 szerint *minden* felhasználó által módosítható
@@ -1579,79 +1592,79 @@ CREATE TRIGGER trg_vessel_service_period_audit
 -- (a `06` – Szerkesztői felület terv a teljes listát rögzíti).
 CREATE TRIGGER trg_notice_audit
     AFTER INSERT OR UPDATE OR DELETE ON notice
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_notice_i18n_audit
     AFTER INSERT OR UPDATE OR DELETE ON notice_i18n
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('notice_id');
 
 CREATE TRIGGER trg_event_audit
     AFTER INSERT OR UPDATE OR DELETE ON event
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_event_i18n_audit
     AFTER INSERT OR UPDATE OR DELETE ON event_i18n
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('event_id');
 
 CREATE TRIGGER trg_article_audit
     AFTER INSERT OR UPDATE OR DELETE ON article
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_article_i18n_audit
     AFTER INSERT OR UPDATE OR DELETE ON article_i18n
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('article_id');
 
 CREATE TRIGGER trg_content_text_audit
     AFTER INSERT OR UPDATE OR DELETE ON content_text
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('content_key');
 
 CREATE TRIGGER trg_route_audit
     AFTER INSERT OR UPDATE OR DELETE ON route
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_route_i18n_audit
     AFTER INSERT OR UPDATE OR DELETE ON route_i18n
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('route_id');
 
 CREATE TRIGGER trg_basin_audit
     AFTER INSERT OR UPDATE OR DELETE ON basin
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_waterway_audit
     AFTER INSERT OR UPDATE OR DELETE ON waterway
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_operator_audit
     AFTER INSERT OR UPDATE OR DELETE ON operator
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_vessel_type_audit
     AFTER INSERT OR UPDATE OR DELETE ON vessel_type
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('code');
 
 CREATE TRIGGER trg_cargo_type_audit
     AFTER INSERT OR UPDATE OR DELETE ON cargo_type
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('code');
 
 CREATE TRIGGER trg_marina_audit
     AFTER INSERT OR UPDATE OR DELETE ON marina
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_berth_audit
     AFTER INSERT OR UPDATE OR DELETE ON berth
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_terminal_audit
     AFTER INSERT OR UPDATE OR DELETE ON terminal
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_gauge_audit
     AFTER INSERT OR UPDATE OR DELETE ON gauge
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 
 CREATE TRIGGER trg_river_section_audit
     AFTER INSERT OR UPDATE OR DELETE ON river_section
-    FOR EACH ROW EXECUTE FUNCTION audit_row_change();
+    FOR EACH ROW EXECUTE FUNCTION audit_row_change('id');
 ;
 CREATE OR REPLACE FUNCTION drop_expired_partitions(p_table text, p_keep_days integer)
 RETURNS integer
