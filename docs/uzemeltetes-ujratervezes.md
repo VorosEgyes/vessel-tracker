@@ -1,8 +1,8 @@
 # A build- és üzemeltetési környezet újratervezése
 
 **Állapot:** a kód- és dokumentációs változások elkészültek (2026-12-26); a
-`2742f0a` és `9a255b6` commitokban (`copilot/photo-first-vessel-detail` ág) a kód és a
-dokumentáció együtt van. Az első `prune-images.sh --apply` 2026-12-26 11:13-kor
+`copilot/photo-first-vessel-detail` ágon a kód (`2742f0a` óta) és a dokumentáció együtt
+van. Az első `prune-images.sh --apply` 2026-12-26 11:13-kor
 lefutott (12 tag és 15 dangling image törölve; 10 tag, 0 dangling maradt). A
 NAS-oldali élesítés — a `main`-re merge, a `duna-prune` cron (a következő deployjal) és
 a következő deploy — jóváhagyásra vár. A kiinduló állapot mérése 2026-12-26-i; a
