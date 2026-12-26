@@ -6,7 +6,8 @@
 **A jelenlegi helyzet:** a staging és a production **ugyanazon a NAS-on**
 (Synology DS920+) fut, két külön compose-projektben. A GitHub-hosted runner nem
 éri el a privát LAN-címet, ezért **a deployt a LAN-on lévő gépről kell indítani**
-(`just deploy-staging`, `just deploy-production`); a `production` GitHub
+(`just release-staging`, `just release-production <sha>`; a `just deploy-staging` /
+`just deploy-production` a `deploy-nas.sh` közvetlen hívása); a `production` GitHub
 environment jóváhagyása ettől függetlenül megmarad.
 
 > **A szerződések forrásai:** az `infra/` és az `apps/*/Dockerfile` a
@@ -270,7 +271,8 @@ ismert CA miatt**.
 | **Python 3** | a DB-login URL-eket a szereplétrehozó dekódolja | `python3 --version` |
 | **root vagy `sudo`** | a crontab a `/etc/cron.d/duna-ops`-ba kerül | `sudo -n true` |
 | **a `/opt/duna`** (a repó checkoutja) | a deploy ide `cd`-el | a deploy felhasználójának **írási joga kell legyen** (a `git checkout` miatt) |
-| **a `/srv/app`** | a runtime: a `.env`, az adatok, a mentések | `mkdir -p /srv/app/{data,backups}` |
+| **a `/srv/app`** | a runtime: a `.env` | `mkdir -p /srv/app` |
+| **a `/volume1/docker/duna-staging/{data,backups}`** | a staging adat és mentés (a NAS rendszerkötete 7,9 GB) | `mkdir -p /volume1/docker/duna-staging/{data,backups}` |
 
 > **A hoszt PostgreSQL kliensére nincs szükség:** a `infra/backup.sh` a
 > `pg_basebackup`-et és a `pg_dump`-ot **a DB image saját kliensével, a
@@ -359,10 +361,11 @@ GHCR_USER=...
 GHCR_TOKEN=...
 ```
 
-A `/srv/app/backups/wal` könyvtárat külön elő kell készíteni úgy, hogy a
-PostgreSQL image `postgres` felhasználója írni tudja. A deploy ezt a szolgáltatás
-leállítása előtt ellenőrzi. Az archiválás ütköző vagy hiányos fájlt nem ír felül:
-ilyen hibát az üzemeltetőnek kell kivizsgálnia.
+A `/volume1/docker/duna-staging/backups/wal` könyvtárat (a konténerben
+`/srv/app/backups/wal`) külön elő kell készíteni úgy, hogy a PostgreSQL image
+`postgres` felhasználója írni tudja. A deploy ezt a szolgáltatás leállítása előtt
+ellenőrzi. Az archiválás ütköző vagy hiányos fájlt nem ír felül: ilyen hibát az
+üzemeltetőnek kell kivizsgálnia.
 
 ### 4.5 A lépések
 
@@ -378,33 +381,43 @@ git clone https://github.com/VorosEgyes/vessel-tracker.git /opt/duna
 sorozatot futtatja a NAS-on, majd a `deploy.sh`-t. A NAS-on lévő untracked
 segédscriptek (`phase*.sh`, `nas-env.sh`, `build-images.sh`) nem részei a
 repónak; a `git checkout`/`reset` nem törli őket, de a `git status` mutatja őket.
+A `nas-env.sh` és a `nas-production-env.sh` sablonja a repóban van
+(`infra/nas/nas-env.sh`, `infra/nas/nas-production-env.sh`, titkok nélkül).
 
-**1. A `/srv/app` előkészítése**
+**1. A `/srv/app` és a `/volume1` előkészítése**
 
 ```bash
-sudo mkdir -p /srv/app/data /srv/app/backups
+sudo mkdir -p /srv/app /volume1/docker/duna-staging/{data,backups}
 sudo install -m 600 -o root -g root /dev/null /srv/app/.env
 sudo editor /srv/app/.env
 ```
 
-**2. A build** (csak az elérhető, megfelelő adatokkal feltöltött staging API
-után):
+**2. A build** (a `postgres` és az `api` image a CI-ben; a `web` image a NAS-on épül
+a deploy részeként):
 
 ```bash
 gh workflow run build.yml --ref main
 ```
 
-**A build után ellenőrizd a naplót:** a `SITE_URL` és a `PUBLIC_API_BASE_URL` a
-`--build-arg` értékeként kell megjelenjen, **a katalógus nem lehet üres** (a build
-üres katalógussal elbukik).
+**A build után ellenőrizd a naplót:** a `build.yml` a `postgres` és az `api` SHA
+tagjét buildeli, `web` job nélkül; a `deploy-staging.sh` a NAS-on futtatja a
+`scripts/ci/build_web_image.py`-t, ami a `SITE_URL` és a `PUBLIC_API_BASE_URL` értékét
+kapja build-argként, és **a katalógus nem lehet üres** (a build üres katalógussal
+elbukik).
 
 **3. A deploy**
 
 ```bash
-just deploy-staging
+just release-staging
 # vagy egy régebbi commitra:
-DEPLOY_SHA=<sha> just deploy-staging
+just release-staging <sha>
 ```
+
+A `just release-staging` (`infra/release.sh`) a kanonikus út: preflight (a SHA a
+`main`-en, a `build.yml` zöld a SHA-ra), a futó tag mentése, a deploy, külső
+ellenőrzés (site URL, katalógus `meta.total`, health), hiba esetén rollback. A
+`just deploy-staging` (a `deploy-nas.sh` közvetlen hívása) megmarad alacsonyabb
+szintű útként.
 
 **A sorrend a `deploy.sh` scripten belül**:
 `docker login` → `compose pull` → **a WAL-ellenőrzés** → `stop api` → **a
@@ -421,10 +434,9 @@ migráció** → **a DB LOGIN szerepek** → `up -d --wait` → **a crontab tele
 > # 1. a DB és az API (a web image nélkül)
 > sudo env IMAGE_TAG=<sha> ./infra/deploy.sh staging --api-only
 > # 2. a mérési adat betöltése (vagy a CSV-import) -> a katalógus NEM lehet üres
-> # 3. a CI építi a web image-et (a staging API már él és a katalógusa nem üres)
-> gh workflow run build.yml --ref main
-> # 4. a teljes deploy
-> sudo env IMAGE_TAG=<sha> ./infra/deploy.sh staging
+> # 3. a web image buildje a NAS-on (a staging API már él és a katalógusa nem üres),
+> #    majd a teljes deploy
+> DEPLOY_SHA=<sha> bash infra/deploy-staging.sh
 > ```
 >
 > **A 2. lépés kimaradhatatlan:** a `build_web_image.py` a cél-API `meta.total`
@@ -484,7 +496,11 @@ curl -s http://127.0.0.1:8001/health | jq         # {"status":"ok","database":"o
 | naponta 05:17 | `infra/load-state.sh` → `/var/log/duna-load-state.log` |
 | óránként :23 | `infra/watchdog/watchdog.sh` → `/var/log/duna-watchdog.log` |
 
-A `restore-drill.sh` **nincs** a crontabban (a script szándékosan leáll).
+A `restore-drill.sh` **nincs** a crontabban (a script szándékosan leáll). A `deploy.sh`
+a közös `/etc/cron.d/duna-prune` fájlt is telepíti (vasárnap 06:07:
+`infra/prune-images.sh --apply` → `/var/log/duna-prune.log`); a staging auto-deploy a
+NAS-on kézzel telepített `/etc/cron.d/duna-auto`-ból fut (öt percenként,
+`infra/auto-deploy-staging.sh` → `/volume1/docker/duna-staging/auto-deploy.log`).
 
 ---
 
@@ -510,7 +526,7 @@ hogy a deployolt commit jóváhagyott release**.
 | **a naplók** | `/var/log/duna-*.log` | `/var/log/duna-production-*.log` |
 | **a proxy compose** | `infra/compose/nas-proxy.yml` | `infra/compose/nas-proxy-production.yml` |
 | **a NAS env fájl** | `/opt/duna/nas-env.sh` | `/opt/duna/nas-production-env.sh` |
-| **a mentés és az adat** | `/srv/app/backups`, `/srv/app/data` | `/volume1/docker/duna-production/{backups,data}` |
+| **a mentés és az adat** | `/volume1/docker/duna-staging/{backups,data}` | `/volume1/docker/duna-production/{backups,data}` |
 
 > **A KÜLÖN CRON-FÁJL KÖTELEZŐ:** a közös `/etc/cron.d/duna-ops` fájlban a
 > production deploy felülírná a staging sorait → **a staging napi betöltése a
@@ -544,11 +560,17 @@ implementáció nem a deploy jóváhagyását igazolja** (lásd a 9. fejezetet).
 ### 5.3 A deploy
 
 ```bash
-PRODUCTION_BRANCH=release/<nev> DEPLOY_SHA=<sha> just deploy-production
+just release-production <sha>
 ```
 
-A NAS-on épül a web image, fut a migráció, indulnak a konténerek, települ a cron,
-fut a smoke teszt és a proxy.
+A `release.sh` elvégzi a preflightot (a SHA a `release/*` ágon van, a `build.yml`
+zöld, a `check-production-approval.sh` jóváhagyás), menti a futó taget, deployol a
+NAS-ra (`deploy-nas.sh` → `deploy-production.sh`), majd külső ellenőrzést végez;
+hiba esetén az `infra/rollback-nas.sh` visszaállítja az előző image-eket. A
+`just deploy-production` (a `deploy-nas.sh` közvetlen hívása,
+`PRODUCTION_BRANCH=release/<nev>`) megmarad alacsonyabb szintű útként. A NAS-on épül
+a web image, fut a migráció, indulnak a konténerek, települ a cron, fut a smoke teszt
+és a proxy.
 
 ### 5.4 Az első betöltés
 
@@ -643,12 +665,10 @@ a telepítést érintő pontok:
    sémaállapotot nem.
 2. **A production jóváhagyási kapu** (`check-production-approval.sh`) nem a deploy
    jóváhagyását igazolja.
-3. **A CI seedelt (hamis adatú) web image-et** publikál `staging-latest` /
-   `production-latest` címkével, és a deploy visszaesési útjai ezt húzhatják.
-4. **A közös `/opt/duna` checkout** lock nélkül: a két deploy és a cron feladatok
-   ugyanazt a könyvtárat olvassák.
-5. **A `restore-drill.sh` stub** és a mentés `pg_verifybackup` nélkül.
-6. **A `check-pull.sh` nincs ütemezve**, a watchdog A3 checknek nincs írója.
-7. **Az `api` konténer a teljes `.env`-et kapja**, benne a DB superuser jelszó.
-8. **A `.dockerignore` nem zárja a `.env`-et**, és az `.env.example` hiányzó
+3. **A közös `/opt/duna` checkout** megosztott: a deployok közös `flock` zárat
+   használnak (`/tmp/duna-deploy.lock`), a cron feladatok nem.
+4. **A `restore-drill.sh` stub** és a mentés `pg_verifybackup` nélkül.
+5. **A `check-pull.sh` nincs ütemezve**, a watchdog A3 checknek nincs írója.
+6. **Az `api` konténer a teljes `.env`-et kapja**, benne a DB superuser jelszó.
+7. **A `.dockerignore` nem zárja a `.env`-et**, és az `.env.example` hiányzó
    kulcsokat tartalmaz.

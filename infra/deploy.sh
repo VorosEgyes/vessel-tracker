@@ -15,10 +15,11 @@ ENVIRONMENT="${1:?staging|production}"
 # **A `--api-only` a BOOTSTRAP** (a `07` §6.1) -> **a web image az
 # elo cel-API-RA epul** -> **az elso deploykor a web image meg nem
 # ltezik** -> **a `docker compose pull` elbukna** -> **a `--api-only`
-# csak a DB-t es az API-t allitja fel** -> **utana a CI epiti a web
-# image-et** -> **aztan a teljes deploy**. A sorrend:
+# csak a DB-t es az API-t allitja fel** -> **utana a web image a NAS-on
+# epul (`build_web_image.py`)** -> **aztan a teljes deploy**. A sorrend:
 # **1.** `./infra/deploy.sh staging --api-only`
-# **2.** a CI epiti a web image-et (`gh workflow run build.yml`)
+# **2.** a web image a NAS-on epul (`infra/deploy-staging.sh` /
+# `infra/deploy-production.sh`)
 # **3.** `./infra/deploy.sh staging`
 API_ONLY="${2:-}"
 cd "$(dirname "$0")/.."
@@ -212,24 +213,21 @@ if [ "${DUNA_PULL_POLICY:-always}" = "ignore-failures" ]; then
   PULL_FLAGS=(--ignore-pull-failures)
   echo "    (a húzási hibák elnyelve -> a helyi image-ek megmaradnak)"
 fi
-# **A WEB IMAGE FORRASA** -> **a registryben levo web image MINDIG a
-# seedelt (1 hajos) DB-vel epul** (a `build.yml` a
-# `seed_build_catalogue.py`-t futtatja) -> **az egy hajos oldalt
-# mutatna** -> **valos kornyezetben NEM hasznalhato** -> **a web image a
-# gazdan epul** (a NAS-on, a valos API ellen: az
-# `infra/deploy-staging.sh` es az `infra/deploy-production.sh`) ->
-# **a `pull` a webet NEM erinti** -> **a helyi image marad** ->
-# **a `DUNA_WEB_IMAGE_SOURCE=registry` a regi viselkedes** (az a
-# VPS-es ut, ahol a CI image-e megfelel).
+# **A WEB IMAGE FORRASA** -> **a web image a NAS-on, a valos API ellen
+# epul** (`infra/deploy-staging.sh` / `infra/deploy-production.sh`, a
+# `scripts/ci/build_web_image.py`) -> **a compose a helyi image-et
+# hasznalja** -> **a `pull` a webet NEM erinti** -> **a helyi image
+# marad** -> **ha a helyi image hianyzik, a deploy hibaval leall**
+# (a `fejlesztesi-iranyok.md` 14. pontja). A
+# `DUNA_WEB_IMAGE_SOURCE=registry` a regi viselkedes (a registrybol
+# huzna a web image-et).
 WEB_IMAGE_SOURCE="${DUNA_WEB_IMAGE_SOURCE:-local}"
 if [ "$API_ONLY" = "--api-only" ]; then
   docker compose -f "$COMPOSE" pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}" postgres api
 elif [ "$WEB_IMAGE_SOURCE" = "local" ]; then
-  # **A WEB IMAGE NEM A REGISTRYBŐL JÖN** -> **a CI a seedelt
-  # (1 hajós) DB-vel építi és `staging-<sha>` néven publikálja** -> **a
-  # staging web image a valódi DB-vel a NAS-on épül** (a `release-terv`
-  # 4. pontja) -> **a `pull` a webet NEM érintheti** -> **a helyi image
-  # marad**.
+  # **A WEB IMAGE NEM A REGISTRYBŐL JÖN** -> **a NAS-on a valós API
+  # ellen épül** (`build_web_image.py`) -> **a `pull` a webet NEM
+  # érintheti** -> **a helyi image marad**.
   echo "    (a web image-et nem húzzuk -> a gazdán épült helyi image marad)"
   if ! docker image inspect "${REGISTRY}/vorosegyes/vessel-tracker-web:${WEB_IMAGE_TAG}" > /dev/null 2>&1; then
     # **A HIÁNYZÓ HELYI WEB IMAGE HIBA** -> a régi viselkedés csak

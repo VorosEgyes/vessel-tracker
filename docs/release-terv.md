@@ -158,16 +158,21 @@ kizárólag a `deploy-production.yml`-é).
 
 ## 9. A kiadott commit, az image-címkék és a release ág
 
-- Az `api` és a `web` image **ugyanannak a commitnak** a buildje: a `postgres` és az
-  `api` image `ghcr.io/vorosegyes/vessel-tracker-{postgres,api}:<git-sha>` és `:latest`
-  címkével készül a CI-ben, a web image pedig `staging-<sha>` / `staging-latest`
-  (main) és `production-<sha>` / `production-latest` (`release/*`) címkével.
+- Az `api` és a `postgres` image a CI-ben készül, kizárólag SHA taggel:
+  `ghcr.io/vorosegyes/vessel-tracker-{postgres,api}:<git-sha>`. `latest` tag nincs
+  (a `build.yml` nem publikál `latest` címkét).
+- A **web image a NAS-on** épül, a valós API ellen (`scripts/ci/build_web_image.py`),
+  `staging-<sha>` (main) és `production-<sha>` (`release/*`) címkével. A `build.yml`-ben
+  nincs `web` job; a `staging-latest` / `production-latest` címkék kivezetve. A
+  `deploy.sh` hiányzó helyi web image esetén hibával leáll, nem húz registry image-et
+  (`DUNA_WEB_IMAGE_SOURCE=local` a stagingen és a productionön is).
 - A **production a `release/*` ágról megy**, a deployolt commit a release ág HEAD-je.
-- A web image a NAS-on helyben, a valós API ellen épül; a CI által publikált web image
-  seedelt adatbázisból készül, ezért a deploy a helyi image-et használja
-  (`DUNA_WEB_IMAGE_SOURCE=local`), és nem húzza a registryből.
-- A `latest` címke mutábilis, és a deploy alapértelmezett `IMAGE_TAG`-je is `latest`;
-  a kiadásnál ezért mindig a SHA-hoz kötött címkét kell megadni.
+- A kiadás mindig a SHA-hoz kötött címkét használja: a `release.sh` a cél SHA-ból
+  képzi a taget, a rollbackhez pedig a futó image tagjét menti. A compose `IMAGE_TAG`
+  defaultja (`latest`) deployra nem használható, mert `latest` tag nem készül.
+- A régi `:latest` / `*-latest` címkék a NAS-on a `infra/prune-images.sh` hatókörébe
+  tartoznak (a `--apply` törli őket); a GHCR-en lévő esetleges régi verziók törlése
+  nyitott (a `gh` token `read:packages` scope-ja miatt nem ellenőrizhető).
 
 ## 10. A dokumentáció és a kiadás
 

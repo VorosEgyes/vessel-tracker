@@ -4,17 +4,78 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ## [UNRELEASED] — 2026-12-26
 
+### Hozzáadva (added)
+
+- **`infra/prune-images.sh`** — a vessel-tracker image-ek életciklus-takarítása a
+  NAS-on: dry-run alapértelmezés, `--apply` kapcsolóval; a futó konténerek image-ei,
+  környezetenként a legutóbbi 3 SHA tag és a postgres legutóbbi 1 tagja marad meg,
+  utána `docker image prune -f` (csak dangling) és `docker builder prune -f --filter
+  until=168h`; a `docker image prune -a` tilos. A heti futtatás a `duna-prune` cron a
+  `deploy.sh` `install_crontab`-jában (vasárnap 06:07).
+- **`infra/release.sh`** — a staging/production kiadás egy paranccsal (preflight: a
+  SHA a `main`-en / `release/*` ágon, a `build.yml` zöld futása, production esetén a
+  `check-production-approval.sh`; a futó image tagek mentése; deploy; külső
+  ellenőrzés: site URL, katalógus `meta.total`, health); hiba esetén az
+  `infra/rollback-nas.sh` állítja vissza a mentett image-eket. `just
+  release-staging [<sha>]` / `just release-production [<sha>]`.
+- **`infra/rollback-nas.sh`** — az előző api/web image-ek visszaállítása a NAS-on (a
+  DB sémája az új marad; a script jelzi).
+- **`infra/auto-deploy-staging.sh`** — a `main` → staging automatikus deploy a NAS
+  `/etc/cron.d/duna-auto` cronjából (öt percenként, `flock`): csak az `origin/main`,
+  a `vessel-tracker-api:<sha>` GHCR manifest után; hiba esetén rollback, és a hibás
+  SHA-t a `main` következő változásáig nem próbálja újra.
+- **`infra/nas/nas-env.sh`, `infra/nas/nas-production-env.sh`** — a NAS-on untracked
+  környezetfájlok sablonja a repóban (titkok nélkül).
+- **`apps/api/tests/unit/test_operations_automation.py`** — hamis CLI-kkel igazolt
+  tesztek a retencióra, a `duna-prune` cronra, a rollbackre, az auto-deployra és a
+  `release.sh` preflight/deploy/rollback láncára.
+
+### Megváltozott (changed)
+
+- **A staging adat a `/volume1`-re került (2026-12-26 10:33):** a `/srv/app/data`
+  (940 MB) → `/volume1/docker/duna-staging/data` (md5 egyezés), a staging API az új
+  mounttal fut; a `/srv/app/data.old` a megfigyelési idő végéig megmarad. A compose
+  fájlok, a `deploy.sh`, a `load-state.sh` és a `backup.sh` defaultjai a konkrét
+  `/volume1/docker/duna-<env>/{data,backups}` útvonalakra változtak.
+- **Az API image (`apps/api/Dockerfile`):** `useradd` a `COPY` előtt, `COPY
+  --chown=duna:duna`, a `chown -R /app` törölve, `uv sync --frozen --no-dev` → az
+  image a NAS-on mérve 286 MB (406 MB helyett), a `docker history`-ben nincs `chown`
+  réteg.
+- **A CI build (`.github/workflows/build.yml`):** a `postgres` és az `api`
+  párhuzamosan buildel (a `needs: [postgres]` levéve), a `web` job kikerült (a web
+  image a NAS-on, a valós API ellen épül), a `latest` tagek elhagyva (csak SHA tag),
+  és a `production` environment kikerült a `build.yml`-ből (a jóváhagyás a
+  `deploy-production.yml`-é marad).
+- **A NAS web buildje** (`deploy-staging.sh`, `deploy-production.sh`) már nem ad
+  `staging-latest` / `production-latest` taget; a `deploy.sh` a hiányzó helyi web
+  image-et hibaként kezeli (nem húz seedelt registry image-et), a staging és a
+  production `DUNA_WEB_IMAGE_SOURCE=local`.
+- **`deploy-nas.sh`** — a kézi és az automatikus deploy közös `flock` zárat
+  (`/tmp/duna-deploy.lock`) használ.
+- **`scripts/ci/build_web_image.py`** — időzíti és kiírja a web image build idejét.
+
 ### Dokumentálva (documented)
 
-- **A build- és üzemeltetési környezet újratervezésének terve:**
-  [docs/uzemeltetes-ujratervezes.md](docs/uzemeltetes-ujratervezes.md) — a jelenlegi
-  állapot mérése (image-méretek, rétegek, tagek, adat-helyek), az opciók, a
-  választott út, a fejlesztési lépések, kockázatok és elfogadási feltételek.
+- **A build- és üzemeltetési környezet újratervezésének terve és végrehajtási
+  állapota:** [docs/uzemeltetes-ujratervezes.md](docs/uzemeltetes-ujratervezes.md) — a
+  jelenlegi állapot mérése (image-méretek, rétegek, tagek, adat-helyek), az opciók, a
+  választott út, a megtett lépések és a nyitott (jóváhagyásra váró) pontok. A NAS
+  web build ideje 224 s (3m44s, ebből 1130 oldal generálása 73 s, az image 78,6 MB).
 - **A 09 – üzemeltetés pontosítása:** a staging mentés a
-  `/volume1/docker/duna-staging/backups` alatt van, a staging adat a NAS
-  rendszerkötetén (`/srv/app/data`, 940 MB); az `ais-data/` mérete 7,7 GB.
-- **A fejlesztési irányok 2.3 pontja:** új pontok (28–32) a staging adat helyére, a
-  build-életciklusra, az API image méretére, a CI láncra és a deploy automatizálásra.
+  `/volume1/docker/duna-staging/backups` alatt van, a staging adat a
+  `/volume1/docker/duna-staging/data` alatt; a cron tábla a heti `duna-prune` sort és
+  a staging auto-deploy timert is tartalmazza; az `ais-data/` mérete 7,7 GB.
+- **A kiadási terv 5–6. és 9. fejezete:** a kanonikus út a `just release-staging` /
+  `just release-production [<sha>]` (`infra/release.sh`), a staging auto-deploy timer,
+  a `postgres`/`api` SHA tagjei (nincs `latest`), a web image a NAS-on
+  `staging-<sha>` / `production-<sha>` taggel.
+- **Az első telepítés útmutatója:** a `/volume1/docker/duna-staging/{data,backups}`
+  adatutak, a NAS-on épülő web image bootstrapja (`build_web_image.py`), a
+  `just release-staging` / `just release-production <sha>` út, a `duna-prune` és a
+  `duna-auto` cron, valamint a fejlesztési irányok 13–14. pontjának frissítése.
+- **A fejlesztési irányok 2.3 pontja:** a 13–14. és 28–32. pontok a megtett
+  lépésekkel frissítve (lock, web image, adat, retenció, API image, CI, deploy
+  automatizálás).
 
 ### Javítva (fixed)
 

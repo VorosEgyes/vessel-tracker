@@ -140,20 +140,20 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     migrációhibánál viszont nincs downgrade, és a lefutott migráció után a régi kód
     az új sémán fut. *Lépés:* a migrációhoz downgrade vagy backup-visszaállítás.
 
-13. **A staging és a production ugyanazon a `/opt/duna` checkouton osztozik, lock
-    nélkül** (`infra/deploy-nas.sh:112-114`). Az egyik deploy átállíthatja a fákat,
-    miközben a másik környezet cronja az előző commit szkriptjeit olvassa. *Lépés:*
-    környezetenként külön checkout, vagy `flock` a deploy és a cron köré.
+13. **Részben javítva:** az `infra/deploy-nas.sh` és az `infra/auto-deploy-staging.sh`
+    ugyanazzal a `flock` záral (`/tmp/duna-deploy.lock`) fut, így a kézi és az
+    automatikus deploy nem futhat egyszerre. A staging és a production továbbra is
+    ugyanazon a `/opt/duna` checkouton osztozik, és a cron feladatok (mentés, betöltés,
+    watchdog) nem vesznek részt a zárban. Hátra: környezetenként külön checkout, vagy a
+    cronok bevonása a zárba.
 
-14. **A CI seedelt (hamis adatú) web image-et publikál `staging-latest` /
-    `production-latest` címkével, és a deploy visszaesési útjai ezt húzhatják le**
-    (`.github/workflows/build.yml:186-204`, `infra/deploy.sh:200-213`,
-    `infra/deploy-staging.sh:55`, `infra/deploy.sh:29`). A normál NAS-út helyben épít,
-    de hiányzó helyi image esetén a `deploy.sh` csak figyelmeztet, majd a compose a
-    registry seedelt image-ét húzza; a `DUNA_WEB_IMAGE_SOURCE` a stagingen nincs
-    kényszerítve. *Lépés:* a `web` job kikerül a `build.yml`-ből (mindkét környezet a
-    NAS-on épül), a hiányzó helyi image `exit 1` legyen, a compose-ban a `WEB_IMAGE_TAG`
-    kötelező (`${WEB_IMAGE_TAG:?}`), a staging deploy is írja elő a `local` forrást.
+14. **Javítva:** a `web` job kikerült a `build.yml`-ből (mindkét környezet a NAS-on
+    épül), a `latest` tagek elhagyva; a hiányzó helyi web image esetén a `deploy.sh`
+    `exit 1`-gyel leáll, és a `deploy-staging.sh` / `deploy-production.sh`
+    `DUNA_WEB_IMAGE_SOURCE=local`-t ad. A compose `WEB_IMAGE_TAG` defaultja
+    (`staging-latest`) megmaradt, mert a
+    watchdog/smoke/backup compose hívásai nem adnak `WEB_IMAGE_TAG`-ot; a seedelt image
+    a `deploy.sh` ellenőrzése miatt nem futhat.
 
 15. **A visszaállíthatóság nincs igazolva** (`infra/restore-drill.sh:1-4`,
     `infra/backup.sh:118-172`). A drill stub, a cronja ki van kommentelve, a backup nem
@@ -236,12 +236,12 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     ellenőrizhető). *Elfogadás:* ≤ 3 tag/környezet, 0 dangling, reclaimable
     < 500 MB — [terv](uzemeltetes-ujratervezes.md) 3.2.
 
-30. **Az API image 406 MB, ebből 114 MB a `chown -R /app` duplikált rétege**
-    (`apps/api/Dockerfile:69-70`); a `uv sync --frozen` a dev dependency-groupot is
-    telepíti (`pyproject.toml:51-55`, `Dockerfile:21-23`). *Lépés:* `useradd` a
-    `COPY` elé, `COPY --chown=duna:duna`, a `chown -R` törlése, `uv sync --frozen
-    --no-dev`. *Elfogadás:* API image ≤ 300 MB, a `docker history`-ben nincs 114 MB-os
-    réteg, a smoke zöld — [terv](uzemeltetes-ujratervezes.md) 3.3.
+30. **Javítva:** az `apps/api/Dockerfile`-ben a `useradd` a `COPY` elé került, minden
+    másolás `COPY --chown=duna:duna`, a `chown -R /app` törölve, az `uv sync --frozen
+    --no-dev` (a dev dependency-group kimarad). A NAS-on az új Dockerfile-lal mért image
+    **286 MB** (406 MB helyett), a `docker history`-ben nincs 114 MB-os `chown` réteg; a
+    staging deploy a következő kiadásnál fut. *Elfogadás:* API image ≤ 300 MB, a smoke
+    zöld — [terv](uzemeltetes-ujratervezes.md) 3.3.
 
 31. **Javítva (a CI-idő a következő `main` push után mérhető):** a `build.yml`-ben a
     `postgres` és az `api` párhuzamosan buildel (a `needs: [postgres]` levéve), a
@@ -477,7 +477,8 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   (`apps/web/src/lib/ports.ts:83-84`, `apps/web/src/scripts/port-connections.ts:138`).
 - **Tesztek.** A forrásszöveget ellenőrző tesztek helyett viselkedést vizsgáló tesztek
   (`apps/api/tests/unit/test_nas_production_deploy.py`, `test_crontab_environment.py`,
-  `test_web_image_build.py`); a seedelt image publikálását rögzítő elvárás felülírása.
+  `test_web_image_build.py`); a `test_web_image_build.py` a `build.yml` és a NAS
+  deploy szerződését ellenőrzi.
 - **Dokumentáció és kód kapcsolata.** A kód kommentjei dokumentum-fejezetszámokra
   hivatkoznak; a működő horgokat (`funkcio-leiras` §1 és §3.1, `release-terv` §3.3,
   `ingest-terv` 9. pont 5., `ais-vevo-terv` 4.2 / 5.2 / 5.3 / 10.,
