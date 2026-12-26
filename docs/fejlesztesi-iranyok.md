@@ -235,8 +235,15 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     2026-12-26 11:13-kor 12 taget és 15 dangling image-et törölt: 10 tag maradt
     (3 api, 1 postgres, 6 web), 0 dangling. A `duna-prune` cron a 2026-12-26-i staging
     deployjal települt (`/etc/cron.d/duna-prune`); az első ütemezett futás 2026-12-27
-    06:07. Nyitott: a GHCR-en lévő verziók és a `latest` tagek törlése (a `gh` token
-    `read:packages` scope hiánya miatt nem ellenőrizhető). *Elfogadás:* ≤ 3
+    06:07. A GHCR-takarítás 2026-12-26-án megtörtént (a `gh` token `read:packages` +
+    `delete:packages` scope-jával): 1180 verzióból 1152 törölve (api 447, postgres 446,
+    web 260), 405 tagból 12 tag maradt — api 6, postgres 6 (az 5 megtartott build:
+    `886f305`, `ba8807b`, `2e2e970`, `cff7967`, `35cad6a`, plusz a közben érkezett
+    `1c4cf8e`), a web csomagban 0 tag; a `latest`, `staging-latest`, `production-latest`
+    eltűnt. A web csomagban 1 verzió maradt (1663453322): a GitHub nem engedi törölni
+    (több mint 5000 letöltés) — dokumentált kivétel. Nyitott: a vasárnapi prune futás
+    és a `docker system df` (a NAS-on beragad) helyett a `docker images`-lista
+    ellenőrzése. *Elfogadás:* ≤ 3
     tag/környezet, 0 dangling, reclaimable < 500 MB —
     [terv](uzemeltetes-ujratervezes.md) 3.2.
 

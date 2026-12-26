@@ -180,8 +180,10 @@ elérhetetlensége miatt figyelmeztetéssel kihagyja, ezért a tényleges deploy
   képzi a taget, a rollbackhez pedig a futó image tagjét menti. A compose `IMAGE_TAG`
   defaultja (`latest`) deployra nem használható, mert `latest` tag nem készül.
 - A régi `:latest` / `*-latest` címkék a NAS-on a `infra/prune-images.sh` hatókörébe
-  tartoznak (a `--apply` törli őket); a GHCR-en lévő esetleges régi verziók törlése
-  nyitott (a `gh` token `read:packages` scope-ja miatt nem ellenőrizhető).
+  tartoznak (a `--apply` törli őket); a GHCR-en lévő régi verziók törlése
+  2026-12-26-án megtörtént: 405 tagból 12 maradt (api 6, postgres 6 SHA tag, web 0
+  tag), a `latest` / `staging-latest` / `production-latest` tagek törölve; a web
+  csomagban 1 verzió nem törölhető (több mint 5000 letöltés) — dokumentált kivétel.
 
 ## 10. A dokumentáció és a kiadás
 

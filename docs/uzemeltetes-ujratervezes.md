@@ -33,11 +33,11 @@ folyamata.
 
 | # | Lépés | Állapot |
 |---|---|---|
-| 0 | Mérés | részben: a `build_web_image.py` időzítése beépítve; a NAS-pillanatkép megvan (1.1); a NAS web build ideje 224 s (cache-elt `pnpm install` mellett), a prune utáni első build 712,5 s; a GHCR-ellenőrzés a token scope miatt nyitott |
+| 0 | Mérés | részben: a `build_web_image.py` időzítése beépítve; a NAS-pillanatkép megvan (1.1); a NAS web build ideje 224 s (cache-elt `pnpm install` mellett), a prune utáni első build 712,5 s; a GHCR-ellenőrzés 2026-12-26-án megtörtént (1180 verzió / 405 tag, a takarítás után 12 tag: api 6, postgres 6, a web csomagban 0 tag és 1 nem törölhető verzió); a GHCR tárolás a GitHub billing oldalán látszik, API-ból nem kérdezhető le |
 | 1 | Adatmigráció | **kész** (10:33): staging adat a `/volume1/docker/duna-staging/data` alatt, az API újraindítva; a compose/script defaultok a repóban átírva (a NAS-on a 2026-12-26-i staging deployjal élnek); a `nas-env.sh`/`nas-production-env.sh` sablon a repóban (`infra/nas/`); a `/srv/app/data.old` megvan (törlés jóváhagyással) |
 | 2 | API Dockerfile | **kész**: `useradd` a `COPY` előtt, `COPY --chown`, `--no-dev`; a NAS-on mérve 286 MB (406 MB helyett), a `docker history`-ben nincs `chown` réteg; a staging a 2026-12-26-i deployok óta a 286 MB-os image-en fut (`ba8807b`) |
 | 3 | CI | **kész**: a `build.yml`-ben a `postgres` + `api` párhuzamos, a `web` job kivéve, a `latest` tagek elhagyva; a main build 2026-12-26-án 47 s (api 32 s, postgres 25 s; korábban 2m10s), a dokumentációs commit (`cff7967`) buildje 38 s; a release build (`release/nas-production`, `ba8807b`, run 51960709545) 39 s (api 31 s, postgres 20 s) → a release build ≤ 90 s feltétel is teljesült |
-| 4 | Retenció | **kész** (kód + `--apply`): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on az első `--apply` (11:13) 12 taget és 15 dangling image-et törölt → 10 tag maradt (3 api, 1 postgres, 6 web), 0 dangling; a `duna-prune` cron a 2026-12-26-i staging deployjal települt (`/etc/cron.d/duna-prune`), az első ütemezett futás 2026-12-27 06:07; a `ba8807b`-s staging deploy után 8 dangling, a `ba8807b`-s production deploy után 10 dangling; a két production kiadás (`f35194e`, `ba8807b`) és a köztes staging deployok után 24 tag (7 api, 5 postgres, 12 web, ebből a régi `production-latest` a `f35194e`-n); a GHCR-retention nyitott (token scope) |
+| 4 | Retenció | **kész** (kód + `--apply`): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on az első `--apply` (11:13) 12 taget és 15 dangling image-et törölt → 10 tag maradt (3 api, 1 postgres, 6 web), 0 dangling; a `duna-prune` cron a 2026-12-26-i staging deployjal települt (`/etc/cron.d/duna-prune`), az első ütemezett futás 2026-12-27 06:07; a `ba8807b`-s staging deploy után 8 dangling, a `ba8807b`-s production deploy után 10 dangling; a két production kiadás (`f35194e`, `ba8807b`) és a köztes staging deployok után 24 tag (7 api, 5 postgres, 12 web, ebből a régi `production-latest` a `f35194e`-n); a GHCR-takarítás 2026-12-26-án megtörtént: 1180 verzióból 1152 törölve, 405 tagból 12 maradt (api 6, postgres 6: az 5 megtartott build + a közben érkezett `1c4cf8e`), a web csomagban 0 tag és 1 nem törölhető verzió (több mint 5000 letöltés), `latest`/`staging-latest`/`production-latest` nincs |
 | 5 | Deploy automatizálás | **kész** (kód + NAS timer + éles próba): `infra/release.sh` + `just release-*`, `infra/rollback-nas.sh`, `infra/auto-deploy-staging.sh`; a `/etc/cron.d/duna-auto` a NAS-on telepítve; az éles auto-deploy-ok 11:30–11:52 (`f35194e` → `35cad6a`), 12:00–12:12 (`35cad6a` → `cff7967`), 13:30–13:38 (`cff7967` → `2e2e970`) és 14:50–14:57 (`2e2e970` → `ba8807b`); a `deploy-nas.sh` `flock`-kal fut; a `release.sh staging` próbája 12:27–12:35 (sikeres), a rollback szimuláció a stagingen (exit 0), a `release.sh production` a `f35194e`-re (14:26–14:35) és a `ba8807b`-re (17:45–17:56) sikeres; a production deploy után a `/opt/duna` checkout a `main`-re áll vissza (`ba8807b`, élesben igazolva) |
 | 6 | Dokumentáció | **kész**: ez a doksi, `09-…md`, `release-terv.md` (5–6., 9.), `deployment-first-run.md`, `adatbetoltes-utmutato.md`, `fejlesztesi-iranyok.md` 13–14. és 28–32., CHANGELOG, `infra/nas/` sablonok |
 
@@ -87,8 +87,11 @@ folyamata.
     63 B, proxy 185 kB).
   - Vessel tagek: 22 db (5 API + 10 web + 5 postgres); a `latest`,
     `staging-latest`, `production-latest` tagek is élnek.
-- **GHCR-oldal nem igazolt**: a `gh` token (403, `read:packages` hiányzik) miatt a
-  GHCR-en lévő verziók száma/tárolása nem kérdezhető le.
+- **GHCR-oldal** (2026-12-26, a `gh` token `read:packages` + `delete:packages`
+  scope-jával lekérdezve): 1180 csomagverzió és 405 tag — api 462 verzió (125
+  címkézett, 337 címke nélküli gyermekmanifest), postgres 457 (188 + 269), web 261
+  (87 + 174). Egy build a GitHubon 3 verziót jelent (index + amd64 manifest +
+  attestation). A tárolás a GitHub billing oldalán látszik, API-ból nem kérdezhető le.
 
 ### 1.2 Deploy folyamat
 
@@ -223,13 +226,11 @@ folyamata.
   - Első futtatás **dry-run** módban, a lista jóváhagyása után élesítés.
   - Várható nyereség: dangling 2,28 GB + régi API/web tagek ~0,5–0,6 GB +
     (opcionálisan) build cache 352 MB → **~2,3–3,2 GB**.
-- **GHCR retenció**: csomagonként az utolsó **5 verzió** + a jelenleg deployolt
-  staging/production SHA-k megtartása; a `latest`, `staging-latest`,
-  `production-latest` tagek **kivezetése** (a deploy SHA-t használ; a törlésük
-  permanens, ezért előbb a `build.yml`-ből kivenni, utána törölni). Végrehajtás GH
-  Actions workflow-val (`GITHUB_TOKEN`, `packages: write`) vagy bővített scope-ú
-  `gh`-val — **a jelenlegi GHCR-állapot nem igazolt (403), ezért az első lépés az
-  ellenőrzés**.
+- **GHCR retenció**: csomagonként az utolsó **5 build** (a címkézett index és a
+  hozzá tartozó címke nélküli gyermekmanifestek) megtartása; a `latest`,
+  `staging-latest`, `production-latest` tagek **kivezetése** (a deploy SHA-t használ;
+  a törlésük permanens, ezért előbb a `build.yml`-ből kivenni, utána törölni).
+  Végrehajtás bővített scope-ú (`read:packages`, `delete:packages`) `gh`-val.
 - A CI által pusholt web image kapjon külön taget (pl. `ci-<sha>`), vagy ne kerüljön
   a GHCR-be, hogy ne ütközzön a NAS-on épült `staging-<sha>`/`production-<sha>`
   image-taggel.
@@ -249,8 +250,16 @@ folyamata.
   (5 api, 3 postgres, 8 web) és 2 dangling van; a vasárnapi prune törli a
   felesleget. A prune a legacy builder köztes image-eit is törölte, ezért az
   utána következő web build a `pnpm install` réteget újraépítette (712,5 s a cache-elt
-  224 s helyett). A GHCR-retention nyitott: a `gh` token `read:packages` scope-ja
-  hiányzik (7. pont).
+  224 s helyett). A GHCR-takarítás 2026-12-26-án megtörtént (a `gh` token
+  `read:packages` + `delete:packages` scope-jával): 1180 verzióból 1152 törölve (api
+  447, postgres 446, web 260), 405 tagból 12 tag maradt — api 6, postgres 6 (a
+  megtartott 5 build: `886f305`, `ba8807b`, `2e2e970`, `cff7967`, `35cad6a`, plusz a
+  közben a main-re érkezett `1c4cf8e`) —, a web csomagban 0 tag; a `latest`,
+  `staging-latest`, `production-latest` eltűnt. A `f35194e` a `latest` taggel együtt
+  törlődött a GHCR-ből (a NAS-on helyben megvan). A web csomagban 1 verzió maradt
+  (1663453322, 2026-11-30): a GitHub nem engedi törölni (több mint 5000 letöltés,
+  „Publicly visible package versions with more than 5000 downloads cannot be
+  deleted”) — dokumentált kivétel.
 
 ### 3.3 Üzemeltetési hatékonyság: **A + B**, mérve
 
@@ -490,7 +499,9 @@ rollback-tagek megléte miatt).
 3. **Retenció**: NAS-on vessel tagek ≤ 3/környezet + postgres 1 + futó; dangling
    image = 0; `docker system df` Images reclaimable < 500 MB; build cache ≤ 500 MB;
    a heti prune cron lefut (log); GHCR-en csomagonként ≤ 5 verzió (vagy dokumentált
-   kivétel), `latest` tagek nincsenek.
+   kivétel), `latest` tagek nincsenek (2026-12-26-án teljesült: 405 tagból 12 maradt,
+   api/postgres 6–6 SHA tag — 5 megtartott build + a közben érkezett `1c4cf8e` —, a
+   web csomag 1 nem törölhető verziója dokumentált kivétel).
 4. **Deploy**: `just release-staging` / `just release-production <sha>` egy
    paranccsal lefut (preflight → deploy → ellenőrzés); staging timer működik és egy
    main push után magától deployol; production csak jóváhagyott SHA-ra megy (a
@@ -506,9 +517,10 @@ rollback-tagek megléte miatt).
 
 ## 7. Nem igazolt pontok
 
-- **GHCR**: a csomagverziók száma és a tárolás nem kérdezhető le a jelenlegi `gh`
-  tokennel (403, `read:packages` hiányzik). A retenciós szabály a 0. lépés után
-  rögzíthető.
+- **GHCR**: a csomagverziók száma 2026-12-26-án lekérdezhető lett (a `gh` token
+  `read:packages` + `delete:packages` scope-jával): 1180 verzió / 405 tag; a
+  takarítás után 12 tag (api 6, postgres 6) és a web csomagban 1 nem törölhető verzió.
+  A tárolás a GitHub billing oldalán látszik, API-ból nem kérdezhető le.
 - **A NAS-on a web build ideje** (2026-12-26, mérve): 224 s (3m44s) a
   `deploy-staging.sh` buildjével azonos körülmények között (`--network=host`, a staging
   API ellen, a `pnpm install` rétege cache-elt) — ebből a statikus build 1130 oldalt

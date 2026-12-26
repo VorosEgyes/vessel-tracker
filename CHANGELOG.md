@@ -85,6 +85,15 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   rollback szimuláció a stagingen exit 0-val lefutott (api+web a `cff7967`-en, a
   postgres a `2e2e970`-en), majd a következő cronok a `2e2e970`-re (14:47:11) és a
   `ba8807b`-re (14:57:43, 7 m 37 s, web build 107,6 s) deployoltak.
+- **A GHCR-takarítás (2026-12-26):** a `gh` token `read:packages` +
+  `delete:packages` scope-jával a GitHub Packages API-ról lekérdezve 1180
+  csomagverzió / 405 tag volt (api 462/126, postgres 457/189, web 261/90); törölve
+  1152 verzió (api 447, postgres 446, web 260). Maradt 12 tag: api 6 és postgres 6
+  (`35cad6a`, `cff7967`, `2e2e970`, `ba8807b`, `886f305`, valamint a közben a main-re
+  érkezett `1c4cf8e`), a web csomagban 0 tag; a `latest`, `staging-latest`,
+  `production-latest` tagek megszűntek. A web csomagban 1 verzió maradt
+  (1663453322): a GitHub nem engedi törölni (több mint 5000 letöltés) — dokumentált
+  kivétel.
 - **`deploy-nas.sh`** — a kézi és az automatikus deploy közös `flock` zárat
   (`/tmp/duna-deploy.lock`) használ.
 - **`scripts/ci/build_web_image.py`** — időzíti és kiírja a web image build idejét.

@@ -70,6 +70,9 @@ dangling image-ek) és `docker builder prune -f --filter until=168h`. A
 2026-12-26-án lefutott: 12 tag és 15 dangling image törölve, 10 tag (3 api, 1
 postgres, 6 web) és 0 dangling maradt. A cron a 2026-12-26-i staging deployjal
 települt (`/etc/cron.d/duna-prune`); az első ütemezett futás 2026-12-27 06:07. A
+GHCR-en 2026-12-26-án a takarítás megtörtént: 405 tagból 12 maradt (api 6,
+postgres 6 SHA tag, web 0 tag), a `latest` / `staging-latest` / `production-latest`
+tagek törölve; a web csomagban 1 verzió nem törölhető (több mint 5000 letöltés). A
 részletek a [build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.2
 pontjában.
 
