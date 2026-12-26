@@ -445,7 +445,7 @@ dokumentumban van; az üzemeltetést érintő pontok:
 | 2 | **A vevő heartbeatja** | az `ais_receiver_site.last_seen_at` mezőt semmi nem írja → az A3 alapból nem fut |
 | 3 | **A heti lehúzás riasztása** | a `check-pull.sh` nincs ütemezve (A1) |
 | 4 | **A mentés integritása** | a `pg_verifybackup` nem fut; a mentés csak a visszaállítással lenne igazolható |
-| 5 | **A `pg_cron` `drop-position-partitions` job** | egy már eldobott táblára hivatkozik (a `0036` után); a friss DDL csak két jobot definiál |
+| 5 | **A `pg_cron` `drop-position-partitions` job** | javítva: a `0047` migráció törli (a `0036` után egy már eldobott táblára hivatkozott); a friss DDL csak két jobot definiál |
 | 6 | **A NAS `ais-data/` takarítása** | a fogadó nem töröl, a mappa korlátlanul nő |
 | 7 | **Az `ais_message_raw` írása** | a séma és a kód megvan, a betöltők nem írnak bele |
 | 8 | **A riasztási csatorna** | a napló + a kilépési kód; nincs külső csatorna (a döntés: a napló elég) |

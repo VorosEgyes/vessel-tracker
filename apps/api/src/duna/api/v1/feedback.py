@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from duna.db.models import Vessel
 from duna.db.session import get_anon_session, get_session
+from duna.domain.areas import PUBLISHED_AREA
 from duna.schemas.vessel import FeedbackCreate, FeedbackCreated
 from duna.services.client_ip import login_client_ip
 from duna.services.feedback_limit import reserve_feedback_attempt
@@ -89,7 +90,10 @@ async def create_feedback(
 ) -> FeedbackCreated:
     if payload.vessel_id is not None:
         exists = await public_session.scalar(
-            select(Vessel.id).where(Vessel.id == payload.vessel_id)
+            select(Vessel.id).where(
+                Vessel.id == payload.vessel_id,
+                Vessel.operating_area == PUBLISHED_AREA,
+            )
         )
         if exists is None:
             raise HTTPException(status_code=404, detail="Vessel not found")

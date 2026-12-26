@@ -58,12 +58,14 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 4. **Javítva:** a `verification` szűrő a listában megjelenő, számított szintet használja.
 
-5. **A `drop-position-partitions` pg_cron job a `position` tábla eldobása után is
-   ütemezve marad** (`db/migrations/versions/20261127_0003_retention_schedule.sql:24-25`,
-   `20261205_0036_drop_position_history.py`). Hetente hibás futást ad, miközben a friss
-   DDL csak két jobot ütemez (`db/ddl/schema-source.md:1828-1838`), és az
-   `infra/smoke.sh:71-72` valamint a `test_retention_schedule.py` hármat vár. *Lépés:*
-   migráció a `cron.unschedule`-ra, a smoke és a teszt igazítása a két valós jobhoz.
+5. **Javítva:** a `drop-position-partitions` pg_cron job a `position` tábla eldobása után
+   is ütemezve maradt (`db/migrations/versions/20261127_0003_retention_schedule.sql:24-25`,
+   `20261205_0036_drop_position_history.py`), hetente hibás futást adott. A
+   `20261226_0047_unschedule_position_retention.py` migráció a `cron.unschedule`-pal
+   törli a jobot (a `downgrade` újraütemezi); az `infra/smoke.sh` és a CI
+   `container-migration` ellenőrzése a két valós jobot (`drop-raw-partitions`,
+   `drop-water-level-partitions`) és a törölt job hiányát várja; a
+   `test_retention_schedule.py` a 0047 migrációval együtt a két jobot ellenőrzi.
 
 24. **Javítva:** a jóváhagyó űrlap nem állt vissza a következő kérelemre nyitáskor
     (`apps/web/src/scripts/editor-claims.ts:92-147`, `:163-178`,
@@ -123,13 +125,16 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
    korlátlanul találgatható. *Lépés:* a login limiterhez hasonló, felhasználóhoz kötött
    számláló, auditálva.
 
-10. **A feedback `vessel_id` ellenőrzése terület-szűrő nélkül fut**
+10. **Javítva:** a feedback `vessel_id` ellenőrzése terület-szűrő nélkül futott
     (`apps/api/src/duna/api/v1/feedback.py:90`), így a nem publikált hajók létezése
-    kipuhatolható (201 vs 404). *Lépés:* `operating_area == PUBLISHED_AREA` feltétel.
+    kipuhatolható volt (201 vs 404). A keresés a `operating_area == PUBLISHED_AREA`
+    feltételt is alkalmazza; a `test_feedback_http_limit.py` a balatoni hajóra 404-et,
+    a dunaira 201-et vár.
 
-11. **A `.dockerignore` nem zárja a `.env` és a `nas-env*.sh` fájlokat.** Ma nem
-    rétegződik be titok, de bármely jövőbeli `COPY . .` kiszivárogtatná. *Lépés:* a
-    minták felvétele.
+11. **Javítva:** a `.dockerignore` nem zárta a `.env` és a NAS env-fájlokat. Ma nem
+    rétegződik be titok, de bármely jövőbeli `COPY . .` kiszivárogtatná; a `.dockerignore`
+    most a `.env`, `.env.*`, `nas-env*.sh` és `nas-production-env.sh` mintákat (minden
+    könyvtárban) kizárja.
 
 ### 2.3 Üzem
 
@@ -180,11 +185,13 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     fogadó egészítse ki a takarítást (a 35 naposnál régebbi `ais-*.db` és `state-*.csv`
     törlése), vagy a NAS host cronja végezze.
 
-21. **A `start_measurement.sh` beégeti a `miklos` felhasználót**
-    (`scripts/ais-receiver/start_measurement.sh:251,355`). A `User=miklos` és a
-    `MIKLOS_HOME=/home/miklos` miatt a script csak ezzel a felhasználóval telepíthető,
-    és a sudoers-szabály is erre hivatkozik. *Lépés:* a felhasználónév paraméterezése
-    (a `USER_NAME` változó már létezik), a unit és a log útvonal ebből képződjön.
+21. **Javítva:** a `start_measurement.sh` beégette a `miklos` felhasználót
+    (`scripts/ais-receiver/start_measurement.sh:251,355`): a `User=miklos` és a
+    `MIKLOS_HOME=/home/miklos` miatt a script csak ezzel a felhasználóval volt
+    telepíthető. A lehúzást futtató felhasználó most a `PULL_USER` (alapból a
+    `SUDO_USER`, vagy `miklos`) — az `ais-pull.service` `User=`, a sudoers-szabály és a
+    log útvonal (`PULL_HOME`) ebből képződik; az `ais-pull-after-boot.sh` a saját
+    home-ját az `id -un`-ból oldja fel.
 
 22. **Javítva:** a telepítő írja a napi és a heti cronbejegyzést; nincs külön elavult sablon.
 

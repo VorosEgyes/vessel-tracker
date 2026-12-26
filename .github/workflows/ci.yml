@@ -273,8 +273,10 @@ jobs:
       - name: a retenciós jobok ellenorzese (a pg_cron)
         run: |
           docker exec duna-pg psql -U postgres -d duna -tAc \
-            "SELECT count(*) FROM cron.job WHERE jobname IN ('drop-position-partitions','drop-raw-partitions','drop-water-level-partitions')" \
-            | grep -E "^[1-9]"
+            "SELECT count(*) FILTER (WHERE jobname IN ('drop-raw-partitions','drop-water-level-partitions')) \
+                    || ':' || count(*) FILTER (WHERE jobname = 'drop-position-partitions') \
+             FROM cron.job" \
+            | grep -E "^2:0$"
       - name: a PUBLIC jogok ellenorzese (a kesz szerepek nem latjak)
         run: |
           docker exec duna-pg psql -U postgres -d duna -tAc "

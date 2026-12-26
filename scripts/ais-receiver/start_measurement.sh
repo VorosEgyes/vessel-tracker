@@ -34,6 +34,16 @@ DB_DIR="${DB_DIR:-/var/lib/ais}"
 CONFIG_DIR="${CONFIG_DIR:-/etc/ais-receiver}"
 DB_FILE="${DB_FILE:-${DB_DIR}/ais.db}"
 USER_NAME="${USER_NAME:-ais}"
+# **A lehuzast futtato bejelentkezo felhasznalo** (a NAS-kulcs es a sudo az o
+# home-jaban van) -> **a `sudo` hivasbol oroklott `SUDO_USER`, vagy a
+# `PULL_USER` parameter** -> **a `ais-pull.service` `User=`-je es a
+# sudoers-szabaly is ezt hasznalja** (nem beégetett `miklos`).
+PULL_USER="${PULL_USER:-${SUDO_USER:-miklos}}"
+if ! id "$PULL_USER" >/dev/null 2>&1; then
+    echo "HIBA: a lehuzast futtato felhasznalo nem letezik: $PULL_USER (PULL_USER=...)" >&2
+    exit 1
+fi
+PULL_HOME=$(eval echo "~${PULL_USER}")
 NAS_TARGET="${NAS_TARGET:-modmj@192.168.0.135}"
 NAS_PATH="${NAS_PATH:-/opt/data/martin/work/ais-data}"
 
@@ -247,15 +257,17 @@ ConditionPathExists=/usr/local/bin/ais-pull-after-boot.sh
 Type=oneshot
 RemainAfterExit=yes
 #
-# A script a "miklos" userrel fut -> a kulcsa a sajt home-jaban van
-# (~/.ssh/ais_pull_key) es a "sudo -n sqlite3 .backup" hivasai is
-# mukodnek (a "miklos"-nak NOPASSWD: ALL sudo van).
+# A script a lehuzast futtato bejelentkezo userrel fut (${PULL_USER}) -> a
+# kulcsa a sajat home-jaban van (~/.ssh/ais_pull_key) es a
+# "sudo -n sqlite3 .backup" hivasai is mukodnek (annak a usernek
+# NOPASSWD: ALL sudo van).
 #
 # A 2026-12-04-i javitas: az elso verzio "User=ais" volt -> a
 # script az "ais" userrel futott -> a benne levo "sudo -n sqlite3"
 # DENIED lenne (az "ais"-nak csak egyetlen sudo-szabaly van) -> a
-# lehuzas csendben elbukna. A helyes felhasznalo a "miklos".
-User=miklos
+# lehuzas csendben elbukna. A helyes felhasznalo a bejelentkezo user
+# (alapbol a "miklos", a SUDO_USER vagy a PULL_USER).
+User=${PULL_USER}
 #
 # A 762 MB-os lehuzas a LAN-on tobb percet is eltelik.
 # (A "Type=oneshot"-nal a start-timeout alapbont ki van kapcsolva,
@@ -343,17 +355,17 @@ sudo install -m 755 "$BOOT_PULL_SCRIPT" /usr/local/bin/ais-pull-after-boot.sh
 
 # --- a sudoers-szabaly (a boot utani lehuzashoz!) ---
 #
-# A 2026-12-04-i javitas: az "ais-pull.service" unit "User=miklos"-zal
+# A 2026-12-04-i javitas: az "ais-pull.service" unit "${PULL_USER}"-rel
 # indul -> a script MINDEN jogot anélkül megkap, hogy sudo-t hivjon ->
-# a sudoers-szabaly (a "sudo -n -u miklos" alak) MARADT, de nem kell
+# a sudoers-szabaly (a "sudo -n -u <PULL_USER>" alak) MARADT, de nem kell
 # a "User=ais"-s ExecStartPost-hoz.
 #
-# A szabaly a "miklos" userrel kulcs -> a NAS-lehuzas a sajat
+# A szabaly a lehuzast futtato userrel kulcs -> a NAS-lehuzas a sajat
 # "~/.ssh/ais_pull_key" kulcsaval megy (a kulcs a sajt home-jaban van).
-sudo tee /etc/sudoers.d/ais-pull > /dev/null <<'SUDOEOF'
+sudo tee /etc/sudoers.d/ais-pull > /dev/null <<SUDOEOF
 # A heti AIS-lehuzas a service indulasa utan (a 09 — uzemeteles terv).
-# A script a "miklos" kulcsaval megy a NAS-ra (a sajat home-jaban van).
-ais ALL=(miklos) NOPASSWD: /usr/local/bin/ais-pull-after-boot.sh
+# A script a lehuzast futtato user kulcsaval megy a NAS-ra (a sajat home-jaban van).
+${USER_NAME} ALL=(${PULL_USER}) NOPASSWD: /usr/local/bin/ais-pull-after-boot.sh
 SUDOEOF
 sudo chmod 440 /etc/sudoers.d/ais-pull
 if sudo -n visudo -c -f /etc/sudoers.d/ais-pull > /dev/null 2>&1; then
@@ -388,4 +400,4 @@ echo "A 30 NAPOS MERES ELINDULT: $(date '+%Y-%m-%d %H:%M')"
 echo "A lemezhuzas: a BOOT UTAN (a systemd ExecStartPost) -> ${NAS_TARGET}:${NAS_PATH}"
 echo "  a napi hajoallapot-lehuzas: a crontabban, mindennap 04:17-kor"
 echo "  a heti archivalis lehuzas: a crontabban, hetfon 04:23-kor"
-echo "  a log: /home/${USER_NAME}/.ais-pull.log"
+echo "  a log: ${PULL_HOME}/.ais-pull.log"

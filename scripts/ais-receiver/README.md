@@ -76,8 +76,6 @@ sudo bash start_measurement.sh        # az üzemmód beállítása
 
 - A `nas_receive_ais.sh` nem törli a régi `ais-*.db` és `state-*.csv` fájlokat, így
   a `ais-data/` mappa korlátlanul nő (a heti ~762 MB-os másolatokkal).
-- A `start_measurement.sh` a `miklos` felhasználónevet beégeti (`User=miklos`,
-  `MIKLOS_HOME=/home/miklos`), ezért a script csak azzal a felhasználóval telepíthető.
 - A `check-pull.sh` nincs ütemezve.
 
 A javítások a [fejlesztési irányok](../../docs/fejlesztesi-iranyok.md) 2.3 pontjában

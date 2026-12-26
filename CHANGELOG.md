@@ -144,6 +144,20 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   az új kérelem hajójára `operator_claimed` eredetként (a fejlesztési irányok 24.
   pontja). Az e2e teszt két egymást követő kérelemmel ellenőrzi, hogy a második
   kérelem jóváhagyása nem tartalmazza az első kérelem értékeit.
+- **A `drop-position-partitions` pg_cron job törlése (a `0047` migráció).** A `0036`
+  után a `position` táblára hivatkozó job ütemezve maradt és hetente hibás futást
+  adott; a migráció a `cron.unschedule`-pal törli (a downgrade újraütemezi), a smoke
+  és a CI `container-migration` ellenőrzése a két valós jobot és a törölt job hiányát
+  várja, a `test_retention_schedule.py` a 0047-tel együtt a két jobot ellenőrzi.
+- **A publikus feedback `vessel_id`-je csak a publikált terület hajója lehet.** A
+  `POST /api/v1/feedback` a `operating_area == PUBLISHED_AREA` feltételt is vizsgálja,
+  így a nem publikált hajók létezése nem kipuhatolható (404).
+- **A `.dockerignore` kizárja a titkokat.** A `.env`, `.env.*`, `nas-env*.sh` és
+  `nas-production-env.sh` fájlok nem kerülhetnek a build kontextusba.
+- **Az AIS-vevő telepítője nem égeti be a `miklos` felhasználót.** A
+  `start_measurement.sh` a `PULL_USER`-ből (alapból `SUDO_USER`, vagy `miklos`)
+  képzi az `ais-pull.service` `User=`-jét és a sudoers-szabályt; az
+  `ais-pull-after-boot.sh` a home-ját az `id -un`-ból oldja fel.
 - **Angol és német nyelvi átvizsgálás.** A felületi szótárak (`apps/web/src/lib`):
   `call sign`, `manoeuvre`, „ETA-Angaben", „Balaton-Bezug", „laut AIS",
   „Kategorienfilter", „Es sind keine Schleusen verzeichnet.", a „Suche nach

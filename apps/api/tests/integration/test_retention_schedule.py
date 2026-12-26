@@ -18,10 +18,17 @@ MIGRATION = (
     Path(__file__).resolve().parents[4]
     / "db/migrations/versions/20261127_0003_retention_schedule.py"
 )
+UNSCHEDULE_MIGRATION = MIGRATION.with_name("20261226_0047_unschedule_position_retention.py")
 spec = importlib.util.spec_from_file_location("retention_schedule", MIGRATION)
 assert spec is not None and spec.loader is not None
 schedule = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(schedule)
+unschedule_spec = importlib.util.spec_from_file_location(
+    "unschedule_position_retention", UNSCHEDULE_MIGRATION
+)
+assert unschedule_spec is not None and unschedule_spec.loader is not None
+unschedule = importlib.util.module_from_spec(unschedule_spec)
+unschedule_spec.loader.exec_module(unschedule)
 
 
 @pytest.fixture
@@ -66,26 +73,22 @@ def test_missing_extension_warns_or_rejects_misconfiguration(db):
 def test_schedules_are_complete_and_idempotent(cron_db):
     sql = schedule.SCHEDULE_SQL.read_text(encoding="utf-8")
     cron_db.execute(sql)
+    cron_db.execute(unschedule.UNSCHEDULE_SQL)
     first = cron_db.execute(
         "SELECT jobid, jobname, schedule, command, database, username, active "
         "FROM cron.job WHERE jobname IN "
-        "('drop-raw-partitions', 'drop-water-level-partitions', 'drop-position-partitions') "
+        "('drop-raw-partitions', 'drop-water-level-partitions') "
         "ORDER BY jobname"
     ).fetchall()
-    cron_db.execute(sql)
+    cron_db.execute(unschedule.UNSCHEDULE_SQL)
     second = cron_db.execute(
         "SELECT jobid, jobname, schedule, command, database, username, active "
         "FROM cron.job WHERE jobname IN "
-        "('drop-raw-partitions', 'drop-water-level-partitions', 'drop-position-partitions') "
+        "('drop-raw-partitions', 'drop-water-level-partitions') "
         "ORDER BY jobname"
     ).fetchall()
     assert first == second
     assert [(row[1], row[2], row[3]) for row in first] == [
-        (
-            "drop-position-partitions",
-            "27 3 * * 1",
-            "SELECT public.drop_expired_partitions('public.position', 90)",
-        ),
         (
             "drop-raw-partitions",
             "17 3 * * 1",
@@ -97,6 +100,9 @@ def test_schedules_are_complete_and_idempotent(cron_db):
             "SELECT public.drop_expired_partitions('public.water_level', 90)",
         ),
     ]
+    assert cron_db.execute(
+        "SELECT count(*) FROM cron.job WHERE jobname = 'drop-position-partitions'"
+    ).fetchone() == (0,)
     current_db, current_user = cron_db.execute("SELECT current_database(), current_user").fetchone()
     assert all(row[4:] == (current_db, current_user, True) for row in first)
 
@@ -104,13 +110,51 @@ def test_schedules_are_complete_and_idempotent(cron_db):
 def test_conflicting_schedule_fails_without_overwriting(cron_db):
     sql = schedule.SCHEDULE_SQL.read_text(encoding="utf-8")
     cron_db.execute(sql)
-    cron_db.execute("SELECT cron.schedule('drop-position-partitions', '* * * * *', 'SELECT 1')")
+    cron_db.execute("SELECT cron.schedule('drop-raw-partitions', '* * * * *', 'SELECT 1')")
     with pytest.raises(psycopg.errors.RaiseException, match="Conflicting pg_cron job"):
         cron_db.execute(sql)
 
 
+def test_follow_up_migration_removes_the_position_job_and_restores_on_downgrade(
+    cron_db, monkeypatch
+):
+    cron_db.execute(schedule.SCHEDULE_SQL.read_text(encoding="utf-8"))
+    cron_db.execute(unschedule.UNSCHEDULE_SQL)
+    assert cron_db.execute(
+        "SELECT count(*) FROM cron.job WHERE jobname = 'drop-position-partitions'"
+    ).fetchone() == (0,)
+    assert cron_db.execute(
+        "SELECT count(*) FROM cron.job WHERE jobname IN "
+        "('drop-raw-partitions', 'drop-water-level-partitions')"
+    ).fetchone() == (2,)
+    monkeypatch.setattr(unschedule.op, "execute", cron_db.execute)
+    unschedule.downgrade()
+    assert cron_db.execute(
+        "SELECT schedule, command, active FROM cron.job WHERE jobname = 'drop-position-partitions'"
+    ).fetchone() == (
+        "27 3 * * 1",
+        "SELECT public.drop_expired_partitions('public.position', 90)",
+        True,
+    )
+    cron_db.execute(unschedule.UNSCHEDULE_SQL)
+    assert cron_db.execute(
+        "SELECT count(*) FROM cron.job WHERE jobname = 'drop-position-partitions'"
+    ).fetchone() == (0,)
+
+
+def test_unschedule_rejects_job_owned_by_another_user(cron_db):
+    cron_db.execute(schedule.SCHEDULE_SQL.read_text(encoding="utf-8"))
+    cron_db.execute(
+        "UPDATE cron.job SET username = 'different_retention_owner' "
+        "WHERE jobname = 'drop-position-partitions'"
+    )
+    with pytest.raises(psycopg.errors.RaiseException, match="Conflicting position retention job"):
+        cron_db.execute(unschedule.UNSCHEDULE_SQL)
+
+
 def test_downgrade_removes_jobs_and_upgrade_restores_them(cron_db, monkeypatch):
     cron_db.execute(schedule.SCHEDULE_SQL.read_text(encoding="utf-8"))
+    cron_db.execute(unschedule.UNSCHEDULE_SQL)
     monkeypatch.setattr(schedule.op, "execute", cron_db.execute)
     schedule.downgrade()
     assert cron_db.execute(
@@ -122,6 +166,11 @@ def test_downgrade_removes_jobs_and_upgrade_restores_them(cron_db, monkeypatch):
         "SELECT count(*) FROM cron.job WHERE jobname IN "
         "('drop-raw-partitions', 'drop-water-level-partitions', 'drop-position-partitions')"
     ).fetchone() == (3,)
+    cron_db.execute(unschedule.UNSCHEDULE_SQL)
+    assert cron_db.execute(
+        "SELECT count(*) FROM cron.job WHERE jobname IN "
+        "('drop-raw-partitions', 'drop-water-level-partitions')"
+    ).fetchone() == (2,)
 
 
 def test_downgrade_rejects_job_owned_by_another_user(cron_db, monkeypatch):

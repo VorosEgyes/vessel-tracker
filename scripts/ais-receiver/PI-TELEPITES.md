@@ -246,8 +246,6 @@ SD-kártyát és a WAL-t terheli.
 
 ## A fejlesztési irányok
 
-- **A `start_measurement.sh` beégetett felhasználóneve** (`User=miklos`,
-  `MIKLOS_HOME=/home/miklos`): a script csak ezzel a felhasználóval telepíthető.
 - **A `check-pull.sh` nincs ütemezve** a NAS-on, így a lehúzás elmaradása nem
   riaszt.
 - **A 162 MHz SAW szűrő** telepítése a túlterhelés és az LO-szivárgás ellen.

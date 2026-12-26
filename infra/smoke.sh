@@ -66,11 +66,21 @@ echo "==> a pg_cron (a custom image — a CI-ban nem fut)"
 # schema-ban csak a `drop-*` jobok vannak** (a `position_pYYYYMM01`
 # particiokat az alkalmazas hozza létre a betolteskor, a `02` §5.1
 # szerint) -> **a smoke teszt a valos jobneveket keresi**.
+# **A `0036` utan a `position` tabla megszunt** -> **a `drop-position-partitions`
+# job nem letezhet** -> **a ket valos retencios job** (`drop-raw-partitions`,
+# `drop-water-level-partitions`).
 JOBS=$(docker compose ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} -f "$COMPOSE" exec -T postgres \
   psql -U postgres -d duna -tAc \
   "SELECT count(*) FROM cron.job WHERE jobname IN \
-     ('drop-position-partitions','drop-raw-partitions','drop-water-level-partitions')")
-[ "${JOBS:-0}" -ge 1 ] || {
-  echo "HIBA: a pg_cron jobok nem letesznek (a custom postgres image kell)"
+     ('drop-raw-partitions','drop-water-level-partitions')")
+STALE=$(docker compose ${COMPOSE_ENV[@]+"${COMPOSE_ENV[@]}"} -f "$COMPOSE" exec -T postgres \
+  psql -U postgres -d duna -tAc \
+  "SELECT count(*) FROM cron.job WHERE jobname = 'drop-position-partitions'")
+[ "${JOBS:-0}" -ge 2 ] || {
+  echo "HIBA: a ket retencios pg_cron job nem letezik (a custom postgres image kell)"
+  exit 1
+}
+[ "${STALE:-0}" -eq 0 ] || {
+  echo "HIBA: a drop-position-partitions pg_cron job meg utemezve van (a 0047 migracio nem futott?)"
   exit 1
 }

@@ -338,3 +338,36 @@ async def test_privileged_login_is_rejected(shared_settings, monkeypatch):
     finally:
         with owner.begin() as conn:
             conn.exec_driver_sql(f'DROP ROLE "{role}"')
+
+
+async def test_feedback_vessel_must_be_in_the_published_area(shared_settings):
+    _, owner, _ = shared_settings
+    suffix = uuid4().hex
+    with owner.begin() as conn:
+        vessel_ids = {
+            area: conn.scalar(
+                sa.text("""
+                    INSERT INTO vessel (slug, vessel_type_code, operating_area, flag_country_code)
+                    VALUES (:slug, (SELECT code FROM vessel_type LIMIT 1), :area,
+                            (SELECT code FROM country LIMIT 1))
+                    RETURNING id
+                """),
+                {"slug": f"feedback-area-{area}-{suffix}", "area": area},
+            )
+            for area in ("duna", "balaton")
+        }
+    app = create_app()
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(
+            transport=ASGITransport(app=app, client=("192.0.2.40", 1234)), base_url="http://test"
+        ) as client,
+    ):
+        hidden = await client.post(
+            "/api/v1/feedback", json={"vessel_id": vessel_ids["balaton"], "body": "hidden"}
+        )
+        assert hidden.status_code == 404
+        visible = await client.post(
+            "/api/v1/feedback", json={"vessel_id": vessel_ids["duna"], "body": "visible"}
+        )
+        assert visible.status_code == 201

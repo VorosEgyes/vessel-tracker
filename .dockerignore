@@ -39,3 +39,13 @@ apps/web/playwright-report
 *.dump
 *.sql.gz
 pgdata
+
+# A titkok: a `.env` es a NAS env-fajljai nem kerulhetnek a build kontextusba
+.env
+**/.env
+.env.*
+**/.env.*
+nas-env*.sh
+**/nas-env*.sh
+nas-production-env.sh
+**/nas-production-env.sh

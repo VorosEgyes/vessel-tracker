@@ -5,18 +5,20 @@
 # SOHA nem futna -> a lehuzas a BOOT UTAN megy (a kulon
 # "ais-pull.service" unitben, a 07 §9.1 szerint).
 set -euo pipefail
-# A log a "miklos" SAJAT home-jaba megy — a sudo -u miklos NEM tartja meg
-# a HOME env-et (a /root-ra allitja) -> a "$HOME" itt a ROSSZ hely lenne.
+# A log a lehuzast futtato felhasznalo SAJAT home-jaba megy — a `sudo -u`
+# nem tartja meg a HOME env-et (a /root-ra allitja) -> a "$HOME" itt a
+# ROSSZ hely lenne. **A home a `getent passwd`-bol jon** (nem beégetett
+# felhasznalonev) -> a `PULL_HOME` felulirhato.
 # A 2026-11-24-i teszt: a "$HOME/.ais-pull.log" nem jott letre, a
 # script csendben elbukott.
-MIKLOS_HOME="/home/miklos"
-LOG="${LOG:-$MIKLOS_HOME/.ais-pull.log}"
+PULL_HOME="${PULL_HOME:-$(eval echo "~$(id -un)")}"
+LOG="${LOG:-$PULL_HOME/.ais-pull.log}"
 DB_FILE="${DB_FILE:-/var/lib/ais/ais.db}"
 export DB_FILE
 
 # a service keszen all-e? (a vevonek meg kell indulnia elotte)
 #
-# A DB fajl a /var/lib/ais alatt van (0750 ais:ais) -> a "miklos" user
+# A DB fajl a /var/lib/ais alatt van (0750 ais:ais) -> a bejelentkezo user
 # NEM latja -> a "test -f" a sudo-val mukodik (a 2026-11-24-i teszt:
 # a sima "[ -f ]" mindig hamis volt -> a ciklus 12x10 masodpercet vart).
 attempts=0
@@ -41,4 +43,4 @@ if (( status != 0 )); then
     exit "$status"
 fi
 
-touch "$MIKLOS_HOME/.ais-pull.last"
+touch "$PULL_HOME/.ais-pull.last"
