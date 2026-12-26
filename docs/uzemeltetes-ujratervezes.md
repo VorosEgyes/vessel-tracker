@@ -2,15 +2,21 @@
 
 **Állapot:** a kód- és dokumentációs változások elkészültek (2026-12-26); a
 `copilot/photo-first-vessel-detail` ágon a kód (`2742f0a` óta) és a dokumentáció együtt
-van, a `main`-en a `cff7967` óta ugyanez. Az első `prune-images.sh --apply`
+van, a `main`-en a `ba8807b` óta ugyanez. Az első `prune-images.sh --apply`
 2026-12-26 11:13-kor lefutott (12 tag és 15 dangling image törölve; 10 tag, 0 dangling
-maradt). Az első automatikus staging deploy 2026-12-26 11:30–11:52 között lefutott
-(`f35194e` → `35cad6a`), a második 12:00–12:12 között (`35cad6a` → `cff7967`, a web
-build 179,3 s), a `duna-prune` cron települt. A `release.sh staging` éles próbája
-12:27–12:35 között sikeresen lefutott (`cff7967`, a web build 176,4 s, az ellenőrzés
-1/3 zöld). A kiinduló állapot mérése
-2026-12-26-i; a lépések állapotát a lenti Végrehajtási állapot táblázat követi. A
-mérési adatok a NAS-ról (Artemis, 192.168.0.207) származnak.
+maradt). Az automatikus staging deploy-ok: 11:30–11:52 (`f35194e` → `35cad6a`),
+12:00–12:12 (`35cad6a` → `cff7967`, web build 179,3 s), 13:30–13:38 (`cff7967` →
+`2e2e970`, web build 105,4 s) és 14:50–14:57 (`2e2e970` → `ba8807b`, web build
+107,6 s); a `duna-prune` cron települt. A `release.sh staging` éles próbája 12:27–12:35
+között sikeresen lefutott (`cff7967`, a web build 176,4 s, az ellenőrzés 1/3 zöld); a
+`release.sh production` a `f35194e`-re (14:26–14:35) és a `ba8807b`-re (17:45–17:56, a
+web build 167,1 s, 1140 oldal) is zölden lefutott; a rollback szimuláció a stagingen
+(exit 0, majd a következő cron visszadeployolt) igazolt. A `release/nas-production` ág
+a `ba8807b`-n van, a production a `ba8807b`-t futtatja; a production deploy után a
+`/opt/duna` checkout a `main`-re áll vissza (a `ba8807b` javítása élesben igazolva).
+A kiinduló állapot mérése 2026-12-26-i; a lépések állapotát a lenti Végrehajtási
+állapot táblázat követi. A mérési adatok a NAS-ról (Artemis, 192.168.0.207)
+származnak.
 **Hatókör:** a három image (api, web, postgres), a NAS-on futó két környezet
 (staging, production), az image-ek életciklusa, a tárolt adat helye és a deploy
 folyamata.
@@ -29,10 +35,10 @@ folyamata.
 |---|---|---|
 | 0 | Mérés | részben: a `build_web_image.py` időzítése beépítve; a NAS-pillanatkép megvan (1.1); a NAS web build ideje 224 s (cache-elt `pnpm install` mellett), a prune utáni első build 712,5 s; a GHCR-ellenőrzés a token scope miatt nyitott |
 | 1 | Adatmigráció | **kész** (10:33): staging adat a `/volume1/docker/duna-staging/data` alatt, az API újraindítva; a compose/script defaultok a repóban átírva (a NAS-on a 2026-12-26-i staging deployjal élnek); a `nas-env.sh`/`nas-production-env.sh` sablon a repóban (`infra/nas/`); a `/srv/app/data.old` megvan (törlés jóváhagyással) |
-| 2 | API Dockerfile | **kész**: `useradd` a `COPY` előtt, `COPY --chown`, `--no-dev`; a NAS-on mérve 286 MB (406 MB helyett), a `docker history`-ben nincs `chown` réteg; a staging a 2026-12-26-i deploy óta a 286 MB-os image-en fut (`35cad6a`) |
-| 3 | CI | **kész**: a `build.yml`-ben a `postgres` + `api` párhuzamos, a `web` job kivéve, a `latest` tagek elhagyva; a main build 2026-12-26-án 47 s (api 32 s, postgres 25 s; korábban 2m10s), a dokumentációs commit (`cff7967`) buildje 38 s; a release build ideje a következő release-nél mérhető |
-| 4 | Retenció | **kész** (kód + `--apply`): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on az első `--apply` (11:13) 12 taget és 15 dangling image-et törölt → 10 tag maradt (3 api, 1 postgres, 6 web), 0 dangling; a `duna-prune` cron a 2026-12-26-i staging deployjal települt (`/etc/cron.d/duna-prune`), az első ütemezett futás 2026-12-27 06:07; a két staging deploy után 16 tag (5 api, 3 postgres, 8 web) és 2 dangling; a GHCR-retention nyitott (token scope) |
-| 5 | Deploy automatizálás | **kész** (kód + NAS timer + éles próba): `infra/release.sh` + `just release-*`, `infra/rollback-nas.sh`, `infra/auto-deploy-staging.sh`; a `/etc/cron.d/duna-auto` a NAS-on telepítve; az első éles auto-deploy 2026-12-26 11:30–11:52 (`f35194e` → `35cad6a`), a második 12:00–12:12 (`35cad6a` → `cff7967`); a `deploy-nas.sh` `flock`-kal fut; a `release.sh staging` éles próbája 12:27–12:35 (sikeres), a production kiadás és a rollback éles szimulációja még hátra |
+| 2 | API Dockerfile | **kész**: `useradd` a `COPY` előtt, `COPY --chown`, `--no-dev`; a NAS-on mérve 286 MB (406 MB helyett), a `docker history`-ben nincs `chown` réteg; a staging a 2026-12-26-i deployok óta a 286 MB-os image-en fut (`ba8807b`) |
+| 3 | CI | **kész**: a `build.yml`-ben a `postgres` + `api` párhuzamos, a `web` job kivéve, a `latest` tagek elhagyva; a main build 2026-12-26-án 47 s (api 32 s, postgres 25 s; korábban 2m10s), a dokumentációs commit (`cff7967`) buildje 38 s; a release build (`release/nas-production`, `ba8807b`, run 51960709545) 39 s (api 31 s, postgres 20 s) → a release build ≤ 90 s feltétel is teljesült |
+| 4 | Retenció | **kész** (kód + `--apply`): `infra/prune-images.sh`, a `duna-prune` cron a `deploy.sh`-ban; a NAS-on az első `--apply` (11:13) 12 taget és 15 dangling image-et törölt → 10 tag maradt (3 api, 1 postgres, 6 web), 0 dangling; a `duna-prune` cron a 2026-12-26-i staging deployjal települt (`/etc/cron.d/duna-prune`), az első ütemezett futás 2026-12-27 06:07; a `ba8807b`-s staging deploy után 8 dangling, a `ba8807b`-s production deploy után 10 dangling; a két production kiadás (`f35194e`, `ba8807b`) és a köztes staging deployok után 24 tag (7 api, 5 postgres, 12 web, ebből a régi `production-latest` a `f35194e`-n); a GHCR-retention nyitott (token scope) |
+| 5 | Deploy automatizálás | **kész** (kód + NAS timer + éles próba): `infra/release.sh` + `just release-*`, `infra/rollback-nas.sh`, `infra/auto-deploy-staging.sh`; a `/etc/cron.d/duna-auto` a NAS-on telepítve; az éles auto-deploy-ok 11:30–11:52 (`f35194e` → `35cad6a`), 12:00–12:12 (`35cad6a` → `cff7967`), 13:30–13:38 (`cff7967` → `2e2e970`) és 14:50–14:57 (`2e2e970` → `ba8807b`); a `deploy-nas.sh` `flock`-kal fut; a `release.sh staging` próbája 12:27–12:35 (sikeres), a rollback szimuláció a stagingen (exit 0), a `release.sh production` a `f35194e`-re (14:26–14:35) és a `ba8807b`-re (17:45–17:56) sikeres; a production deploy után a `/opt/duna` checkout a `main`-re áll vissza (`ba8807b`, élesben igazolva) |
 | 6 | Dokumentáció | **kész**: ez a doksi, `09-…md`, `release-terv.md` (5–6., 9.), `deployment-first-run.md`, `adatbetoltes-utmutato.md`, `fejlesztesi-iranyok.md` 13–14. és 28–32., CHANGELOG, `infra/nas/` sablonok |
 
 ---
@@ -281,15 +287,19 @@ folyamata.
   ebből a statikus build 1130 oldal generálása 73 s).
 - **Éles mérés (2026-12-26):** az első `main` push (`35cad6a`) `build.yml` futása
   47 s alatt zöld lett (api 32 s, postgres 25 s, párhuzamosan; a korábbi main build
-  2m10s) → a main build ≤ 60 s feltétel teljesült; a release build ideje a következő
-  `release/*` kiadásnál mérhető. A staging deployban a NAS web build cache-elt
+  2m10s) → a main build ≤ 60 s feltétel teljesült; a `release/nas-production` ág
+  `ba8807b` buildje (run 51960709545) 39 s (api 31 s, postgres 20 s) → a release
+  build ≤ 90 s feltétel is teljesült (a jóváhagyási várakozás nélkül). A staging
+  deployban a NAS web build cache-elt
   `pnpm install` mellett 224 s, a prune utáni első build 712,5 s volt (a `pnpm
   install` rétege újraépült, 1m17s; a statikus build 1129 oldal 77,6 s, az image
   78,6 MB). A dokumentációs commit (`cff7967`) `build.yml` futása 38 s alatt zöld
   lett (api 31 s, postgres 21 s). A második staging deploy (`cff7967`, változatlan
   web kóddal) web buildje 179,3 s, a `release.sh staging` próbáé 176,4 s volt (a
   statikus build 1129 oldal 72,0 s, az image 78,6 MB) — a `pnpm install` rétege
-  cache-elt maradt.
+  cache-elt maradt. A harmadik staging deploy (`2e2e970`) web buildje 105,4 s, a
+  negyediké (`ba8807b`) 107,6 s. A production web build a `f35194e`-nél 1141 oldal
+  (Astro 63,43 s), a `ba8807b`-nél 167,1 s (1140 oldal, a statikus build 71,31 s).
 
 ### 3.4 Deploy automatizálás: **A** — script + staging timer, a gate marad
 
@@ -339,13 +349,43 @@ folyamata.
   `/etc/cron.d/duna-prune` települt. A 22 perces futásból a NAS web build 712,5 s
   volt (a prune utáni első, cache nélküli `pnpm install` miatt). A második
   auto-deploy 12:00:08–12:12:00 között futott (`35cad6a` → `cff7967`, 11 m 52 s, a
-  web build 179,3 s), a staging mindhárom szolgáltatása egészséges maradt. A
+  web build 179,3 s), a staging mindhárom szolgáltatása egészséges maradt. A harmadik
+  auto-deploy 13:30:07–13:38:34 között futott (`cff7967` → `2e2e970`, 8 m 27 s, a web
+  build 105,4 s), a staging egészséges maradt. A
   `release.sh staging` éles próbája 12:27–12:35 között sikeresen lefutott: a
   preflight zöld, a futó tagek mentve (`api=cff7967`, `web=staging-cff7967`), a
   NAS-on az API-only (pull, migráció, szerepek), a web build (176,4 s), a teljes
   deploy (smoke) és a proxy után a külső ellenőrzés `1/3` próbája zöld
-  (`health=1 site=200 katalógus=258`), a kiadás kész. A production kiadás
-  (`release/nas-production`, a gate-en át) és a rollback éles szimulációja még hátra.
+  (`health=1 site=200 katalógus=258`), a kiadás kész.
+- **A production kiadás és a gate (2026-12-26):** a `release/nas-production` ág a
+  `f35194e`-ről a `ba8807b`-re került (fast-forward, 7 commit); a release build
+  (run 51960709545) 39 s alatt zöld lett (api 31 s, postgres 20 s). A
+  `deploy-production.yml` a `--ref release/nas-production`-sel indult (run
+  51962706883; a `--ref main` a `production` environment branch policy miatt azonnal
+  elbukik): a run a `production` environment jóváhagyására várt, a jóváhagyás a
+  `pending_deployments` API-val történt (deployment #8863757927, `success`), a
+  workflow 40 s alatt zöld lett — a deploy lépést azonban a GitHub runnerről nem
+  elérhető LAN-cím miatt figyelmeztetéssel kihagyta (a tervezett viselkedés), így a
+  tényleges deploy a Macről, a `release.sh production <sha>`-val fut.
+- **A production deploy-ok (2026-12-26):** a `release.sh production f35194e`
+  14:26–14:35 között sikeresen lefutott (gate: jóváhagyott deployment #8850645791, a
+  tagek mentve, a web build 1141 oldal, 63,43 s, az ellenőrzés `1/3` zöld:
+  `health=1 site=200 katalógus=258`). A régi release ág `deploy-production.sh`-ja a
+  `/opt/duna` checkoutot a `f35194e`-re állította (abban még nincs benne az
+  `auto-deploy-staging.sh` és a `prune-images.sh`) → a cronok „No such file or
+  directory” hibát írtak; a checkoutot kézzel visszaállítottam, a javítás (`ba8807b`)
+  a `deploy-nas.sh`-ban a deploy után a `main`-re állítja vissza a checkoutot. A
+  `release.sh production ba8807b` 17:45–17:56 között futott (a web build 167,1 s,
+  1140 oldal, a statikus build 71,31 s, az ellenőrzés `1/3` zöld:
+  `health=1 site=200 katalógus=258`), a `/opt/duna` checkout automatikusan
+  visszaállt a `main`-re (`ba8807b`) — a javítás élesben igazolt; a `production-latest`
+  tag nem újult meg (a `f35194e`-n marad, a pruning törli).
+- **A rollback szimuláció (2026-12-26, staging):** a `rollback-nas.sh staging
+  cff7967… staging-cff7967…` exit 0-val lefutott („a visszaállítás kész”), az api és a
+  web a `cff7967`-en egészséges, a health és a katalógus (258) zöld; a postgres a
+  `2e2e970`-en maradt (a rollback csak az api- és a web image-et állítja vissza). A
+  14:40-es cron a `2e2e970`-re deployolt (14:47:11 kész), a 14:50:06-os cron a
+  `ba8807b`-t deployolta (14:57:43 kész, 7 m 37 s, a web build 107,6 s).
 
 ---
 

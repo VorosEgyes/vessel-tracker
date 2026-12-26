@@ -121,8 +121,12 @@ párhuzamosan); a web image a NAS-on épül.
 A GitHub `deploy-staging.yml` és `deploy-production.yml` workflow-k a hálózati elérést
 ellenőrzik, és ha a NAS nem érhető el, figyelmeztetéssel, zöld státusszal lépnek ki —
 a CI zöld futása tehát önmagában nem jelenti, hogy a deploy megtörtént. A
-`build.yml`-ben nincs `web` job és nincs `production` environment (a jóváhagyás
-kizárólag a `deploy-production.yml`-é).
+`deploy-production.yml` a `release/nas-production` refről indítandó (a `--ref main` a
+`production` environment branch policy miatt azonnal elbukik); a `production`
+environment jóváhagyása után a workflow zölden lefut, de a deploy lépést a LAN
+elérhetetlensége miatt figyelmeztetéssel kihagyja, ezért a tényleges deploy a LAN-on
+`release.sh production <sha>`. A `build.yml`-ben nincs `web` job és nincs
+`production` environment (a jóváhagyás kizárólag a `deploy-production.yml`-é).
 
 ## 6. A staging deploy
 
@@ -169,6 +173,9 @@ kizárólag a `deploy-production.yml`-é).
   `deploy.sh` hiányzó helyi web image esetén hibával leáll, nem húz registry image-et
   (`DUNA_WEB_IMAGE_SOURCE=local` a stagingen és a productionön is).
 - A **production a `release/*` ágról megy**, a deployolt commit a release ág HEAD-je.
+  A `release/nas-production` ág a `main`-ből fast-forwarddal frissül (2026-12-26:
+  `f35194e` → `ba8807b`); a `ba8807b`-s production deploy óta új `production-latest`
+  tag nem keletkezik (a régi a `f35194e`-n marad, a pruning törli).
 - A kiadás mindig a SHA-hoz kötött címkét használja: a `release.sh` a cél SHA-ból
   képzi a taget, a rollbackhez pedig a futó image tagjét menti. A compose `IMAGE_TAG`
   defaultja (`latest`) deployra nem használható, mert `latest` tag nem készül.

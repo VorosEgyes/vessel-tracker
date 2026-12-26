@@ -69,6 +69,22 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
   próbája: preflight, a futó tagek mentése (`api=cff7967`, `web=staging-cff7967`),
   a NAS-on az API-only, a web build (176,4 s), a teljes deploy és a proxy, majd a
   külső ellenőrzés `1/3` (health=1 site=200 katalógus=258) → a kiadás kész.
+- **A harmadik staging auto-deploy és a production kiadások (2026-12-26):** a `main`
+  a `2e2e970`-re állt, a NAS cronja 13:30:07–13:38:34 között deployolt (`cff7967` →
+  `2e2e970`, 8 m 27 s, a web build 105,4 s). A `release/nas-production` ág a
+  `f35194e`-ről a `ba8807b`-re került (fast-forward, 7 commit), a release build
+  (run 51960709545) 39 s (api 31 s, postgres 20 s). A `deploy-production.yml`
+  (`--ref release/nas-production`, run 51962706883) a `production` environment
+  jóváhagyása után (deployment #8863757927, `success`) 40 s alatt zöld lett, a deploy
+  lépést azonban a LAN elérhetetlensége miatt figyelmeztetéssel kihagyta. A
+  `release.sh production f35194e` 14:26–14:35 között (web build 1141 oldal, 63,43 s),
+  a `release.sh production ba8807b` 17:45–17:56 között (web build 167,1 s, 1140 oldal,
+  71,31 s) futott, mindkettő ellenőrzése `1/3` zöld (health=1 site=200 katalógus=258);
+  a `ba8807b` deploy után a `/opt/duna` checkout automatikusan visszaállt a `main`-re
+  (a javítás élesben igazolva), a `production-latest` tag a `f35194e`-n maradt. A
+  rollback szimuláció a stagingen exit 0-val lefutott (api+web a `cff7967`-en, a
+  postgres a `2e2e970`-en), majd a következő cronok a `2e2e970`-re (14:47:11) és a
+  `ba8807b`-re (14:57:43, 7 m 37 s, web build 107,6 s) deployoltak.
 - **`deploy-nas.sh`** — a kézi és az automatikus deploy közös `flock` zárat
   (`/tmp/duna-deploy.lock`) használ.
 - **`scripts/ci/build_web_image.py`** — időzíti és kiírja a web image build idejét.
