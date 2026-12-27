@@ -14,9 +14,10 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query
+from fastapi import APIRouter, Depends, HTTPException, Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.api.params import Language
 from duna.db.session import get_session
 from duna.schemas.common import Data, ObjectMeta, TranslationFallback
 from duna.services import content_service
@@ -27,7 +28,7 @@ router = APIRouter(prefix="/content", tags=["content"])
 @router.get("/{key}", response_model=Data[dict[str, str | None]])
 async def get_content(
     session: Annotated[AsyncSession, Depends(get_session)],
-    lang: Annotated[str, Query(description="a nyelv kódja")] = "hu",
+    lang: Language = "hu",
     content_key: str = Path(alias="key"),
 ) -> Data[dict[str, str | None]]:
     """Egy tartalmi kulcs fordítása (a F-NF-01…15).

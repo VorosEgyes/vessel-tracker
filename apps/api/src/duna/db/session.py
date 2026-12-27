@@ -17,9 +17,11 @@ saját loopon) → **nincs leak, nincs cross-loop hiba.**
 from __future__ import annotations
 
 import logging
+import threading
 from collections.abc import AsyncGenerator
-from typing import Any, Literal
+from typing import Literal
 
+import sqlalchemy as sa
 from fastapi import Request
 from sqlalchemy import event, text
 from sqlalchemy.engine import Connection
@@ -307,20 +309,49 @@ async def get_feedback_reader_session(request: Request) -> AsyncGenerator[AsyncS
         yield session
 
 
-def healthcheck() -> dict[str, Any]:
+HEALTH_TIMEOUT_SECONDS = 2
+_health_engine: sa.Engine | None = None
+_health_engine_url: str | None = None
+_health_engine_lock = threading.Lock()
+
+
+def _health_engine_for(url: str) -> sa.Engine:
+    """Return the single health-check engine for the current database URL.
+
+    A `NullPool` keeps no idle connections; each ping opens one with a bounded
+    connect timeout and statement timeout, so a hanging database cannot hold
+    the health endpoint open indefinitely.
+    """
+    global _health_engine, _health_engine_url
+    with _health_engine_lock:
+        if _health_engine is None or _health_engine_url != url:
+            if _health_engine is not None:
+                _health_engine.dispose()
+            _health_engine = sa.create_engine(
+                url,
+                poolclass=sa.pool.NullPool,
+                connect_args={
+                    "connect_timeout": HEALTH_TIMEOUT_SECONDS,
+                    "options": f"-c statement_timeout={HEALTH_TIMEOUT_SECONDS * 1000}",
+                },
+            )
+            _health_engine_url = url
+        return _health_engine
+
+
+def healthcheck() -> dict[str, str]:
     """A DB elérhetőségének ellenőrzése (a `/health` végpont).
 
     **SZINKRON** (a `psycopg`-vel) → **a `pgserver`/a CI service és a
     production ugyanaz** → **nem kell async-et használni egy egysoros
-    pinghez.**
+    pinghez.** A hiba nem 500: `unavailable` állapotot ad, amit a végpont
+    503-cal és JSON-törzzsel fordít le.
     """
-    import sqlalchemy as sa
-
-    settings = get_settings()
-    engine = sa.create_engine(settings.sync_database_url, poolclass=sa.pool.NullPool)
     try:
+        engine = _health_engine_for(get_settings().sync_database_url)
         with engine.connect() as conn:
             conn.execute(sa.text("SELECT 1"))
-        return {"status": "ok", "database": "ok"}
-    finally:
-        engine.dispose()
+    except Exception:
+        logging.getLogger(__name__).warning("Database health check failed")
+        return {"status": "unavailable", "database": "unavailable"}
+    return {"status": "ok", "database": "ok"}

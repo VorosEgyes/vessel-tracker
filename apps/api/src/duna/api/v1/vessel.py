@@ -24,10 +24,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
+from duna.api.params import Language
+from duna.api.v1.pagination import PageNumber, PageSize, paginate, validate_page_offset
 from duna.db.models import Vessel, VesselPhoto
 from duna.db.session import get_session
 from duna.domain.areas import PUBLISHED_AREA
+from duna.domain.limits import MAX_INT64
 from duna.repositories.vessel_repo import VesselFilters
 from duna.schemas.common import Data, Page, PageMeta
 from duna.schemas.vessel import (
@@ -49,11 +51,11 @@ async def list_vessels_endpoint(
     session: Annotated[AsyncSession, Depends(get_session)],
     request: Request,
     area: Annotated[Literal["duna"], Query(description="a terulet")],
-    lang: Annotated[str, Query(description="a nyelv kódja")] = "hu",
+    lang: Language = "hu",
     q: Annotated[str | None, Query(description="a kereso")] = None,
     type_code: Annotated[str | None, Query(alias="type")] = None,
     category_code: Annotated[str | None, Query(alias="category")] = None,
-    operator_id: Annotated[int | None, Query(alias="operator")] = None,
+    operator_id: Annotated[int | None, Query(alias="operator", ge=1, le=MAX_INT64)] = None,
     status: Annotated[str | None, Query()] = None,
     verification: Annotated[str | None, Query()] = None,
     moving: Annotated[bool | None, Query()] = None,
@@ -116,11 +118,15 @@ async def list_vessels_endpoint(
     )
 
 
-@router.get("/{id}", response_model=Data[VesselDetail])
+@router.get(
+    "/{id}",
+    response_model=Data[VesselDetail],
+    responses={404: {"description": "A hajó nem található"}},
+)
 async def get_vessel_endpoint(
     session: Annotated[AsyncSession, Depends(get_session)],
-    lang: Annotated[str, Query(description="a nyelv kódja")] = "hu",
-    vessel_id: int = Path(alias="id"),
+    lang: Language = "hu",
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
 ) -> Data[VesselDetail]:
     """A hajó adatlapja (a F-DET-01…16).
 
@@ -154,8 +160,8 @@ async def get_vessel_endpoint(
 )
 async def get_vessel_photo(
     session: Annotated[AsyncSession, Depends(get_session)],
-    vessel_id: int = Path(alias="id", ge=1, le=9_223_372_036_854_775_807),
-    photo_id: int = Path(alias="photo_id", ge=1, le=9_223_372_036_854_775_807),
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
+    photo_id: int = Path(alias="photo_id", ge=1, le=MAX_INT64),
 ) -> Response:
     """A hajo egyik kepe (a `0039` bovites: hajonkent legfeljebb harom).
 
@@ -189,7 +195,7 @@ class VesselNotFound(BaseModel):
 
 async def _require_vessel(
     session: Annotated[AsyncSession, Depends(get_session)],
-    vessel_id: int = Path(alias="id"),
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
 ) -> None:
     if not await vessel_service.exists(session, vessel_id):
         raise HTTPException(status_code=404, detail="a hajo nem talalhato")
@@ -203,18 +209,19 @@ async def _require_vessel(
 )
 async def get_vessel_aliases(
     session: Annotated[AsyncSession, Depends(get_session)],
-    vessel_id: int = Path(alias="id"),
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
 ) -> Page[VesselAlias]:
     """A hajó **történeti** nevei (a F-DET-05).
 
     **A LEZÁRTak** (`valid_to IS NOT NULL`) → **a jelenlegi név a
     `vessel_i18n`-ből jön** (a `03` §3.1) → **nem duplikálódik.**
     """
+    validate_page_offset(page, per_page)
     items = await vessel_service.get_aliases(session, vessel_id)
-    return Page[VesselAlias](
-        data=items,
-        meta=PageMeta(total=len(items), page=1, per_page=len(items), has_more=False),
-    )
+    data, meta = paginate(items, page, per_page)
+    return Page[VesselAlias](data=data, meta=meta)
 
 
 @router.get(
@@ -225,17 +232,18 @@ async def get_vessel_aliases(
 )
 async def get_vessel_ownership(
     session: Annotated[AsyncSession, Depends(get_session)],
-    lang: Annotated[str, Query(description="a nyelv kódja")] = "hu",
-    vessel_id: int = Path(alias="id"),
+    lang: Language = "hu",
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
 ) -> Page[OwnershipPeriod]:
     """A **tulajdonosváltások** (a F-DET-05) → **a dátumtartománnyal**
     → **a legújabb elöl.**
     """
+    validate_page_offset(page, per_page)
     items = await vessel_service.get_ownership(session, vessel_id, lang)
-    return Page[OwnershipPeriod](
-        data=items,
-        meta=PageMeta(total=len(items), page=1, per_page=len(items), has_more=False),
-    )
+    data, meta = paginate(items, page, per_page)
+    return Page[OwnershipPeriod](data=data, meta=meta)
 
 
 @router.get(
@@ -246,18 +254,19 @@ async def get_vessel_ownership(
 )
 async def get_vessel_certificates(
     session: Annotated[AsyncSession, Depends(get_session)],
-    vessel_id: int = Path(alias="id"),
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
 ) -> Page[VesselCertDetail]:
     """A hajó engedélyei (a F-DET-02).
 
     **Szűrés NÉLKÜL** (a `03` §3.1) → **az aktív + a lezárt
     engedélyek egyaránt.**
     """
+    validate_page_offset(page, per_page)
     items = await vessel_service.get_certificates(session, vessel_id)
-    return Page[VesselCertDetail](
-        data=items,
-        meta=PageMeta(total=len(items), page=1, per_page=len(items), has_more=False),
-    )
+    data, meta = paginate(items, page, per_page)
+    return Page[VesselCertDetail](data=data, meta=meta)
 
 
 @router.get(
@@ -268,18 +277,19 @@ async def get_vessel_certificates(
 )
 async def get_vessel_identifiers(
     session: Annotated[AsyncSession, Depends(get_session)],
-    vessel_id: int = Path(alias="id"),
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
 ) -> Page[VesselIdentifierDetail]:
     """Az összes azonosító + eredet (a F-DET-02, a F-DET-15).
 
     **Szűrés NÉLKÜL** (a `03` §3.1) → **az aktív + a lezárt
     azonosítók egyaránt** → **a `valid_to` megmutatja, melyik aktív.**
     """
+    validate_page_offset(page, per_page)
     items = await vessel_service.get_identifiers(session, vessel_id)
-    return Page[VesselIdentifierDetail](
-        data=items,
-        meta=PageMeta(total=len(items), page=1, per_page=len(items), has_more=False),
-    )
+    data, meta = paginate(items, page, per_page)
+    return Page[VesselIdentifierDetail](data=data, meta=meta)
 
 
 @router.get(
@@ -290,15 +300,16 @@ async def get_vessel_identifiers(
 )
 async def get_vessel_data_origin(
     session: Annotated[AsyncSession, Depends(get_session)],
-    vessel_id: int = Path(alias="id"),
+    vessel_id: int = Path(alias="id", ge=1, le=MAX_INT64),
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
 ) -> Page[FieldOrigin]:
     """A mezőnkénti eredet (a F-DET-15).
 
     **Csak az aktuális források** (`is_current`) → **a történeti
     források a `vessel_data_origin`-ban maradnak, de nem jelennek meg.**
     """
+    validate_page_offset(page, per_page)
     items = await vessel_service.get_origins(session, vessel_id)
-    return Page[FieldOrigin](
-        data=items,
-        meta=PageMeta(total=len(items), page=1, per_page=len(items), has_more=False),
-    )
+    data, meta = paginate(items, page, per_page)
+    return Page[FieldOrigin](data=data, meta=meta)

@@ -1,10 +1,11 @@
 """Public, published article endpoints."""
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.api.params import SupportedLanguage
 from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
 from duna.api.v1.reference import reject_unknown_query_parameters
 from duna.db.session import get_session
@@ -19,12 +20,11 @@ lookup_router = APIRouter(
     tags=["articles"], dependencies=[Depends(reject_unknown_query_parameters)]
 )
 Session = Annotated[AsyncSession, Depends(get_session)]
-Language = Annotated[Literal["hu", "en", "de"], Query()]
 
 
 @lookup_router.get("/article-categories", response_model=Page[ArticleCategory])
 async def article_categories(
-    session: Session, lang: Language = "hu", page: PageNumber = 1, per_page: PageSize = 50
+    session: Session, lang: SupportedLanguage = "hu", page: PageNumber = 1, per_page: PageSize = 50
 ) -> Page[ArticleCategory]:
     validate_page_offset(page, per_page)
     items, total = await list_article_categories(session, lang, page, per_page)
@@ -37,7 +37,7 @@ async def article_categories(
 @router.get("", response_model=Page[ArticleSummary])
 async def articles(
     session: Session,
-    lang: Language = "hu",
+    lang: SupportedLanguage = "hu",
     page: PageNumber = 1,
     per_page: PageSize = 50,
     category: Annotated[
@@ -53,7 +53,9 @@ async def articles(
 
 
 @router.get("/{slug:path}", response_model=Data[ArticleDetail])
-async def article(session: Session, slug: str, lang: Language = "hu") -> Data[ArticleDetail]:
+async def article(
+    session: Session, slug: str, lang: SupportedLanguage = "hu"
+) -> Data[ArticleDetail]:
     result = await get_article(session, slug, lang)
     if result is None:
         raise HTTPException(status_code=404, detail="a cikk nem talalhato")
@@ -62,6 +64,6 @@ async def article(session: Session, slug: str, lang: Language = "hu") -> Data[Ar
 
 @lookup_router.get("/article", response_model=Data[ArticleDetail])
 async def article_by_slug_query(
-    session: Session, slug: Annotated[str, Query()], lang: Language = "hu"
+    session: Session, slug: Annotated[str, Query()], lang: SupportedLanguage = "hu"
 ) -> Data[ArticleDetail]:
     return await article(session, slug, lang)

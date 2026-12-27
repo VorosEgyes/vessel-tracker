@@ -5,8 +5,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.api.params import Language
 from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
 from duna.db.session import get_session
+from duna.domain.limits import MAX_INT64
 from duna.repositories.reference_repo import (
     list_countries,
     list_port_operators,
@@ -47,7 +49,6 @@ def reject_unknown_query_parameters(request: Request) -> None:
 
 router = APIRouter(tags=["reference"], dependencies=[Depends(reject_unknown_query_parameters)])
 Session = Annotated[AsyncSession, Depends(get_session)]
-Language = Annotated[str, Query(min_length=2, max_length=2)]
 
 
 @router.get("/ports", response_model=Page[Port])
@@ -56,7 +57,7 @@ async def ports(
     lang: Language = "hu",
     page: PageNumber = 1,
     per_page: PageSize = 50,
-    waterway_id: Annotated[int | None, Query(ge=1)] = None,
+    waterway_id: Annotated[int | None, Query(ge=1, le=MAX_INT64)] = None,
     port_type: str | None = None,
     country_code: Annotated[str | None, Query(min_length=2, max_length=2)] = None,
     q: Annotated[str | None, Query(min_length=1)] = None,
@@ -81,7 +82,9 @@ async def ports(
 
 @router.get("/ports/{id}", response_model=Data[PortDetail])
 async def port_detail(
-    session: Session, lang: Language = "hu", port_id: int = Path(alias="id")
+    session: Session,
+    lang: Language = "hu",
+    port_id: int = Path(alias="id", ge=1, le=MAX_INT64),
 ) -> Data[PortDetail]:
     result = await reference_service.get_item(session, "ports", PortDetail, port_id, lang)
     if result is None:
@@ -92,7 +95,7 @@ async def port_detail(
 @router.get("/ports/{id}/operators", response_model=PortOperatorPage)
 async def port_operators(
     session: Session,
-    port_id: int = Path(alias="id", ge=1, le=9223372036854775807),
+    port_id: int = Path(alias="id", ge=1, le=MAX_INT64),
     lang: Language = "hu",
     page: PageNumber = 1,
     per_page: PageSize = 50,
@@ -113,7 +116,7 @@ async def port_operators(
 @router.get("/ports/{id}/vessels", response_model=PortVesselPage)
 async def port_vessels(
     session: Session,
-    port_id: int = Path(alias="id", ge=1, le=9223372036854775807),
+    port_id: int = Path(alias="id", ge=1, le=MAX_INT64),
     lang: Language = "hu",
     page: PageNumber = 1,
     per_page: PageSize = 50,
@@ -141,7 +144,9 @@ async def locks(
 
 @router.get("/locks/{id}", response_model=Data[LockDetail])
 async def lock_detail(
-    session: Session, lang: Language = "hu", lock_id: int = Path(alias="id")
+    session: Session,
+    lang: Language = "hu",
+    lock_id: int = Path(alias="id", ge=1, le=MAX_INT64),
 ) -> Data[LockDetail]:
     result = await reference_service.get_item(session, "locks", LockDetail, lock_id, lang)
     if result is None:

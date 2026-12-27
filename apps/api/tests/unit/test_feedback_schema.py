@@ -1,9 +1,11 @@
-"""A nyilvános visszajelzés `claimed_values` kulcsainak ellenőrzése."""
+"""A nyilvános visszajelzés `claimed_values` és `vessel_id` ellenőrzése."""
+
+import math
 
 import pytest
 from pydantic import ValidationError
 
-from duna.schemas.vessel import FeedbackCreate
+from duna.schemas.vessel import MAX_CLAIMED_VALUE_LENGTH, FeedbackCreate
 
 
 def test_known_claimed_fields_are_accepted():
@@ -22,3 +24,39 @@ def test_an_unknown_claimed_field_is_rejected():
             body="A hossz helytelen.",
             claimed_values={"not_a_field": "x"},
         )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [math.nan, math.inf, -math.inf, 10**18, -(10**18)],
+)
+def test_non_finite_or_out_of_range_claimed_numbers_are_rejected(value):
+    with pytest.raises(ValidationError):
+        FeedbackCreate(
+            vessel_id=1,
+            body="A hossz helytelen.",
+            claimed_values={"length_m": value},
+        )
+
+
+def test_a_too_long_claimed_string_is_rejected():
+    accepted = "x" * MAX_CLAIMED_VALUE_LENGTH
+    payload = FeedbackCreate(
+        vessel_id=1,
+        body="A hossz helytelen.",
+        claimed_values={"length_m": accepted},
+    )
+    assert payload.claimed_values == {"length_m": accepted}
+    with pytest.raises(ValidationError):
+        FeedbackCreate(
+            vessel_id=1,
+            body="A hossz helytelen.",
+            claimed_values={"length_m": accepted + "x"},
+        )
+
+
+def test_the_vessel_id_must_fit_a_postgresql_bigint():
+    payload = FeedbackCreate(vessel_id=9_223_372_036_854_775_807, body="A hossz helytelen.")
+    assert payload.vessel_id == 9_223_372_036_854_775_807
+    with pytest.raises(ValidationError):
+        FeedbackCreate(vessel_id=9_223_372_036_854_775_808, body="A hossz helytelen.")

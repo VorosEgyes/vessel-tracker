@@ -15,10 +15,10 @@ from typing import Annotated
 
 from fastapi import HTTPException, Query
 
-# **A PostgreSQL bigint maximuma** (a `OFFSET` hatara).
-MAX_INT64 = 9223372036854775807
+from duna.domain.limits import MAX_INT64
+from duna.schemas.common import PageMeta
 
-PageNumber = Annotated[int, Query(ge=1)]
+PageNumber = Annotated[int, Query(ge=1, le=MAX_INT64)]
 PageSize = Annotated[int, Query(ge=1, le=200)]
 
 
@@ -29,3 +29,15 @@ def validate_page_offset(page: int, per_page: int) -> None:
     """
     if (page - 1) * per_page > MAX_INT64:
         raise HTTPException(status_code=422, detail="a lapeltolas tul nagy")
+
+
+def paginate[T](items: list[T], page: int, per_page: int) -> tuple[list[T], PageMeta]:
+    """Slice a fetched list so every endpoint returns a real page and metadata."""
+    start = (page - 1) * per_page
+    page_items = items[start : start + per_page]
+    return page_items, PageMeta(
+        total=len(items),
+        page=page,
+        per_page=per_page,
+        has_more=start + len(page_items) < len(items),
+    )

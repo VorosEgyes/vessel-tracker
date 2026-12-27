@@ -78,4 +78,8 @@ EXPOSE 8000
 # `/healthz`-t ir, de **a kódban `/health` van** -> **a kód az igazsag**).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
-CMD ["uvicorn", "duna.main:app", "--host", "0.0.0.0", "--port", "8000"]
+# **A kliens IP-je a socket peer marad** -> **a proxy-fejlécek átírása
+# nélkül a bejelentkezési limit és a `X-Forwarded-For` kezelés a
+# `client_ip`-ben dönt** (a `--no-proxy-headers` a `uvicorn` alapértelmezett
+# proxy-trusted viselkedését kapcsolja ki).
+CMD ["uvicorn", "duna.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-proxy-headers"]

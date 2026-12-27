@@ -1458,6 +1458,22 @@ export interface components {
             detail?: components["schemas"]["ValidationError"][];
         };
         /**
+         * HealthStatus
+         * @description A `/health` válasza: 200-cal ok, 503-cal elérhetetlen adatbázis.
+         */
+        HealthStatus: {
+            /**
+             * Database
+             * @enum {string}
+             */
+            database: "ok" | "unavailable";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "unavailable";
+        };
+        /**
          * ImportIssue
          * @description Egy kihagyott sor hibaja (a hibakod nem tartalmaz erteket).
          */
@@ -2854,9 +2870,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -2909,9 +2923,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 claim_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -2973,9 +2985,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 claim_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3044,9 +3054,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 claim_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3113,9 +3121,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3171,9 +3177,7 @@ export interface operations {
                 vessel_id: number;
                 field_name: string;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3230,9 +3234,7 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3245,14 +3247,19 @@ export interface operations {
                     "application/json": components["schemas"]["EditorCsrfToken"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description Invalid or expired editor session */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                content?: never;
+            };
+            /** @description Editor authentication unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
                 };
+                content?: never;
             };
         };
     };
@@ -3265,9 +3272,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3280,6 +3285,20 @@ export interface operations {
                     "application/json": components["schemas"]["Page_EditorFeedback_"];
                 };
             };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3288,6 +3307,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Editor feedback reading unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3299,9 +3325,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint, at most 9223372036854775807. */
                 feedback_id: number | string;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3314,6 +3338,27 @@ export interface operations {
                     "application/json": components["schemas"]["Data_EditorFeedback_"];
                 };
             };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Feedback not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -3322,6 +3367,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+            /** @description Editor feedback reading unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3335,9 +3387,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint, at most 9223372036854775807. */
                 feedback_id: number | string;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3405,9 +3455,7 @@ export interface operations {
                 "X-CSRF-Token"?: string | null;
             };
             path?: never;
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3475,6 +3523,48 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description Invalid login credentials */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid login origin */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Login request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid login request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Login limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Editor login unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     change_editor_password_api_admin_v1_password_change_post: {
@@ -3484,9 +3574,7 @@ export interface operations {
                 "X-CSRF-Token"?: string | null;
             };
             path?: never;
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3546,9 +3634,7 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3599,11 +3685,10 @@ export interface operations {
             header?: never;
             path: {
                 key: string;
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang: string;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3663,11 +3748,10 @@ export interface operations {
             };
             path: {
                 key: string;
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang: string;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -3734,11 +3818,10 @@ export interface operations {
             };
             path: {
                 key: string;
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang: string;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3805,9 +3888,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 user_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3872,9 +3953,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 vessel_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -3936,9 +4015,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 vessel_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4007,9 +4084,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 vessel_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4073,9 +4148,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 cert_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4135,9 +4208,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 vessel_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4197,9 +4268,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 vessel_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4261,9 +4330,7 @@ export interface operations {
                 /** @description Positive PostgreSQL bigint. */
                 vessel_id: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4325,9 +4392,7 @@ export interface operations {
                 vessel_id: number;
                 position: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody: {
             content: {
@@ -4403,9 +4468,7 @@ export interface operations {
                 vessel_id: number;
                 position: number;
             };
-            cookie?: {
-                vt_session?: string | null;
-            };
+            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -4459,6 +4522,7 @@ export interface operations {
         parameters: {
             query: {
                 slug: string;
+                /** @description a nyelv kódja (hu | en | de) */
                 lang?: "hu" | "en" | "de";
             };
             header?: never;
@@ -4490,6 +4554,7 @@ export interface operations {
     article_categories_api_v1_article_categories_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (hu | en | de) */
                 lang?: "hu" | "en" | "de";
                 page?: number;
                 per_page?: number;
@@ -4523,6 +4588,7 @@ export interface operations {
     articles_api_v1_articles_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (hu | en | de) */
                 lang?: "hu" | "en" | "de";
                 page?: number;
                 per_page?: number;
@@ -4558,6 +4624,7 @@ export interface operations {
     article_api_v1_articles__slug__get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (hu | en | de) */
                 lang?: "hu" | "en" | "de";
             };
             header?: never;
@@ -4591,6 +4658,7 @@ export interface operations {
     basins_api_v1_basins_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4624,6 +4692,7 @@ export interface operations {
     cargo_types_api_v1_cargo_types_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4657,7 +4726,7 @@ export interface operations {
     get_content_api_v1_content__key__get: {
         parameters: {
             query?: {
-                /** @description a nyelv kódja */
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
             };
             header?: never;
@@ -4691,6 +4760,7 @@ export interface operations {
     countries_api_v1_countries_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4743,6 +4813,49 @@ export interface operations {
                     "application/json": components["schemas"]["FeedbackCreated"];
                 };
             };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Feedback request too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /**
+                         * Detail
+                         * @description az emberi részletezés
+                         */
+                        detail?: string | null;
+                        /**
+                         * Instance
+                         * @description a kérés útvonala
+                         */
+                        instance?: string | null;
+                        /**
+                         * Status
+                         * @description a HTTP státuszkód
+                         */
+                        status: number;
+                        /**
+                         * Title
+                         * @description a rövid, gépi cím
+                         */
+                        title: string;
+                        /**
+                         * Type
+                         * @description a problématípus URI-ja
+                         * @default about:blank
+                         */
+                        type: string;
+                    };
+                };
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -4752,11 +4865,57 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Feedback limit exceeded */
+            429: {
+                headers: {
+                    /** @description Seconds until the next allowed submission */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        /**
+                         * Detail
+                         * @description az emberi részletezés
+                         */
+                        detail?: string | null;
+                        /**
+                         * Instance
+                         * @description a kérés útvonala
+                         */
+                        instance?: string | null;
+                        /**
+                         * Status
+                         * @description a HTTP státuszkód
+                         */
+                        status: number;
+                        /**
+                         * Title
+                         * @description a rövid, gépi cím
+                         */
+                        title: string;
+                        /**
+                         * Type
+                         * @description a problématípus URI-ja
+                         * @default about:blank
+                         */
+                        type: string;
+                    };
+                };
+            };
+            /** @description Feedback limiter or submission storage is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     locks_api_v1_locks_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4790,6 +4949,7 @@ export interface operations {
     lock_detail_api_v1_locks__id__get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
             };
             header?: never;
@@ -4823,6 +4983,7 @@ export interface operations {
     operators_api_v1_operators_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4857,6 +5018,7 @@ export interface operations {
     ports_api_v1_ports_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4894,6 +5056,7 @@ export interface operations {
     port_detail_api_v1_ports__id__get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
             };
             header?: never;
@@ -4927,6 +5090,7 @@ export interface operations {
     port_operators_api_v1_ports__id__operators_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4962,6 +5126,7 @@ export interface operations {
     port_vessels_api_v1_ports__id__vessels_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -4997,6 +5162,7 @@ export interface operations {
     river_sections_api_v1_river_sections_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -5030,6 +5196,7 @@ export interface operations {
     routes_api_v1_routes_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -5067,7 +5234,7 @@ export interface operations {
                 q: string;
                 /** @description a terulet */
                 area: "duna";
-                /** @description a nyelv kódja */
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 limit?: number;
             };
@@ -5100,6 +5267,7 @@ export interface operations {
     vessel_categories_api_v1_vessel_categories_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -5134,6 +5302,7 @@ export interface operations {
     vessel_types_api_v1_vessel_types_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -5170,7 +5339,7 @@ export interface operations {
             query: {
                 /** @description a terulet */
                 area: "duna";
-                /** @description a nyelv kódja */
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 /** @description a kereso */
                 q?: string | null;
@@ -5214,7 +5383,7 @@ export interface operations {
     get_vessel_endpoint_api_v1_vessels__id__get: {
         parameters: {
             query?: {
-                /** @description a nyelv kódja */
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
             };
             header?: never;
@@ -5234,6 +5403,13 @@ export interface operations {
                     "application/json": components["schemas"]["Data_VesselDetail_"];
                 };
             };
+            /** @description A hajó nem található */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -5247,7 +5423,10 @@ export interface operations {
     };
     get_vessel_aliases_api_v1_vessels__id__aliases_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
             header?: never;
             path: {
                 id: number;
@@ -5287,7 +5466,10 @@ export interface operations {
     };
     get_vessel_certificates_api_v1_vessels__id__certificates_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
             header?: never;
             path: {
                 id: number;
@@ -5327,7 +5509,10 @@ export interface operations {
     };
     get_vessel_data_origin_api_v1_vessels__id__data_origin_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
             header?: never;
             path: {
                 id: number;
@@ -5367,7 +5552,10 @@ export interface operations {
     };
     get_vessel_identifiers_api_v1_vessels__id__identifiers_get: {
         parameters: {
-            query?: never;
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
             header?: never;
             path: {
                 id: number;
@@ -5408,8 +5596,10 @@ export interface operations {
     get_vessel_ownership_api_v1_vessels__id__ownership_get: {
         parameters: {
             query?: {
-                /** @description a nyelv kódja */
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
+                page?: number;
+                per_page?: number;
             };
             header?: never;
             path: {
@@ -5492,6 +5682,7 @@ export interface operations {
     waterways_api_v1_waterways_get: {
         parameters: {
             query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
                 lang?: string;
                 page?: number;
                 per_page?: number;
@@ -5537,9 +5728,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["HealthStatus"];
+                };
+            };
+            /** @description Database unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthStatus"];
                 };
             };
         };

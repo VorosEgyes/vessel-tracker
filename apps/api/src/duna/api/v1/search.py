@@ -18,6 +18,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.api.params import Language
 from duna.db.session import get_session
 from duna.schemas.common import Page, PageMeta
 from duna.schemas.vessel import VesselListItem
@@ -31,7 +32,7 @@ async def search_endpoint(
     session: Annotated[AsyncSession, Depends(get_session)],
     q: Annotated[str, Query(min_length=2, description="a keresoszove")],
     area: Annotated[Literal["duna"], Query(description="a terulet")],
-    lang: Annotated[str, Query(description="a nyelv kódja")] = "hu",
+    lang: Language = "hu",
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> Page[VesselListItem]:
     """A globális kereső (a F-SRCH-01…07).

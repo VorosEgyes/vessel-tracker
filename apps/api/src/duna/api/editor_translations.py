@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csrf
+from duna.api.params import LanguagePath
 from duna.db.session import require_private_parameters, require_restricted_system_functions
 from duna.schemas.common import Page, PageMeta
 from duna.services.translation_editor import (
@@ -240,7 +241,7 @@ async def read_translation_text(
     factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_translation_editor_factory)],
     _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
     key: Annotated[str, Path(min_length=1, max_length=200)],
-    lang: Annotated[str, Path(min_length=2, max_length=2)],
+    lang: LanguagePath,
 ) -> TranslationView:
     """Read one translation with its publication status."""
     try:
@@ -270,7 +271,7 @@ async def write_translation_text(
     factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_translation_editor_factory)],
     _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
     key: Annotated[str, Path(min_length=1, max_length=200)],
-    lang: Annotated[str, Path(min_length=2, max_length=2)],
+    lang: LanguagePath,
 ) -> Response:
     """Write the text of one translation and move it to the given status."""
     try:
@@ -314,7 +315,7 @@ async def publish_translation_text(
     factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_translation_editor_factory)],
     _identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
     key: Annotated[str, Path(min_length=1, max_length=200)],
-    lang: Annotated[str, Path(min_length=2, max_length=2)],
+    lang: LanguagePath,
 ) -> Response:
     """Publish one translation and record the reviewer."""
     try:

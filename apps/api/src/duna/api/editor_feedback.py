@@ -5,13 +5,18 @@ import logging
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response, Security
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csrf
+from duna.api.auth import (
+    EditorIdentity,
+    editor_session_cookie,
+    get_current_editor,
+    require_editor_csrf,
+)
 from duna.db.session import get_feedback_reader_session
 from duna.schemas.common import Data, ObjectMeta, Page, PageMeta
 from duna.services.feedback_review import FeedbackDecision, review_feedback
@@ -83,7 +88,7 @@ async def decide_editor_feedback(
             description="Positive PostgreSQL bigint, at most 9223372036854775807.",
         ),
     ],
-    token: Annotated[str | None, Cookie(alias="vt_session")] = None,
+    token: Annotated[str | None, Security(editor_session_cookie)] = None,
 ) -> Response:
     numeric_id = int(feedback_id)
     if numeric_id < 1 or numeric_id > 9_223_372_036_854_775_807:
@@ -111,7 +116,15 @@ async def decide_editor_feedback(
     return Response(status_code=204)
 
 
-@router.get("", response_model=Page[EditorFeedback])
+@router.get(
+    "",
+    response_model=Page[EditorFeedback],
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        503: {"description": "Editor feedback reading unavailable"},
+    },
+)
 async def list_editor_feedback(
     _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
     session: Annotated[AsyncSession, Depends(get_feedback_reader_session)],
@@ -159,7 +172,16 @@ async def list_editor_feedback(
     )
 
 
-@router.get("/{feedback_id}", response_model=Data[EditorFeedback])
+@router.get(
+    "/{feedback_id}",
+    response_model=Data[EditorFeedback],
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        404: {"description": "Feedback not found"},
+        503: {"description": "Editor feedback reading unavailable"},
+    },
+)
 async def get_editor_feedback(
     _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
     session: Annotated[AsyncSession, Depends(get_feedback_reader_session)],

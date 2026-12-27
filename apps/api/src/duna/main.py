@@ -14,12 +14,14 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
+from starlette.datastructures import Headers
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from duna.api.auth import router as editor_auth_router
 from duna.api.editor_feedback import router as editor_feedback_router
@@ -37,7 +39,7 @@ from duna.api.v1.feedback import router as feedback_router
 from duna.api.v1.reference import router as reference_router
 from duna.api.v1.search import router as search_router
 from duna.api.v1.vessel import router as vessel_router
-from duna.config import get_settings
+from duna.config import Settings, get_settings
 from duna.db.session import (
     create_admin_engine,
     create_anon_engine,
@@ -55,11 +57,17 @@ from duna.db.session import (
     create_vessel_import_engine,
     healthcheck,
 )
+from duna.schemas.common import HealthStatus
 from duna.services.argon2_slot import Argon2Slot
 from duna.services.editor_login import login_runtime
 from duna.services.password_change_flow import PasswordChangeFlow
 
 logger = logging.getLogger(__name__)
+
+# **A nyilvános visszajelzés kérésének méretkorlátja** -> **a 2000 karakteres
+# szöveg és a négy mezőérték JSON-escape-elve is bőven alatta marad** ->
+# **a nagy testet a JSON-értelmezés ELŐTT utasítjuk el 413-mal.**
+FEEDBACK_MAX_BODY_BYTES = 32 * 1024
 
 
 def _is_article_path(path: str) -> bool:
@@ -72,6 +80,117 @@ def _is_article_path(path: str) -> bool:
 
 def _is_editor_path(path: str) -> bool:
     return path == "/api/admin/v1" or path.startswith("/api/admin/v1/")
+
+
+def _cors_error_headers(settings: Settings, request: Request) -> dict[str, str]:
+    """Mirror the CORS middleware headers for the outermost 500 handler.
+
+    The generic exception handler runs in Starlette's `ServerErrorMiddleware`,
+    outside `CORSMiddleware`, so an otherwise valid browser request would not
+    see the allowed origin on a 500 response unless it is added here.
+    """
+    origin = request.headers.get("origin")
+    if origin is None:
+        return {}
+    headers: dict[str, str] = {"Vary": "Origin"}
+    if "*" in settings.cors_origins or origin in settings.cors_origins:
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Access-Control-Allow-Credentials"] = "true"
+    return headers
+
+
+def _problem_response(
+    request: Request,
+    *,
+    status_code: int,
+    title: str,
+    detail: str,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        media_type="application/problem+json",
+        content={
+            "type": "about:blank",
+            "title": title,
+            "status": status_code,
+            "detail": detail,
+            "instance": request.url.path,
+        },
+        headers=headers,
+    )
+
+
+class FeedbackBodyLimitMiddleware:
+    """Reject oversized feedback bodies before the JSON parser reads them.
+
+    A pure ASGI middleware: it buffers a bounded request body and replays it to
+    the application, and answers 413 as problem+json as soon as the declared or
+    streamed size exceeds the limit.
+    """
+
+    def __init__(self, app: ASGIApp, *, limit: int = FEEDBACK_MAX_BODY_BYTES) -> None:
+        self.app = app
+        self.limit = limit
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] != "http"
+            or scope.get("method") != "POST"
+            or scope.get("path") != "/api/v1/feedback"
+        ):
+            await self.app(scope, receive, send)
+            return
+        headers = Headers(scope=scope)
+        declared = headers.get("content-length")
+        if declared is not None:
+            try:
+                if int(declared) > self.limit:
+                    await self._reject(scope, receive, send)
+                    return
+            except ValueError:
+                pass
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            message: Message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            if message["type"] != "http.request":
+                continue
+            body = message.get("body", b"")
+            total += len(body)
+            if total > self.limit:
+                await self._reject(scope, receive, send)
+                return
+            chunks.append(body)
+            if not message.get("more_body", False):
+                break
+        buffered = b"".join(chunks)
+        delivered = False
+
+        async def replay() -> Message:
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                return {"type": "http.request", "body": buffered, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+    async def _reject(self, scope: Scope, receive: Receive, send: Send) -> None:
+        response = JSONResponse(
+            status_code=413,
+            media_type="application/problem+json",
+            content={
+                "type": "about:blank",
+                "title": "Payload Too Large",
+                "status": 413,
+                "detail": "Feedback request too large",
+                "instance": scope.get("path", "/api/v1/feedback"),
+            },
+        )
+        await response(scope, receive, send)
 
 
 @asynccontextmanager
@@ -99,32 +218,46 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     vessel_import_engine = None
     app.state.argon2_slot = Argon2Slot()
     app.state.password_change = None
+    app.state.anon_engine = None
+    app.state.anon_session_factory = None
+    app.state.admin_session_factory = None
+    app.state.feedback_reader_session_factory = None
     app.state.user_admin_session_factory = None
     app.state.vessel_editor_session_factory = None
     app.state.translation_editor_session_factory = None
     app.state.vessel_import_session_factory = None
     try:
-        anon_engine = create_anon_engine()
-        app.state.anon_engine = anon_engine
-        app.state.anon_session_factory = (
-            create_session_factory(anon_engine) if anon_engine is not None else None
-        )
-        admin_engine = create_admin_engine()
-        app.state.admin_session_factory = (
-            create_session_factory(admin_engine) if admin_engine is not None else None
-        )
-        reader_url = get_settings().feedback_reader_database_url
-        feedback_reader_engine = (
-            create_feedback_reader_engine(reader_url) if reader_url is not None else None
-        )
-        app.state.feedback_reader_session_factory = (
-            create_session_factory(feedback_reader_engine)
-            if feedback_reader_engine is not None
-            else None
-        )
+        settings = get_settings()
+        try:
+            anon_engine = create_anon_engine()
+            app.state.anon_engine = anon_engine
+            app.state.anon_session_factory = (
+                create_session_factory(anon_engine) if anon_engine is not None else None
+            )
+        except (ValueError, ArgumentError):
+            logger.error("Invalid anonymous feedback configuration")
+        try:
+            admin_engine = create_admin_engine()
+            app.state.admin_session_factory = (
+                create_session_factory(admin_engine) if admin_engine is not None else None
+            )
+        except (ValueError, ArgumentError):
+            logger.error("Invalid editor authentication configuration")
+        try:
+            reader_url = settings.feedback_reader_database_url
+            feedback_reader_engine = (
+                create_feedback_reader_engine(reader_url) if reader_url is not None else None
+            )
+            app.state.feedback_reader_session_factory = (
+                create_session_factory(feedback_reader_engine)
+                if feedback_reader_engine is not None
+                else None
+            )
+        except (ValueError, ArgumentError):
+            feedback_reader_engine = None
+            logger.error("Invalid editor feedback reading configuration")
         app.state.feedback_attempts = {}
         app.state.feedback_rate_lock = asyncio.Lock()
-        settings = get_settings()
         app.state.translation_reader_session_factory = None
         translation_url = settings.translation_reader_database_url
         if translation_url is not None:
@@ -430,12 +563,26 @@ def create_app() -> FastAPI:
             logger.error("Unhandled editor login error")
         else:
             logger.error("Unhandled API error", exc_info=error)
-        headers = None
+        headers: dict[str, str] = {}
+        vary: list[str] = []
         if _is_editor_path(request.url.path):
-            headers = {"Cache-Control": "no-store", "Vary": "Cookie"}
+            headers["Cache-Control"] = "no-store"
+            vary.append("Cookie")
         elif _is_article_path(request.url.path):
-            headers = {"Cache-Control": "no-store"}
-        return PlainTextResponse("Internal Server Error", status_code=500, headers=headers)
+            headers["Cache-Control"] = "no-store"
+        cors = _cors_error_headers(settings, request)
+        if "Vary" in cors:
+            vary.append(cors.pop("Vary"))
+        headers.update(cors)
+        if vary:
+            headers["Vary"] = ", ".join(vary)
+        return _problem_response(
+            request,
+            status_code=500,
+            title="Internal Server Error",
+            detail="Internal Server Error",
+            headers=headers,
+        )
 
     @app.middleware("http")
     async def apply_request_policies(
@@ -475,6 +622,7 @@ def create_app() -> FastAPI:
         return response
 
     # Keep CORS outside request policies so browser clients can read rate-limit responses.
+    app.add_middleware(FeedbackBodyLimitMiddleware, limit=FEEDBACK_MAX_BODY_BYTES)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -493,10 +641,18 @@ def create_app() -> FastAPI:
             response.headers.add_vary_header("Cookie")
         return response
 
-    @app.get("/health", tags=["meta"])
-    def health() -> dict[str, str]:
+    @app.get(
+        "/health",
+        tags=["meta"],
+        response_model=HealthStatus,
+        responses={503: {"model": HealthStatus, "description": "Database unavailable"}},
+    )
+    def health() -> HealthStatus | JSONResponse:
         """A DB elérhetőségének ellenőrzése (a 09 §4.1 monitoring)."""
-        return healthcheck()
+        result = healthcheck()
+        if result["status"] != "ok":
+            return JSONResponse(status_code=503, content=result)
+        return HealthStatus(**result)
 
     # **a `/api/v1/` routerek** (a 03 §3.1, §3.2)
     app.include_router(vessel_router, prefix="/api/v1")

@@ -7,6 +7,8 @@ reviewer L-4 findingje) → **két generikus burkoló.**
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -55,6 +57,23 @@ class ObjectMeta(BaseModel):
         default=None,
         description="a mezonkenti forditas-fallback jelolese (a 03 §6.3)",
     )
+
+
+class ProblemDetail(BaseModel):
+    """RFC 9457 problem+json hiba (a szerverhiba és a korlátok válasza)."""
+
+    type: str = Field(default="about:blank", description="a problématípus URI-ja")
+    title: str = Field(description="a rövid, gépi cím")
+    status: int = Field(description="a HTTP státuszkód")
+    detail: str | None = Field(default=None, description="az emberi részletezés")
+    instance: str | None = Field(default=None, description="a kérés útvonala")
+
+
+class HealthStatus(BaseModel):
+    """A `/health` válasza: 200-cal ok, 503-cal elérhetetlen adatbázis."""
+
+    status: Literal["ok", "unavailable"]
+    database: Literal["ok", "unavailable"]
 
 
 class Page[T](BaseModel):

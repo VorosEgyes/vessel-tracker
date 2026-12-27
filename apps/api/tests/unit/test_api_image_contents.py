@@ -34,6 +34,16 @@ def test_the_api_image_has_the_postgres_client():
     )
 
 
+def test_the_api_command_keeps_the_socket_peer_as_the_client_address():
+    """**A `--no-proxy-headers`** -> **a bejelentkezési limit és a
+    proxykezelés a socket peert látja** (a `uvicorn` ne írja át a
+    `X-Forwarded-For` alapján a kliens címet).
+    """
+    dockerfile = (ROOT / "apps/api/Dockerfile").read_text()
+    cmd_line = next(line for line in dockerfile.splitlines() if line.startswith("CMD "))
+    assert "--no-proxy-headers" in cmd_line
+
+
 def test_the_migration_uses_the_psql_subprocess():
     """**A `0001` a psql-t keresi** -> **a PATH-bol, a PGPGBIN-bol vagy a
     pgserverből** -> **a `pgserver` a venvben a DEV fuggosege**.

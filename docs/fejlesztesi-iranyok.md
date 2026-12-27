@@ -531,26 +531,77 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 3.3 API
 
-- Egységes hibaformátum (problem+json) és CORS-fejléc az 500-ason is
-  (`apps/api/src/duna/main.py:409`).
-- OpenAPI: a hiányzó válaszok (401/403/413/422/429/503) és a cookie-s security scheme
-  (`apps/api/src/duna/api/v1/feedback.py:84`).
-- Az üres opcionális URL-értékek `None`-ná alakítása a `Settings`-ben, és az
-  engine-létrehozás try/except alá vonása (`apps/api/src/duna/main.py:110`,
-  `apps/api/src/duna/config.py:39-52`). Ma egy üres `ADMIN_DATABASE_URL=` mellett az API
-  el sem indul.
-- A path- és query-paraméterek felső korlátja (int64) minden bigint paraméterre
-  (`apps/api/src/duna/api/v1/vessel.py:123`).
-- A feedback kérés méretkorlátja és a `claimed_values` véges-érték validációja
-  (`apps/api/src/duna/schemas/vessel.py:340`).
-- Egységes, kisbetű-normalizáló `lang` típus és egységes fallback-lánc
-  (`apps/api/src/duna/repositories/expressions.py:20,36-47`).
-- `/health`: egyszeri, timeoutos engine és 503-as JSON hiba
-  (`apps/api/src/duna/db/session.py:310`).
-- Az al-erőforrás végpontok vagy lapozzanak valóban, vagy ne adjanak `Page` burkot
-  (`apps/api/src/duna/api/v1/vessel.py:216`).
-- A `--no-proxy-headers` felvétele az API image CMD-jébe
-  (`apps/api/Dockerfile:77`), hogy a kliens IP-je a socket peer maradjon.
+- **Javítva:** egységes hibaformátum az 500-ason is: a `report_unexpected_error`
+  (`apps/api/src/duna/main.py`) `application/problem+json` választ ad (`type`, `title`,
+  `status`, `detail`, `instance`) a kivétel szövegének kiadása nélkül. A CORS-fejléceket
+  a `_cors_error_headers` pótolja (a `ServerErrorMiddleware` kívül fut a
+  `CORSMiddleware`-en): engedélyezett `Origin` esetén `Access-Control-Allow-Origin` és
+  `Access-Control-Allow-Credentials: true`, minden `Origin`-nál `Vary: Origin`; a
+  szerkesztői útvonal `Vary: Cookie`-ja `Cookie, Origin`-re egészül ki, a cikk-útvonal
+  `Cache-Control: no-store`-ja megmarad. Teszt: `apps/api/tests/unit/test_api_errors.py`.
+- **Javítva:** az OpenAPI hiányzó válaszai és cookie-s security sémája: a
+  `vt_session` süti `EditorSession` `apiKey` (cookie) security scheme-ként jelenik meg
+  (`editor_session_cookie`, `apps/api/src/duna/api/auth.py`), a `Security(...)`
+  függőségek miatt minden szerkesztői végpont `security: [{"EditorSession": []}]`-t kap
+  (a bejelentkezés nem), és a cookie-paraméter kikerül a paraméterlistából. Dokumentált
+  hibaválaszok: a bejelentkezés `401/403/413/422/429/503`, a `csrf` `401/503`, a
+  szerkesztői visszajelzés lista és részlet `401/403/503` (+`404`), a nyilvános
+  `POST /api/v1/feedback` `404/413/429/503` (a `ProblemDetail` sémával,
+  `apps/api/src/duna/schemas/common.py`, `apps/api/src/duna/api/problems.py`), a
+  `/health` `503`-at. Az `openapi.json` és a generált kliens újragenerálva. Teszt:
+  `apps/api/tests/unit/test_openapi_contract.py`.
+- **Javítva:** az üres opcionális kapcsolat- és titokérték `None`: a `Settings`
+  `EMPTY_AS_NONE_FIELDS` mezőit egy `mode="before"` validátor alakítja `None`-ná
+  (`apps/api/src/duna/config.py`); a `feedback_limiter_trusted_proxy_cidrs` és a
+  `login_trusted_proxy_cidrs` kimarad, mert ott az üres string érvényes konfiguráció
+  (nincs megbízható proxy). A `lifespan` az `anon`, az `admin` és a `feedback_reader`
+  engine létrehozását külön `try/except (ValueError, ArgumentError)` alá vonja, hibánál
+  naplóz és a factory `None` marad (a végpont 503-at ad) ahelyett, hogy az API el sem
+  indulna. Teszt: `apps/api/tests/unit/test_settings.py`.
+- **Javítva:** minden bigint path- és query-paraméter felső korlátot kapott: a közös
+  `MAX_INT64` (`apps/api/src/duna/domain/limits.py`) a `PageNumber`/`PageSize` mellett a
+  hajó (`id`, `photo_id`), az `operator`, a kikötő (`id`), a zsilip (`id`) és a
+  `waterway_id` paraméterekre is (`apps/api/src/duna/api/v1/vessel.py`,
+  `reference.py`, `pagination.py`); a `FeedbackCreate.vessel_id` test-mező is
+  `le=MAX_INT64` (`apps/api/src/duna/schemas/vessel.py`). Teszt:
+  `test_openapi_contract.py::test_bigint_parameters_have_an_upper_bound`,
+  `test_feedback_schema.py`.
+- **Javítva:** a nyilvános visszajelzés kérésméret-korlátja `32 KiB`
+  (`FEEDBACK_MAX_BODY_BYTES`), a `FeedbackBodyLimitMiddleware`
+  (`apps/api/src/duna/main.py`) a `Content-Length`-et előre ellenőrzi, a streamben
+  számolja a bájtokat, és 413 `application/problem+json` választ ad (a CORS-middleware
+  belsejében, így a CORS-fejlécek is ott vannak). A `claimed_values` validátor elveti a
+  nem véges (`NaN`/`Infinity`) és a `±1e9`-nél nagyobb számokat, valamint a
+  100 karakternél hosszabb szöveget (`MAX_CLAIMED_VALUE_LENGTH`,
+  `MAX_CLAIMED_NUMBER`, `apps/api/src/duna/schemas/vessel.py`). Tesztek:
+  `apps/api/tests/unit/test_feedback_body_limit.py`, `test_feedback_schema.py`.
+- **Javítva:** egységes, kisbetű-normalizáló `lang` típus
+  (`apps/api/src/duna/api/params.py`): a `LanguageCode` a validáció előtt levágja és
+  kisbetűsíti a kódot, majd kétbetűs kisbetűs kódot vár (`^[a-z]{2}$`); a `Language`,
+  a `LanguagePath` és a `SupportedLanguage` (cikkek: `hu|en|de`) ezt használja. Minden
+  publikus és szerkesztői végpont (hajó, kereső, tartalom, referencia, cikkek,
+  fordításszerkesztő path és a hajófordítás törzse) ezt a típust kapta. Az
+  `expressions.py` minden nyelvi kifejezése ugyanazt a `language_order` láncot használja
+  (kért → `en` → `hu` → bármely más elérhető fordítás), a leírás/típus/kategória
+  egyedi `lang IN (lang, en, hu)` szűrői eltűntek, így a név/üzemeltető/kikötő és a
+  többi mező viselkedése azonos. Teszt: `test_language_params.py`; a meglévő
+  hajó/referencia/cikk tesztek változatlanul zöldek.
+- **Javítva:** a `/health` egyszeri, timeoutos engine-nel dolgozik
+  (`apps/api/src/duna/db/session.py`: `_health_engine_for`, `HEALTH_TIMEOUT_SECONDS = 2`,
+  `connect_timeout` és `statement_timeout`), hiba esetén nem 500-at dob, hanem
+  `{"status": "unavailable", "database": "unavailable"}`-t ad, amit a végpont 503-mal és
+  JSON-törzzsel fordít le (`HealthStatus`, `apps/api/src/duna/main.py`). Teszt:
+  `apps/api/tests/unit/test_health.py`.
+- **Javítva:** a hajó al-erőforrásai valóban lapoznak: az `aliases`, `ownership`,
+  `certificates`, `identifiers`, `data-origin` végpontok `page`/`per_page` paramétert
+  kapnak (`PageNumber`/`PageSize` + `validate_page_offset`), a közös
+  `paginate` (`apps/api/src/duna/api/v1/pagination.py`) vágja az oldalt és valódi
+  `PageMeta`-t ad (`total`, `page`, `per_page`, `has_more`). Teszt: a meglévő
+  al-erőforrás tesztek + `test_openapi_contract.py`.
+- **Javítva:** az API image CMD-je `--no-proxy-headers`-t kapott
+  (`apps/api/Dockerfile`), így a `uvicorn` nem írja át a kliens címét a proxy-fejlécek
+  alapján, az a socket peer marad. Teszt:
+  `test_api_image_contents.py::test_the_api_command_keeps_the_socket_peer_as_the_client_address`.
 
 ### 3.4 Adatmodell
 

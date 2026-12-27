@@ -18,6 +18,12 @@ from duna.domain.text import NAME_WHITESPACE
 
 
 def language_order(lang: str, column: InstrumentedAttribute[str]) -> ColumnElement[int]:
+    """The single fallback order of the localized vessel expressions.
+
+    Requested language first, then English, then Hungarian, then any other
+    available translation (alphabetically by language code). Every helper in
+    this module uses this order without a separate language filter.
+    """
     return case((column == lang, 0), (column == "en", 1), (column == "hu", 2), else_=3)
 
 
@@ -61,7 +67,6 @@ def vessel_description(lang: str, *, return_language: bool = False) -> ColumnEle
         select(VesselI18n.lang if return_language else VesselI18n.description)
         .where(
             VesselI18n.vessel_id == Vessel.id,
-            VesselI18n.lang.in_((lang, "en", "hu")),
             func.trim(VesselI18n.description, NAME_WHITESPACE) != "",
         )
         .order_by(language_order(lang, VesselI18n.lang), VesselI18n.lang)
@@ -76,7 +81,6 @@ def vessel_type_name(lang: str, *, return_language: bool = False) -> ColumnEleme
         select(VesselTypeI18n.lang if return_language else VesselTypeI18n.name)
         .where(
             VesselTypeI18n.vessel_type_code == Vessel.vessel_type_code,
-            VesselTypeI18n.lang.in_((lang, "en", "hu")),
             func.trim(VesselTypeI18n.name, NAME_WHITESPACE) != "",
         )
         .order_by(language_order(lang, VesselTypeI18n.lang), VesselTypeI18n.lang)
@@ -96,7 +100,6 @@ def vessel_category_name(lang: str, *, return_language: bool = False) -> ColumnE
         select(VesselCategoryI18n.lang if return_language else VesselCategoryI18n.name)
         .where(
             VesselCategoryI18n.category_code == vessel_category_code(),
-            VesselCategoryI18n.lang.in_((lang, "en", "hu")),
             func.trim(VesselCategoryI18n.name, NAME_WHITESPACE) != "",
         )
         .order_by(language_order(lang, VesselCategoryI18n.lang), VesselCategoryI18n.lang)

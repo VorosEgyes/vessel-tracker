@@ -14,6 +14,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from duna.api.problems import problem_responses
 from duna.db.models import Vessel
 from duna.db.session import get_anon_session, get_session
 from duna.domain.areas import PUBLISHED_AREA
@@ -82,7 +83,29 @@ async def feedback_retry_after(request: Request) -> int | None:
         return None
 
 
-@router.post("", response_model=FeedbackCreated, status_code=201)
+@router.post(
+    "",
+    response_model=FeedbackCreated,
+    status_code=201,
+    responses={
+        404: {"description": "Vessel not found"},
+        **problem_responses(
+            {
+                413: "Feedback request too large",
+                429: "Feedback limit exceeded",
+            },
+            headers={
+                429: {
+                    "Retry-After": {
+                        "description": "Seconds until the next allowed submission",
+                        "schema": {"type": "integer"},
+                    }
+                }
+            },
+        ),
+        503: {"description": "Feedback limiter or submission storage is unavailable"},
+    },
+)
 async def create_feedback(
     payload: FeedbackCreate,
     public_session: Annotated[AsyncSession, Depends(get_session)],

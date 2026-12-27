@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, Security
+from fastapi.security import APIKeyCookie
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -24,6 +25,14 @@ from duna.services.password_change_flow import PasswordChangeFlow
 
 _SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
 _SESSION_COOKIE = "vt_session"
+# **A munkamenet-süti biztonsági sémája** -> **az OpenAPI `apiKey` (cookie)
+# séma** -> **a `Cookie(...)` paraméter helyett ez jelöli a védett végpontokat**.
+editor_session_cookie = APIKeyCookie(
+    name=_SESSION_COOKIE,
+    scheme_name="EditorSession",
+    auto_error=False,
+    description="A szerkesztői munkamenet HttpOnly, Secure sütije.",
+)
 router = APIRouter(tags=["editor authentication"])
 logger = logging.getLogger(__name__)
 
@@ -93,7 +102,18 @@ async def require_login_origin(request: Request) -> None:
         raise HTTPException(status_code=403, detail="Invalid login origin")
 
 
-@router.post("/login", status_code=204)
+@router.post(
+    "/login",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid login credentials"},
+        403: {"description": "Invalid login origin"},
+        413: {"description": "Login request too large"},
+        422: {"description": "Invalid login request"},
+        429: {"description": "Login limit exceeded"},
+        503: {"description": "Editor login unavailable"},
+    },
+)
 async def editor_login(
     request: Request,
     response: Response,
@@ -109,7 +129,7 @@ async def editor_login(
 
 async def get_authenticated_editor(
     session: Annotated[AsyncSession, Depends(get_admin_session)],
-    token: Annotated[str | None, Cookie(alias=_SESSION_COOKIE)] = None,
+    token: Annotated[str | None, Security(editor_session_cookie)] = None,
 ) -> EditorIdentity:
     """Authenticate an active, unexpired 32-byte editor session."""
     if token is None or not _SESSION_TOKEN.fullmatch(token):
@@ -162,11 +182,17 @@ def _csrf_token(session_token: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
-@router.get("/csrf")
+@router.get(
+    "/csrf",
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        503: {"description": "Editor authentication unavailable"},
+    },
+)
 async def editor_csrf_token(
     response: Response,
     identity: Annotated[EditorIdentity, Depends(get_authenticated_editor)],
-    token: Annotated[str | None, Cookie(alias=_SESSION_COOKIE)] = None,
+    token: Annotated[str | None, Security(editor_session_cookie)] = None,
 ) -> EditorCsrfToken:
     """Issue a session-bound token without exposing the session cookie."""
     if token is None or not _SESSION_TOKEN.fullmatch(token):
@@ -181,7 +207,7 @@ async def editor_csrf_token(
 
 async def require_authenticated_csrf(
     identity: Annotated[EditorIdentity, Depends(get_authenticated_editor)],
-    token: Annotated[str | None, Cookie(alias=_SESSION_COOKIE)] = None,
+    token: Annotated[str | None, Security(editor_session_cookie)] = None,
     csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> EditorIdentity:
     """Verify CSRF for an authenticated session, including pending password changes."""
@@ -228,7 +254,7 @@ async def change_editor_password(
     response: Response,
     _identity: Annotated[EditorIdentity, Depends(require_authenticated_csrf)],
     flow: Annotated[PasswordChangeFlow, Depends(get_password_change_flow)],
-    token: Annotated[str | None, Cookie(alias=_SESSION_COOKIE)] = None,
+    token: Annotated[str | None, Security(editor_session_cookie)] = None,
 ) -> None:
     """Replace the current password and revoke the session that changed it.
 

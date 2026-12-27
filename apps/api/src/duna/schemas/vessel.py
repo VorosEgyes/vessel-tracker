@@ -6,14 +6,18 @@ a hajónév, a típus, az azonosító, az üzemeltető, az állapot).
 
 from __future__ import annotations
 
+import math
 from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from duna.domain.limits import MAX_INT64
 from duna.schemas.common import TranslationFallback
 
 VESSEL_DESCRIPTION_MAX_LENGTH = 1200
+MAX_CLAIMED_VALUE_LENGTH = 100
+MAX_CLAIMED_NUMBER = 1_000_000_000
 # **A kérelemben megadható mezők** (a F-ADM-08) -> **a nyilvanos urlapon
 # a szerkesztoi urlap ugyanezeket kinalja** -> **az ismeretlen kulcs a
 # CSS-szelektorba kerulne** -> **az API 422-vel elutasitja**.
@@ -371,7 +375,11 @@ class FeedbackCreate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    vessel_id: int | None = Field(gt=0, description="A hajó azonosítója, vagy null, ha nem ismert")
+    vessel_id: int | None = Field(
+        gt=0,
+        le=MAX_INT64,
+        description="A hajó azonosítója, vagy null, ha nem ismert",
+    )
     subject: Literal["data_correction"] = "data_correction"
     category: Literal["data_correction"] = "data_correction"
     body: str = Field(min_length=3, max_length=2000)
@@ -401,6 +409,19 @@ class FeedbackCreate(BaseModel):
         unknown = sorted(set(value) - set(CLAIM_VALUE_FIELDS))
         if unknown:
             raise ValueError(f"Unknown claimed field: {unknown[0]}")
+        for field_name, field_value in value.items():
+            if isinstance(field_value, str):
+                if len(field_value) > MAX_CLAIMED_VALUE_LENGTH:
+                    raise ValueError(f"The claimed value of {field_name} is too long")
+            elif isinstance(field_value, float):
+                if not math.isfinite(field_value) or abs(field_value) > MAX_CLAIMED_NUMBER:
+                    raise ValueError(f"The claimed value of {field_name} is not a finite number")
+            elif (
+                isinstance(field_value, int)
+                and not isinstance(field_value, bool)
+                and abs(field_value) > MAX_CLAIMED_NUMBER
+            ):
+                raise ValueError(f"The claimed value of {field_name} is out of range")
         return value
 
 

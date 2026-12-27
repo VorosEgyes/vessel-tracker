@@ -14,8 +14,30 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# **Az opcionális kapcsolatok és titkok** -> **az üres `.env`-sor (`VAR=`)
+# nem kapcsolat, hanem nincs beállítva** -> **ezt a `None` jelenti** ->
+# **a `*_trusted_proxy_cidrs` KIVÉTEL** (az üres lista érvényes konfiguráció:
+# a közvetlen peer az ügyfél, nem a proxy).
+EMPTY_AS_NONE_FIELDS = (
+    "anon_database_url",
+    "admin_database_url",
+    "feedback_reader_database_url",
+    "feedback_review_database_url",
+    "translation_reader_database_url",
+    "feedback_limiter_database_url",
+    "feedback_limiter_secret",
+    "password_change_database_url",
+    "user_admin_database_url",
+    "vessel_editor_database_url",
+    "translation_editor_database_url",
+    "vessel_import_database_url",
+    "login_session_database_url",
+    "login_limiter_database_url",
+    "login_limiter_secret",
+)
 
 
 class Settings(BaseSettings):
@@ -61,6 +83,16 @@ class Settings(BaseSettings):
 
     # **a log szintje**
     log_level: str = "INFO"
+
+    @field_validator(*EMPTY_AS_NONE_FIELDS, mode="before")
+    @classmethod
+    def empty_optional_value_is_none(cls, value: object) -> object:
+        """Treat an empty optional URL or secret as not configured."""
+        if isinstance(value, str) and not value.strip():
+            return None
+        if isinstance(value, SecretStr) and not value.get_secret_value().strip():
+            return None
+        return value
 
     @property
     def sync_database_url(self) -> str:
