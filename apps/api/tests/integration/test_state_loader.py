@@ -663,7 +663,16 @@ def test_a_fresh_invalid_position_keeps_the_stored_position(
     assert str(row[3]) == "1.03"
     assert str(row[4]) == "123.00"
     assert str(row[5]) == "124.00"
-    assert row[6] == "POINT(19.0400000 47.5000000)"
+    # **A `last_geom` PostGIS mellett `geometry`, nelkule `text`** ->
+    # a geometriat a koordinatakkal hasonlitjuk (a psycopg EWKB hexet ad).
+    if loader.last_geom_is_geometry(db):
+        x, y = db.execute(
+            sa.text("SELECT ST_X(last_geom), ST_Y(last_geom) FROM vessel WHERE mmsi = :mmsi"),
+            {"mmsi": mmsi},
+        ).one()
+        assert (x, y) == pytest.approx((19.04, 47.5))
+    else:
+        assert row[6] == "POINT(19.0400000 47.5000000)"
     assert row[7] == dt.datetime(2026, 12, 2, 9, tzinfo=dt.UTC)
 
 

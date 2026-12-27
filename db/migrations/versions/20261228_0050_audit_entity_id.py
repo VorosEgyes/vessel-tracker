@@ -212,11 +212,7 @@ def _recreate_triggers(with_pk_argument: bool) -> None:
     for table, pk_column in AUDITED_TABLES:
         name = _trigger_name(table)
         op.execute(f"DROP TRIGGER IF EXISTS {name} ON {table}")
-        call = (
-            f"audit_row_change('{pk_column}')"
-            if with_pk_argument
-            else "audit_row_change()"
-        )
+        call = f"audit_row_change('{pk_column}')" if with_pk_argument else "audit_row_change()"
         op.execute(
             f"""
             CREATE TRIGGER {name}
