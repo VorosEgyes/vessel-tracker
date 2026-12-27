@@ -39,6 +39,12 @@ privát címet.
 > végéig megmarad. A `/srv/app/backups` nem létezik. A részletek a
 > [build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.1 és 4. pontjában.
 
+**A két környezet szerepe:** a **production** a mérvadó adat helye — a javított
+adatoknak ott kell lenniük, a production adatai irányadók; a **staging** a
+funkciófejlesztés helye, ahol az adatok pontossága nem elsődleges. A stagingen
+tesztelt (minden) funkció ezután kerül át a productionbe (a
+[kiadási terv](../release-terv.md) 3.6 és 7. pontja).
+
 **Az üzemeltető:** egy ember + a watchdog. A riasztás csatornája a **napló**
 (`stderr` → a cron naplója) és a nem nulla kilépési kód; nincs külső
 riasztási csatorna.

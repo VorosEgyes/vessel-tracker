@@ -81,6 +81,15 @@ lekérdezi a katalógust, és ha az üres, a kiadás feltétele nem teljesül. U
 feltétel a web image buildjénél is ellenőrzött: üres vagy elérhetetlen katalógusnál a
 build elbukik.
 
+### 3.6 A két környezet szerepe
+
+- **A production a mérvadó adat helye:** a javított (szerkesztői/ellenőrzött) adatoknak
+  a productionben kell lenniük, a production adatai az irányadók.
+- **A staging a funkciófejlesztés helye:** ott az adatok pontossága nem elsődleges
+  szempont; a staging a funkciók kipróbálására és tesztelésére szolgál.
+- **A kiadás útja:** ha a stagingen minden funkció tesztelt, akkor megy át minden
+  funkció a productionbe (a 7. pont jóváhagyási kapuján keresztül).
+
 ## 4. A nyitott kérdések
 
 A kiadást blokkoló hibák, a biztonsági és üzemeltetési kockázatok, valamint a

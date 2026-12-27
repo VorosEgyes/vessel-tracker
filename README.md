@@ -49,6 +49,10 @@ is futtathatók — a konkrét parancsok a
 - **Két környezet, egy gép:** a staging és a production ugyanazon a NAS-on fut, LAN-címen
   érhető el. A GitHub-hosted runner nem éri el a NAS-t, ezért a deploy a LAN-on lévő
   gépről indul (`just deploy-staging`, `just deploy-production`).
+- **A két környezet szerepe:** a **production** a mérvadó adat helye — a javított
+  adatoknak ott kell lenniük, a production adatai irányadók. A **staging** a
+  funkciófejlesztés helye; ott az adatok pontossága nem elsődleges. A stagingen
+  tesztelt (minden) funkció ezután kerül át a productionbe.
 - **A production kapuja:** a `release/*` ág és a GitHub `production` environment
   jóváhagyása; a deploy előtt a `infra/check-production-approval.sh` ellenőrzi a
   jóváhagyott SHA-t.
