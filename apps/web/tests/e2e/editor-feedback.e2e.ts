@@ -48,7 +48,12 @@ async function setup(page: Page) {
         await route.fulfill({
           status: state.csrfStatus,
           headers,
-          json: { csrf_token: csrfToken },
+          json: {
+            csrf_token: csrfToken,
+            password_change_required: false,
+            email: "editor@example.test",
+            role: "editor",
+          },
         });
         return;
       }

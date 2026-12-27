@@ -12,13 +12,11 @@ const MAX_VESSEL_PAGES = 100;
 const root = document.querySelector<HTMLElement>("#editor-dashboard");
 const status = document.querySelector<HTMLElement>("#dashboard-status");
 const retry = document.querySelector<HTMLButtonElement>("#dashboard-retry");
-const login = document.querySelector<HTMLElement>("#dashboard-login");
-if (!root || !status || !retry || !login)
+if (!root || !status || !retry)
   throw new Error("Editor dashboard page is incomplete");
 const pageRoot: HTMLElement = root;
 const statusLine: HTMLElement = status;
 const retryButton: HTMLButtonElement = retry;
-const loginNotice: HTMLElement = login;
 
 const cards = new Map<
   CardKey,
@@ -177,7 +175,6 @@ async function load(keys: CardKey[]) {
   const id = ++requestId;
   const signal = activeRequest.signal;
   retryButton.hidden = true;
-  loginNotice.hidden = true;
   failed.clear();
   for (const key of keys) {
     const entry = cards.get(key)!;
@@ -214,7 +211,6 @@ async function load(keys: CardKey[]) {
     return;
   }
   statusLine.textContent = errorMessage(errors);
-  loginNotice.hidden = !errors.includes(401);
   retryButton.hidden = false;
 }
 

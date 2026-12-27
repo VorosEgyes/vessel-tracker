@@ -1,11 +1,29 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
-import { countryName } from "../lib/catalog";
+import { countryFlag, countryName } from "../lib/catalog";
 import { readCsrfToken } from "../lib/editor-session";
 
 type OperatorSummary = components["schemas"]["OperatorSummary"];
 type OperatorDetail = components["schemas"]["OperatorDetail"];
 type OperatorUpdate = components["schemas"]["OperatorUpdate"];
 type Country = components["schemas"]["Country"];
+type MessageTone = "" | "success" | "error";
+type TranslationForm = {
+  lang: string;
+  display_name: string;
+  description: string;
+};
+type FormState = {
+  legal_name: string;
+  country_code: string;
+  website: string;
+  founded: string;
+  translations: TranslationForm[];
+};
+type ValidationProblem = {
+  message: string;
+  field: HTMLElement;
+  lang?: string;
+};
 
 function required<T extends HTMLElement>(selector: string): T {
   const element = document.querySelector<T>(selector);
@@ -16,6 +34,7 @@ function required<T extends HTMLElement>(selector: string): T {
 const root = required<HTMLElement>("#editor-operators");
 const searchForm = required<HTMLFormElement>("#operator-search");
 const searchInput = required<HTMLInputElement>("#operator-search-input");
+const searchClear = required<HTMLButtonElement>("#operator-search-clear");
 const status = required<HTMLElement>("#operator-status");
 const retry = required<HTMLButtonElement>("#operator-retry");
 const count = required<HTMLElement>("#operator-count");
@@ -24,13 +43,16 @@ const pagination = required<HTMLElement>("#operator-pagination");
 const previous = required<HTMLButtonElement>("#operator-previous");
 const next = required<HTMLButtonElement>("#operator-next");
 const pageLabel = required<HTMLElement>("#operator-page");
-const editor = required<HTMLElement>("#operator-editor");
+const editorPanel = required<HTMLElement>("#operator-editor");
 const editorId = required<HTMLElement>("#operator-editor-id");
+const editorName = required<HTMLElement>("#operator-editor-name");
+const dirtyBadge = required<HTMLElement>("#operator-dirty");
 const form = required<HTMLFormElement>("#operator-form");
 const legalName = required<HTMLInputElement>("#operator-legal-name");
 const country = required<HTMLSelectElement>("#operator-country");
 const website = required<HTMLInputElement>("#operator-website");
 const founded = required<HTMLInputElement>("#operator-founded");
+const translationTabs = required<HTMLElement>("#operator-translation-tabs");
 const translations = required<HTMLElement>("#operator-translations");
 const save = required<HTMLButtonElement>("#operator-save");
 const cancel = required<HTMLButtonElement>("#operator-cancel");
@@ -48,6 +70,8 @@ const LANGUAGE_LABELS: Record<string, string> = {
   de: "Német",
 };
 const LANGUAGE_ORDER = ["hu", "en", "de"];
+const CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const LINE_BREAK = /[\n\r\t]/;
 
 let page = 1;
 let query = "";
@@ -55,8 +79,18 @@ let requestId = 0;
 let activeRequest: AbortController | undefined;
 let detailRequestId = 0;
 let current: OperatorDetail | undefined;
+let originalState: FormState | undefined;
+let activeLang = "hu";
 let countries: Country[] = [];
 let saving = false;
+let detailLoading = false;
+let dirty = false;
+
+function setMessage(text: string, tone: MessageTone = "") {
+  editorMessage.textContent = text;
+  editorMessage.classList.toggle("is-error", tone === "error");
+  editorMessage.classList.toggle("is-success", tone === "success");
+}
 
 function showListError(code: number) {
   status.textContent =
@@ -73,38 +107,149 @@ function languageRank(lang: string): number {
   return index === -1 ? LANGUAGE_ORDER.length : index;
 }
 
+function countryLabel(code: string, fallback?: string): string {
+  const localized = countryName(code, "hu");
+  if (localized && localized !== code) return `${localized} (${code})`;
+  if (fallback) return `${fallback} (${code})`;
+  return code;
+}
+
 function fillCountryOptions(selected: string) {
-  const fragment = document.createDocumentFragment();
-  const known = new Set<string>();
+  const seen = new Set<string>();
+  const entries: { code: string; label: string }[] = [];
   for (const item of countries) {
-    if (known.has(item.code)) continue;
-    known.add(item.code);
-    const option = document.createElement("option");
-    option.value = item.code;
-    option.textContent = `${item.name_local} (${item.code})`;
-    fragment.append(option);
+    if (seen.has(item.code)) continue;
+    seen.add(item.code);
+    entries.push({
+      code: item.code,
+      label: countryLabel(item.code, item.name_local),
+    });
   }
-  if (!known.has(selected)) {
+  if (selected && !seen.has(selected)) {
+    entries.push({ code: selected, label: countryLabel(selected) });
+  }
+  entries.sort((left, right) => left.label.localeCompare(right.label, "hu"));
+  const fragment = document.createDocumentFragment();
+  for (const entry of entries) {
     const option = document.createElement("option");
-    option.value = selected;
-    option.textContent = `${countryName(selected, "hu")} (${selected})`;
-    fragment.prepend(option);
+    option.value = entry.code;
+    option.textContent = entry.label;
+    fragment.append(option);
   }
   country.replaceChildren(fragment);
   country.value = selected;
+}
+
+function readFormState(): FormState {
+  return {
+    legal_name: legalName.value.trim(),
+    country_code: country.value,
+    website: website.value.trim(),
+    founded: founded.value.trim(),
+    translations: [
+      ...translations.querySelectorAll<HTMLElement>("[data-operator-lang]"),
+    ].map((fieldset) => ({
+      lang: fieldset.dataset.operatorLang ?? "",
+      display_name:
+        fieldset
+          .querySelector<HTMLInputElement>(
+            '[data-operator-field="display_name"]',
+          )
+          ?.value.trim() ?? "",
+      description:
+        fieldset
+          .querySelector<HTMLTextAreaElement>(
+            '[data-operator-field="description"]',
+          )
+          ?.value.trim() ?? "",
+    })),
+  };
+}
+
+function updateDescriptionCounter(textarea: HTMLTextAreaElement) {
+  const fieldset = textarea.closest<HTMLElement>("[data-operator-lang]");
+  const counter = fieldset?.querySelector<HTMLElement>(
+    "[data-operator-description-count]",
+  );
+  if (counter) counter.textContent = String(textarea.value.length);
+}
+
+function updateTabIndicators() {
+  if (!originalState) return;
+  const state = readFormState();
+  const originalByLang = new Map(
+    originalState.translations.map((item) => [item.lang, item]),
+  );
+  for (const tab of translationTabs.querySelectorAll<HTMLButtonElement>(
+    "[data-operator-lang-tab]",
+  )) {
+    const lang = tab.dataset.operatorLangTab ?? "";
+    const currentItem = state.translations.find((item) => item.lang === lang);
+    const originalItem = originalByLang.get(lang);
+    const changed =
+      JSON.stringify(currentItem ?? null) !==
+      JSON.stringify(originalItem ?? null);
+    const empty =
+      !currentItem || (!currentItem.display_name && !currentItem.description);
+    tab.classList.toggle("is-dirty", changed);
+    tab.classList.toggle("is-empty", empty);
+  }
+}
+
+function updateDirtyState() {
+  dirty =
+    originalState !== undefined &&
+    JSON.stringify(readFormState()) !== JSON.stringify(originalState);
+  dirtyBadge.hidden = !dirty;
+  save.disabled = saving || detailLoading || !dirty;
+  cancel.disabled = saving || detailLoading || !dirty;
+  updateTabIndicators();
+}
+
+function applyActiveLanguage() {
+  for (const tab of translationTabs.querySelectorAll<HTMLButtonElement>(
+    "[data-operator-lang-tab]",
+  )) {
+    tab.setAttribute(
+      "aria-pressed",
+      tab.dataset.operatorLangTab === activeLang ? "true" : "false",
+    );
+  }
+  for (const panel of translations.querySelectorAll<HTMLElement>(
+    "[data-operator-lang]",
+  )) {
+    panel.hidden = panel.dataset.operatorLang !== activeLang;
+  }
 }
 
 function renderTranslations(detail: OperatorDetail) {
   const items = [...detail.translations].sort(
     (left, right) => languageRank(left.lang) - languageRank(right.lang),
   );
-  const fragment = document.createDocumentFragment();
+  activeLang = items.some((item) => item.lang === "hu")
+    ? "hu"
+    : (items[0]?.lang ?? "");
+  const tabs = document.createDocumentFragment();
+  const panels = document.createDocumentFragment();
   for (const item of items) {
+    const label = LANGUAGE_LABELS[item.lang] ?? item.lang;
+    const tab = document.createElement("button");
+    tab.type = "button";
+    tab.className = "operator-lang-tab";
+    tab.dataset.operatorLangTab = item.lang;
+    tab.textContent = label;
+    tab.setAttribute("aria-pressed", "false");
+    tab.addEventListener("click", () => {
+      activeLang = item.lang;
+      applyActiveLanguage();
+    });
+    tabs.append(tab);
+
     const fieldset = document.createElement("fieldset");
     fieldset.className = "operator-language";
     fieldset.dataset.operatorLang = item.lang;
     const legend = document.createElement("legend");
-    legend.textContent = `${LANGUAGE_LABELS[item.lang] ?? item.lang} (${item.lang})`;
+    legend.textContent = `${label} megnevezés és leírás`;
     const nameLabel = document.createElement("label");
     nameLabel.htmlFor = `operator-display-name-${item.lang}`;
     nameLabel.textContent = "Megjelenített név";
@@ -112,6 +257,8 @@ function renderTranslations(detail: OperatorDetail) {
     nameInput.id = nameLabel.htmlFor;
     nameInput.type = "text";
     nameInput.maxLength = 300;
+    nameInput.autocomplete = "off";
+    nameInput.placeholder = "Ha eltér a jogi névtől";
     nameInput.value = item.display_name ?? "";
     nameInput.dataset.operatorField = "display_name";
     const descriptionLabel = document.createElement("label");
@@ -123,22 +270,53 @@ function renderTranslations(detail: OperatorDetail) {
     descriptionInput.maxLength = 4000;
     descriptionInput.value = item.description ?? "";
     descriptionInput.dataset.operatorField = "description";
+    const counter = document.createElement("p");
+    counter.className = "operator-counter";
+    const counterValue = document.createElement("span");
+    counterValue.dataset.operatorDescriptionCount = "";
+    counterValue.textContent = String(descriptionInput.value.length);
+    counter.append(counterValue, document.createTextNode(" / 4000 karakter"));
     fieldset.append(
       legend,
       nameLabel,
       nameInput,
       descriptionLabel,
       descriptionInput,
+      counter,
     );
-    fragment.append(fieldset);
+    panels.append(fieldset);
   }
-  translations.replaceChildren(fragment);
+  translationTabs.replaceChildren(tabs);
+  translations.replaceChildren(panels);
+  applyActiveLanguage();
 }
 
-function renderDetail(detail: OperatorDetail) {
+function clearInvalid() {
+  for (const element of form.querySelectorAll<HTMLElement>(
+    '[aria-invalid="true"]',
+  )) {
+    element.removeAttribute("aria-invalid");
+  }
+}
+
+function markSelected(id: number) {
+  for (const button of list.querySelectorAll<HTMLButtonElement>(
+    "button[data-operator-id]",
+  )) {
+    const selected = Number(button.dataset.operatorId) === id;
+    button.classList.toggle("is-selected", selected);
+    if (selected) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+function renderDetail(detail: OperatorDetail, successMessage = "") {
+  detailLoading = false;
   current = detail;
-  editor.hidden = false;
+  editorPanel.hidden = false;
+  form.hidden = false;
   editorId.textContent = `#${detail.id}`;
+  editorName.textContent = detail.legal_name;
   legalName.value = detail.legal_name;
   fillCountryOptions(detail.country_code);
   website.value = detail.website ?? "";
@@ -147,11 +325,27 @@ function renderDetail(detail: OperatorDetail) {
       ? ""
       : String(detail.founded);
   renderTranslations(detail);
+  originalState = readFormState();
+  clearInvalid();
+  setMessage(successMessage, successMessage ? "success" : "");
+  markSelected(detail.id);
+  updateDirtyState();
 }
 
 async function openOperator(id: number, successMessage = ""): Promise<void> {
   const request = ++detailRequestId;
-  editorMessage.textContent = "Az üzemeltető betöltése…";
+  detailLoading = true;
+  if (!current) {
+    editorPanel.hidden = false;
+    form.hidden = true;
+    editorId.textContent = "";
+    editorName.textContent = "Üzemeltető";
+  }
+  setMessage("Az üzemeltető betöltése…");
+  updateDirtyState();
+  if (window.matchMedia("(max-width: 960px)").matches) {
+    editorPanel.scrollIntoView({ block: "start" });
+  }
   try {
     const result = await client.GET("/api/admin/v1/operators/{operator_id}", {
       params: { path: { operator_id: id } },
@@ -161,22 +355,185 @@ async function openOperator(id: number, successMessage = ""): Promise<void> {
     });
     if (request !== detailRequestId) return;
     if (!result.response.ok || !result.data) {
+      detailLoading = false;
       const code = result.response.status;
-      editorMessage.textContent =
+      setMessage(
         code === 401
           ? SESSION_MESSAGE
           : code === 404
             ? "Az üzemeltető nem található."
-            : "Az üzemeltető nem tölthető be. Próbáld újra később.";
+            : "Az üzemeltető nem tölthető be. Próbáld újra később.",
+        "error",
+      );
+      updateDirtyState();
       return;
     }
-    renderDetail(result.data as OperatorDetail);
-    editorMessage.textContent = successMessage;
+    renderDetail(result.data as OperatorDetail, successMessage);
   } catch {
     if (request !== detailRequestId) return;
-    editorMessage.textContent =
-      "Az üzemeltető nem tölthető be. Próbáld újra később.";
+    detailLoading = false;
+    setMessage("Az üzemeltető nem tölthető be. Próbáld újra később.", "error");
+    updateDirtyState();
   }
+}
+
+function applyFormState(state: FormState) {
+  legalName.value = state.legal_name;
+  country.value = state.country_code;
+  if (country.value !== state.country_code)
+    fillCountryOptions(state.country_code);
+  website.value = state.website;
+  founded.value = state.founded;
+  for (const translation of state.translations) {
+    const fieldset = translations.querySelector<HTMLElement>(
+      `[data-operator-lang="${translation.lang}"]`,
+    );
+    if (!fieldset) continue;
+    const nameField = fieldset.querySelector<HTMLInputElement>(
+      '[data-operator-field="display_name"]',
+    );
+    const descriptionField = fieldset.querySelector<HTMLTextAreaElement>(
+      '[data-operator-field="description"]',
+    );
+    if (nameField) nameField.value = translation.display_name;
+    if (descriptionField) {
+      descriptionField.value = translation.description;
+      updateDescriptionCounter(descriptionField);
+    }
+  }
+}
+
+function validate(state: FormState): ValidationProblem | null {
+  if (!state.legal_name) {
+    return { message: "A jogi név kötelező.", field: legalName };
+  }
+  if (state.legal_name.length > 300) {
+    return {
+      message: "A jogi név legfeljebb 300 karakter lehet.",
+      field: legalName,
+    };
+  }
+  if (LINE_BREAK.test(state.legal_name) || CONTROL.test(state.legal_name)) {
+    return {
+      message: "A jogi név nem tartalmazhat sortörést vagy vezérlőkaraktert.",
+      field: legalName,
+    };
+  }
+  if (!/^[A-Z]{2}$/.test(state.country_code)) {
+    return { message: "Válassz országot.", field: country };
+  }
+  if (state.website) {
+    if (state.website.length > 500) {
+      return {
+        message: "A weboldal cím legfeljebb 500 karakter lehet.",
+        field: website,
+      };
+    }
+    if (/\s/.test(state.website) || CONTROL.test(state.website)) {
+      return {
+        message: "A weboldal cím nem tartalmazhat szóközt.",
+        field: website,
+      };
+    }
+    let parsed: URL | undefined;
+    try {
+      parsed = new URL(state.website);
+    } catch {
+      parsed = undefined;
+    }
+    if (
+      !parsed ||
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      !parsed.hostname ||
+      parsed.username ||
+      parsed.password
+    ) {
+      return {
+        message:
+          "A weboldal címnek http:// vagy https:// kezdettel kell kezdődnie, bejelentkezési adat nélkül.",
+        field: website,
+      };
+    }
+  }
+  if (state.founded) {
+    if (!/^\d+$/.test(state.founded)) {
+      return {
+        message: "Az alapítás éve egész szám legyen.",
+        field: founded,
+      };
+    }
+    const year = Number(state.founded);
+    if (!Number.isInteger(year) || year < 1000 || year > 2100) {
+      return {
+        message: "Az alapítás éve 1000 és 2100 között legyen.",
+        field: founded,
+      };
+    }
+  }
+  for (const translation of state.translations) {
+    const fieldset = translations.querySelector<HTMLElement>(
+      `[data-operator-lang="${translation.lang}"]`,
+    );
+    const nameField =
+      fieldset?.querySelector<HTMLInputElement>(
+        '[data-operator-field="display_name"]',
+      ) ?? null;
+    const descriptionField =
+      fieldset?.querySelector<HTMLTextAreaElement>(
+        '[data-operator-field="description"]',
+      ) ?? null;
+    const label = LANGUAGE_LABELS[translation.lang] ?? translation.lang;
+    if (translation.display_name.length > 300) {
+      return {
+        message: `A(z) ${label} megjelenített név legfeljebb 300 karakter lehet.`,
+        field: nameField ?? legalName,
+        lang: translation.lang,
+      };
+    }
+    if (
+      LINE_BREAK.test(translation.display_name) ||
+      CONTROL.test(translation.display_name)
+    ) {
+      return {
+        message: `A(z) ${label} megjelenített név nem tartalmazhat sortörést.`,
+        field: nameField ?? legalName,
+        lang: translation.lang,
+      };
+    }
+    if (translation.description.length > 4000) {
+      return {
+        message: `A(z) ${label} leírás legfeljebb 4000 karakter lehet.`,
+        field: descriptionField ?? legalName,
+        lang: translation.lang,
+      };
+    }
+    if (CONTROL.test(translation.description)) {
+      return {
+        message: `A(z) ${label} leírás érvénytelen vezérlőkaraktert tartalmaz.`,
+        field: descriptionField ?? legalName,
+        lang: translation.lang,
+      };
+    }
+  }
+  return null;
+}
+
+function buildPayload(state: FormState): OperatorUpdate {
+  const foundedValue = state.founded ? Number(state.founded) : null;
+  return {
+    legal_name: state.legal_name,
+    country_code: state.country_code,
+    website: state.website || null,
+    founded:
+      foundedValue !== null && Number.isInteger(foundedValue)
+        ? foundedValue
+        : null,
+    translations: state.translations.map((translation) => ({
+      lang: translation.lang,
+      display_name: translation.display_name || null,
+      description: translation.description || null,
+    })),
+  };
 }
 
 function renderList(
@@ -188,12 +545,31 @@ function renderList(
     const row = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
+    button.className = "operator-item";
     button.dataset.operatorId = String(item.id);
-    const secondary =
-      item.display_name && item.display_name !== item.legal_name
-        ? ` · ${item.display_name}`
-        : "";
-    button.textContent = `${item.legal_name}${secondary} · ${item.country_code}`;
+    if (current?.id === item.id) {
+      button.classList.add("is-selected");
+      button.setAttribute("aria-current", "true");
+    }
+    const name = document.createElement("span");
+    name.className = "operator-item__name";
+    name.textContent = item.legal_name;
+    const metaRow = document.createElement("span");
+    metaRow.className = "operator-item__meta";
+    const flag = document.createElement("span");
+    flag.className = "operator-flag";
+    flag.setAttribute("aria-hidden", "true");
+    flag.textContent = countryFlag(item.country_code);
+    const countryText = document.createElement("span");
+    countryText.textContent = countryLabel(item.country_code);
+    metaRow.append(flag, countryText);
+    if (item.display_name && item.display_name !== item.legal_name) {
+      const alias = document.createElement("span");
+      alias.className = "operator-item__alias";
+      alias.textContent = item.display_name;
+      metaRow.append(alias);
+    }
+    button.append(name, metaRow);
     row.append(button);
     fragment.append(row);
   }
@@ -265,30 +641,25 @@ async function loadCountries(): Promise<void> {
   }
 }
 
-function translationPayload() {
-  return [
-    ...translations.querySelectorAll<HTMLElement>("[data-operator-lang]"),
-  ].map((fieldset) => {
-    const nameField = fieldset.querySelector<HTMLInputElement>(
-      '[data-operator-field="display_name"]',
-    );
-    const descriptionField = fieldset.querySelector<HTMLTextAreaElement>(
-      '[data-operator-field="description"]',
-    );
-    const nameValue = nameField?.value.trim() ?? "";
-    const descriptionValue = descriptionField?.value.trim() ?? "";
-    return {
-      lang: fieldset.dataset.operatorLang ?? "",
-      display_name: nameValue === "" ? null : nameValue,
-      description: descriptionValue === "" ? null : descriptionValue,
-    };
-  });
+function updateSearchClear() {
+  searchClear.hidden = searchInput.value.trim() === "" && query === "";
 }
 
 searchForm.addEventListener("submit", (event) => {
   event.preventDefault();
   query = searchInput.value.trim();
   page = 1;
+  updateSearchClear();
+  void loadList();
+});
+
+searchInput.addEventListener("input", updateSearchClear);
+
+searchClear.addEventListener("click", () => {
+  searchInput.value = "";
+  query = "";
+  page = 1;
+  updateSearchClear();
   void loadList();
 });
 
@@ -314,45 +685,78 @@ list.addEventListener("click", (event) => {
       : null;
   if (!target) return;
   const id = Number(target.dataset.operatorId);
-  if (Number.isSafeInteger(id) && id > 0) void openOperator(id);
+  if (!Number.isSafeInteger(id) || id <= 0) return;
+  if (current?.id === id) {
+    editorPanel.scrollIntoView({ block: "start" });
+    return;
+  }
+  if (
+    dirty &&
+    !window.confirm(
+      "Mentetlen módosítások vannak. Ha másik üzemeltetőt nyitsz meg, ezek elvesznek. Folytatod?",
+    )
+  ) {
+    return;
+  }
+  void openOperator(id);
 });
 
+function handleFormInput(event: Event) {
+  const target = event.target;
+  if (target instanceof HTMLElement && target.hasAttribute("aria-invalid")) {
+    target.removeAttribute("aria-invalid");
+  }
+  if (target instanceof HTMLTextAreaElement) {
+    updateDescriptionCounter(target);
+  }
+  if (target === legalName) {
+    editorName.textContent = legalName.value.trim() || "Üzemeltető";
+  }
+  updateDirtyState();
+}
+
+form.addEventListener("input", handleFormInput);
+form.addEventListener("change", handleFormInput);
+
 cancel.addEventListener("click", () => {
-  if (current) void openOperator(current.id);
+  if (!originalState || !current || saving) return;
+  applyFormState(originalState);
+  clearInvalid();
+  setMessage("");
+  editorName.textContent = current.legal_name;
+  updateDirtyState();
 });
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!current || saving) return;
+  if (!current || saving || detailLoading) return;
+  clearInvalid();
+  const state = readFormState();
+  const problem = validate(state);
+  if (problem) {
+    setMessage(problem.message, "error");
+    problem.field.setAttribute("aria-invalid", "true");
+    if (problem.lang && problem.lang !== activeLang) {
+      activeLang = problem.lang;
+      applyActiveLanguage();
+    }
+    problem.field.focus();
+    return;
+  }
+  const payload = buildPayload(state);
   const operatorId = current.id;
-  const nameValue = legalName.value.trim();
-  if (!nameValue) {
-    editorMessage.textContent = "A jogi név kötelező.";
-    return;
-  }
-  const foundedRaw = founded.value.trim();
-  const foundedValue = foundedRaw === "" ? null : Number(foundedRaw);
-  if (foundedValue !== null && !Number.isInteger(foundedValue)) {
-    editorMessage.textContent = "Az alapítás éve egész szám legyen.";
-    return;
-  }
-  const payload: OperatorUpdate = {
-    legal_name: nameValue,
-    country_code: country.value,
-    website: website.value.trim() || null,
-    founded: foundedValue,
-    translations: translationPayload(),
-  };
   saving = true;
-  save.disabled = true;
-  editorMessage.textContent = "Mentés…";
+  setMessage("Mentés…");
+  updateDirtyState();
   try {
     const csrf = await readCsrfToken(client);
     if (!csrf.token) {
-      editorMessage.textContent =
+      setMessage(
         csrf.status === 401
           ? SESSION_MESSAGE
-          : "A biztonsági token nem érhető el. Próbáld újra.";
+          : "A biztonsági token nem érhető el. Próbáld újra.",
+        "error",
+      );
       return;
     }
     const result = await client.PATCH("/api/admin/v1/operators/{operator_id}", {
@@ -371,7 +775,7 @@ form.addEventListener("submit", async (event) => {
       return;
     }
     const code = result.response.status;
-    editorMessage.textContent =
+    setMessage(
       code === 401
         ? SESSION_MESSAGE
         : code === 403
@@ -382,16 +786,25 @@ form.addEventListener("submit", async (event) => {
               ? "A megadott adatok érvénytelenek. Ellenőrizd a mezőket."
               : code === 503
                 ? "A szerkesztői felület jelenleg nem elérhető."
-                : "A mentés nem sikerült. Próbáld újra.";
+                : "A mentés nem sikerült. Próbáld újra.",
+      "error",
+    );
   } catch {
-    editorMessage.textContent = "A mentés nem sikerült. Próbáld újra.";
+    setMessage("A mentés nem sikerült. Próbáld újra.", "error");
   } finally {
     saving = false;
-    save.disabled = false;
+    updateDirtyState();
   }
 });
 
+window.addEventListener("beforeunload", (event) => {
+  if (!dirty) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+
 async function init() {
+  updateSearchClear();
   await loadCountries();
   await loadList();
 }

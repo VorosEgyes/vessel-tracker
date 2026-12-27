@@ -1970,7 +1970,7 @@ BEGIN
 END;
 $$;
 GRANT USAGE ON SCHEMA public TO vt_session_reader;
-GRANT SELECT (id, role, locale, status, session_token_hash, session_expires_at,
+GRANT SELECT (id, email, role, locale, status, session_token_hash, session_expires_at,
               password_change_required)
     ON app_user TO vt_session_reader;
 

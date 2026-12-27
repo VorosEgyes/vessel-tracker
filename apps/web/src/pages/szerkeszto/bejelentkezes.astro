@@ -1,5 +1,6 @@
 ---
 import "../../styles/catalog.css";
+import EditorHeader from "../../components/EditorHeader.astro";
 ---
 
 <!doctype html>
@@ -11,9 +12,7 @@ import "../../styles/catalog.css";
     <title>Bejelentkezés · dunaihajok.hu</title>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
-    </header>
+    <EditorHeader showLogin={false} />
     <main
       id="editor-login"
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}

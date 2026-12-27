@@ -1,5 +1,6 @@
 ---
 import "../styles/catalog.css";
+import EditorHeader from "./EditorHeader.astro";
 
 interface Props {
   mode?: "all" | "missing";
@@ -21,9 +22,7 @@ const pageTitle = missingOnly
     <title>{pageTitle} · dunaihajok.hu</title>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
-    </header>
+    <EditorHeader />
     <main
       id="vessel-sheet"
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
@@ -60,8 +59,7 @@ const pageTitle = missingOnly
               ) : (
                 <a href="/szerkeszto/forditasok/">Fordítási hiánylista</a>
               )
-            } ·
-            <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
+            }
           </p>
         </div>
         <form id="sheet-search" class="sheet-search" role="search">

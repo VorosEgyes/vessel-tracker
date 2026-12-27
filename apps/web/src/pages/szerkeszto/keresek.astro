@@ -1,5 +1,6 @@
 ---
 import "../../styles/catalog.css";
+import EditorHeader from "../../components/EditorHeader.astro";
 ---
 
 <!doctype html>
@@ -11,9 +12,7 @@ import "../../styles/catalog.css";
     <title>Kérelmek · dunaihajok.hu</title>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
-    </header>
+    <EditorHeader />
     <main
       id="editor-claims"
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
@@ -27,7 +26,6 @@ import "../../styles/catalog.css";
           kérelmet.
         </p>
         <a href="/szerkeszto/">Munkafelület</a>
-        <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
         <a href="/szerkeszto/konfliktusok/">Konfliktusok</a>
       </section>
       <section class="catalog-panel" aria-label="Kérelmek">

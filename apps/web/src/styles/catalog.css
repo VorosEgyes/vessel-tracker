@@ -35,6 +35,56 @@ a {
 .brand span {
   color: #a8d1c9;
 }
+/* **A SZERKESZTOI FEJLEC** -> **ki van bejelentkezve** -> **bejelentkezve
+   a „Bejelentkezes” link rejtve marad** -> **kijelentkezve csak a link
+   latszik**. */
+.editor-session {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  color: #bdd2d5;
+  font-size: 0.82rem;
+  line-height: 1.3;
+}
+.editor-session__who {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.editor-session__who[hidden],
+.editor-session__role[hidden],
+.editor-session__login[hidden] {
+  display: none;
+}
+.editor-session__who strong {
+  color: #ffffff;
+  font-weight: 700;
+}
+.editor-session__role {
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: #1f4a5e;
+  color: #d9ece8;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.editor-session__login {
+  padding: 0.4rem 0.8rem;
+  border: 1px solid #6f97a3;
+  border-radius: 0.4rem;
+  color: #ffffff;
+  font-weight: 700;
+  text-decoration: none;
+}
+.editor-session__login:hover,
+.editor-session__login:focus-visible {
+  background: #1f4a5e;
+  border-color: #a8d1c9;
+}
 /* **A FEJLEC BANNER-HELYE** -> **a kivett kereso helyen a jovo beli
    banner szamara tartunk helyet** -> **a fejlec magassaga es a
    jobbra tolt language valto marad**. */
@@ -347,45 +397,302 @@ td {
 .editor-form textarea {
   width: min(100%, 32rem);
 }
+.operator-workspace {
+  display: grid;
+  grid-template-columns: minmax(15rem, 21rem) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-top: 1.5rem;
+}
+@media (max-width: 960px) {
+  .operator-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.operator-list-panel,
+.operator-editor-panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.operator-search {
+  margin-bottom: 0.5rem;
+}
+.operator-search label {
+  flex: 1 1 11rem;
+}
+#operator-status {
+  min-height: 1.3em;
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+  color: #526d78;
+}
+#operator-search-clear[hidden],
+#operator-retry[hidden],
+#operator-pagination[hidden],
+#operator-editor[hidden] {
+  display: none;
+}
+#operator-count {
+  margin: 0.2rem 0 0.35rem;
+  font-size: 0.82rem;
+  color: #526d78;
+}
 .operator-list {
   list-style: none;
   padding: 0;
-  margin: 0.75rem 0;
+  margin: 0.5rem 0 0;
   display: grid;
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
-.operator-list button {
+.operator-item {
   width: 100%;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem 0.75rem;
   text-align: left;
+  border: 1px solid #dce8e6;
+  border-radius: 0.55rem;
+  background: #ffffff;
+  color: #173144;
+}
+.operator-item:hover,
+.operator-item:focus-visible {
+  border-color: #176f60;
+  background: #f4fbf9;
+}
+.operator-item.is-selected {
+  border-color: #176f60;
+  background: #e6f2ed;
+  box-shadow: inset 3px 0 0 #176f60;
+}
+.operator-item__name {
+  font-weight: 700;
+  line-height: 1.3;
+}
+.operator-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+  color: #526d78;
+}
+.operator-flag {
+  font-size: 0.95rem;
+  line-height: 1;
+}
+.operator-item__alias {
+  font-weight: 600;
+  color: #16564f;
 }
 #operator-pagination {
   display: flex;
-  gap: 1rem;
   align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
 }
-#operator-pagination[hidden] {
+#operator-pagination button {
+  padding: 0.4rem 0.75rem;
+  font-size: 0.82rem;
+}
+#operator-page {
+  font-size: 0.82rem;
+  color: #526d78;
+}
+.operator-editor__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.25rem;
+}
+.operator-editor__head h2 {
+  margin: 0.15rem 0 0;
+  font:
+    500 clamp(1.5rem, 2.6vw, 2rem) / 1.15 Georgia,
+    serif;
+  overflow-wrap: anywhere;
+}
+.operator-dirty {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: #fff3dc;
+  border: 1px solid #f0d9a8;
+  color: #7a5a16;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.operator-dirty[hidden] {
   display: none;
 }
-#operator-editor {
-  margin-top: 1.5rem;
+.operator-message {
+  min-height: 1.3em;
+  margin: 0.4rem 0 0.75rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #526d78;
 }
-#operator-translations {
+.operator-message.is-error {
+  color: #b42318;
+}
+.operator-message.is-success {
+  color: #16564f;
+}
+.operator-form {
+  display: grid;
+  gap: 1rem;
+}
+.operator-form[hidden] {
+  display: none;
+}
+.operator-section {
+  border: 1px solid #e2ecea;
+  border-radius: 0.7rem;
+  padding: 0.9rem 1rem 1rem;
+  min-width: 0;
+}
+.operator-section h3 {
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #173144;
+}
+.operator-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  gap: 0.75rem 0.9rem;
+  margin-top: 0.5rem;
+}
+.operator-field {
+  display: grid;
+  gap: 0.3rem;
+  align-content: start;
+  min-width: 0;
+}
+.operator-field--wide {
+  grid-column: 1 / -1;
+}
+.operator-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #3f5b68;
+}
+.operator-field input,
+.operator-field select,
+.operator-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.65rem;
+  background: #ffffff;
+  font-size: 0.95rem;
+}
+.operator-field input[aria-invalid="true"],
+.operator-field select[aria-invalid="true"],
+.operator-field textarea[aria-invalid="true"] {
+  border-color: #b42318;
+  box-shadow: 0 0 0 1px #b42318;
+}
+.operator-hint {
+  margin: 0.1rem 0 0.35rem;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #526d78;
+}
+.operator-counter {
+  margin: 0;
+  font-size: 0.74rem;
+  color: #5f7681;
+}
+.operator-lang-tabs {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  margin: 0.5rem 0 0.6rem;
+  border: 1px solid #c9d8d8;
+  border-radius: 0.55rem;
+  background: #f4f7f6;
+}
+.operator-lang-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  border-radius: 0.4rem;
+  background: transparent;
+  color: #4f6a78;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+.operator-lang-tab[aria-pressed="true"] {
+  background: #176f60;
+  color: #ffffff;
+}
+.operator-lang-tab.is-dirty::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #b7791f;
+}
+.operator-lang-tab[aria-pressed="true"].is-dirty::after {
+  background: #ffd98a;
+}
+.operator-lang-tab.is-empty:not(.is-dirty)::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 50%;
+  background: #b9c9c9;
+}
+.operator-lang-tab[aria-pressed="true"].is-empty:not(.is-dirty)::after {
+  background: #cfe3df;
+}
+.operator-translations {
   display: grid;
   gap: 0.5rem;
 }
 .operator-language {
-  border: 1px solid #d6e3e2;
-  border-radius: 0.5rem;
-  padding: 0.85rem;
-  margin: 0.5rem 0 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
   display: grid;
-  justify-items: start;
   gap: 0.45rem;
-  max-width: 44rem;
+}
+.operator-language[hidden] {
+  display: none;
 }
 .operator-language legend {
+  padding: 0;
+  margin-bottom: 0.1rem;
+  font-size: 0.88rem;
   font-weight: 700;
-  padding: 0 0.4rem;
+  color: #3f5b68;
+}
+.operator-language textarea {
+  min-height: 6.5rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+.operator-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+.operator-save {
+  padding: 0.55rem 1.4rem;
+  background: #176f60;
+  border-color: #176f60;
+  color: #ffffff;
+  font-weight: 700;
 }
 /* **A KÉPHELYEK** (a `0039` bővítés) -> **a három hely listája** ->
    **a szerkesztő lássa, mi van betöltve** -> **a törlés helye
@@ -1322,8 +1629,7 @@ td {
   margin: 0.6rem 0 0;
   font-size: 0.85rem;
 }
-#dashboard-retry[hidden],
-#dashboard-login[hidden] {
+#dashboard-retry[hidden] {
   display: none;
 }
 .dashboard-group {

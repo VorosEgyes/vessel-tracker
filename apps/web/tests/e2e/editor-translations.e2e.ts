@@ -72,7 +72,7 @@ async function setup(page: Page) {
     opened: 0,
   };
   await page.route(
-    /\/api\/(?:v1\/(?:vessels(?:\?.*)?|vessel-types|vessel-categories|operators|ports|countries)|admin\/v1\/vessels\/\d+)$/,
+    /\/api\/(?:v1\/(?:vessels(?:\?.*)?|vessel-types|vessel-categories|operators|ports|countries)|admin\/v1\/(?:csrf|vessels\/\d+))$/,
     async (route) => {
       const request = route.request();
       const headers = {
@@ -87,6 +87,19 @@ async function setup(page: Page) {
       }
       const url = new URL(request.url());
       const path = url.pathname;
+      if (path === "/api/admin/v1/csrf") {
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: {
+            csrf_token: "C".repeat(43),
+            password_change_required: false,
+            email: "editor@example.test",
+            role: "editor",
+          },
+        });
+        return;
+      }
       if (path === "/api/v1/vessels") {
         const requestedPage = Number(url.searchParams.get("page") ?? "1");
         const q = (url.searchParams.get("q") ?? "").trim().toLowerCase();

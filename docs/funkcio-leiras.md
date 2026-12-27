@@ -96,6 +96,9 @@ megjelenítési szabályok): [hajóadatlap](hajoadatlap-terv.md).
 - A szerkesztő **karbantartja az üzemeltetőket**: az „Üzemeltetők karbantartása”
   menüpontban a törzsadatok (jogi név, ország, weboldal, alapítás éve) és a nyelvi
   megnevezések, leírások szerkeszthetők; a módosítás auditált.
+- A szerkesztői oldalak fejléce **megmutatja, ki van bejelentkezve** (e-mail-cím és
+  szerep); bejelentkezve a „Bejelentkezés” link nem jelenik meg, kijelentkezve a
+  fejlécből érhető el.
 - **A nem szükséges felületeket elrejtjük, az adataikat nem töröljük.**
 
 ## 6. A nyelv

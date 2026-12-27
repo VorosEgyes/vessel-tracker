@@ -1,5 +1,6 @@
 ---
 import "../../styles/catalog.css";
+import EditorHeader from "../../components/EditorHeader.astro";
 ---
 
 <!doctype html>
@@ -11,9 +12,7 @@ import "../../styles/catalog.css";
     <title>Visszajelzések · dunaihajok.hu</title>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
-    </header>
+    <EditorHeader />
     <main
       id="editor-feedback"
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
@@ -25,7 +24,6 @@ import "../../styles/catalog.css";
           kezelővégpont be van állítva.
         </p>
         <a href="/szerkeszto/">Munkafelület</a>
-        <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
         <a href="/szerkeszto/forditasok/">Fordítási hiánylista</a>
       </section>
       <section class="catalog-panel" aria-label="Visszajelzések">

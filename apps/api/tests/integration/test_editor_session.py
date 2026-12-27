@@ -578,12 +578,66 @@ def test_csrf_reports_a_pending_password_change(editor_sessions, restricted_logi
         )
         assert pending.status_code == 200
         assert pending.json()["password_change_required"] is True
+        assert pending.json()["email"] is None
+        assert pending.json()["role"] == "editor"
         editor = client.get(
             "/api/admin/v1/csrf",
             headers={"cookie": f"vt_session={editor_sessions['editor']}"},
         )
         assert editor.status_code == 200
         assert editor.json()["password_change_required"] is False
+
+
+def test_csrf_reports_the_signed_in_email_and_role(restricted_login, monkeypatch):
+    url = sa.engine.make_url(os.environ["DATABASE_URL"])
+    owner = sa.create_engine(url.set(drivername="postgresql+psycopg"), poolclass=sa.pool.NullPool)
+    token = secrets.token_urlsafe(32)
+    email = f"identity-{uuid4().hex[:8]}@editor.example.test"
+    user_id = None
+    try:
+        with owner.begin() as conn:
+            user_id = conn.scalar(
+                sa.text("""
+                    INSERT INTO app_user
+                        (email, auth_provider, role, status, session_token_hash,
+                         session_expires_at)
+                    VALUES (:email, 'oidc', 'admin', 'active', :token_hash,
+                            now() + interval '1 hour')
+                    RETURNING id
+                """),
+                {
+                    "email": email,
+                    "token_hash": hashlib.sha256(token.encode("ascii")).hexdigest(),
+                },
+            )
+        monkeypatch.setattr(
+            "duna.db.session.get_settings",
+            lambda: SimpleNamespace(admin_database_url=restricted_login),
+        )
+
+        @asynccontextmanager
+        async def lifespan(app: FastAPI):
+            engine = create_admin_engine()
+            assert engine is not None
+            app.state.admin_session_factory = create_session_factory(engine)
+            try:
+                yield
+            finally:
+                await engine.dispose()
+
+        app = FastAPI(lifespan=lifespan)
+        app.include_router(auth_router, prefix="/api/admin/v1")
+
+        with TestClient(app) as client:
+            response = client.get("/api/admin/v1/csrf", headers={"cookie": f"vt_session={token}"})
+        assert response.status_code == 200
+        assert response.json()["email"] == email
+        assert response.json()["role"] == "admin"
+    finally:
+        if user_id is not None:
+            with owner.begin() as conn:
+                conn.execute(sa.text("DELETE FROM app_user WHERE id = :id"), {"id": user_id})
+        owner.dispose()
 
 
 def test_csrf_is_bound_to_an_active_session(editor_sessions, restricted_login, monkeypatch):

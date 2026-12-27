@@ -38,7 +38,10 @@ type PatchCall = {
   csrf: string | null;
 };
 
-async function setup(page: Page, options: { patchStatus?: number } = {}) {
+async function setup(
+  page: Page,
+  options: { patchStatus?: number; csrfStatus?: number } = {},
+) {
   const state = {
     queries: [] as string[],
     patches: [] as PatchCall[],
@@ -59,10 +62,20 @@ async function setup(page: Page, options: { patchStatus?: number } = {}) {
       }
       const url = new URL(request.url());
       if (url.pathname.endsWith("/csrf")) {
+        const status = options.csrfStatus ?? 200;
         await route.fulfill({
-          status: 200,
+          status,
           headers,
-          json: { csrf_token: csrfToken, password_change_required: false },
+          ...(status === 200
+            ? {
+                json: {
+                  csrf_token: csrfToken,
+                  password_change_required: false,
+                  email: "editor@example.test",
+                  role: "editor",
+                },
+              }
+            : {}),
         });
         return;
       }
@@ -144,6 +157,10 @@ test("the operator list opens the editor with every language", async ({
   page,
 }) => {
   const state = await setup(page);
+  await expect(page.locator("[data-editor-session-email]")).toHaveText(
+    "editor@example.test",
+  );
+  await expect(page.locator("[data-editor-login-link]")).toBeHidden();
   await expect(page.locator("#operator-list")).toContainText(
     "Magyarországi Állami Hajózási Társaság",
   );
@@ -181,10 +198,16 @@ test("saving sends the operator fields and translations with the CSRF token", as
   const state = await setup(page);
   await page.locator("#operator-list button").first().click();
   await expect(page.locator("#operator-editor")).toBeVisible();
+  await expect(page.locator("#operator-save")).toBeDisabled();
+  await expect(page.locator("#operator-dirty")).toBeHidden();
   await page.locator("#operator-legal-name").fill("Új név Zrt.");
+  await expect(page.locator("#operator-dirty")).toBeVisible();
+  await expect(page.locator("#operator-save")).toBeEnabled();
   await page.locator("#operator-website").fill("https://uj.example.hu");
   await page.locator("#operator-founded").fill("2000");
   await page.locator('[data-operator-lang="hu"] input').fill("ÚJ");
+  await page.locator('[data-operator-lang-tab="de"]').click();
+  await expect(page.locator('[data-operator-lang="de"]')).toBeVisible();
   await page
     .locator('[data-operator-lang="de"] textarea')
     .fill("Neue Beschreibung.");
@@ -223,4 +246,60 @@ test("a rejected save keeps the form and shows the validation message", async ({
     "A megadott adatok érvénytelenek. Ellenőrizd a mezőket.",
   );
   await expect(page.locator("#operator-legal-name")).toHaveValue("Hibás név");
+});
+
+test("the country selector uses Hungarian country names and flags", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.locator("#operator-list button").first().click();
+  await expect(page.locator("#operator-editor")).toBeVisible();
+  await expect(page.locator('#operator-country option[value="HU"]')).toHaveText(
+    "Magyarország (HU)",
+  );
+  await expect(page.locator('#operator-country option[value="AT"]')).toHaveText(
+    "Ausztria (AT)",
+  );
+  await expect(
+    page.locator("#operator-list .operator-flag").first(),
+  ).toHaveText("🇭🇺");
+});
+
+test("cancel restores the saved values and an invalid website is rejected", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.locator("#operator-list button").first().click();
+  await expect(page.locator("#operator-editor")).toBeVisible();
+  await expect(page.locator("#operator-save")).toBeDisabled();
+  await page.locator("#operator-legal-name").fill("Ideiglenes név");
+  await expect(page.locator("#operator-dirty")).toBeVisible();
+  await page.locator("#operator-cancel").click();
+  await expect(page.locator("#operator-legal-name")).toHaveValue(
+    "Magyarországi Állami Hajózási Társaság",
+  );
+  await expect(page.locator("#operator-dirty")).toBeHidden();
+  await expect(page.locator("#operator-save")).toBeDisabled();
+  await page.locator("#operator-website").fill("ftp://mahab.hu");
+  await page.locator("#operator-save").click();
+  await expect(page.locator("#operator-editor-message")).toContainText(
+    "http:// vagy https://",
+  );
+  await expect(page.locator("#operator-website")).toHaveAttribute(
+    "aria-invalid",
+    "true",
+  );
+  expect(state.patches).toHaveLength(0);
+});
+
+test("signed out the header offers login and hides the identity", async ({
+  page,
+}) => {
+  await setup(page, { csrfStatus: 401 });
+  await expect(page.locator("[data-editor-login-link]")).toBeVisible();
+  await expect(page.locator("[data-editor-login-link]")).toHaveAttribute(
+    "href",
+    "/szerkeszto/bejelentkezes/",
+  );
+  await expect(page.locator("[data-editor-session-identity]")).toBeHidden();
 });

@@ -759,14 +759,35 @@
             "title": "Csrf Token",
             "type": "string"
           },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
           "password_change_required": {
             "default": false,
             "title": "Password Change Required",
             "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "editor",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
           }
         },
         "required": [
-          "csrf_token"
+          "csrf_token",
+          "email",
+          "role"
         ],
         "title": "EditorCsrfToken",
         "type": "object"
@@ -5735,7 +5756,7 @@
     },
     "/api/admin/v1/csrf": {
       "get": {
-        "description": "Issue a session-bound token without exposing the session cookie.",
+        "description": "Issue a session-bound token and the signed-in editor's identity.",
         "operationId": "editor_csrf_token_api_admin_v1_csrf_get",
         "responses": {
           "200": {

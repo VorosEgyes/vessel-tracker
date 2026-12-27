@@ -11,6 +11,8 @@ type State = {
   queries: Record<Key, string>;
   vesselPages: VesselItem[][];
   vesselMalformed: boolean;
+  sessionStatus: number;
+  email: string;
 };
 
 function pathKey(pathname: string): Key {
@@ -55,9 +57,11 @@ async function mount(page: Page): Promise<State> {
       ],
     ],
     vesselMalformed: false,
+    sessionStatus: 200,
+    email: "editor@example.test",
   };
   await page.route(
-    /\/api\/(?:admin\/v1\/(?:feedback|claims|conflicts)|v1\/vessels)(?:\?.*)?$/,
+    /\/api\/(?:admin\/v1\/(?:csrf|feedback|claims|conflicts)|v1\/vessels)(?:\?.*)?$/,
     async (route) => {
       const request = route.request();
       const headers = {
@@ -71,6 +75,23 @@ async function mount(page: Page): Promise<State> {
         return;
       }
       const url = new URL(request.url());
+      if (url.pathname.endsWith("/csrf")) {
+        if (state.sessionStatus !== 200) {
+          await route.fulfill({ status: state.sessionStatus, headers });
+          return;
+        }
+        await route.fulfill({
+          status: 200,
+          headers,
+          json: {
+            csrf_token: "C".repeat(43),
+            password_change_required: false,
+            email: state.email,
+            role: "editor",
+          },
+        });
+        return;
+      }
       const key = pathKey(url.pathname);
       state.requests[key]++;
       state.queries[key] = url.search;
@@ -125,7 +146,13 @@ test("the dashboard shows the pending counts and links to the editors", async ({
   await expect(page.locator("#dashboard-translations-count")).toHaveText("2");
   await expect(page.locator("#dashboard-status")).toHaveText("");
   await expect(page.locator("#dashboard-retry")).toBeHidden();
-  await expect(page.locator("#dashboard-login")).toBeHidden();
+  await expect(page.locator("[data-editor-session-email]")).toHaveText(
+    "editor@example.test",
+  );
+  await expect(page.locator("[data-editor-session-role]")).toHaveText(
+    "Szerkesztő",
+  );
+  await expect(page.locator("[data-editor-login-link]")).toBeHidden();
   await expect(
     page.locator('[data-dashboard-card="feedback"] [data-dashboard-chip]'),
   ).toBeVisible();
@@ -211,7 +238,7 @@ test("a failed count stays a dash and the retry reloads only the failed card", a
     "nem érhetők el",
   );
   await expect(page.locator("#dashboard-retry")).toBeVisible();
-  await expect(page.locator("#dashboard-login")).toBeHidden();
+  await expect(page.locator("[data-editor-login-link]")).toBeHidden();
   expect(state.requests.conflicts).toBe(1);
   state.statuses.conflicts = 200;
   await page.locator("#dashboard-retry").click();
@@ -228,17 +255,19 @@ test("an expired session asks for login while the public vessel list count stays
   page,
 }) => {
   const state = await mount(page);
+  state.sessionStatus = 401;
   for (const key of ["feedback", "claims", "conflicts"] as const)
     state.statuses[key] = 401;
   await page.goto("/szerkeszto/");
   await expect(page.locator("#dashboard-status")).toContainText(
     "munkamenet szükséges",
   );
-  await expect(page.locator("#dashboard-login")).toBeVisible();
-  await expect(page.locator("#dashboard-login a")).toHaveAttribute(
+  await expect(page.locator("[data-editor-login-link]")).toBeVisible();
+  await expect(page.locator("[data-editor-login-link]")).toHaveAttribute(
     "href",
     "/szerkeszto/bejelentkezes/",
   );
+  await expect(page.locator("[data-editor-session-identity]")).toBeHidden();
   await expect(page.locator("#dashboard-translations-count")).toHaveText("2");
   await expect(page.locator("#dashboard-feedback-count")).toHaveText("–");
   await expect(page.locator("#dashboard-conflicts-count")).toHaveText("–");
@@ -283,7 +312,11 @@ test("every editor page links back to the dashboard", async ({ page }) => {
   ]) {
     await page.goto(path);
     await expect(page.locator('main a[href="/szerkeszto/"]')).toBeVisible();
+    await expect(page.locator("[data-editor-login-link]")).toBeVisible();
+    await expect(page.locator("[data-editor-session-identity]")).toBeHidden();
   }
   await page.goto("/szerkeszto/bejelentkezes/");
   await expect(page.locator('main a[href="/szerkeszto/"]')).toHaveCount(0);
+  await expect(page.locator("[data-editor-login-link]")).toHaveCount(0);
+  await expect(page.locator("[data-editor-session-identity]")).toBeHidden();
 });

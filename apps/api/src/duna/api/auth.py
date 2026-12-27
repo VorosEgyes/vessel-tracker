@@ -42,12 +42,15 @@ class EditorIdentity:
     id: int
     role: Literal["editor", "admin"]
     locale: str
+    email: str | None = None
     password_change_required: bool = False
 
 
 class EditorCsrfToken(BaseModel):
     csrf_token: str
     password_change_required: bool = False
+    email: str | None
+    role: Literal["editor", "admin"]
 
 
 class PasswordChangeRequest(BaseModel):
@@ -140,7 +143,7 @@ async def get_authenticated_editor(
             (
                 await session.execute(
                     text("""
-                SELECT id, role, locale, password_change_required
+                SELECT id, role, locale, email, password_change_required
                 FROM app_user
                 WHERE session_token_hash = :token_hash
                   AND session_expires_at > now()
@@ -162,6 +165,7 @@ async def get_authenticated_editor(
         id=row["id"],
         role=row["role"],
         locale=row["locale"],
+        email=row["email"],
         password_change_required=row["password_change_required"],
     )
 
@@ -194,7 +198,7 @@ async def editor_csrf_token(
     identity: Annotated[EditorIdentity, Depends(get_authenticated_editor)],
     token: Annotated[str | None, Security(editor_session_cookie)] = None,
 ) -> EditorCsrfToken:
-    """Issue a session-bound token without exposing the session cookie."""
+    """Issue a session-bound token and the signed-in editor's identity."""
     if token is None or not _SESSION_TOKEN.fullmatch(token):
         raise HTTPException(status_code=401, detail="Invalid editor session")
     response.headers["Cache-Control"] = "no-store"
@@ -202,6 +206,8 @@ async def editor_csrf_token(
     return EditorCsrfToken(
         csrf_token=_csrf_token(token),
         password_change_required=identity.password_change_required,
+        email=identity.email,
+        role=identity.role,
     )
 
 

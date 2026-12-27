@@ -22,7 +22,12 @@ test("the import screen uploads the CSV and reports the result", async ({
       await route.fulfill({
         status: 200,
         headers,
-        json: { csrf_token: "A".repeat(43) },
+        json: {
+          csrf_token: "A".repeat(43),
+          password_change_required: false,
+          email: "editor@example.test",
+          role: "editor",
+        },
       });
       return;
     }

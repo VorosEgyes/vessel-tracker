@@ -1,5 +1,6 @@
 ---
 import "../../styles/catalog.css";
+import EditorHeader from "../../components/EditorHeader.astro";
 ---
 
 <!doctype html>
@@ -11,9 +12,7 @@ import "../../styles/catalog.css";
     <title>Munkafelület · dunaihajok.hu</title>
   </head>
   <body>
-    <header class="site-header">
-      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
-    </header>
+    <EditorHeader />
     <main
       id="editor-dashboard"
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
@@ -27,9 +26,6 @@ import "../../styles/catalog.css";
         </p>
         <p id="dashboard-status" role="status" aria-live="polite"></p>
         <button id="dashboard-retry" type="button" hidden>Újrapróbálás</button>
-        <p id="dashboard-login" hidden>
-          <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
-        </p>
       </section>
       <section class="dashboard-group" aria-labelledby="dashboard-tasks-title">
         <h2 id="dashboard-tasks-title">Aktuális feladatok</h2>

@@ -1,0 +1,33 @@
+---
+interface Props {
+  showLogin?: boolean;
+}
+
+const { showLogin = true } = Astro.props;
+---
+
+<header class="site-header">
+  <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
+  <div class="editor-session" data-editor-session>
+    <span class="editor-session__who" data-editor-session-identity hidden>
+      Bejelentkezve:
+      <strong data-editor-session-email></strong>
+      <span class="editor-session__role" data-editor-session-role hidden></span>
+    </span>
+    {
+      showLogin && (
+        <a
+          class="editor-session__login"
+          href="/szerkeszto/bejelentkezes/"
+          data-editor-login-link
+          hidden
+        >
+          Bejelentkezés
+        </a>
+      )
+    }
+  </div>
+</header>
+<script>
+  import "../scripts/editor-session-header";
+</script>

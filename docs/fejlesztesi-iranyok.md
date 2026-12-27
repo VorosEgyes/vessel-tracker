@@ -509,6 +509,29 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   sorokat kézi `audit_log` bejegyzés naplózza. Tesztek:
   `apps/api/tests/integration/test_operator_editor.py` (API) és
   `apps/web/tests/e2e/editor-operators.e2e.ts` (web).
+- **Új:** a szerkesztői felület jelzi a bejelentkezett fiókot: a
+  `GET /api/admin/v1/csrf` válasz `email` és `role` mezőt is ad
+  (`apps/api/src/duna/api/auth.py` `EditorCsrfToken`, `EditorIdentity`), a
+  `vt_session_reader` SELECT jogot kapott az `app_user.email` oszlopra
+  (`db/migrations/versions/20261231_0058_session_reader_email.py`,
+  `db/ddl/schema-source.md`, `schema-v1.1.sql`). A közös szerkesztői fejléc
+  (`apps/web/src/components/EditorHeader.astro`,
+  `apps/web/src/scripts/editor-session-header.ts`) minden szerkesztői oldalon
+  (a munkafelülettől a hajóadatlap-szerkesztőig) a bejelentkezett e-mail-címet és
+  szerepet mutatja, a „Bejelentkezés” linket pedig csak kijelentkezett (401-es)
+  állapotban jeleníti meg; a korábbi statikus „Bejelentkezés” linkek és a
+  munkafelület `#dashboard-login` eleme elkerültek. Tesztek:
+  `apps/api/tests/integration/test_editor_session.py`,
+  `apps/web/tests/e2e/editor-dashboard.e2e.ts`,
+  `apps/web/tests/e2e/editor-operators.e2e.ts`.
+- **Javítva:** az üzemeltetők karbantartása felület (`/szerkeszto/uzemeltetok/`)
+  felhasználóbarátabb: kétoszlopos munkaterület (mobilon egymás alatt), magyar
+  országnevek és zászló a listában és az országválasztóban, nyelvi fülek
+  (magyar/angol/német) hiány- és módosításjelzéssel, mentetlen módosítás kijelzése,
+  a Mentés és a Mégse csak módosításkor aktív, megerősítés másik üzemeltetőre
+  váltáskor és `beforeunload` védelem, kliensoldali validáció mezőnkénti
+  hibaüzenettel és fókuszálással, leírás karakter-számláló, a keresés törlése
+  gomb. Teszt: `apps/web/tests/e2e/editor-operators.e2e.ts`.
 
 ### 3.2 Publikus felület
 

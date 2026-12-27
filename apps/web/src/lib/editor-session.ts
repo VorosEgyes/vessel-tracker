@@ -2,9 +2,18 @@ import { createApiClient } from "@vessel-tracker/api-client";
 
 const CSRF_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
+export type EditorRole = "editor" | "admin";
+
 export type EditorSession = {
   csrfToken: string;
   passwordChangeRequired: boolean;
+  email: string | null;
+  role: EditorRole;
+};
+
+export type EditorSessionState = {
+  session: EditorSession | null;
+  status: number;
 };
 
 export function editorApi(baseUrl: string) {
@@ -59,22 +68,45 @@ export function editorOriginLabel(origin: string): string {
   return Object.hasOwn(ORIGIN_LABELS, origin) ? ORIGIN_LABELS[origin]! : origin;
 }
 
+function validRole(role: unknown): role is EditorRole {
+  return role === "editor" || role === "admin";
+}
+
+function parseSession(
+  data: Awaited<ReturnType<typeof readCsrfResponse>>["data"],
+): EditorSession | null {
+  if (!data) return null;
+  const token = data.csrf_token;
+  if (!validCsrfToken(token)) return null;
+  if (!validRole(data.role)) return null;
+  return {
+    csrfToken: token,
+    passwordChangeRequired: data.password_change_required === true,
+    email: typeof data.email === "string" ? data.email : null,
+    role: data.role,
+  };
+}
+
 /**
  * Read the session-bound CSRF token. The endpoint also reports whether the
- * account still owes the mandatory password change.
+ * account still owes the mandatory password change and which account is
+ * signed in.
  */
+export async function readEditorSessionState(
+  client: ReturnType<typeof editorApi>,
+  signal?: AbortSignal,
+): Promise<EditorSessionState> {
+  const result = await readCsrfResponse(client, signal);
+  if (!result.response.ok || !result.data)
+    return { session: null, status: result.response.status };
+  return { session: parseSession(result.data), status: result.response.status };
+}
+
 export async function readEditorSession(
   client: ReturnType<typeof editorApi>,
   signal?: AbortSignal,
 ): Promise<EditorSession | null> {
-  const result = await readCsrfResponse(client, signal);
-  if (!result.response.ok || !result.data) return null;
-  const token = result.data.csrf_token;
-  if (!validCsrfToken(token)) return null;
-  return {
-    csrfToken: token,
-    passwordChangeRequired: result.data.password_change_required === true,
-  };
+  return (await readEditorSessionState(client, signal)).session;
 }
 
 /**

@@ -42,6 +42,8 @@ async function mockApi(page: Page, state: State) {
           json: {
             csrf_token: csrfToken,
             password_change_required: state.passwordChangeRequired,
+            email: "szerkeszto@example.test",
+            role: "editor",
           },
         });
         return;

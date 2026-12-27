@@ -133,7 +133,7 @@ export interface paths {
         };
         /**
          * Editor Csrf Token
-         * @description Issue a session-bound token without exposing the session cookie.
+         * @description Issue a session-bound token and the signed-in editor's identity.
          */
         get: operations["editor_csrf_token_api_admin_v1_csrf_get"];
         put?: never;
@@ -1369,11 +1369,18 @@ export interface components {
         EditorCsrfToken: {
             /** Csrf Token */
             csrf_token: string;
+            /** Email */
+            email: string | null;
             /**
              * Password Change Required
              * @default false
              */
             password_change_required: boolean;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "editor" | "admin";
         };
         /** EditorFeedback */
         EditorFeedback: {
