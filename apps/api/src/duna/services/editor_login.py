@@ -123,8 +123,9 @@ async def require_login_connection(factory: async_sessionmaker[AsyncSession], ro
                           AND privilege IN ('SELECT','INSERT','UPDATE'))
                         OR (:role = 'vt_session_reader' AND c.relname = 'app_user'
                           AND privilege = 'SELECT'
-                          AND a.attname IN ('id','role','locale','status','session_token_hash',
-                                            'session_expires_at','password_change_required'))
+                          AND a.attname IN ('id','role','locale','status','email',
+                                            'session_token_hash','session_expires_at',
+                                            'password_change_required'))
                         OR (:role = 'vt_login_session' AND (
                           (c.relname = 'app_user' AND privilege = 'SELECT'
                             AND a.attname IN ('id','email','auth_provider','status','role',
