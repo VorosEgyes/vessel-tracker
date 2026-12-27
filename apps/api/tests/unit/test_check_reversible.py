@@ -151,6 +151,7 @@ def test_reversible_cycle_compares_full_database_state(monkeypatch: pytest.Monke
 
     assert check.check_reversible(MagicMock()) == 0
     assert [call.args[0] for call in run.call_args_list] == [
+        "db-migrate-down",
         "db-migrate",
         "db-migrate-down",
         "db-migrate",
@@ -182,7 +183,11 @@ def test_leftover_objects_fail_before_the_rebuild(
     )
 
     assert check.check_reversible(MagicMock()) == 1
-    assert [call.args[0] for call in run.call_args_list] == ["db-migrate", "db-migrate-down"]
+    assert [call.args[0] for call in run.call_args_list] == [
+        "db-migrate-down",
+        "db-migrate",
+        "db-migrate-down",
+    ]
 
 
 def test_rebuild_must_match_the_migrated_state(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -198,6 +203,7 @@ def test_rebuild_must_match_the_migrated_state(monkeypatch: pytest.MonkeyPatch) 
 
     assert check.check_reversible(MagicMock()) == 1
     assert [call.args[0] for call in run.call_args_list] == [
+        "db-migrate-down",
         "db-migrate",
         "db-migrate-down",
         "db-migrate",

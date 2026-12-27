@@ -129,9 +129,18 @@ def main() -> int:
 
 
 def check_reversible(engine: Engine) -> int:
-    """Run the destructive migration cycle and compare schema states."""
+    """Run the destructive migration cycle and compare schema states.
 
+    **A kiinduló állapot a bázis** -> előtte mindig `db-migrate-down`
+    fut (a már migrált DB-n is) -> a `db-migrate` utáni állapot a
+    referencia, a downgrade után a bázis + `alembic_version`, az
+    újramigráció után pedig a migráció utáni állapot.
+    """
+
+    print("--- 0. a `just db-migrate-down` (a kiinduló bázis) ---")
+    run_just("db-migrate-down")
     initial = database_state(engine)
+    print(f"    a kiinduló táblák száma: {len(initial['tables'])}")
 
     print("--- 1. a `just db-migrate` (a séma létrejön) ---")
     run_just("db-migrate")
