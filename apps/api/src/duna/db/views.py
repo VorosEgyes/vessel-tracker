@@ -14,9 +14,19 @@ SQLAlchemy `InvalidRequestError`-t dobna).
 
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, Numeric, String, Table
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Column,
+    DateTime,
+    Integer,
+    Interval,
+    Numeric,
+    String,
+    Table,
+)
 
-from duna.db.models import Base
+from duna.db.models import Base, Geometry
 
 # **a `vessel_verification` nézet** (a 02 §6.2)
 VESSEL_VERIFICATION = Table(
@@ -29,16 +39,27 @@ VESSEL_VERIFICATION = Table(
 )
 
 # **a `vessel_last_position` nézet** (a 02 §6.3a) -> **a legfrissebb
-# pozíció hajónként** (a `river_km`, a `river_section_id`, a `ts`)
+# pozíció hajónként** (a `river_km`, a `river_section_id`, a `ts`) ->
+# **az oszlopok a nézet DEFINÍCIÓJÁVAL egyeznek** (a `check_models`
+# a típust és a hiányzó oszlopokat is ellenőrzi: a `river_km` a
+# `numeric(8,3)`, a `geom` a `last_geom`, a `shoreline_km` `numeric`,
+# az `age` `interval`)
 VESSEL_LAST_POSITION = Table(
     "vessel_last_position",
     Base.metadata,
     Column("vessel_id", BigInteger, primary_key=True),
     Column("ts", DateTime(timezone=True)),
+    Column("geom", Geometry),
     Column("sog_mps", Numeric(5, 2)),
-    Column("river_km", Numeric(8, 2)),
+    Column("river_km", Numeric(8, 3)),
     Column("river_section_id", BigInteger),
     Column("basin_id", BigInteger),
+    Column("shoreline_km", Numeric),
+    # **a `source_kind`** (a `position` tábla `source_kind` mezője volt ->
+    # **a `0036` utána a nézeten a fix 'ais'** -> **a hajóadatlap a
+    # mező eredetét ezen olvassa**)
+    Column("source_kind", String),
+    Column("age", Interval),
     # **a pozíció-koordináták** (a `0036` migráció utána a `vessel`
     # tábláról jönnek -> **a hajóadatlapnak nem kell külön `position`
     # join** -> **egyetlen nézet adja a teljes legutolsó állapotot**)
@@ -47,9 +68,5 @@ VESSEL_LAST_POSITION = Table(
     Column("cog_deg", Numeric(5, 2)),
     Column("heading_deg", Numeric(5, 2)),
     Column("nav_status", Integer),
-    # **a `source_kind`** (a `position` tábla `source_kind` mezője volt ->
-    # **a `0036` utána a nézeten a fix 'ais'** -> **a hajóadatlap a
-    # mező eredetét ezen olvassa**)
-    Column("source_kind", String),
     extend_existing=True,
 )

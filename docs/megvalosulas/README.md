@@ -60,6 +60,7 @@ telepítve; ekkor a receptek egyenértékűek közvetlenül is futtathatók:
 | `just test-property` | `.venv/bin/python -m pytest apps/api/tests/property` |
 | `just test-integration` | `.venv/bin/python scripts/ci/run_integration.py apps/api/tests/integration` |
 | `just ddl-validate` · `just ddl-diff` | `.venv/bin/python db/tools/validate_ddl.py --no-gis` · `... gen_ddl.py --check` |
+| `just ddl-validate-gis` | `.venv/bin/python db/tools/validate_ddl.py --from-migrations` (PostGIS-os, migrált `DATABASE_URL`) |
 | `just models-check` | `.venv/bin/python scripts/ci/check_models.py` |
 | `just openapi-check` | `pnpm api:check` (az `API_PYTHON` envval a venv pythonját kell megadni) |
 | `just test-frontend` | `pnpm --filter ./apps/web test` |
@@ -82,9 +83,15 @@ A `just test-reversible` **eldobható** adatbázist és explicit opt-int kapcsol
   `just ddl-diff` → a migráció.
 - A **migrációk futása utáni módosítása tilos**; a `0001` fagyasztott pillanatkép (a
   `test_migration_config.py` digest őrzi).
-- A `check_models` az oszlopok jelenlétét, a NOT NULL, nem default oszlopokat és az
-  elsődleges kulcsokat ellenőrzi; a típusokat, a nullable oszlopok tényleges
-  nullabilitását, a DB-only táblákat és a nézeteket nem.
+- A `check_models` a `models.py` és a `views.py` minden relációját ellenőrzi a migrált
+  DB-vel szemben: a reláció létezését, a kétirányú oszlop-egyezést, a normalizált
+  típust (`format_type`), a nullabilitást (tábláknál) és az elsődleges kulcsot
+  (tábláknál). A nézeteken nincs PK- és nullabilitás-ellenőrzés, a DB-only relációk
+  nem hibák (az összegző sor számolja őket); a PostGIS nélküli DB `text` geometria-
+  oszlopa elfogadott a modell `geometry(...)` típusánál.
+- A migrált DB GIS-részeit (geometria-oszlopok típussal és SRID-del, GIST/GIN indexek,
+  nézetek) a CI-ban a `just ddl-validate-gis` (`validate_ddl.py --from-migrations`)
+  ellenőrzi a PostGIS-os service-en; a `--no-gis` validáció csak a forrást építi fel.
 
 ## 5. Az adatút és a betöltés
 

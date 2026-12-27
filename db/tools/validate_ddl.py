@@ -82,9 +82,28 @@ def find_psql() -> pathlib.Path | None:
     return None
 
 
+# **a forrás SQL-blokkjainak a száma** -> **a kivonás ellenőrzi** ->
+# **egy elírt címke vagy egy hiányzó blokk nem csúszhat át csendben**
+# (a `gen_ddl.py` ugyanezt a számot használja).
+SQL_BLOCK_COUNT = 44
+SQL_BLOCK_RE = re.compile(r"```[ \t]*(?i:sql)[ \t]*\r?\n(.*?)```", re.S)
+
+
+def extract_blocks(md_text: str) -> list[str]:
+    """A ```sql blokkok (a blokkszám ellenőrzésével)."""
+    blocks = SQL_BLOCK_RE.findall(md_text)
+    if len(blocks) != SQL_BLOCK_COUNT:
+        print(
+            f"HIBA: a sémaforrásban {len(blocks)} ```sql blokk van, "
+            f"a várt {SQL_BLOCK_COUNT} (elírt címke vagy hiányzó blokk?)",
+            file=sys.stderr,
+        )
+        raise SystemExit(2)
+    return blocks
+
+
 def extract_ddl(md_text: str) -> str:
-    blocks = re.findall(r"```sql\n(.*?)```", md_text, re.S)
-    return "\n;\n".join(b.strip() for b in blocks)
+    return "\n;\n".join(b.strip() for b in extract_blocks(md_text))
 
 
 def strip_gis(sql: str) -> str:
@@ -203,6 +222,209 @@ def expect_sql_error(result: subprocess.CompletedProcess, sqlstate: str) -> None
         raise RuntimeError(f"HIBA: a vart SQLSTATE {sqlstate}; kapott: {result.stderr[-800:]}")
 
 
+def _without_comments(sql: str) -> str:
+    """A `--` kommentsorok nélküli SQL (a DDL-elemzéshez)."""
+    return "\n".join(line for line in sql.splitlines() if not line.lstrip().startswith("--"))
+
+
+def expected_geometry_columns(ddl: str) -> dict[tuple[str, str], str]:
+    """A forrás geometria-oszlopai: `{(tabla, oszlop): 'geometry(point,4326)'}`."""
+    sql = _without_comments(ddl)
+    columns: dict[tuple[str, str], str] = {}
+    for table, body in re.findall(
+        r"CREATE TABLE\s+(?:public\.)?(\w+)\s*\((.*?)\n\)\s*(?:PARTITION BY[^;]*)?;",
+        sql,
+        re.S,
+    ):
+        for column, geom in re.findall(r"^\s*(\w+)\s+(geometry\([^)]*\))", body, re.M):
+            columns[(table.lower(), column.lower())] = geom.lower().replace(" ", "")
+    for table, column, geom in re.findall(
+        r"ALTER TABLE\s+(?:ONLY\s+)?(?:public\.)?(\w+)\s+ADD COLUMN\s+(\w+)\s+(geometry\([^)]*\))",
+        sql,
+        re.I,
+    ):
+        columns[(table.lower(), column.lower())] = geom.lower().replace(" ", "")
+    return columns
+
+
+def expected_indexes(ddl: str, method: str) -> dict[str, tuple[str, str, str]]:
+    """A forrás GIST/GIN indexei: `{nev: (tabla, kifejezes, modszer)}`."""
+    sql = _without_comments(ddl)
+    found: dict[str, tuple[str, str, str]] = {}
+    for name, table, expression in re.findall(
+        rf"CREATE (?:UNIQUE )?INDEX\s+(\w+)\s+ON\s+(?:public\.)?(\w+)\s+"
+        rf"USING {method}\s*\((.*?)\)\s*;",
+        sql,
+        re.S | re.I,
+    ):
+        found[name.lower()] = (
+            table.lower(),
+            " ".join(expression.split()).lower(),
+            method.lower(),
+        )
+    return found
+
+
+def expected_views(ddl: str) -> set[str]:
+    """A forrás nézetei (`CREATE VIEW ... AS`)."""
+    sql = _without_comments(ddl)
+    return {
+        name.lower() for name in re.findall(r"CREATE VIEW\s+(?:public\.)?(\w+)\s+AS", sql, re.I)
+    }
+
+
+def _apply_database_url_to_env(env: dict[str, str]) -> bool:
+    """A `DATABASE_URL` -> a `PG*` env-változók (a `--from-migrations` módhoz)."""
+    from sqlalchemy.engine import make_url
+
+    url = env.get("DATABASE_URL", "")
+    if not url:
+        return False
+    parsed = make_url(url.replace("+asyncpg", "+psycopg"))
+    host = parsed.query.get("host", parsed.host)
+    port = parsed.query.get("port", parsed.port)
+    if isinstance(host, tuple) or isinstance(port, tuple):
+        raise ValueError("a DATABASE_URL tobb host vagy port erteket tartalmaz")
+    if host:
+        env["PGHOST"] = str(host)
+    if port is not None:
+        env["PGPORT"] = str(port)
+    if parsed.username:
+        env["PGUSER"] = parsed.username
+    if parsed.password:
+        env["PGPASSWORD"] = parsed.password
+    if parsed.database:
+        env["PGDATABASE"] = parsed.database
+    return True
+
+
+def run_psql_url(sql: str) -> str:
+    """Egy lekérdezés a `DATABASE_URL`-lel (a `--from-migrations` módhoz)."""
+    env = dict(os.environ)
+    if not _apply_database_url_to_env(env):
+        raise RuntimeError("a DATABASE_URL nincs beallitva")
+    if PSQL is None:
+        raise RuntimeError("a psql binary nem talalhato")
+    result = subprocess.run(
+        [str(PSQL), "-v", "ON_ERROR_STOP=1", "-t", "-A", "-F", "|", "-c", sql],
+        capture_output=True,
+        text=True,
+        env=env,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"HIBA a lekerdezesnel: {result.stderr[-800:]}")
+    return result.stdout
+
+
+def run_from_migrations(plan: pathlib.Path) -> int:
+    """A migrált DB GIS-részeinek ellenőrzése a `schema-source.md`-hez.
+
+    **A `--no-gis` validáció a stock PostgreSQL-en a sémát építi fel, a
+    geometriát text-re cseréli** -> **a PostGIS-os DB-ben a
+    `geometry(Point,4326)`/SRID és a GIST/GIN indexek soha nem
+    validálódtak** -> **ez a mód a MIGRÁLT DB-t (`DATABASE_URL`)
+    hasonlítja a forráshoz**: minden geometria-oszlop (típus + 4326-os
+    SRID), minden GIST/GIN index és minden nézet létezik-e.
+    """
+    print(f"--- a validalt terv: {plan} ---")
+    print("--- a --from-migrations a migralt DB-t ellenorzi (DATABASE_URL) ---")
+    md = plan.read_text(encoding="utf-8")
+    ddl = extract_ddl(md)
+    expected_geoms = expected_geometry_columns(ddl)
+    expected_gist = expected_indexes(ddl, "GIST")
+    expected_gin = expected_indexes(ddl, "GIN")
+    expected_view_names = expected_views(ddl)
+    errors: list[str] = []
+
+    postgis = run_psql_url("SELECT count(*) FROM pg_extension WHERE extname = 'postgis';").strip()
+    if not postgis or postgis == "0":
+        print("HIBA: a --from-migrations PostGIS-os adatbazist igenyel (a DATABASE_URL)")
+        return 2
+
+    geom_rows = run_psql_url(
+        "SELECT c.relname, a.attname, "
+        "lower(format_type(a.atttypid, a.atttypmod)), "
+        "postgis_typmod_srid(a.atttypmod) "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped "
+        "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') "
+        "AND format_type(a.atttypid, a.atttypmod) LIKE 'geometry%' "
+        "ORDER BY c.relname, a.attname"
+    )
+    db_geoms: dict[tuple[str, str], tuple[str, str]] = {}
+    for line in geom_rows.splitlines():
+        if not line.strip():
+            continue
+        table, column, type_name, srid = line.split("|")
+        db_geoms[(table.lower(), column.lower())] = (type_name.replace(" ", ""), srid.strip())
+    for key, expected_type in sorted(expected_geoms.items()):
+        label = f"{key[0]}.{key[1]}"
+        if key not in db_geoms:
+            errors.append(f"a {label} geometria-oszlop nincs a DB-ben")
+            continue
+        actual_type, srid = db_geoms[key]
+        if actual_type != expected_type:
+            errors.append(
+                f"a {label} tipusa elter: a forrasban {expected_type}, a DB-ben {actual_type}"
+            )
+        if srid != "4326":
+            errors.append(f"a {label} SRID-je {srid}, a vart 4326")
+    for key in sorted(set(db_geoms) - set(expected_geoms)):
+        errors.append(f"a DB-ben van a forrasban nem szereplo geometria-oszlop: {key[0]}.{key[1]}")
+
+    index_rows = run_psql_url(
+        "SELECT ic.relname, am.amname, pg_get_indexdef(i.indexrelid) "
+        "FROM pg_index i JOIN pg_class ic ON ic.oid = i.indexrelid "
+        "JOIN pg_namespace n ON n.oid = ic.relnamespace "
+        "JOIN pg_am am ON am.oid = ic.relam "
+        "WHERE n.nspname = 'public' AND ic.relkind = 'i'"
+    )
+    db_indexes: dict[str, tuple[str, str]] = {}
+    for line in index_rows.splitlines():
+        if not line.strip():
+            continue
+        parts = line.split("|", 2)
+        if len(parts) != 3:
+            continue
+        name, method, indexdef = parts
+        db_indexes[name.lower()] = (method.lower(), indexdef.lower())
+    for expected_map, method in ((expected_gist, "gist"), (expected_gin, "gin")):
+        for name, (_table, expression, _method) in sorted(expected_map.items()):
+            if name not in db_indexes:
+                errors.append(f"a {name} index ({method}) nincs a DB-ben")
+                continue
+            actual_method, indexdef = db_indexes[name]
+            if actual_method != method:
+                errors.append(f"a {name} index metodusa {actual_method}, a vart {method}")
+            if method == "gist":
+                if expression not in indexdef:
+                    errors.append(
+                        f"a {name} GIST index nem a {expression} oszlopra epul: {indexdef}"
+                    )
+            elif "gin_trgm_ops" in expression and "gin_trgm_ops" not in indexdef:
+                errors.append(f"a {name} GIN index nem trgm operator-osztalyu: {indexdef}")
+
+    view_rows = run_psql_url(
+        "SELECT table_name FROM information_schema.views WHERE table_schema = 'public'"
+    )
+    db_views = {line.strip().lower() for line in view_rows.splitlines() if line.strip()}
+    for view in sorted(expected_view_names):
+        if view not in db_views:
+            errors.append(f"a {view} nezet nincs a DB-ben")
+
+    if errors:
+        print("A MIGRALT DB GIS-RESZEI ELTERNEK A FORRASTOL:")
+        for error in errors:
+            print(f"  - {error}")
+        return 1
+    print(
+        "OK: a migralt DB GIS-reszei egyeznek a forrassal "
+        f"({len(expected_geoms)} geometria-oszlop, {len(expected_gist)} GIST index, "
+        f"{len(expected_gin)} GIN index, {len(expected_view_names)} nezet)"
+    )
+    return 0
+
+
 def main() -> int:
     global PLAN, PGDATA
     ap = argparse.ArgumentParser()
@@ -212,6 +434,11 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true", help="nem dobja el a schema utan (a debughoz)")
     ap.add_argument(
         "--plan", type=pathlib.Path, default=None, help="a validalt terv fajlja (a default a live)"
+    )
+    ap.add_argument(
+        "--from-migrations",
+        action="store_true",
+        help="a mar migralt DB (DATABASE_URL) GIS-reszeit ellenorzi a forrashoz",
     )
     args = ap.parse_args()
 
@@ -228,10 +455,12 @@ def main() -> int:
         return 2
     PSQL = psql_bin
     print(f"--- a psql: {PSQL}")
-    print(f"--- a validalt terv: {PLAN} ---")
     if not PLAN.exists():
         print(f"HIBA: a terv nem talalhato: {PLAN}")
         return 2
+    if args.from_migrations:
+        return run_from_migrations(PLAN)
+    print(f"--- a validalt terv: {PLAN} ---")
 
     md = PLAN.read_text(encoding="utf-8")
     ddl = extract_ddl(md)

@@ -32,27 +32,23 @@ _REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_PLAN = _REPO_ROOT / "db" / "ddl" / "schema-source.md"
 DEFAULT_OUT = _REPO_ROOT / "db" / "ddl" / "schema-v1.1.sql"
 
-# **A MIGRÁCIÓS SQL-pillanatkép NEM generálható!**
-#
-# **A `0001_initial_schema.sql` egy FAGYASZTOTT pillanatkép** (a
-# 2026-11-24-i sémaállapot) -> **a `test_migration_config.py` egy
-# hardcoded SHA-256 digesttel őrzi** -> **a `0002` migráció a javítása**
-# (a `drop_expired_partitions` a valós partíció-határokkal) ->
-# **a fagyasztott `0001` NEM változhat** (a már futott migrációk nem
-# módosulhatnak).
-#
-# **A `db/ddl/schema-v1.1.sql` viszont a `db/ddl/schema-source.md`
-# forrásból generált** -> **az a LEGFRISSEBB séma** ->
-# **a `just ddl-diff` ezt ellenőrizi** ->
-# **a `0001` + a `0002` + a `0003` együtt adja a DB tényleges
-# állapotát.**
-#
-# **A forrás a `drop_expired_partitions` függvényt is tartalmazza**
-# -> **a forrás a legfrissebb állapotot mutatja** -> **a `db/ddl` és a
-# forrás egyezik** -> **a `0001` a pillanatkép** -> **a `0002` a delta**.
+# **A `0001` migrációs SQL-pillanatkép FAGYASZTOTT** (a
+# `test_migration_config.py` digest őrzi), a `db/ddl/schema-v1.1.sql`
+# viszont a `schema-source.md` forrásból generált legfrissebb séma.
+# A kettő együtt adja a DB állapotát (a `0001` + a `0002`+ migrációk).
 
 # **a generált fájlok listája** -> **a `--check` mindet ellenőrzi**
 OUTPUTS = (DEFAULT_OUT,)
+
+# **a forrás SQL-blokkjainak a száma** -> **a kivonás mindkét
+# eszközben ellenőrzi** -> **egy elírt címke vagy egy hiányzó blokk
+# nem csúszhat át csendben** (a `validate_ddl.py` ugyanezt a számot
+# használja).
+SQL_BLOCK_COUNT = 44
+
+# **a megnyitó kerítés:** a nyelvcímke kis/nagybetűt és záró
+# szóközt is elfogad, a sorvég `\r\n` is lehet.
+SQL_BLOCK_RE = re.compile(r"```[ \t]*(?i:sql)[ \t]*\r?\n(.*?)```", re.S)
 
 HEADER = """\
 -- A vessel-tracker sémája — GENERÁLT FÁJL, NE MODDÍTSD KÉZZEL!
@@ -67,6 +63,17 @@ HEADER = """\
 """
 
 
+def extract_blocks(md_text: str) -> list[str]:
+    """A ```sql blokkok (a blokkszám ellenőrzésével)."""
+    blocks = SQL_BLOCK_RE.findall(md_text)
+    if len(blocks) != SQL_BLOCK_COUNT:
+        raise SystemExit(
+            f"HIBA: a sémaforrásban {len(blocks)} ```sql blokk van, "
+            f"a várt {SQL_BLOCK_COUNT} (elírt címke vagy hiányzó blokk?)"
+        )
+    return blocks
+
+
 def extract_ddl(md_text: str) -> str:
     """A ```sql blokkok kivonása a terv-markdown-ból.
 
@@ -74,8 +81,7 @@ def extract_ddl(md_text: str) -> str:
     `extract_ddl()` függvényében → **a validált sémia és a
     generált fájl mindig ugyanaz.**
     """
-    blocks = re.findall(r"```sql\n(.*?)```", md_text, re.S)
-    return "\n;\n".join(b.strip() for b in blocks)
+    return "\n;\n".join(b.strip() for b in extract_blocks(md_text))
 
 
 def build(plan: pathlib.Path) -> str:
@@ -107,10 +113,11 @@ def main() -> int:
         default=DEFAULT_OUT,
         help="a generált fájl (a default a db/ddl/schema-v1.1.sql)",
     )
-    ap.add_argument(
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument(
         "--check", action="store_true", help="nem ír, csak ellenőrzi (a CI-ban a `just ddl-diff`)"
     )
-    ap.add_argument("--stdout", action="store_true", help="a tartalom a stdout-ra (a diffhez)")
+    mode.add_argument("--stdout", action="store_true", help="a tartalom a stdout-ra (a diffhez)")
     args = ap.parse_args()
 
     content = build(args.plan)

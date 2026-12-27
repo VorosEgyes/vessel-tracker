@@ -700,6 +700,13 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   részben végrehajtott `0001`-et ismeri el. *Lépés:* `transaction_per_migration=True`,
   vagy a `0001` fusson egyetlen tranzakcióban; a README rögzítse a
   `stamp 20241124_0001` utáni újrafuttatást.
+- **Javítva:** a `db/migrations/env.py` `run_migrations_online()`-ja
+  `transaction_per_migration=True`-szel fut (minden revízió a saját tranzakciójában
+  commitol), a `0001` `_run_sql()`-ja pedig `psql --single-transaction`-nel futtatja a
+  pillanatképet (a leírásban nincs explicit `BEGIN`/`COMMIT` és `CONCURRENTLY`, a
+  digest változatlan), így egy hiba nem hagy részben alkalmazott `0001` sémát. A
+  `db/migrations/README` a legutolsó revíziót (`0054`) és a
+  `alembic stamp 20241124_0001` utáni újrafuttatást is rögzíti.
 - A `schema-source.md` seedje elmarad a migrációk által létrehozott referenciadatoktól
   (`db/ddl/schema-source.md:2915-2929`, `:3035-3129`, `:2751-2790`, `:2835-2870` vs.
   `db/migrations/versions/20261220_0043_vessel_categories.py:286,289,320,323` és a `0031`
@@ -707,6 +714,13 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   `scripts/dev/load_measurement.py`, `scripts/ais-receiver/make_type_case.py:27`) szűkebb
   készletet látnak, mint egy migrált DB. *Lépés:* a seed szinkronizálása a `0031`/`0043`
   végállapotával, vagy a seed kivétele a generált DDL-ből.
+- **Javítva:** a `db/ddl/schema-source.md` seedje a migrációk (`0031`, `0038`, `0043`,
+  `0046`) végállapotát tartalmazza: a `waterway_i18n`, `river_section_i18n`, `basin_i18n`,
+  `cargo_type_i18n`, `operator`, `operator_i18n`, `vessel_category_i18n` és a
+  `vessel_type_i18n` (a hu blokk után új en és de blokk) sorai megegyeznek a migrált
+  DB-vel (a 19 referenciatábla összevetve), a `db/ddl/schema-v1.1.sql` újragenerálva. A
+  `vessel_type_i18n` en/de blokkjai külön `INSERT`-ek, így a `make_type_case.py` és a
+  `load_type_seed()` változatlanul működnek.
 - A `gen_ddl.py` komment-érzékeny, a blokk-kinyerés néma kihagyásra képes, a `--check` és
   a `--stdout` együtt nem ellenőriz (`db/tools/gen_ddl.py:70-78`, `:118-127`, `:54-56`;
   `db/tools/validate_ddl.py:85-87`; `.github/workflows/ci.yml:180`). A `schema-source.md`
@@ -718,10 +732,24 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   kimarad; a `--stdout` ág a `--check` elé lép. *Lépés:* a `--stdout` csak `--check`
   nélkül lépjen vissza, a regex fogadja el a kis/nagybetűt és a záró szóközt, mindkét
   eszköz assertálja a blokkok számát (44), a `:54-55` elavult komment törlése.
+- **Javítva:** a `gen_ddl.py` és a `validate_ddl.py` közös blokk-kivonása
+  (`SQL_BLOCK_COUNT = 44`, `SQL_BLOCK_RE`): a nyelvcímke kis/nagybetűt és záró szóközt is
+  elfogad, a sorvég `\r\n` lehet, és mindkét eszköz hibával leáll, ha a blokkok száma
+  eltér (`extract_blocks()`). A `gen_ddl.py --check` és `--stdout` kölcsönösen kizáró
+  argparse csoportban van (együtt exit 2), az elavult `0002`/`0003`-as állapotleíró
+  komment törölve. Tesztek: `apps/api/tests/unit/test_ddl_tools.py`.
 - A `validate_ddl.py` csak a `schema-source`-t validálja, a CI-ban mindig `--no-gis`
   módban (`db/tools/validate_ddl.py:236-243`, `justfile:89-91`), így a migrációk által
   épített séma, a `geometry(Point,4326)`/SRID és a GIST/GIN indexek soha nem
   validálódnak. *Lépés:* `--from-migrations` mód, vagy külön GIS-es CI lépés.
+- **Javítva:** a `validate_ddl.py` új `--from-migrations` módja a `DATABASE_URL`
+  (opcionális `host`/`port` query paraméterrel) által jelölt migrált DB-t ellenőrzi a
+  forráshoz: megköveteli a PostGIS extensiont, a `public` táblák geometria-oszlopait
+  típussal és 4326-os SRID-del összeveti (a DB-ben lévő, a forrásban nem szereplő
+  geometria-oszlop is hiba), ellenőrzi a GIST-indexeket (metódus és oszlop) és a GIN
+  trgm indexeket, valamint a nézeteket. A CI `test` jobjában a PostGIS-os service-en a
+  `just ddl-validate-gis` futtatja (`justfile`, `.github/workflows/ci.yml`). Tesztek:
+  `test_ddl_tools.py` (a valódi PostGIS-os DB-n a CI futás igazolja).
 - A `check_models.py` a defaultokon túl a típust, a nullabilitást, a kulcsokat, a DB-only
   táblákat és a nézeteket sem ellenőrzi (`scripts/ci/check_models.py:104-112`,
   `:136-162`, `:150-152`; a `:150-152` hibaüzenet fordított). Konkrét kihagyott eltérés:
@@ -729,6 +757,19 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   nézet `numeric(8,3)`. *Lépés:* a `model_tables()` adja vissza a `(típus, nullable)`
   párt és a PK oszlopokat, az összevetés iteráljon a DB kulcsain is. A 3.4 pont
   PK-összevetése ennek a része.
+- **Javítva:** a `scripts/ci/check_models.py` teljes kétirányú ellenőrzés: a `pg_class`/
+  `pg_attribute`-ból olvasott relációk (táblák és nézetek, `format_type` típussal és
+  `attnotnull`-lal) a `models.py` + `views.py` `Base.metadata`-jával szemben. Ellenőrzi a
+  reláció létezését, a modell- és a DB-oszlopok kétirányú egyezését (a DB-only oszlop
+  hiba, a hibaüzenet iránya is javítva), a normalizált típus egyezését (a PostGIS nélküli
+  DB `text` oszlopa elfogadott a `geometry(...)` modellnél, PostGIS-os DB-ben pontos
+  típus és SRID), a nullabilitást és az elsődleges kulcsot (csak tábláknál; a nézeteken
+  nincs PK- és nullabilitás-ellenőrzés). A DB-only relációk nem hibák, az összegző sor
+  számolja őket. A `db/views.py` `vessel_last_position` nézete megkapta a hiányzó
+  `geom`, `shoreline_km`, `age` oszlopot és a `river_km` `Numeric(8,3)`-at, a `Vessel`
+  modell a `last_geom` és `last_river_km` oszlopot. Tesztek:
+  `apps/api/tests/unit/test_check_models.py`; a migrált DB-n:
+  `23 tabla, 2 nezet, 198 oszlop, 23 elsodleges kulcs; 54 DB-only relacio`.
 
 ## 4. P2 – középtáv (célszerűség, karbantarthatóság, tartalom)
 

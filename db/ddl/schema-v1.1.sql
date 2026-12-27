@@ -345,8 +345,8 @@ CREATE TABLE vessel_type_i18n (
 -- A `code` a belső kulcs (a `vessel.vessel_type_code` FK-ja mutat
 -- erre); az `ais_type_code` az AIS-ből érkező nyers szám.
 --
--- A magyar nevek a `vessel_type_i18n` táblába mennek (a `lang='hu'`),
--- a `description` az ERI-eredeti angol nevet tartalmazza.
+-- A hajótípus-nevek a `vessel_type_i18n` táblába mennek (magyar, angol,
+-- német — a seed a migrációk végállapotát tartalmazza; lásd lejjebb).
 --
 -- FORRÁS: ECE/TRANS/SC.3/WP.3/2020/22 (az UN–IMO hajótípus-
 -- megfeleltetés) + a CESNI L_dir_syst_auto_ident_en_1.pdf.
@@ -2754,10 +2754,10 @@ VALUES ('DUNA', 'main', 2850.0, true),
 INSERT INTO waterway_i18n (waterway_id, lang, name, description)
 SELECT w.id, v.lang, v.name, v.description
 FROM (VALUES
-    ('DUNA', 'hu', 'Duna', 'A Duna folyo'),
+    ('DUNA', 'hu', 'Duna', 'A Duna folyó'),
     ('DUNA', 'en', 'Danube', 'The Danube river'),
     ('DUNA', 'de', 'Donau', 'Die Donau'),
-    ('BALATON', 'hu', 'Balaton', 'A Balaton to'),
+    ('BALATON', 'hu', 'Balaton', 'A Balaton tó'),
     ('BALATON', 'en', 'Lake Balaton', 'Lake Balaton'),
     ('BALATON', 'de', 'Balaton', 'Der Balaton')
 ) AS v(waterway_code, lang, name, description)
@@ -2791,21 +2791,31 @@ FROM (VALUES
 JOIN waterway w ON w.code = v.waterway_code;
 
 INSERT INTO river_section_i18n (river_section_id, lang, name, description)
-SELECT r.id, v.lang, v.name, NULL
+SELECT r.id, v.lang, v.name, v.description
 FROM (VALUES
-    ('DUNA-01', 'hu', 'Budapest - Csepel'),
-    ('DUNA-01', 'en', 'Budapest - Csepel'),
-    ('DUNA-02', 'hu', 'Csepel - Adony'),
-    ('DUNA-03', 'hu', 'Adony - Dunafoldvar'),
-    ('DUNA-04', 'hu', 'Dunafoldvar - Szekszard'),
-    ('DUNA-05', 'hu', 'Szekszard - Baja'),
-    ('DUNA-06', 'hu', 'Baja - Mohacs'),
-    ('BAL-01', 'hu', 'Keszthely'),
-    ('BAL-02', 'hu', 'Siofok'),
-    ('BAL-03', 'hu', 'Balatonfured'),
-    ('BAL-04', 'hu', 'Tihany'),
-    ('BAL-05', 'hu', 'Szarvas')
-) AS v(code, lang, name)
+    ('DUNA-06', 'hu', 'Baja - Mohács', NULL),
+    ('DUNA-06', 'en', 'Baja - Mohács', NULL),
+    ('DUNA-05', 'hu', 'Szekszárd - Baja', NULL),
+    ('DUNA-05', 'en', 'Szekszárd - Baja', NULL),
+    ('DUNA-04', 'hu', 'Dunaföldvár - Szekszárd', NULL),
+    ('DUNA-04', 'en', 'Dunaföldvár - Szekszárd', NULL),
+    ('DUNA-03', 'hu', 'Adony - Dunaföldvár', NULL),
+    ('DUNA-03', 'en', 'Adony - Dunaföldvár', NULL),
+    ('DUNA-02', 'hu', 'Csepel - Adony', NULL),
+    ('DUNA-02', 'en', 'Csepel - Adony', NULL),
+    ('DUNA-01', 'hu', 'Budapest - Csepel', NULL),
+    ('DUNA-01', 'en', 'Budapest - Csepel', NULL),
+    ('BAL-05', 'hu', 'Szarvas', NULL),
+    ('BAL-05', 'en', 'Szarvas', NULL),
+    ('BAL-04', 'hu', 'Tihany', NULL),
+    ('BAL-04', 'en', 'Tihany', NULL),
+    ('BAL-03', 'hu', 'Balatonfűred', NULL),
+    ('BAL-03', 'en', 'Balatonfűred', NULL),
+    ('BAL-02', 'hu', 'Siófok', NULL),
+    ('BAL-02', 'en', 'Siófok', NULL),
+    ('BAL-01', 'hu', 'Keszthely', NULL),
+    ('BAL-01', 'en', 'Keszthely', NULL)
+) AS v(code, lang, name, description)
 JOIN river_section r ON r.code = v.code;
 
 -- A medencek (a `basin` — a hajok medenceje)
@@ -2834,12 +2844,12 @@ JOIN waterway w ON w.code = v.waterway_code;
 INSERT INTO basin_i18n (basin_id, lang, name)
 SELECT b.id, v.lang, v.name
 FROM (VALUES
-    ('DUNA-UPPER', 'hu', 'Dunakulcs'),
-    ('DUNA-UPPER', 'en', 'Upper Danube'),
-    ('DUNA-MIDDLE', 'hu', 'Duna-kozep'),
-    ('DUNA-MIDDLE', 'en', 'Middle Danube'),
-    ('DUNA-LOWER', 'hu', 'Dunakozsog'),
+    ('DUNA-LOWER', 'hu', 'Alsó-Duna'),
     ('DUNA-LOWER', 'en', 'Lower Danube'),
+    ('DUNA-MIDDLE', 'hu', 'Középső-Duna'),
+    ('DUNA-MIDDLE', 'en', 'Middle Danube'),
+    ('DUNA-UPPER', 'hu', 'Felső-Duna'),
+    ('DUNA-UPPER', 'en', 'Upper Danube'),
     ('BALATON', 'hu', 'Balatoni medence'),
     ('BALATON', 'en', 'Lake Balaton basin')
 ) AS v(code, lang, name)
@@ -2857,23 +2867,32 @@ VALUES ('GENERAL', 'GENERAL', NULL, NULL, false, false),
        ('MIXED', 'MIXED', NULL, NULL, true, false);
 
 INSERT INTO cargo_type_i18n (cargo_type_code, lang, name, description)
-VALUES ('GENERAL', 'hu', 'Altalanos teher', NULL),
-       ('GENERAL', 'en', 'General cargo', NULL),
-       ('BULK', 'hu', 'Szaraz teher', NULL),
-       ('LIQUID', 'hu', 'Folyadek', NULL),
-       ('CONTAINER', 'hu', 'Kontener', NULL),
-       ('RO_RO', 'hu', 'Ro-ro', NULL),
-       ('PASSENGER', 'hu', 'Utas', NULL),
-       ('EMPTY', 'hu', 'Ures', NULL),
-       ('MIXED', 'hu', 'Vegyes', NULL);
+VALUES
+    ('BULK', 'hu', 'Száraz teher', NULL),
+    ('BULK', 'en', 'dry cargo', NULL),
+    ('CONTAINER', 'hu', 'Konténer', NULL),
+    ('CONTAINER', 'en', 'container', NULL),
+    ('EMPTY', 'hu', 'Üres', NULL),
+    ('EMPTY', 'en', 'empty', NULL),
+    ('GENERAL', 'hu', 'Általános teher', NULL),
+    ('GENERAL', 'en', 'general cargo', NULL),
+    ('LIQUID', 'hu', 'Folyadék', NULL),
+    ('LIQUID', 'en', 'liquid', NULL),
+    ('MIXED', 'hu', 'Vegyes', NULL),
+    ('MIXED', 'en', 'mixed', NULL),
+    ('PASSENGER', 'hu', 'Utas', NULL),
+    ('PASSENGER', 'en', 'passenger', NULL),
+    ('RO_RO', 'hu', 'Ro-ro', NULL),
+    ('RO_RO', 'en', 'ro-ro', NULL);
 
 -- Az uzemeltetok (a `operator` — a hajok uzemeltetoi)
 INSERT INTO operator (legal_name, country_code, website, founded)
-VALUES ('Magyarorszagi Allami Hajozasi Tarsasag', 'HU', 'https://mahab.hu', 1946),
-       ('Budapesti Hahozasi Zartkoruen', 'HU', NULL, 1850),
-       ('Fonyodi Hahozati Zartkoruen', 'HU', NULL, 1969),
-       ('Balatoni Hahozati Zartkoruen', 'HU', NULL, 1970),
-       ('Hajozasi Szolgaltatok', 'HU', NULL, NULL);
+VALUES
+    ('Magyarországi Állami Hajózási Társaság', 'HU', 'https://mahab.hu', 1946),
+    ('Budapesti Hajózási Zártkörűen Működő Részvénytársaság', 'HU', NULL, 1850),
+    ('Fonyódi Hajózati Zártkörűen Működő Részvénytársaság', 'HU', NULL, 1969),
+    ('Balatoni Hajózási Zártkörűen Működő Részvénytársaság', 'HU', NULL, 1970),
+    ('Hajózási Szolgáltatók', 'HU', NULL, NULL);
 
 -- Az uzemeltetonek nincs stabil kulcs-oszlopa -> a nevet hasznaljuk
 -- az i18n-tablaban a `legal_name` alapjan (a 03-as terv szerint a
@@ -2882,15 +2901,19 @@ VALUES ('Magyarorszagi Allami Hajozasi Tarsasag', 'HU', 'https://mahab.hu', 1946
 -- terv 5.3 szerint az üzemeltetőnek nincs külön "neve", csak a
 -- megjelenített neve.
 INSERT INTO operator_i18n (operator_id, lang, display_name, description)
-SELECT o.id, v.lang, v.name, NULL
+SELECT o.id, v.lang, v.display_name, v.description
 FROM (VALUES
-    ('Magyarorszagi Allami Hajozasi Tarsasag', 'hu', 'MAHAB'),
-    ('Magyarorszagi Allami Hajozasi Tarsasag', 'en', 'MAHAB'),
-    ('Budapesti Hahozasi Zartkoruen', 'hu', 'BAH'),
-    ('Fonyodi Hahozati Zartkoruen', 'hu', 'Fonyodi Hahozati Zrt.'),
-    ('Balatoni Hahozati Zartkoruen', 'hu', 'Balatoni Hahozati Zrt.'),
-    ('Hajozasi Szolgaltatok', 'hu', 'Hajozasi Szolgaltatok')
-) AS v(legal_name, lang, name)
+    ('Magyarországi Állami Hajózási Társaság', 'hu', 'MAHAB', NULL),
+    ('Magyarországi Állami Hajózási Társaság', 'en', 'MAHAB', NULL),
+    ('Budapesti Hajózási Zártkörűen Működő Részvénytársaság', 'hu', 'BAH', NULL),
+    ('Budapesti Hajózási Zártkörűen Működő Részvénytársaság', 'en', 'BAH', NULL),
+    ('Fonyódi Hajózati Zártkörűen Működő Részvénytársaság', 'hu', 'Fonyódi Hajózati Zrt.', NULL),
+    ('Fonyódi Hajózati Zártkörűen Működő Részvénytársaság', 'en', 'Fonyódi Hajózati Zrt.', NULL),
+    ('Balatoni Hajózási Zártkörűen Működő Részvénytársaság', 'hu', 'Balatoni Hajózási Zrt.', NULL),
+    ('Balatoni Hajózási Zártkörűen Működő Részvénytársaság', 'en', 'Balatoni Hajózási Zrt.', NULL),
+    ('Hajózási Szolgáltatók', 'hu', 'Hajózási Szolgáltatók', NULL),
+    ('Hajózási Szolgáltatók', 'en', 'Hajózási Szolgáltatók', NULL)
+) AS v(legal_name, lang, display_name, description)
 JOIN operator o ON o.legal_name = v.legal_name;
 
 -- =====================================================================
@@ -2939,18 +2962,44 @@ VALUES
 INSERT INTO vessel_category_i18n (category_code, lang, name, description)
 VALUES
     ('cruise_ship', 'hu', 'szállodahajó', NULL),
+    ('cruise_ship', 'en', 'cruise ship', NULL),
+    ('cruise_ship', 'de', 'Flusskreuzfahrtschiff', NULL),
     ('passenger_ship', 'hu', 'személyhajó', NULL),
+    ('passenger_ship', 'en', 'passenger ship', NULL),
+    ('passenger_ship', 'de', 'Fahrgastschiff', NULL),
     ('ferry', 'hu', 'komp', NULL),
+    ('ferry', 'en', 'ferry', NULL),
+    ('ferry', 'de', 'Fähre', NULL),
     ('cargo_ship', 'hu', 'teherhajó', NULL),
+    ('cargo_ship', 'en', 'cargo ship', NULL),
+    ('cargo_ship', 'de', 'Frachtschiff', NULL),
     ('tanker', 'hu', 'tankhajó', NULL),
+    ('tanker', 'en', 'tanker', NULL),
+    ('tanker', 'de', 'Tankschiff', NULL),
     ('tug', 'hu', 'vontató', NULL),
+    ('tug', 'en', 'tug', NULL),
+    ('tug', 'de', 'Schlepper', NULL),
     ('pusher', 'hu', 'tolóhajó', NULL),
+    ('pusher', 'en', 'pusher', NULL),
+    ('pusher', 'de', 'Schubschiff', NULL),
     ('barge', 'hu', 'uszály', NULL),
+    ('barge', 'en', 'barge', NULL),
+    ('barge', 'de', 'Schubleichter', NULL),
     ('service_ship', 'hu', 'szolgálati hajó', NULL),
+    ('service_ship', 'en', 'service vessel', NULL),
+    ('service_ship', 'de', 'Dienstschiff', NULL),
     ('fishing_ship', 'hu', 'halászhajó', NULL),
+    ('fishing_ship', 'en', 'fishing vessel', NULL),
+    ('fishing_ship', 'de', 'Fischereifahrzeug', NULL),
     ('pleasure_craft', 'hu', 'kedvtelési hajó', NULL),
+    ('pleasure_craft', 'en', 'pleasure craft', NULL),
+    ('pleasure_craft', 'de', 'Freizeitboot', NULL),
     ('floating_object', 'hu', 'úszó létesítmény', NULL),
-    ('unknown', 'hu', 'ismeretlen vagy egyéb', NULL);
+    ('floating_object', 'en', 'floating object', NULL),
+    ('floating_object', 'de', 'schwimmendes Objekt', NULL),
+    ('unknown', 'hu', 'ismeretlen vagy egyéb', NULL),
+    ('unknown', 'en', 'unknown or other', NULL),
+    ('unknown', 'de', 'Unbekannt oder Sonstiges', NULL);
 
 INSERT INTO vessel_type
     (code, ais_type_code, cargo_category, is_self_propelled, operating_area, category_code)
@@ -3049,13 +3098,15 @@ VALUES
     ('SOLAS_90', 90, NULL, true, 'duna', 'unknown'),
     ('SOLAS_99', 99, NULL, true, 'duna', 'unknown');
 
--- A magyar nevek (a `vessel_type_i18n`, a lang='hu')
+-- A hajotipus-nevek harom nyelven (a `vessel_type_i18n`)
 --
--- **AZ ANGOL NEVEK A `0031` MIGRACIÓBAN VANNAK** (a seed csak a
--- magyart tolti be) -> **a forrasuk a CESNI angol hajtotipus-lista (a
--- belvizi ERI-kodok) es az UN-IMO hajtotipus-megfeleltetes (a SOLAS-
--- kodok)** -> **a nemet a `07` §10 szerint a tartalomcsapat feladata**
--- (a `just reference-translation-report` felsorolja a maradékot).
+-- **A seed a migraciok vegallapotat tartalmazza** (a `0031` az angol, a
+-- `0038` a magyar nevek javitasa, a `0043` a nemet nevek + a magyar
+-- SOLAS-javitasok, a `0046` a forditas-javitasok) -> **a forrasbol dolgozo
+-- eszkozok (`load_state.py`, `load_measurement.py`, a
+-- `make_type_case.py`) ugyanazt a keszletet latjak, mint egy migralt DB.**
+-- Az angol nevek forrasa a CESNI angol hajtotipus-lista (a belvizi
+-- ERI-kodok) es az UN-IMO hajtotipus-megfeleltetes (a SOLAS-kodok).
 INSERT INTO vessel_type_i18n (vessel_type_code, lang, name, description)
 VALUES
     ('UNKNOWN', 'hu', 'ismeretlen típus', NULL),
@@ -3151,6 +3202,202 @@ VALUES
     ('SOLAS_89', 'hu', 'tanker (további információ nélkül)', NULL),
     ('SOLAS_90', 'hu', 'egyéb hajó', NULL),
     ('SOLAS_99', 'hu', 'egyéb hajó (további információ nélkül)', NULL);
+
+-- Az angol hajotipus-nevek (a `0031` migracio + a `0046` javitasok:
+-- a `pusher pushing ...`, a `river cruise ship`, a `law enforcement vessel`).
+INSERT INTO vessel_type_i18n (vessel_type_code, lang, name, description)
+VALUES
+    ('UNKNOWN', 'en', 'unknown type', NULL),
+    ('ERI_8000', 'en', 'vessel type unknown (inland)', NULL),
+    ('ERI_8010', 'en', 'motor cargo ship', NULL),
+    ('ERI_8020', 'en', 'motor tanker', NULL),
+    ('ERI_8021', 'en', 'motor tanker, liquid, N-type', NULL),
+    ('ERI_8022', 'en', 'motor tanker, liquid, C-type', NULL),
+    ('ERI_8023', 'en', 'motor tanker, dry cargo, carried as liquid', NULL),
+    ('ERI_8030', 'en', 'container ship', NULL),
+    ('ERI_8040', 'en', 'gas tanker', NULL),
+    ('ERI_8050', 'en', 'motor cargo ship, towing', NULL),
+    ('ERI_8060', 'en', 'motor tanker, towing', NULL),
+    ('ERI_8070', 'en', 'motor cargo ship, one or more barges alongside', NULL),
+    ('ERI_8080', 'en', 'motor cargo ship with tanker', NULL),
+    ('ERI_8090', 'en', 'motor cargo ship pushing one or more cargo ships', NULL),
+    ('ERI_8100', 'en', 'motor cargo ship pushing at least one tanker', NULL),
+    ('ERI_8110', 'en', 'tug towing cargo ship', NULL),
+    ('ERI_8120', 'en', 'tug towing tanker', NULL),
+    ('ERI_8130', 'en', 'tug towing cargo ship, connected', NULL),
+    ('ERI_8140', 'en', 'tug towing cargo ship/tanker, connected', NULL),
+    ('ERI_8150', 'en', 'cargo barge', NULL),
+    ('ERI_8160', 'en', 'tank barge', NULL),
+    ('ERI_8161', 'en', 'tank barge, liquid, N-type', NULL),
+    ('ERI_8162', 'en', 'tank barge, liquid, C-type', NULL),
+    ('ERI_8163', 'en', 'tank barge, dry cargo, carried as liquid', NULL),
+    ('ERI_8170', 'en', 'cargo barge with containers', NULL),
+    ('ERI_8180', 'en', 'gas tank barge', NULL),
+    ('ERI_8210', 'en', 'pusher pushing one cargo barge', NULL),
+    ('ERI_8220', 'en', 'pusher pushing two cargo barges', NULL),
+    ('ERI_8230', 'en', 'pusher pushing three cargo barges', NULL),
+    ('ERI_8240', 'en', 'pusher pushing four cargo barges', NULL),
+    ('ERI_8250', 'en', 'pusher pushing five cargo barges', NULL),
+    ('ERI_8260', 'en', 'pusher pushing six cargo barges', NULL),
+    ('ERI_8270', 'en', 'pusher pushing seven cargo barges', NULL),
+    ('ERI_8280', 'en', 'pusher pushing eight cargo barges', NULL),
+    ('ERI_8290', 'en', 'pusher pushing nine or more barges', NULL),
+    ('ERI_8310', 'en', 'pusher pushing one tank/gas barge', NULL),
+    ('ERI_8320', 'en', 'pusher pushing at least two tank/gas barges', NULL),
+    ('ERI_8330', 'en', 'pusher pushing at least three tank/gas barges', NULL),
+    ('ERI_8340', 'en', 'pusher pushing at least four tank/gas barges', NULL),
+    ('ERI_8350', 'en', 'pusher pushing at least five tank/gas barges', NULL),
+    ('ERI_8360', 'en', 'pusher pushing at least six tank/gas barges', NULL),
+    ('ERI_8370', 'en', 'pusher pushing at least seven tank/gas barges', NULL),
+    ('ERI_8380', 'en', 'pusher pushing at least eight tank/gas barges', NULL),
+    ('ERI_8390', 'en', 'pusher pushing at least nine tank/gas barges', NULL),
+    ('ERI_8400', 'en', 'tug towing one barge', NULL),
+    ('ERI_8410', 'en', 'tug towing one or more barges', NULL),
+    ('ERI_8420', 'en', 'auxiliary tug', NULL),
+    ('ERI_8430', 'en', 'pusher pushing one barge', NULL),
+    ('ERI_8440', 'en', 'passenger ship, ferry, Red Cross ship', NULL),
+    ('ERI_8441', 'en', 'ferry', NULL),
+    ('ERI_8442', 'en', 'Red Cross ship', NULL),
+    ('ERI_8443', 'en', 'river cruise ship', NULL),
+    ('ERI_8444', 'en', 'passenger ship without accommodation', NULL),
+    ('ERI_8445', 'en', 'one-day fast passenger ship', NULL),
+    ('ERI_8446', 'en', 'one-day hydrofoil', NULL),
+    ('ERI_8447', 'en', 'sailing cruise ship', NULL),
+    ('ERI_8448', 'en', 'sailing passenger ship without accommodation', NULL),
+    ('ERI_8450', 'en', 'auxiliary ship, police, port service', NULL),
+    ('ERI_8451', 'en', 'auxiliary ship', NULL),
+    ('ERI_8452', 'en', 'police patrol vessel', NULL),
+    ('ERI_8453', 'en', 'port service vessel', NULL),
+    ('ERI_8454', 'en', 'navigation control vessel', NULL),
+    ('ERI_8460', 'en', 'work ship, maintenance, floating crane, cable ship, buoy ship, hopper', NULL),
+    ('ERI_8470', 'en', 'towed object, other', NULL),
+    ('ERI_8480', 'en', 'fishing vessel', NULL),
+    ('ERI_8490', 'en', 'bunker vessel', NULL),
+    ('ERI_8500', 'en', 'barge, tanker, chemical', NULL),
+    ('ERI_8510', 'en', 'object, other', NULL),
+    ('SOLAS_30', 'en', 'fishing vessel', NULL),
+    ('SOLAS_31', 'en', 'towing', NULL),
+    ('SOLAS_33', 'en', 'dredging or underwater ops', NULL),
+    ('SOLAS_35', 'en', 'military ops', NULL),
+    ('SOLAS_36', 'en', 'sailing', NULL),
+    ('SOLAS_37', 'en', 'pleasure craft', NULL),
+    ('SOLAS_40', 'en', 'high speed craft', NULL),
+    ('SOLAS_41', 'en', 'containership', NULL),
+    ('SOLAS_42', 'en', 'tanker', NULL),
+    ('SOLAS_43', 'en', 'container/ro-ro', NULL),
+    ('SOLAS_44', 'en', 'ro-ro (container)', NULL),
+    ('SOLAS_45', 'en', 'ro-ro', NULL),
+    ('SOLAS_50', 'en', 'pilot vessel', NULL),
+    ('SOLAS_51', 'en', 'search and rescue vessel', NULL),
+    ('SOLAS_52', 'en', 'tug', NULL),
+    ('SOLAS_53', 'en', 'port tender', NULL),
+    ('SOLAS_55', 'en', 'law enforcement vessel', NULL),
+    ('SOLAS_58', 'en', 'medical transport', NULL),
+    ('SOLAS_60', 'en', 'passenger ship', NULL),
+    ('SOLAS_70', 'en', 'cargo ship', NULL),
+    ('SOLAS_79', 'en', 'cargo ship (no additional information)', NULL),
+    ('SOLAS_80', 'en', 'tanker', NULL),
+    ('SOLAS_89', 'en', 'tanker (no additional information)', NULL),
+    ('SOLAS_90', 'en', 'other type', NULL),
+    ('SOLAS_99', 'en', 'other type (no additional information)', NULL);
+
+-- A nemet hajotipus-nevek (a `0043` migracio + a `0046` javitasok:
+-- a `schnelles Tagesausflugsschiff`, a `Strafverfolgungsboot`).
+INSERT INTO vessel_type_i18n (vessel_type_code, lang, name, description)
+VALUES
+    ('UNKNOWN', 'de', 'unbekannter Typ', NULL),
+    ('ERI_8000', 'de', 'Schiffstyp unbekannt (Binnenschiff)', NULL),
+    ('ERI_8010', 'de', 'Motorfrachtschiff', NULL),
+    ('ERI_8020', 'de', 'Motortankschiff', NULL),
+    ('ERI_8021', 'de', 'Motortankschiff, flüssig, Typ N', NULL),
+    ('ERI_8022', 'de', 'Motortankschiff, flüssig, Typ C', NULL),
+    ('ERI_8023', 'de', 'Motortankschiff, Trockenfracht, als Flüssigkeit befördert', NULL),
+    ('ERI_8030', 'de', 'Containerschiff', NULL),
+    ('ERI_8040', 'de', 'Gastankschiff', NULL),
+    ('ERI_8050', 'de', 'Motorfrachtschiff, schleppend', NULL),
+    ('ERI_8060', 'de', 'Motortankschiff, schleppend', NULL),
+    ('ERI_8070', 'de', 'Motorfrachtschiff, ein oder mehrere Leichter längsseits', NULL),
+    ('ERI_8080', 'de', 'Motorfrachtschiff mit Tankschiff', NULL),
+    ('ERI_8090', 'de', 'Motorfrachtschiff, ein oder mehrere Frachtschiffe schiebend', NULL),
+    ('ERI_8100', 'de', 'Motorfrachtschiff, mindestens ein Tankschiff schiebend', NULL),
+    ('ERI_8110', 'de', 'Schlepper, Frachtschiff schleppend', NULL),
+    ('ERI_8120', 'de', 'Schlepper, Tankschiff schleppend', NULL),
+    ('ERI_8130', 'de', 'Schlepper, Frachtschiff schleppend, gekuppelt', NULL),
+    ('ERI_8140', 'de', 'Schlepper, Frachtschiff/Tankschiff schleppend, gekuppelt', NULL),
+    ('ERI_8150', 'de', 'Frachtkahn', NULL),
+    ('ERI_8160', 'de', 'Tankkahn', NULL),
+    ('ERI_8161', 'de', 'Tankkahn, flüssig, Typ N', NULL),
+    ('ERI_8162', 'de', 'Tankkahn, flüssig, Typ C', NULL),
+    ('ERI_8163', 'de', 'Tankkahn, Trockenfracht, als Flüssigkeit befördert', NULL),
+    ('ERI_8170', 'de', 'Frachtkahn mit Containern', NULL),
+    ('ERI_8180', 'de', 'Gastankkahn', NULL),
+    ('ERI_8210', 'de', 'Schubschiff, einen Frachtkahn schiebend', NULL),
+    ('ERI_8220', 'de', 'Schubschiff, zwei Frachtkähne schiebend', NULL),
+    ('ERI_8230', 'de', 'Schubschiff, drei Frachtkähne schiebend', NULL),
+    ('ERI_8240', 'de', 'Schubschiff, vier Frachtkähne schiebend', NULL),
+    ('ERI_8250', 'de', 'Schubschiff, fünf Frachtkähne schiebend', NULL),
+    ('ERI_8260', 'de', 'Schubschiff, sechs Frachtkähne schiebend', NULL),
+    ('ERI_8270', 'de', 'Schubschiff, sieben Frachtkähne schiebend', NULL),
+    ('ERI_8280', 'de', 'Schubschiff, acht Frachtkähne schiebend', NULL),
+    ('ERI_8290', 'de', 'Schubschiff, neun oder mehr Kähne schiebend', NULL),
+    ('ERI_8310', 'de', 'Schubschiff, einen Tank-/Gaskahn schiebend', NULL),
+    ('ERI_8320', 'de', 'Schubschiff, mindestens zwei Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8330', 'de', 'Schubschiff, mindestens drei Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8340', 'de', 'Schubschiff, mindestens vier Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8350', 'de', 'Schubschiff, mindestens fünf Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8360', 'de', 'Schubschiff, mindestens sechs Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8370', 'de', 'Schubschiff, mindestens sieben Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8380', 'de', 'Schubschiff, mindestens acht Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8390', 'de', 'Schubschiff, mindestens neun Tank-/Gaskähne schiebend', NULL),
+    ('ERI_8400', 'de', 'Schlepper, einen Kahn schleppend', NULL),
+    ('ERI_8410', 'de', 'Schlepper, einen oder mehrere Kähne schleppend', NULL),
+    ('ERI_8420', 'de', 'Hilfsschlepper', NULL),
+    ('ERI_8430', 'de', 'Schubschiff, einen Kahn schiebend', NULL),
+    ('ERI_8440', 'de', 'Fahrgastschiff, Fähre, Rotes-Kreuz-Schiff', NULL),
+    ('ERI_8441', 'de', 'Fähre', NULL),
+    ('ERI_8442', 'de', 'Rotes-Kreuz-Schiff', NULL),
+    ('ERI_8443', 'de', 'Flusskreuzfahrtschiff', NULL),
+    ('ERI_8444', 'de', 'Fahrgastschiff ohne Übernachtung', NULL),
+    ('ERI_8445', 'de', 'schnelles Tagesausflugsschiff', NULL),
+    ('ERI_8446', 'de', 'Tragflügelboot (Tagesausflug)', NULL),
+    ('ERI_8447', 'de', 'segelndes Flusskreuzfahrtschiff', NULL),
+    ('ERI_8448', 'de', 'segelndes Fahrgastschiff ohne Übernachtung', NULL),
+    ('ERI_8450', 'de', 'Hilfsschiff, Polizei, Hafendienst', NULL),
+    ('ERI_8451', 'de', 'Hilfsschiff', NULL),
+    ('ERI_8452', 'de', 'Polizeistreifenboot', NULL),
+    ('ERI_8453', 'de', 'Hafendienstschiff', NULL),
+    ('ERI_8454', 'de', 'Schifffahrtsaufsichtsboot', NULL),
+    ('ERI_8460', 'de', 'Arbeitsschiff, Instandhaltung, Schwimmkran, Kabelschiff, Tonnenleger, Schüttgutprahm', NULL),
+    ('ERI_8470', 'de', 'geschlepptes Objekt, sonstiges', NULL),
+    ('ERI_8480', 'de', 'Fischereifahrzeug', NULL),
+    ('ERI_8490', 'de', 'Bunkerschiff', NULL),
+    ('ERI_8500', 'de', 'Kahn, Tankschiff, Chemikalien', NULL),
+    ('ERI_8510', 'de', 'Objekt, sonstiges', NULL),
+    ('SOLAS_30', 'de', 'Fischereifahrzeug', NULL),
+    ('SOLAS_31', 'de', 'Schleppen', NULL),
+    ('SOLAS_33', 'de', 'Bagger- oder Unterwasserarbeiten', NULL),
+    ('SOLAS_35', 'de', 'militärische Einsätze', NULL),
+    ('SOLAS_36', 'de', 'Segeln', NULL),
+    ('SOLAS_37', 'de', 'Freizeitfahrzeug', NULL),
+    ('SOLAS_40', 'de', 'Schnellfahrzeug', NULL),
+    ('SOLAS_41', 'de', 'Containerschiff', NULL),
+    ('SOLAS_42', 'de', 'Tankschiff', NULL),
+    ('SOLAS_43', 'de', 'Container-/Ro-Ro-Schiff', NULL),
+    ('SOLAS_44', 'de', 'Ro-Ro-Schiff (Container)', NULL),
+    ('SOLAS_45', 'de', 'Ro-Ro-Schiff', NULL),
+    ('SOLAS_50', 'de', 'Lotsenboot', NULL),
+    ('SOLAS_51', 'de', 'Such- und Rettungsfahrzeug', NULL),
+    ('SOLAS_52', 'de', 'Schlepper', NULL),
+    ('SOLAS_53', 'de', 'Hafendienstboot', NULL),
+    ('SOLAS_55', 'de', 'Strafverfolgungsboot', NULL),
+    ('SOLAS_58', 'de', 'Krankentransportschiff', NULL),
+    ('SOLAS_60', 'de', 'Fahrgastschiff', NULL),
+    ('SOLAS_70', 'de', 'Frachtschiff', NULL),
+    ('SOLAS_79', 'de', 'Frachtschiff (ohne weitere Angaben)', NULL),
+    ('SOLAS_80', 'de', 'Tankschiff', NULL),
+    ('SOLAS_89', 'de', 'Tankschiff (ohne weitere Angaben)', NULL),
+    ('SOLAS_90', 'de', 'sonstiger Typ', NULL),
+    ('SOLAS_99', 'de', 'sonstiger Typ (ohne weitere Angaben)', NULL);
 ;
 BEGIN;
 DO $check$

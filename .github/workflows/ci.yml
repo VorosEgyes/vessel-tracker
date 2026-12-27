@@ -170,6 +170,10 @@ jobs:
       # a funkcionalis fustteszttel)
       - run: just ddl-validate
 
+      # A migralt DB GIS-reszeinek ellenorzese (PostGIS a service-en):
+      # a geometry(Point,4326)/SRID oszlopok, a GIST/GIN indexek es a nezetek
+      - run: just ddl-validate-gis
+
       # A 10b. lepes: a schema-drift ellenorzese 
       # **A `just ddl-diff` a `--check`-et futtatja** (a generalt fajl
       # == a tervbol szarmazo DDL) -> **a `git diff --exit-code` itt,

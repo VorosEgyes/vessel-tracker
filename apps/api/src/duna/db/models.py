@@ -268,16 +268,19 @@ class Vessel(Base):
     # **A `position` előzménytábla megszűnt** → a hajó maga hordozza a
     # legfrissebb állapotát → **egy sor hajónként**.
     #
-    # **A `last_geom` (a PostGIS pont) NINCS itt** → a `models-check` a
-    # `Base.metadata`-t hasonlítja a DB-vel → **a geometria nem ORM
-    # oszlop** (a `position.geom` sem az volt) → **a koordinátát a
-    # `vessel_last_position` nézet adja** (a `db/views.py`).
+    # **A `last_geom` (a PostGIS pont) és a `last_river_km` a
+    # `check_models` miatt itt van** → a modellnek le kell fednie a
+    # `vessel` tábla összes oszlopát (a betöltő a `last_geom`-ot
+    # közvetlenül írja, a `vessel_last_position` nézet a `last_geom`-ból
+    # adja a `geom`-ot). PostGIS nélküli DB-ben a `last_geom` `text`.
     last_lat_e7: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_lon_e7: Mapped[int | None] = mapped_column(Integer, nullable=True)
     last_sog_mps: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     last_cog_deg: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     last_heading_deg: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     last_nav_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_river_km: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    last_geom: Mapped[str | None] = mapped_column(Geometry, nullable=True)
     build_year: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     length_m: Mapped[Decimal | None] = mapped_column(Numeric(6, 2), nullable=True)
     beam_m: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)

@@ -45,8 +45,12 @@ def _run_sql(sql: str) -> None:
     # `DATABASE_URL`-t) → **a DB URL-ből ki kell nyerni őket**
     _apply_db_url_to_env(env)
 
+    # **`--single-transaction`:** a pillanatkép egyetlen tranzakcióban
+    # fut, így egy hiba nem hagyhat részben alkalmazott sémát; a
+    # futtatás végén commitol (a leírásban nincs explicit BEGIN/COMMIT
+    # és nincs `CONCURRENTLY` statement).
     result = subprocess.run(
-        [psql, "-v", "ON_ERROR_STOP=1", "-f", "-"],
+        [psql, "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-"],
         input=sql,
         capture_output=True,
         text=True,

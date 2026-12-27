@@ -11,8 +11,8 @@ A db/migrations/ — az Alembic migrációk a telepített séma forrásai.
 - `versions/20261127_0003_retention_schedule.py` — a `pg_cron` megléte esetén
   telepíti a heti megőrzési feladatokat; az ismét futtatható SQL ugyanebben a
   könyvtárban található.
-- `versions/20261128_0004…` – `versions/20261220_0043_vessel_categories.py` — a
-  további delták. **A legutolsó revízió a `0043`.**
+- `versions/20261128_0004…` – `versions/20261230_0054_vessel_updated_at_grant.py` — a
+  további delták. **A legutolsó revízió a `0054`.**
 
 A telepített séma a migrációk eredménye. A kanonikus sémaforrás a
 `db/ddl/schema-source.md`, amiből a `db/ddl/schema-v1.1.sql` generálódik
@@ -26,10 +26,16 @@ A telepített séma a migrációk eredménye. A kanonikus sémaforrás a
 - A sémaforrás és a generált DDL frissítése önmagában **nem migrálja** a
   meglévő adatbázist.
 - A sémateszteket friss és korábban migrált adatbázison is futtatni kell.
-- A `0001` külön `psql` folyamatot és a környezetben elérhető extensionöktől
-  függő transzformációkat használ; a pillanatkép rögzítése nem teszi a
-  különböző PostgreSQL-környezeteket azonossá. Hiba esetén a részben
-  végrehajtott `0001` nem feltétlenül tranzakcionálisan visszavont.
+- A `0001` külön `psql` folyamatot `--single-transaction`-nel futtat, és a
+  környezetben elérhető extensionöktől függő transzformációkat használ; a
+  pillanatkép rögzítése nem teszi a különböző PostgreSQL-környezeteket
+  azonossá, de a saját tranzakciója miatt egy hiba nem hagy részben
+  alkalmazott sémát. Az Alembic `transaction_per_migration=True` beállítással
+  fut, tehát minden revízió a saját tranzakciójában commitol.
+- Ha a `0001` sikeresen lefutott, de a verziósor valamilyen okból nem
+  íródott ki (például megszakadt a folyamat a commit után), a séma
+  ellenőrzése után a következővel folytatható:
+  `alembic stamp 20241124_0001`, majd `alembic upgrade head`.
 
 ## A megőrzés üzemeltetése
 

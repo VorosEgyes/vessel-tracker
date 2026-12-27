@@ -71,7 +71,17 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
-        context.configure(connection=connection, target_metadata=None)
+        # **Revíziónként külön tranzakció** (a `transaction_per_migration=True`):
+        # a `0001` külön psql folyamatot használ, így a saját tranzakciója
+        # nélkül a `0001` sikeres futása után a verziósor írása egy
+        # külön tranzakció lenne; így a revíziónkénti sor és a DDL együtt
+        # commitol. A `0001` maga `--single-transaction`-nel fut, tehát
+        # a pillanatkép is atomikusan alkalmazódik.
+        context.configure(
+            connection=connection,
+            target_metadata=None,
+            transaction_per_migration=True,
+        )
         with context.begin_transaction():
             context.run_migrations()
 

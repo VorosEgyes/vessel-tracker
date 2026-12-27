@@ -67,6 +67,11 @@ ddl-validate:
     {{UV}} python db/tools/validate_ddl.py --no-gis
     # a fustteszt MINDIG fut (a `--keep` csak a schema megtartasa)
 
+# a MIGRALT DB GIS-reszeinek ellenorzese (PostGIS-os DB, DATABASE_URL kell)
+# a CI-ban a PostGIS service-en fut; lokalisan PostGIS-os DB nelkul nem
+ddl-validate-gis:
+    {{UV}} python db/tools/validate_ddl.py --from-migrations
+
 # a séma-drift ellenőrzése : a generált DDLnek meg kell
 ddl-diff:
     # **A `db/ddl/` a TERVBOL generálodik**  -> a `--check`
