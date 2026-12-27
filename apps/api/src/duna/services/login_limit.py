@@ -161,7 +161,7 @@ async def reserve_password_change_attempt(
         if row is not None:
             attempts, expires_at = row
             if attempts >= PASSWORD_CHANGE_LIMIT:
-                return max(1, math.ceil((expires_at - now).total_seconds()))
+                return max(1, math.ceil(float((expires_at - now).total_seconds())))
             await session.execute(
                 update(_buckets)
                 .where(

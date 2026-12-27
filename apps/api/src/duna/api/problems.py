@@ -13,10 +13,10 @@ def problem_responses(
     descriptions: dict[int, str],
     *,
     headers: dict[int, dict[str, Any]] | None = None,
-) -> dict[int, dict[str, Any]]:
+) -> dict[int | str, dict[str, Any]]:
     """Describe problem+json error responses for OpenAPI route declarations."""
     schema = ProblemDetail.model_json_schema(by_alias=True)
-    responses: dict[int, dict[str, Any]] = {}
+    responses: dict[int | str, dict[str, Any]] = {}
     for code, description in descriptions.items():
         response: dict[str, Any] = {
             "description": description,
