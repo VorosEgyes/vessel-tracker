@@ -809,23 +809,35 @@ test("operator directory wraps long names and is accessible on mobile", async ({
   ).toEqual([]);
 });
 
-test("vessel operator links to the filtered catalogue", async ({ page }) => {
+test("vessel operator links to the operator fleet page", async ({ page }) => {
   await page.goto("/hu/hajos/browser-test-vessel/");
-  // **A HERO ES A MUSZAKI CSOPORT IS AZ UZEMELTETORE LINKEL** ->
-  // **két link van a lapon** -> **mindketto ugyanarra a szurt
-  // katalogusra mutat** -> **a hero linkjere kattintunk**.
-  const heroLink = page.locator(
-    '.vessel-hero a[href*="/duna/hajok/?operator="]',
-  );
+  // **A HERO ES A MUSZAKI CSOPORT IS AZ UZEMELTETO OLDALARA LINKEL** ->
+  // **két link van a lapon** -> **mindketto ugyanarra a flottara
+  // mutat** -> **a hero linkjere kattintunk** -> **a flotta oldalrol
+  // a szurt katalogusra jutunk**.
+  const heroLink = page.locator('.vessel-hero a[href*="/uzemeltetok/"]');
   const technicalLink = page.locator(
-    '.vessel-technical a[href*="/duna/hajok/?operator="]',
+    '.vessel-technical a[href*="/uzemeltetok/"]',
   );
   await expect(heroLink).toHaveCount(1);
   await expect(technicalLink).toHaveCount(1);
   const href = await heroLink.getAttribute("href");
   await expect(technicalLink).toHaveAttribute("href", href!);
-  const operatorId = new URL(href!, page.url()).searchParams.get("operator");
+  const operatorId = new URL(href!, page.url()).pathname.match(
+    /\/uzemeltetok\/(\d+)\/$/,
+  )?.[1];
+  expect(operatorId).toBeTruthy();
   await heroLink.click();
+  await expect(page).toHaveURL(new RegExp(`/hu/uzemeltetok/${operatorId}/$`));
+  const dunaFleet = page.locator('[data-fleet-area="duna"]');
+  const catalogLink = dunaFleet.getByRole("link", {
+    name: "Hajók a katalógusban",
+  });
+  await expect(catalogLink).toHaveAttribute(
+    "href",
+    `/hu/duna/hajok/?operator=${operatorId}`,
+  );
+  await catalogLink.click();
   await expect(page.locator('#filters select[name="operator"]')).toHaveValue(
     operatorId!,
   );
