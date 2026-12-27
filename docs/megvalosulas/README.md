@@ -79,8 +79,9 @@ A `just test-reversible` **eldobható** adatbázist és explicit opt-int kapcsol
   `just ddl-diff` → a migráció.
 - A **migrációk futása utáni módosítása tilos**; a `0001` fagyasztott pillanatkép (a
   `test_migration_config.py` digest őrzi).
-- A `check_models` csak az oszlopok jelenlétét és a NOT NULL, nem default oszlopokat
-  ellenőrzi; az elsődleges kulcsokat és a defaultos oszlopokat nem.
+- A `check_models` az oszlopok jelenlétét, a NOT NULL, nem default oszlopokat és az
+  elsődleges kulcsokat ellenőrzi; a típusokat, a nullable oszlopok tényleges
+  nullabilitását, a DB-only táblákat és a nézeteket nem.
 
 ## 5. Az adatút és a betöltés
 

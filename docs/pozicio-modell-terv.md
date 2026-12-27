@@ -65,12 +65,11 @@ közül a régebbi nem írja felül a frissebbet, és nem vész el adat.
 
 ## 6. Ismert hibák és fejlesztési irányok
 
-- A `position` tábla megszűnése után a `drop-position-partitions` pg_cron job
-  ütemezve maradt; a `20261226_0047_unschedule_position_retention.py` migráció törli
-  (a friss DDL csak két jobot ütemez: `drop-raw-partitions`,
-  `drop-water-level-partitions`).
-- Az `ingest/partitions.py` `PARTITIONED_TABLES` nyilvántartása továbbra is tartalmazza
-  a `position` táblát.
+- A `drop-position-partitions` pg_cron jobot a
+  `20261226_0047_unschedule_position_retention.py` migráció törölte; a friss DDL már
+  csak két jobot ütemez: `drop-raw-partitions`, `drop-water-level-partitions`.
+- Az `ingest/partitions.py` `PARTITIONED_TABLES` nyilvántartása már nem tartalmazza a
+  `position` táblát (csak az `ais_message_raw` és a `water_level` partícióit).
 - A nyers `ais_message_raw` írás és a havi partíció-bootstrap nincs bekötve egyik
   betöltőbe sem, holott a séma és a kód adott hozzá.
 

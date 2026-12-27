@@ -608,10 +608,27 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 - A `VesselOwnership` elsődleges kulcsa a modellben is `(vessel_id, valid_from)` legyen
   (`apps/api/src/duna/db/models.py:370-375`); a `check_models` egészüljön ki
   PK-összevetéssel.
+- **Javítva:** a `VesselOwnership` elsődleges kulcsa `(vessel_id, valid_from)`, az
+  `operator_id` csak idegen kulcs (`apps/api/src/duna/db/models.py`). A
+  `scripts/ci/check_models.py` a `pg_index`-ből olvasott DB-PK-kat is összeveti a
+  modellek `primary_key` oszlopaival (`db_schema()`, `model_primary_keys()`), és
+  eltérésnél hibával leáll. Tesztek: `test_primary_key_drift_fails`,
+  `test_model_primary_keys_are_compared_by_column_set`
+  (`apps/api/tests/unit/test_check_models.py`).
 - Az `AppUser.password_change_required`, valamint a `Port.created_at`, `updated_at` és
   `geom` oszlopok felvétele a modellekbe (`apps/api/src/duna/db/models.py:473-503`).
+- **Javítva:** az `AppUser` megkapta a `password_change_required` mezőt, a `Port` pedig a
+  `created_at`, `updated_at` és `geom` oszlopot; utóbbi a saját `Geometry`
+  `UserDefinedType`-tal `geometry(Point,4326)` típusú
+  (`apps/api/src/duna/db/models.py`). Tesztek:
+  `test_model_columns_include_db_only_columns`, `test_geometry_type_renders_postgis_spec`.
 - A `position` bejegyzés kikerül a `PARTITIONED_TABLES` nyilvántartásból
   (`apps/api/src/duna/ingest/partitions.py:11-14`).
+- **Javítva:** a `PARTITIONED_TABLES` már nem tartalmazza a `position`-t (a tábla a
+  `0036` migrációval megszűnt): csak az `ais_message_raw` (`received_at`) és a
+  `water_level` (`ts`) partícióit tartja nyilván
+  (`apps/api/src/duna/ingest/partitions.py`); a `test_partitions.py` a nyilvántartást és
+  a `position` elutasítását is rögzíti.
 
 ### 3.5 Betöltők és CI-segédszkriptek
 

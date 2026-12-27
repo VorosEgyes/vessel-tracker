@@ -33,6 +33,24 @@ from sqlalchemy import (
     Text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.types import UserDefinedType
+
+
+class Geometry(UserDefinedType[str]):
+    """A PostGIS `geometry(tipus, SRID)` oszloptipus a modellekhez.
+
+    A `geoalchemy2` nem fuggoseg -> a tipus sajat `UserDefinedType`,
+    ami a DDL-ben a `geometry(Point,4326)` szoveget adja.
+    """
+
+    cache_ok = True
+
+    def __init__(self, geometry_type: str = "Point", srid: int = 4326) -> None:
+        self.geometry_type = geometry_type
+        self.srid = srid
+
+    def get_col_spec(self, **kw: object) -> str:
+        return f"geometry({self.geometry_type},{self.srid})"
 
 
 class Base(DeclarativeBase):
@@ -152,11 +170,14 @@ class Port(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     code: Mapped[str] = mapped_column(String, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     unlocode: Mapped[str | None] = mapped_column(CHAR(5), nullable=True)
     port_type: Mapped[str] = mapped_column(String)
     waterway_id: Mapped[int] = mapped_column(BigInteger)
     country_code: Mapped[str] = mapped_column(CHAR(2))
     river_km: Mapped[Decimal | None] = mapped_column(Numeric(8, 3), nullable=True)
+    geom: Mapped[str | None] = mapped_column(Geometry("Point", 4326), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -370,10 +391,8 @@ class VesselOwnership(Base):
     vessel_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("vessel.id", ondelete="CASCADE"), primary_key=True
     )
-    operator_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("operator.id"), primary_key=True
-    )
-    valid_from: Mapped[date] = mapped_column(Date)
+    operator_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("operator.id"))
+    valid_from: Mapped[date] = mapped_column(Date, primary_key=True)
     valid_to: Mapped[date | None] = mapped_column(Date, nullable=True)
     source_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("data_source.id"), nullable=True
@@ -491,6 +510,7 @@ class AppUser(Base):
     auth_subject: Mapped[str | None] = mapped_column(String, nullable=True)
     role: Mapped[str] = mapped_column(String, default="editor")
     password_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+    password_change_required: Mapped[bool] = mapped_column(Boolean, default=False)
     auth_revision: Mapped[int] = mapped_column(BigInteger, default=0)
     session_token_hash: Mapped[str | None] = mapped_column(String, unique=True, nullable=True)
     session_expires_at: Mapped[datetime | None] = mapped_column(

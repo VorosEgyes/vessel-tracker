@@ -12,6 +12,10 @@ vs. `name_local`, az `operator.legal_name`, a `port` nevének a
 `SELECT` elbukik) jelenik meg, nem a tesztben** → **a CI-ban fut,
 a `just check` részeként.**
 
+**Amit ellenőriz:** az oszlopok jelenlétét, a DB NOT NULL (nem default,
+nem identity) oszlopait és az elsődleges kulcs egyezését a DB
+`pg_index`-ével.
+
 **A forrás:** a `db/ddl/schema-v1.1.sql` (a generált séma) → **a
 `CREATE TABLE` blokkokból a táblák és az oszlopok** → **a
 `models.py`-ben definiált ORM-oszlopok** → **az összevetés.**
@@ -34,14 +38,14 @@ import sys
 from duna.db.models import Base
 
 
-def db_columns() -> dict[str, dict[str, bool]]:
-    """A valós DB táblái, oszlopai és a NOT NULL jellegük.
+def db_schema() -> tuple[dict[str, dict[str, bool]], dict[str, set[str]]]:
+    """A valós DB táblái, oszlopai, a NOT NULL jellegük és az elsődleges kulcsuk.
 
     **A DB-ből olvasunk** (nem a fájlból) → **a migráció utáni valós
     állapotot ellenőrizzük** → **a `pg_cron`/a preprocesszorok
     nem befolyásolják** (azok nem oszlopokat hoznak létre).
 
-    **A visszatérés:** `{tabla: {oszlop: not_null}}`.
+    **A visszatérés:** `({tabla: {oszlop: not_null}}, {tabla: {pk_oszlop}})`.
     """
     import sqlalchemy as sa
 
@@ -87,6 +91,19 @@ def db_columns() -> dict[str, dict[str, bool]]:
                     )
                 ).all()
             }
+            # **az elsődleges kulcsok** (a `pg_index` a partícionált
+            # tábla PK-ját is hozza) -> **a modell PK-jával összevetjük**
+            primary_key_rows = conn.execute(
+                sa.text(
+                    "SELECT c.relname AS table_name, a.attname AS column_name "
+                    "FROM pg_index i "
+                    "JOIN pg_class c ON c.oid = i.indrelid "
+                    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+                    "JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(i.indkey) "
+                    "WHERE i.indisprimary AND n.nspname = 'public' "
+                    "ORDER BY c.relname, a.attname"
+                )
+            ).all()
     finally:
         engine.dispose()
 
@@ -98,7 +115,10 @@ def db_columns() -> dict[str, dict[str, bool]]:
             and (table_name, column_name) not in with_default
         )
         tables.setdefault(table_name, {})[column_name] = not_null
-    return tables
+    primary_keys: dict[str, set[str]] = {}
+    for table_name, column_name in primary_key_rows:
+        primary_keys.setdefault(table_name, set()).add(column_name)
+    return tables, primary_keys
 
 
 def model_tables() -> dict[str, dict[str, bool]]:
@@ -110,6 +130,17 @@ def model_tables() -> dict[str, dict[str, bool]]:
     for table in Base.metadata.tables.values():
         tables[table.name] = {col.name: bool(col.nullable) for col in table.columns}
     return tables
+
+
+def model_primary_keys() -> dict[str, set[str]]:
+    """A `models.py`-ben definiált ORM-táblák elsődleges kulcsai.
+
+    **A visszatérés:** `{tabla: {pk_oszlop}}`.
+    """
+    return {
+        table.name: {col.name for col in table.primary_key.columns}
+        for table in Base.metadata.tables.values()
+    }
 
 
 def main() -> int:
@@ -134,8 +165,9 @@ def main() -> int:
 
 
 def _check_models() -> int:
-    db = db_columns()
+    db, db_primary_keys = db_schema()
     models = model_tables()
+    model_pks = model_primary_keys()
 
     errors: list[str] = []
 
@@ -161,6 +193,18 @@ def _check_models() -> int:
                 f"a {name} modellben nincs a DB NOT NULL oszlop: {', '.join(sorted(absent))}"
             )
 
+        # --- 3) az elsődleges kulcs egyezzen a DB kulcsával ---
+        # (a rossz PK -> az `INSERT`/`UPDATE`/`DELETE` más sorokat érint
+        # vagy elbukik: pl. a `vessel_ownership`)
+        expected_pk = model_pks.get(name, set())
+        actual_pk = db_primary_keys.get(name, set())
+        if expected_pk != actual_pk:
+            errors.append(
+                f"a {name} elsődleges kulcsa eltér: a modellben "
+                f"({', '.join(sorted(expected_pk))}), a DB-ben "
+                f"({', '.join(sorted(actual_pk))})"
+            )
+
     if errors:
         print("A MODELLEK NEM MEGFELELOEK A SEMAHoz:")
         for e in errors:
@@ -175,7 +219,8 @@ def _check_models() -> int:
 
     print(
         f"a modellek megfelelnek a semanak ({len(models)} tabla, "
-        f"{sum(len(c) for c in models.values())} oszlop)"
+        f"{sum(len(c) for c in models.values())} oszlop, "
+        f"{len(model_pks)} elsődleges kulcs)"
     )
     return 0
 
