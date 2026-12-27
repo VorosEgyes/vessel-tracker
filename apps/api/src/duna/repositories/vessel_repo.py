@@ -108,7 +108,57 @@ class VesselFilters:
         return (self.page - 1) * self.per_page
 
 
-def build_vessel_query(filters: VesselFilters) -> Select[Any]:
+def _vessel_sort_expressions(
+    filters: VesselFilters,
+) -> tuple[ColumnElement[Any], ColumnElement[Any]]:
+    """A katalóguslista rendezési kulcsai: a név-jelző és a rendezett érték."""
+    has_name = case(
+        (vessel_name(filters.lang).is_not(None), 0),
+        else_=1,
+    )
+    category_name = func.coalesce(vessel_category_name(filters.lang), vessel_category_code())
+    operator = operator_name(filters.lang)
+    order_col = cast(
+        ColumnElement[Any],
+        {
+            "name": Vessel.sort_name,
+            "type": category_name,
+            "operator": operator,
+            "length": Vessel.length_m,
+            "updated_at": Vessel.last_ais_received_at,
+        }.get(filters.sort, Vessel.sort_name),
+    )
+    return has_name, order_col
+
+
+def _keyset_after(filters: VesselFilters, last_row: Row[Any]) -> ColumnElement[bool]:
+    """A következő adag kezdete a rendezés szerinti (has_name, érték, id) kulcson.
+
+    A rendezés mindhárom irányban determinisztikus: `has_name ASC`, az érték
+    a kért irányban `NULLS LAST`, majd `id ASC`. A feltétel pontos ekvivalense
+    a soronkénti összehasonlításnak, így nem kell OFFSET-et használni.
+    """
+    has_name, order_col = _vessel_sort_expressions(filters)
+    last_has_name = last_row.sort_key_has_name
+    last_value = last_row.sort_key_value
+    last_id = last_row.id
+    descending = filters.order == "desc"
+    if last_value is None:
+        after_value = and_(order_col.is_(None), Vessel.id > last_id)
+    else:
+        comparison = order_col < last_value if descending else order_col > last_value
+        after_value = or_(
+            order_col.is_(None),
+            comparison,
+            and_(order_col == last_value, Vessel.id > last_id),
+        )
+    return or_(
+        has_name > last_has_name,
+        and_(has_name == last_has_name, after_value),
+    )
+
+
+def build_vessel_query(filters: VesselFilters, *, with_sort_keys: bool = False) -> Select[Any]:
     """A katalóguslista lekérdezése (a szűrőkkel).
 
     A `q` ékezetfüggetlen névrészletet vagy pontos aktív hajóazonosítót
@@ -301,28 +351,21 @@ def build_vessel_query(filters: VesselFilters) -> Select[Any]:
     # a csak `sort_name`-nel rendelkezo sorok a "van neve?" flag miatt
     # a nevszerinti sorrend UTAN kerulnek.** A lista elejen az igazi
     # nevek vannak.
-    has_name = case(
-        (vessel_name(filters.lang).is_not(None), 0),
-        else_=1,
-    )
+    has_name, order_col = _vessel_sort_expressions(filters)
     # **A „Frissítés” NEM a `vessel.updated_at`** (a napi betöltő
     # gyakorlatilag minden hajót ugyanazon a napon frissít) -> **a
     # látható AIS-frissesség (`last_ais_received_at`) szerint rendez**
     # -> **az AIS-adat nélküli sorok mindkét irányban a végére
-    # kerülnek** (`NULLS LAST`).
-    order_col = cast(
-        ColumnElement[Any],
-        {
-            "name": vessel_display_name(filters.lang),
-            "type": category_name,
-            "operator": operator,
-            "length": Vessel.length_m,
-            "updated_at": Vessel.last_ais_received_at,
-        }.get(filters.sort, Vessel.sort_name),
-    )
+    # kerülnek** (`NULLS LAST`). A `sort=name` a `sort_name` oszlopra
+    # rendez (a `vessel_area_sort_name_idx` indexre), nem korrelált
+    # al-lekérdezésre.
     direction = order_col.desc() if filters.order == "desc" else order_col.asc()
-    if filters.sort == "updated_at":
-        direction = direction.nullslast()
+    direction = direction.nullslast()
+    if with_sort_keys:
+        stmt = stmt.add_columns(
+            has_name.label("sort_key_has_name"),
+            order_col.label("sort_key_value"),
+        )
     stmt = stmt.order_by(
         has_name.asc(),
         direction,
@@ -387,15 +430,17 @@ async def list_vessels(
     **a `q` keresésnél `None`** (a trigram-alapú keresés nem
     indexelhető a számláláshoz).
     """
-    stmt = build_vessel_query(filters)
-
     if filters.q and ("%" in filters.q or "_" in filters.q):
+        stmt = build_vessel_query(filters, with_sort_keys=True)
         query = normalize_literal_search_text(filters.q.strip())
         matches: list[VesselListItem] = []
         seen = 0
-        offset = 0
+        last_row: Row[Any] | None = None
         while True:
-            rows = (await session.execute(stmt.limit(100).offset(offset))).all()
+            batch = stmt if last_row is None else stmt.where(_keyset_after(filters, last_row))
+            rows = (await session.execute(batch.limit(100))).all()
+            if not rows:
+                return matches, None, False
             for row in rows:
                 if row.literal_exact or any(
                     value is not None and literal_search_matches(value, query)
@@ -408,7 +453,9 @@ async def list_vessels(
                     seen += 1
             if len(rows) < 100:
                 return matches, None, False
-            offset += len(rows)
+            last_row = rows[-1]
+
+    stmt = build_vessel_query(filters)
 
     total: int | None = None
     # **A `q` üres (vagy csak whitespace) -> NINCS keresőfeltétel**

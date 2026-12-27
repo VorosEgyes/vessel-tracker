@@ -806,11 +806,31 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   ellenőrzés). Teszt: `apps/api/tests/unit/test_role_guard.py`; a szerepkörös
   integrációs tesztek zöldek.
 - **A lifespan** táblázatvezérelt helperre (`apps/api/src/duna/main.py:126`).
+- **Javítva:** a hat URL-es szerepkör (`translation_reader`, `feedback_review`,
+  `user_admin`, `vessel_editor`, `translation_editor`, `vessel_import`) a
+  `_RoleEngineSpec` táblázatból (`_role_engine_specs()` + `_setup_role_engine`) indul: a
+  beállítás neve, az engine factory, az `app.state` attribútum, a napló- és
+  hibaüzenetek, valamint az ütköző URL-ek listája egy helyen van. Az `anon`, `admin` és
+  `feedback_reader` rövid blokk maradt (nincs URL-ellenőrzésük), a `password_change` a
+  login limiterrel és a `PasswordChangeFlow`-val külön, a megosztott feedback limiter
+  pedig szintén külön blokk (saját mód/secret/proxy ellenőrzéssel). Az engine-ek közös
+  listán gyűlnek és fordított sorrendben disponse-olódnak, az `app.state` attribútumok
+  neve és értéke változatlan. Tesztek: `apps/api/tests/unit/test_lifespan.py`.
 - **A build felesleges kérései.** A teljes katalógus kétszer kérődik le
   (`apps/web/src/lib/vessel.ts:804-825`, `apps/web/src/lib/sitemap.ts:36`).
 - **Rendezés és lapozás.** A `sort=name` a `sort_name` oszlopra fusson, ne korrelált
   subqueryre (`apps/api/src/duna/repositories/vessel_repo.py:299-317`); a wildcard `q`
   ág térjen át keyset-lapozásra (`:378-397`).
+- **Javítva:** a rendezési kulcsok a `_vessel_sort_expressions` helperben vannak; a
+  `sort=name` a `vessel.sort_name` oszlopra rendez (`vessel_area_sort_name_idx`), nem a
+  korrelált `vessel_display_name` subqueryre. Minden rendezés `NULLS LAST` utolsó
+  kulcsú, a wildcard `q` ág pedig a `(has_name, rendezett érték, id)` kulcsra épülő
+  `_keyset_after` feltétellel lapoz 100 soros adagokban, SQL `OFFSET` nélkül
+  (`build_vessel_query(..., with_sort_keys=True)`). Tesztek:
+  `test_catalog_name_sort_uses_the_sort_name_column`,
+  `test_literal_search_limits_only_verified_matches`,
+  `test_catalogue_wildcards_are_literal_with_filters_and_paging`
+  (`apps/api/tests/unit/test_vessel_queries.py`).
 - **Dekóder.** A holt `text_payload` levágás és a `decode_static` típusellenőrzés
   (`apps/api/src/duna/ingest/decoder.py:447`).
 - **Javítva:** a `decode_static` közvetlenül a payloadot adja vissza (a

@@ -9,14 +9,17 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.datastructures import Headers
 from starlette.middleware.base import RequestResponseEndpoint
 from starlette.requests import Request
@@ -193,6 +196,147 @@ class FeedbackBodyLimitMiddleware:
         await response(scope, receive, send)
 
 
+@dataclass(frozen=True)
+class _RoleEngineSpec:
+    """Egy külön adatbázis-szerepkörű engine startup-lépése."""
+
+    setting: str
+    factory: Callable[[str], AsyncEngine]
+    state_attr: str
+    log_message: str
+    invalid_message: str
+    conflict_message: str
+    conflicts: tuple[str, ...]
+
+
+def _url_text(value: str | SecretStr | None) -> str | None:
+    if value is None:
+        return None
+    return value.get_secret_value() if isinstance(value, SecretStr) else value
+
+
+def _role_engine_specs() -> tuple[_RoleEngineSpec, ...]:
+    """A külön szerepkörű engine-ek startup-táblázata (a factory-kat híváskor oldja fel)."""
+    return (
+        _RoleEngineSpec(
+            setting="translation_reader_database_url",
+            factory=create_translation_reader_engine,
+            state_attr="translation_reader_session_factory",
+            log_message="Invalid translation reader configuration",
+            invalid_message="Invalid translation reader connection",
+            conflict_message="Translation reader requires a separate login",
+            conflicts=(
+                "database_url",
+                "anon_database_url",
+                "admin_database_url",
+                "feedback_reader_database_url",
+                "feedback_review_database_url",
+                "feedback_limiter_database_url",
+            ),
+        ),
+        _RoleEngineSpec(
+            setting="feedback_review_database_url",
+            factory=create_feedback_review_engine,
+            state_attr="feedback_review_session_factory",
+            log_message="Invalid feedback review configuration",
+            invalid_message="Invalid feedback review connection",
+            conflict_message="Feedback review requires a separate login",
+            conflicts=(
+                "database_url",
+                "anon_database_url",
+                "admin_database_url",
+                "feedback_reader_database_url",
+                "feedback_limiter_database_url",
+            ),
+        ),
+        _RoleEngineSpec(
+            setting="user_admin_database_url",
+            factory=create_user_admin_engine,
+            state_attr="user_admin_session_factory",
+            log_message="Invalid account administration configuration",
+            invalid_message="Invalid account administration connection",
+            conflict_message="Account administration requires a separate login",
+            conflicts=(
+                "database_url",
+                "anon_database_url",
+                "admin_database_url",
+                "login_session_database_url",
+                "password_change_database_url",
+                "feedback_reader_database_url",
+            ),
+        ),
+        _RoleEngineSpec(
+            setting="vessel_editor_database_url",
+            factory=create_vessel_editor_engine,
+            state_attr="vessel_editor_session_factory",
+            log_message="Invalid vessel editor configuration",
+            invalid_message="Invalid vessel editor connection",
+            conflict_message="Vessel editing requires a separate login",
+            conflicts=(
+                "database_url",
+                "anon_database_url",
+                "admin_database_url",
+                "login_session_database_url",
+                "user_admin_database_url",
+                "feedback_reader_database_url",
+            ),
+        ),
+        _RoleEngineSpec(
+            setting="translation_editor_database_url",
+            factory=create_translation_editor_engine,
+            state_attr="translation_editor_session_factory",
+            log_message="Invalid translation editor configuration",
+            invalid_message="Invalid translation editor connection",
+            conflict_message="Translation editing requires a separate login",
+            conflicts=(
+                "database_url",
+                "anon_database_url",
+                "admin_database_url",
+                "translation_reader_database_url",
+                "vessel_editor_database_url",
+            ),
+        ),
+        _RoleEngineSpec(
+            setting="vessel_import_database_url",
+            factory=create_vessel_import_engine,
+            state_attr="vessel_import_session_factory",
+            log_message="Invalid vessel import configuration",
+            invalid_message="Invalid vessel import connection",
+            conflict_message="The vessel import requires a separate login",
+            conflicts=(
+                "database_url",
+                "anon_database_url",
+                "admin_database_url",
+                "vessel_editor_database_url",
+            ),
+        ),
+    )
+
+
+def _setup_role_engine(
+    app: FastAPI,
+    settings: Settings,
+    spec: _RoleEngineSpec,
+    engines: list[AsyncEngine],
+) -> None:
+    raw_url = _url_text(getattr(settings, spec.setting))
+    if raw_url is None:
+        return
+    try:
+        url = make_url(raw_url)
+        if url.drivername != "postgresql+asyncpg" or not url.username:
+            raise ValueError(spec.invalid_message)
+        for other_setting in spec.conflicts:
+            other = _url_text(getattr(settings, other_setting))
+            if other is not None and make_url(other).username == url.username:
+                raise ValueError(spec.conflict_message)
+        role_engine = spec.factory(raw_url)
+        engines.append(role_engine)
+        setattr(app.state, spec.state_attr, create_session_factory(role_engine))
+    except (ValueError, ArgumentError):
+        logger.error(spec.log_message)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """**Az app startup/shutdown** → **az engine és a session-gyár
@@ -204,24 +348,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine()
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
-    anon_engine = None
-    admin_engine = None
-    feedback_reader_engine = None
-    feedback_review_engine = None
-    translation_reader_engine = None
-    limiter_engine = None
-    password_change_engine = None
-    password_change_limiter_engine = None
-    user_admin_engine = None
-    vessel_editor_engine = None
-    translation_editor_engine = None
-    vessel_import_engine = None
+    engines: list[AsyncEngine] = []
     app.state.argon2_slot = Argon2Slot()
     app.state.password_change = None
     app.state.anon_engine = None
     app.state.anon_session_factory = None
     app.state.admin_session_factory = None
     app.state.feedback_reader_session_factory = None
+    app.state.translation_reader_session_factory = None
+    app.state.feedback_review_session_factory = None
     app.state.user_admin_session_factory = None
     app.state.vessel_editor_session_factory = None
     app.state.translation_editor_session_factory = None
@@ -231,6 +366,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
             anon_engine = create_anon_engine()
             app.state.anon_engine = anon_engine
+            if anon_engine is not None:
+                engines.append(anon_engine)
             app.state.anon_session_factory = (
                 create_session_factory(anon_engine) if anon_engine is not None else None
             )
@@ -238,109 +375,49 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.error("Invalid anonymous feedback configuration")
         try:
             admin_engine = create_admin_engine()
+            if admin_engine is not None:
+                engines.append(admin_engine)
             app.state.admin_session_factory = (
                 create_session_factory(admin_engine) if admin_engine is not None else None
             )
         except (ValueError, ArgumentError):
             logger.error("Invalid editor authentication configuration")
+        feedback_reader_engine = None
         try:
             reader_url = settings.feedback_reader_database_url
             feedback_reader_engine = (
                 create_feedback_reader_engine(reader_url) if reader_url is not None else None
             )
+            if feedback_reader_engine is not None:
+                engines.append(feedback_reader_engine)
             app.state.feedback_reader_session_factory = (
                 create_session_factory(feedback_reader_engine)
                 if feedback_reader_engine is not None
                 else None
             )
         except (ValueError, ArgumentError):
-            feedback_reader_engine = None
             logger.error("Invalid editor feedback reading configuration")
         app.state.feedback_attempts = {}
         app.state.feedback_rate_lock = asyncio.Lock()
-        app.state.translation_reader_session_factory = None
-        translation_url = settings.translation_reader_database_url
-        if translation_url is not None:
-            try:
-                url = make_url(translation_url.get_secret_value())
-                if url.drivername != "postgresql+asyncpg" or not url.username:
-                    raise ValueError("Invalid translation reader connection")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
-                    settings.feedback_reader_database_url,
-                    settings.feedback_review_database_url.get_secret_value()
-                    if settings.feedback_review_database_url is not None
-                    else None,
-                    settings.feedback_limiter_database_url.get_secret_value()
-                    if settings.feedback_limiter_database_url is not None
-                    else None,
-                ):
-                    if other is not None and make_url(other).username == url.username:
-                        raise ValueError("Translation reader requires a separate login")
-                translation_reader_engine = create_translation_reader_engine(
-                    translation_url.get_secret_value()
-                )
-                app.state.translation_reader_session_factory = create_session_factory(
-                    translation_reader_engine
-                )
-            except (ValueError, ArgumentError):
-                logger.error("Invalid translation reader configuration")
-        app.state.feedback_review_session_factory = None
-        review_url = settings.feedback_review_database_url
-        if review_url is not None:
-            try:
-                url = make_url(review_url.get_secret_value())
-                if url.drivername != "postgresql+asyncpg" or not url.username:
-                    raise ValueError("Invalid feedback review connection")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
-                    settings.feedback_reader_database_url,
-                    settings.feedback_limiter_database_url.get_secret_value()
-                    if settings.feedback_limiter_database_url is not None
-                    else None,
-                ):
-                    if other is not None and make_url(other).username == url.username:
-                        raise ValueError("Feedback review requires a separate login")
-                feedback_review_engine = create_feedback_review_engine(
-                    review_url.get_secret_value()
-                )
-                app.state.feedback_review_session_factory = create_session_factory(
-                    feedback_review_engine
-                )
-            except (ValueError, ArgumentError):
-                logger.error("Invalid feedback review configuration")
-        app.state.feedback_limiter_mode = settings.feedback_limiter_mode
-        app.state.feedback_limiter_session_factory = None
-        app.state.feedback_limiter_secret = None
-        app.state.feedback_limiter_trusted_proxies = []
+        for spec in _role_engine_specs():
+            _setup_role_engine(app, settings, spec, engines)
         change_url = settings.password_change_database_url
         if change_url is not None:
             try:
                 url = make_url(change_url.get_secret_value())
                 if url.drivername != "postgresql+asyncpg" or not url.username:
                     raise ValueError("Invalid password change connection")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
-                    settings.login_session_database_url.get_secret_value()
-                    if settings.login_session_database_url is not None
-                    else None,
-                    settings.login_limiter_database_url.get_secret_value()
-                    if settings.login_limiter_database_url is not None
-                    else None,
-                    settings.feedback_reader_database_url,
-                    settings.feedback_review_database_url.get_secret_value()
-                    if settings.feedback_review_database_url is not None
-                    else None,
-                    settings.translation_reader_database_url.get_secret_value()
-                    if settings.translation_reader_database_url is not None
-                    else None,
+                for other_setting in (
+                    "database_url",
+                    "anon_database_url",
+                    "admin_database_url",
+                    "login_session_database_url",
+                    "login_limiter_database_url",
+                    "feedback_reader_database_url",
+                    "feedback_review_database_url",
+                    "translation_reader_database_url",
                 ):
+                    other = _url_text(getattr(settings, other_setting))
                     if other is not None and make_url(other).username == url.username:
                         raise ValueError("Password change requires a separate login")
                 if (
@@ -354,9 +431,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 password_change_engine = create_password_change_engine(
                     change_url.get_secret_value()
                 )
+                engines.append(password_change_engine)
                 password_change_limiter_engine = create_login_limiter_engine(
                     settings.login_limiter_database_url.get_secret_value()
                 )
+                engines.append(password_change_limiter_engine)
                 app.state.password_change = PasswordChangeFlow(
                     create_session_factory(password_change_engine),
                     app.state.argon2_slot,
@@ -365,105 +444,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 )
             except (ValueError, ArgumentError):
                 logger.error("Invalid password change configuration")
-        admin_url = settings.user_admin_database_url
-        if admin_url is not None:
-            try:
-                url = make_url(admin_url.get_secret_value())
-                if url.drivername != "postgresql+asyncpg" or not url.username:
-                    raise ValueError("Invalid account administration connection")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
-                    settings.login_session_database_url.get_secret_value()
-                    if settings.login_session_database_url is not None
-                    else None,
-                    settings.password_change_database_url.get_secret_value()
-                    if settings.password_change_database_url is not None
-                    else None,
-                    settings.feedback_reader_database_url,
-                ):
-                    if other is not None and make_url(other).username == url.username:
-                        raise ValueError("Account administration requires a separate login")
-                user_admin_engine = create_user_admin_engine(admin_url.get_secret_value())
-                app.state.user_admin_session_factory = create_session_factory(user_admin_engine)
-            except (ValueError, ArgumentError):
-                logger.error("Invalid account administration configuration")
-        editor_url = settings.vessel_editor_database_url
-        if editor_url is not None:
-            try:
-                url = make_url(editor_url.get_secret_value())
-                if url.drivername != "postgresql+asyncpg" or not url.username:
-                    raise ValueError("Invalid vessel editor connection")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
-                    settings.login_session_database_url.get_secret_value()
-                    if settings.login_session_database_url is not None
-                    else None,
-                    settings.user_admin_database_url.get_secret_value()
-                    if settings.user_admin_database_url is not None
-                    else None,
-                    settings.feedback_reader_database_url,
-                ):
-                    if other is not None and make_url(other).username == url.username:
-                        raise ValueError("Vessel editing requires a separate login")
-                vessel_editor_engine = create_vessel_editor_engine(editor_url.get_secret_value())
-                app.state.vessel_editor_session_factory = create_session_factory(
-                    vessel_editor_engine
-                )
-            except (ValueError, ArgumentError):
-                logger.error("Invalid vessel editor configuration")
-        translation_url = settings.translation_editor_database_url
-        if translation_url is not None:
-            try:
-                url = make_url(translation_url.get_secret_value())
-                if url.drivername != "postgresql+asyncpg" or not url.username:
-                    raise ValueError("Invalid translation editor connection")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
-                    settings.translation_reader_database_url.get_secret_value()
-                    if settings.translation_reader_database_url is not None
-                    else None,
-                    settings.vessel_editor_database_url.get_secret_value()
-                    if settings.vessel_editor_database_url is not None
-                    else None,
-                ):
-                    if other is not None and make_url(other).username == url.username:
-                        raise ValueError("Translation editing requires a separate login")
-                translation_editor_engine = create_translation_editor_engine(
-                    translation_url.get_secret_value()
-                )
-                app.state.translation_editor_session_factory = create_session_factory(
-                    translation_editor_engine
-                )
-            except (ValueError, ArgumentError):
-                logger.error("Invalid translation editor configuration")
-        import_url = settings.vessel_import_database_url
-        if import_url is not None:
-            try:
-                url = make_url(import_url.get_secret_value())
-                if url.drivername != "postgresql+asyncpg" or not url.username:
-                    raise ValueError("Invalid vessel import connection")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
-                    settings.vessel_editor_database_url.get_secret_value()
-                    if settings.vessel_editor_database_url is not None
-                    else None,
-                ):
-                    if other is not None and make_url(other).username == url.username:
-                        raise ValueError("The vessel import requires a separate login")
-                vessel_import_engine = create_vessel_import_engine(import_url.get_secret_value())
-                app.state.vessel_import_session_factory = create_session_factory(
-                    vessel_import_engine
-                )
-            except (ValueError, ArgumentError):
-                logger.error("Invalid vessel import configuration")
+        app.state.feedback_limiter_mode = settings.feedback_limiter_mode
+        app.state.feedback_limiter_session_factory = None
+        app.state.feedback_limiter_secret = None
+        app.state.feedback_limiter_trusted_proxies = []
         try:
             configured = (
                 settings.feedback_limiter_database_url is not None
@@ -485,11 +469,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 secret = settings.feedback_limiter_secret.get_secret_value().encode("utf-8")
                 if url.drivername != "postgresql+asyncpg" or not url.username or len(secret) < 32:
                     raise ValueError("Invalid shared limiter configuration")
-                for other in (
-                    settings.database_url,
-                    settings.anon_database_url,
-                    settings.admin_database_url,
+                for other_setting in (
+                    "database_url",
+                    "anon_database_url",
+                    "admin_database_url",
                 ):
+                    other = _url_text(getattr(settings, other_setting))
                     if other is not None and make_url(other).username == url.username:
                         raise ValueError("Shared limiter requires a separate login")
                 raw_proxies = settings.feedback_limiter_trusted_proxy_cidrs
@@ -499,6 +484,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 limiter_engine = create_feedback_limiter_engine(
                     settings.feedback_limiter_database_url.get_secret_value()
                 )
+                engines.append(limiter_engine)
                 app.state.feedback_limiter_session_factory = create_session_factory(limiter_engine)
                 app.state.feedback_limiter_secret = secret
                 app.state.feedback_limiter_trusted_proxies = [proxy.strip() for proxy in proxies]
@@ -508,30 +494,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         async with login_runtime(app, settings):
             yield
     finally:
-        if translation_reader_engine is not None:
-            await translation_reader_engine.dispose()
-        if feedback_review_engine is not None:
-            await feedback_review_engine.dispose()
-        if limiter_engine is not None:
-            await limiter_engine.dispose()
-        if password_change_engine is not None:
-            await password_change_engine.dispose()
-        if password_change_limiter_engine is not None:
-            await password_change_limiter_engine.dispose()
-        if user_admin_engine is not None:
-            await user_admin_engine.dispose()
-        if vessel_editor_engine is not None:
-            await vessel_editor_engine.dispose()
-        if translation_editor_engine is not None:
-            await translation_editor_engine.dispose()
-        if vessel_import_engine is not None:
-            await vessel_import_engine.dispose()
-        if feedback_reader_engine is not None:
-            await feedback_reader_engine.dispose()
-        if admin_engine is not None:
-            await admin_engine.dispose()
-        if anon_engine is not None:
-            await anon_engine.dispose()
+        for extra_engine in reversed(engines):
+            await extra_engine.dispose()
         await engine.dispose()
 
 

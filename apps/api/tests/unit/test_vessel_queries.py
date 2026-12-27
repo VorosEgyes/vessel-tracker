@@ -884,3 +884,20 @@ async def test_catalog_updated_sort_uses_the_last_ais_time_with_nulls_last(sessi
         session, VesselFilters(area="duna", sort="updated_at", order="asc")
     )
     assert [item.id for item in items] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_catalog_name_sort_uses_the_sort_name_column(session):
+    # **A forditott `sort_name` a rendezes alapja**, nem a korrelalt
+    # al-lekerdezes altal adott megjelenitett nev (a magyar nevek
+    # sorrendje `TESZTHAJO A` < `TESZTHAJO B` lenne).
+    await session.execute(text("UPDATE vessel SET sort_name = 'zzz' WHERE id = 1"))
+    await session.execute(text("UPDATE vessel SET sort_name = 'aaa' WHERE id = 2"))
+    items, _, _ = await list_vessels(
+        session, VesselFilters(area="duna", lang="hu", sort="name", order="asc")
+    )
+    assert [item.id for item in items] == [2, 1]
+    items, _, _ = await list_vessels(
+        session, VesselFilters(area="duna", lang="hu", sort="name", order="desc")
+    )
+    assert [item.id for item in items] == [1, 2]
