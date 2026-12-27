@@ -48,10 +48,20 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
    MMSI-jű sorok kimaradnak). A korábban létrejött 227 érvénytelen MMSI-jű rekordot a
    production és a staging adatbázisból töröltük (2026-12-23); a 2026-12-23-án újra
    megjelenő 14 tükörrekordot (tükör-MID) szintén töröltük, és az
-   `IGNORED_STATE_MMSI` listát a 8 új MMSI-vel bővítettük. Hátra: a vevő
-   `ais_state` táblájának tisztítása (a `bud01` erről a gépről nem érhető el, ezért
-   helyszíni vagy hálózati munka), valamint a név/azonosító konzisztencia-ellenőrzés és
-   a slug-ütközés kezelése.
+   `IGNORED_STATE_MMSI` listát a 8 új MMSI-vel bővítettük. A név/azonosító
+   konzisztencia-ellenőrzés és a slug-ütközés kezelése is elkészült a napi betöltőben
+   (`scripts/dev/load_state.py`, `VesselIdentityIndex` a
+   `apps/api/src/duna/services/loader_common.py`-ban): az ismeretlen MMSI-jű sor
+   kimarad, ha a hívójele vagy a 7 jegyű IMO-ja már egy létező hajó aktív azonosítója,
+   illetve ha a normalizált neve (ékezet és kis-nagybetű nélkül) egy létező hajóé és
+   nincs hívójele; a valódi, azonos nevű, más (még nem használt) hívójelű hajó a
+   `slug-mmsi` toldalékot kapja (tesztek: `test_state_loader.py` unit és integráció).
+   Hátra: a vevő `ais_state` táblájának tisztítása (a `bud01` erről a gépről nem
+   érhető el, ezért helyszíni vagy hálózati munka), valamint a 2026-12-27-én létrejött
+   `243070754` tükörrekord (GÖNYŰ) rendezése a production adatbázisban (a staging
+   példányát, a 1255-ös tiszta AIS-rekordot 2026-12-27-én töröltük; a production
+   1254-es rekordján azóta szerkesztői tartalom van, ezért ott marad és kézi
+   rendezést igényel).
 
 3. **Javítva:** a konfliktusnál a kiválasztott forrás értéke kerül a hajómezőbe.
    Ha a kiválasztott forrás nem elérhető, a konfliktus változatlan marad.

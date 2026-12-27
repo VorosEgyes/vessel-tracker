@@ -146,6 +146,14 @@ A Vessel Tracker projekt (a Duna és Balaton AIS-alapú hajókövetése) változ
 
 ### Javítva (fixed)
 
+- **A napi betöltő név/azonosító konzisztencia-ellenőrzése (2. pont).** A
+  `load_state.py` ismeretlen MMSI-jű sorához létrehozás előtt megnézi a meglévő
+  hajók nevét és aktív hívójel/IMO azonosítóit (`VesselIdentityIndex` a
+  `loader_common.py`-ban): ha a hívójel vagy az IMO már egy létező hajóé, illetve
+  ha a normalizált név egyezik és nincs hívójel, a sor kimarad (a futás végén
+  figyelmeztetéssel); a valódi, azonos nevű, más hívójelű hajó továbbra is a
+  `slug-mmsi` toldalékkal jön létre. A teszteket a `test_state_loader.py` (unit és
+  integráció) fedi.
 - **A visszaállíthatóság próbája (15–17. pont).** A `backup.sh` a
   `pg_basebackup` után a konténerben `pg_verifybackup`-val ellenőrzi a
   `backup_manifest`-et és a WAL-t; a `restore-drill.sh` a legfrissebb

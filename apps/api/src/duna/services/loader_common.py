@@ -4,6 +4,8 @@
 - a numerikus mezők szanálása (`to_float`, `to_int`, `sanitize_number`);
 - az MMSI-szűrő (`is_vessel_mmsi`) és a hajótípus-seed (`load_type_seed`);
 - a slug és a `sort_name` generálása;
+- a név/azonosító index (`VesselIdentityIndex`, `load_vessel_identity_index`) a
+  tükörrekordok és a névütközések szűréséhez;
 - a nyers AIS-megfigyelések és a kanonikus méretek gyűjtése és flush-olása
   (`vessel_data_origin`, `vessel.length_m` / `beam_m` / `draught_max_m`);
 - a legutolsó pozíció frissítése (a frissebb nyer, a lapos mezők és a
@@ -165,6 +167,98 @@ def vessel_slug(name: str | None, mmsi: int) -> str:
 def sort_name(name: str | None) -> str:
     """A `sort_name` a normalizált alak (a `02` v1.12: az alkalmazás írja)."""
     return normalize_search_text(name) if name else ""
+
+
+def normalize_callsign(value: str | None) -> str:
+    """A hívójel összehasonlító alakja (kis-nagybetű és szóközök nélkül)."""
+    return "".join((value or "").split()).casefold()
+
+
+class VesselIdentityIndex:
+    """**A meglévő hajók neve és aktív azonosítói** (a betöltő
+    név/azonosító konzisztencia-ellenőrzése).
+
+    **A cél:** egy ismeretlen MMSI-jű sor ne hozzon létre új hajót, ha a
+    név vagy az azonosító (hívójel, IMO) már egy létező hajóhoz tartozik
+    -> **a tükörrekordok (tükör-MID) sorozatos duplikátumai ellen** ->
+    **nem kell minden új tükör-MMSI-t az `IGNORED_STATE_MMSI` listába
+    felvenni**.
+
+    **A név összehasonlítása** a `vessel_i18n` minden nyelvi sorával, az
+    ékezet- és kis-nagybetű-független alakon (`normalize_search_text`) ->
+    **a `GÖNYŰ` és a `GONYU` ugyanaz**; **a hívójel és az IMO** a
+    `vessel_identifier` aktív sorai.
+    """
+
+    def __init__(self) -> None:
+        self.names: dict[str, set[int]] = {}
+        self.callsigns: dict[str, int] = {}
+        self.imos: dict[str, int] = {}
+
+    def add_name(self, vessel_id: int, name: str | None) -> None:
+        key = normalize_search_text(name) if name else ""
+        if key:
+            self.names.setdefault(key, set()).add(vessel_id)
+
+    def add_callsign(self, vessel_id: int, callsign: str | None) -> None:
+        key = normalize_callsign(callsign)
+        if key:
+            self.callsigns.setdefault(key, vessel_id)
+
+    def add_imo(self, vessel_id: int, imo: str | None) -> None:
+        key = (imo or "").strip()
+        if key:
+            self.imos.setdefault(key, vessel_id)
+
+    def conflict(self, *, name: str | None, callsign: str | None, imo: str | None) -> str | None:
+        """**Az ellentmondás oka**, ha az új MMSI-jű sor egy létező hajóhoz
+        tartozónak tűnik; különben `None`.
+
+        **A sorrend:**
+        1. **a hívójel** már egy létező hajó aktív azonosítója ->
+           ellentmondás (a `GÖNYŰ`-eset: a `HGGU` a kanonikus
+           `243070721`-é);
+        2. **az IMO** már egy létező hajó aktív azonosítója -> ellentmondás;
+        3. **a név** (ékezet és kis-nagybetű nélkül) egyezik egy létező
+           hajóéval **és a sornak nincs hívójele** -> ellentmondás;
+        4. **a név egyezik, de a sor hívójele más, még nem használt** ->
+           **valódi másik hajó** lehet (pl. két `DUNA` vagy `EUROPA`) ->
+           nincs ellentmondás, a hívó a `slug-mmsi` toldalékot adja.
+        """
+        callsign_key = normalize_callsign(callsign)
+        if callsign_key and callsign_key in self.callsigns:
+            return f"a hívójel ({callsign}) már egy létező hajóé"
+        imo_key = (imo or "").strip()
+        if imo_key and imo_key in self.imos:
+            return f"az IMO ({imo_key}) már egy létező hajóé"
+        name_key = normalize_search_text(name) if name else ""
+        if name_key and name_key in self.names and not callsign_key:
+            return f"a név ({name}) már egy létező hajóé, hívójel nélkül"
+        return None
+
+
+def load_vessel_identity_index(conn: Connection) -> VesselIdentityIndex:
+    """A meglévő hajók név- és azonosítóindexe (két lekérdezésből).
+
+    **A név a `vessel_i18n` minden nyelvi sora**, **a hívójel és az IMO a
+    `vessel_identifier` aktív sorai** -> **a betöltő a létrehozott új
+    hajókkal és azonosítókkal együtt frissíti** (a `load_state.py`).
+    """
+    index = VesselIdentityIndex()
+    for vessel_id, name in conn.execute(text("SELECT vessel_id, name FROM vessel_i18n")).all():
+        index.add_name(int(vessel_id), name)
+    for vessel_id, identifier_type, value in conn.execute(
+        text("""
+            SELECT vessel_id, identifier_type, value
+              FROM vessel_identifier
+             WHERE valid_to IS NULL AND identifier_type IN ('callsign', 'imo')
+        """)
+    ).all():
+        if identifier_type == "callsign":
+            index.add_callsign(int(vessel_id), value)
+        elif identifier_type == "imo":
+            index.add_imo(int(vessel_id), value)
+    return index
 
 
 def record_observations(

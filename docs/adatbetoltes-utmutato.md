@@ -387,6 +387,25 @@ takarítás után a listát a napi futásokból előkerülő új tükörrekordok
 bővíteni kell (2026-12-23-án 8 új MMSI került fel, és 14 tükörrekordot
 töröltünk a production és a staging adatbázisból).
 
+**A név/azonosító konzisztencia-ellenőrzés (a napi betöltőben):** az ismeretlen
+MMSI-jű sorhoz a betöltő létrehozás előtt megnézi a meglévő hajók nevét
+(`vessel_i18n`, ékezet- és kis-nagybetű-független alakon) és aktív hívójel/IMO
+azonosítóit (`vessel_identifier`; a `VesselIdentityIndex` a
+`apps/api/src/duna/services/loader_common.py`-ban):
+
+- ha a sor hívójele vagy 7 jegyű IMO-ja már egy létező hajóé, a sor **kimarad**
+  (nem jön létre új hajó, és nem frissül pozíció és eredet sem a hamis MMSI alatt);
+- ha a normalizált név egyezik egy létező hajóéval **és a sornak nincs hívójele**,
+  a sor kimarad (a `GÖNYŰ` / `GONYU` is egyezik);
+- ha a név egyezik, de a sor hívójele más, még nem használt hívójel, az valódi,
+  másik hajó lehet (pl. két `DUNA` vagy `EUROPA`) → a hajó a `slug-mmsi`
+  toldalékkal jön létre.
+
+A kihagyott sorokról a futás végén a standard hibán `FIGYELMEZTETÉS` sor jelenik
+meg (a kihagyott sorok száma és az első tíz MMSI a névvel és az okkal). A
+`IGNORED_STATE_MMSI` lista továbbra is azokra a tükörrekordokra szolgál, amelyek
+neve és azonosítója mással nem azonosítható.
+
 ### 4.4 Mi a hibajelzés
 
 | Jel | Jelentés |
@@ -538,9 +557,10 @@ az adatbetöltést érintő pontok:
 1. **A `ais-data/` takarítása** — a fogadó ma nem töröl, a mappa korlátlanul nő.
 2. **A `check-pull.sh` ütemezése** a NAS-on (a heti lehúzás elmaradásának
    riasztása).
-3. **A torz MMSI-jű állapotsorok** tartós kezelése: a `IGNORED_STATE_MMSI` lista
-   kódmódosítás, a forrásoldali tisztítás vagy egy adatbázis-oldali szűrő
-   jobb lenne.
+3. **A torz MMSI-jű állapotsorok** tartós kezelése: a napi betöltő név/azonosító
+   konzisztencia-ellenőrzése elkészült (a 4.3 pont), a többi esetet az
+   `IGNORED_STATE_MMSI` lista fedi; hátra a forrásoldali tisztítás (a vevő
+   `ais_state` táblája).
 4. **A heti betöltés automatizálása** — ma kézzel indul a `load_measurement.py`.
 5. **A `start_measurement.sh` beégetett felhasználóneve** (`User=miklos`,
    `MIKLOS_HOME=/home/miklos`).

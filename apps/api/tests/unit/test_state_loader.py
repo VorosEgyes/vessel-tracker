@@ -219,3 +219,32 @@ def test_sanitize_number_rejects_the_upper_bound_for_angles() -> None:
     assert loader.sanitize_number("360", 0.0, 360.0) == 360.0
     assert loader.sanitize_number("360", 0.0, 360.0, inclusive_max=False) is None
     assert loader.sanitize_number("NaN", 0.0, 360.0) is None
+
+
+def test_the_identity_index_flags_callsign_imo_and_name_only_conflicts() -> None:
+    """**A név/azonosító konzisztencia-ellenőrzés** a tükörrekordok ellen: a
+    hívójel vagy az IMO már létező hajóé, illetve a név egyezik és nincs
+    hívójel -> ellentmondás; a más, még nem használt hívójel valódi másik
+    hajót jelez."""
+    from duna.services.loader_common import VesselIdentityIndex
+
+    index = VesselIdentityIndex()
+    index.add_name(1, "GONYU")
+    index.add_callsign(1, "HGGU")
+    index.add_imo(1, "1234567")
+    assert index.conflict(name="GÖNYŰ", callsign="HGGU", imo=None) == (
+        "a hívójel (HGGU) már egy létező hajóé"
+    )
+    assert index.conflict(name="OTHER", callsign=None, imo="1234567") == (
+        "az IMO (1234567) már egy létező hajóé"
+    )
+    assert index.conflict(name="GÖNYŰ", callsign=None, imo=None) == (
+        "a név (GÖNYŰ) már egy létező hajóé, hívójel nélkül"
+    )
+    # **a hívójel összehasonlítása kis-nagybetű és szóköz nélkül**
+    assert index.conflict(name="OTHER", callsign=" hg gu ", imo=None) == (
+        "a hívójel ( hg gu ) már egy létező hajóé"
+    )
+    # **a más, még nem használt hívójel valódi másik hajó lehet**
+    assert index.conflict(name="GÖNYŰ", callsign="HGDIFF", imo=None) is None
+    assert index.conflict(name="NEW NAME", callsign=None, imo=None) is None

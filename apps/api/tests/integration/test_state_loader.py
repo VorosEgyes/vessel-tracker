@@ -770,3 +770,250 @@ def test_the_state_loader_records_the_job_run(
     assert row[2] == 0
     assert "SystemExit" in str(row[3])
     assert "received_at" in str(row[3])
+
+
+def _insert_existing_vessel(
+    db: Connection,
+    *,
+    mmsi: int,
+    slug: str,
+    name: str | None = None,
+    callsign: str | None = None,
+    imo: str | None = None,
+) -> int:
+    """Egy meglévő hajó a név/azonosító konzisztencia tesztekhez."""
+    type_code = db.scalar(sa.text("SELECT code FROM vessel_type WHERE code <> 'ERI_8000' LIMIT 1"))
+    assert type_code is not None
+    vessel_id = db.scalar(
+        sa.text("""
+            INSERT INTO vessel (mmsi, slug, sort_name, vessel_type_code, status)
+            VALUES (:mmsi, :slug, :sort_name, :type_code, 'active')
+            RETURNING id
+        """),
+        {"mmsi": mmsi, "slug": slug, "sort_name": slug.replace("-", " "), "type_code": type_code},
+    )
+    assert vessel_id is not None
+    if name is not None:
+        db.execute(
+            sa.text("INSERT INTO vessel_i18n (vessel_id, lang, name) VALUES (:id, 'hu', :name)"),
+            {"id": vessel_id, "name": name},
+        )
+    db.execute(
+        sa.text("""
+            INSERT INTO vessel_identifier
+                (vessel_id, identifier_type, value, is_primary, origin)
+            VALUES (:id, 'mmsi', :mmsi, true, 'ais')
+        """),
+        {"id": vessel_id, "mmsi": str(mmsi)},
+    )
+    if callsign is not None:
+        db.execute(
+            sa.text("""
+                INSERT INTO vessel_identifier
+                    (vessel_id, identifier_type, value, is_primary, origin)
+                VALUES (:id, 'callsign', :value, false, 'ais')
+            """),
+            {"id": vessel_id, "value": callsign},
+        )
+    if imo is not None:
+        db.execute(
+            sa.text("""
+                INSERT INTO vessel_identifier
+                    (vessel_id, identifier_type, value, is_primary, origin)
+                VALUES (:id, 'imo', :value, true, 'ais')
+            """),
+            {"id": vessel_id, "value": imo},
+        )
+    return int(vessel_id)
+
+
+def test_the_state_loader_skips_an_unknown_mmsi_with_an_existing_callsign(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A tükörrekord elleni általános védelem** (a `GÖNYŰ`-eset, 2026-12-27):
+    az ismeretlen MMSI-jű sor ugyanazt a hívójelet hordozza, mint a kanonikus
+    hajó -> **nem jön létre új hajó**, a sor kimarad; a valódi új hajó
+    betöltődik."""
+    canonical_mmsi = free_mmsi(db, 201005000)
+    conflict_mmsi = free_mmsi(db, 201005100)
+    ok_mmsi = free_mmsi(db, 201005200)
+    canonical_id = _insert_existing_vessel(
+        db, mmsi=canonical_mmsi, slug="test-gonyu", name="GONYU", callsign="HGTEST1"
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    csv_path = tmp_path / "state-20261227-0418.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{conflict_mmsi},2026/12/26 07:38:42,,47.5,19.04,0,,,0,"
+        "GÖNYŰ,HGTEST1,60,,0,BUDAPEST,10,15,3,4\n"
+        f"{ok_mmsi},2026/12/27 04:18:00,,47.5,19.04,0,,,0,"
+        "CONSISTENCY OK,,70,,0,,0,0,0,0\n",
+        encoding="utf-8",
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    assert (
+        db.scalar(
+            sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": conflict_mmsi}
+        )
+        == 0
+    )
+    assert db.scalar(sa.text("SELECT count(*) FROM vessel_i18n WHERE name = 'GÖNYŰ'")) == 0
+    assert (
+        db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": ok_mmsi}) == 1
+    )
+    # a kanonikus hajó változatlan
+    assert (
+        db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": canonical_mmsi})
+        == canonical_id
+    )
+
+
+def test_the_state_loader_skips_an_unknown_mmsi_with_an_existing_name_and_no_callsign(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A név egyezése ékezet és kis-nagybetű nélkül** (a `GÖNYŰ` / `GONYU`
+    ugyanaz) **hívójel nélkül** -> a sor kimarad, nem jön létre duplikátum."""
+    canonical_mmsi = free_mmsi(db, 201005300)
+    conflict_mmsi = free_mmsi(db, 201005400)
+    ok_mmsi = free_mmsi(db, 201005500)
+    _insert_existing_vessel(db, mmsi=canonical_mmsi, slug="test-gonyu-name", name="TEST GONYU")
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    csv_path = tmp_path / "state-20261227-0518.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{conflict_mmsi},2026/12/26 08:00:00,,47.5,19.04,0,,,0,"
+        "TEST GÖNYŰ,,60,,0,BUDAPEST,10,15,3,4\n"
+        f"{ok_mmsi},2026/12/27 05:18:00,,47.5,19.04,0,,,0,"
+        "NAME CONSISTENCY OK,,70,,0,,0,0,0,0\n",
+        encoding="utf-8",
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    assert (
+        db.scalar(
+            sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": conflict_mmsi}
+        )
+        == 0
+    )
+    assert (
+        db.scalar(sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": ok_mmsi}) == 1
+    )
+
+
+def test_the_state_loader_skips_an_unknown_mmsi_with_an_existing_imo(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**Az IMO már egy létező hajó aktív azonosítója** -> a sor kimarad."""
+    canonical_mmsi = free_mmsi(db, 201005600)
+    conflict_mmsi = free_mmsi(db, 201005700)
+    ok_mmsi = free_mmsi(db, 201005800)
+    _insert_existing_vessel(
+        db,
+        mmsi=canonical_mmsi,
+        slug="test-imo-owner",
+        name="TEST IMO OWNER",
+        callsign="HGTEST6",
+        imo="9876543",
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    csv_path = tmp_path / "state-20261227-0618.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{conflict_mmsi},2026/12/26 09:00:00,,47.5,19.04,0,,,0,"
+        "TEST IMO OTHER,HGDIFF7,60,9876543,0,BUDAPEST,10,15,3,4\n"
+        f"{ok_mmsi},2026/12/27 06:18:00,,47.5,19.04,0,,,0,"
+        "IMO CONSISTENCY OK,,70,,0,,0,0,0,0\n",
+        encoding="utf-8",
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    assert (
+        db.scalar(
+            sa.text("SELECT count(*) FROM vessel WHERE mmsi = :mmsi"), {"mmsi": conflict_mmsi}
+        )
+        == 0
+    )
+
+
+def test_the_state_loader_creates_a_distinct_same_named_vessel_with_a_suffixed_slug(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**Valódi, másik hajó ugyanazzal a névvel** (pl. két `DUNA` / `EUROPA`):
+    más, még nem használt hívójellel -> **létrejön a `slug-mmsi` toldalékkal**,
+    a meglévő hajó változatlan."""
+    canonical_mmsi = free_mmsi(db, 201005900)
+    new_mmsi = free_mmsi(db, 201006000)
+    canonical_id = _insert_existing_vessel(
+        db,
+        mmsi=canonical_mmsi,
+        slug="test-shared-name",
+        name="TEST SHARED NAME",
+        callsign="HGSHARE1",
+    )
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    csv_path = tmp_path / "state-20261227-0718.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{new_mmsi},2026/12/27 07:18:00,,47.5,19.04,0,,,0,"
+        "TEST SHARED NAME,HGSHARE2,70,,0,BUDAPEST,10,15,3,4\n",
+        encoding="utf-8",
+    )
+
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+    new_id = db.scalar(sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"), {"mmsi": new_mmsi})
+    assert new_id is not None and new_id != canonical_id
+    assert (
+        db.scalar(sa.text("SELECT slug FROM vessel WHERE id = :id"), {"id": new_id})
+        == f"test-shared-name-{new_mmsi}"
+    )
+    assert (
+        db.scalar(sa.text("SELECT slug FROM vessel WHERE id = :id"), {"id": canonical_id})
+        == "test-shared-name"
+    )
+    assert (
+        db.scalar(
+            sa.text("""
+                SELECT vessel_id FROM vessel_identifier
+                 WHERE identifier_type = 'callsign' AND value = 'HGSHARE2' AND valid_to IS NULL
+            """)
+        )
+        == new_id
+    )
+    assert (
+        db.scalar(
+            sa.text(
+                "SELECT count(*) FROM vessel_i18n WHERE vessel_id = :id AND name = 'TEST SHARED NAME'"
+            ),
+            {"id": new_id},
+        )
+        == 1
+    )

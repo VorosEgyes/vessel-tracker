@@ -12,7 +12,11 @@ dekódolás** -> **a betöltés másodpercek alatt kész**.
 **A MIT CSINÁL:**
 1. **a hajóvéglegesítés** (a `vessel` + `vessel_i18n` + `vessel_identifier`)
    — ugyanaz, mint a `load_measurement.py`-ben (a slug a névből, a MMSI
-   a tartalék);
+   a tartalék); **egy ismeretlen MMSI-jű sor nem hoz létre új hajót, ha a
+   hívójele, a 7 jegyű IMO-ja vagy a neve már egy létező hajóé** (a
+   név/azonosító konzisztencia-ellenőrzés a tükörrekordok ellen); **a
+   valódi, azonos nevű, más hívójelű hajó a `slug-mmsi` toldalékot
+   kapja**;
 2. **a legutolsó pozíció** (a `vessel.last_*` mezők) — **a frissebb nyer**
    (a `WHERE vessel.last_position_ts < :ts` feltétel);
 3. **a hajó statikus adatai** (a `vessel_data_origin`) — a CSV-ből
@@ -63,6 +67,7 @@ from duna.services.loader_common import (  # noqa: E402
     is_vessel_mmsi,
     last_geom_is_geometry,
     load_type_seed,
+    load_vessel_identity_index,
     record_dimensions,
     record_observations,
     sanitize_number,
@@ -321,6 +326,8 @@ def load_state(
     latest_seen_at: dt.datetime | None = None
     pending_origins: dict[tuple[int, str], PendingRecord] = {}
     pending_dimensions: dict[tuple[int, str], PendingRecord] = {}
+    # **a név/azonosító ellentmondás miatt kihagyott sorok** (MMSI, név, ok)
+    skipped_conflicts: list[tuple[int, str | None, str]] = []
     try:
         with csv_path.open(encoding="utf-8", newline="") as handle:
             reader = csv.DictReader(handle)
@@ -337,6 +344,11 @@ def load_state(
             # **A `last_geom` oszlop tipusa** (`geometry` PostGIS mellett,
             # `text` PostGIS nélkül) -> **a közös modul dönt**.
             geom_is_geometry = last_geom_is_geometry(conn)
+            # **A meglévő hajók neve és aktív azonosítói** -> **a
+            # név/azonosító konzisztencia-ellenőrzéshez** (a
+            # tükörrekordok kiszűrése); **a futás közben létrehozott új
+            # hajókkal és azonosítókkal frissül**.
+            identity_index = load_vessel_identity_index(conn)
 
             source_id = None
             if source_code is not None:
@@ -396,6 +408,18 @@ def load_state(
                         {"mmsi": str(mmsi)},
                     )
                 if vessel_id is None:
+                    # **A NÉV/AZONOSÍTÓ KONZISZTENCIA-ELLENŐRZÉS** ->
+                    # **egy ismeretlen MMSI-jű sor ne hozzon létre új
+                    # hajót, ha a hívójele, az IMO-ja vagy a neve már
+                    # egy létező hajóhoz tartozik** -> **a tükörrekordok
+                    # elleni általános védelem** (nem kell minden
+                    # tükör-MMSI-t az `IGNORED_STATE_MMSI` listába
+                    # felvenni) -> **az ellentmondó sor kimarad** (nem
+                    # frissül pozíció és eredet sem a hamis MMSI alatt).
+                    conflict = identity_index.conflict(name=name, callsign=callsign, imo=imo)
+                    if conflict is not None:
+                        skipped_conflicts.append((mmsi, name, conflict))
+                        continue
                     slug = vessel_slug(name, mmsi)
                     vessel_id = conn.scalar(
                         sa.text(
@@ -417,7 +441,16 @@ def load_state(
                         },
                     )
                     if vessel_id is None:
-                        # **a slug-ütközés** -> **a `slug-mmsi` toldalék**
+                        # **a slug-ütközés** -> **a konzisztencia-
+                        # ellenőrzés a tükörrekordot már kiszűrte** ->
+                        # **valódi, másik hajó lehet ugyanazzal a
+                        # névvel** (pl. két `DUNA` / `EUROPA`) -> **a
+                        # `slug-mmsi` toldalék**.
+                        vessel_id = conn.scalar(
+                            sa.text("SELECT id FROM vessel WHERE mmsi = :mmsi"),
+                            {"mmsi": mmsi},
+                        )
+                    if vessel_id is None:
                         vessel_id = conn.scalar(
                             sa.text(
                                 """
@@ -442,6 +475,7 @@ def load_state(
                             f"HIBA: nem sikerült egyedi slug-et létrehozni az MMSI "
                             f"{mmsi}-hez (a név: {name!r})"
                         )
+                    identity_index.add_name(int(vessel_id), name)
                     # **a MMSI azonosító** (a `load_measurement.py` mintája)
                     conn.execute(
                         sa.text(
@@ -475,28 +509,34 @@ def load_state(
 
                 # --- a név és a hívójel ---
                 if name:
-                    conn.execute(
+                    inserted_name = conn.scalar(
                         sa.text(
                             """
                             INSERT INTO vessel_i18n (vessel_id, lang, name, description)
                             VALUES (:id, 'hu', :name, NULL)
                             ON CONFLICT DO NOTHING
+                            RETURNING vessel_id
                             """
                         ),
                         {"id": vessel_id, "name": name},
                     )
+                    if inserted_name is not None:
+                        identity_index.add_name(vessel_id, name)
                 if callsign:
-                    conn.execute(
+                    inserted_callsign = conn.scalar(
                         sa.text(
                             """
                             INSERT INTO vessel_identifier
                                 (vessel_id, identifier_type, value, is_primary, origin, source_id)
                             VALUES (:id, 'callsign', :value, false, 'ais', :source_id)
                             ON CONFLICT DO NOTHING
+                            RETURNING vessel_id
                             """
                         ),
                         {"id": vessel_id, "value": callsign, "source_id": source_id},
                     )
+                    if inserted_callsign is not None:
+                        identity_index.add_callsign(vessel_id, callsign)
                     # **A LAPOS `vessel.callsign` OSZLOPOT A TRIGGER TOLTI**
                     # (a `trg_vessel_sync_identifiers` AFTER trigger ->
                     # **a `sync_vessel_identifiers` a legutolobi aktiv
@@ -509,17 +549,20 @@ def load_state(
                     # `vessel_verification` nézet `ais_identified` ága a
                     # ENI/IMO alapján dönt) -> **a `load_measurement.py`
                     # mintája**.
-                    conn.execute(
+                    inserted_imo = conn.scalar(
                         sa.text(
                             """
                             INSERT INTO vessel_identifier
                                 (vessel_id, identifier_type, value, is_primary, origin, source_id)
                             VALUES (:id, 'imo', :value, true, 'ais', :source_id)
                             ON CONFLICT DO NOTHING
+                            RETURNING vessel_id
                             """
                         ),
                         {"id": vessel_id, "value": imo, "source_id": source_id},
                     )
+                    if inserted_imo is not None:
+                        identity_index.add_imo(vessel_id, imo)
                     # **A LAPOS `vessel.imo` OSZLOPOT A TRIGGER TOLTI**
                     # (az IMO `is_primary=true`) -> **a loadernek nem
                     # kell a lapos oszlopot kezelnie**.
@@ -622,6 +665,18 @@ def load_state(
                     error_text="No vessels were loaded from the CSV",
                 )
 
+        if skipped_conflicts:
+            listed = ", ".join(
+                f"{mmsi} ({name or 'névtelen'}: {reason})"
+                for mmsi, name, reason in skipped_conflicts[:10]
+            )
+            rest = len(skipped_conflicts) - 10
+            more = f" és további {rest} sor" if rest > 0 else ""
+            print(
+                f"FIGYELMEZTETÉS: {len(skipped_conflicts)} sor kimaradt "
+                f"név/azonosító ellentmondás miatt: {listed}{more}",
+                file=sys.stderr,
+            )
         return updated
     except (Exception, SystemExit) as exc:
         # **A hibás futás is ír `job_run` sort** -> a fő tranzakció
