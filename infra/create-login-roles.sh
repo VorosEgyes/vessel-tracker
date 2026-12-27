@@ -19,7 +19,8 @@
 #   `anon`) es a `WATCHDOG_DATABASE_URL` (a watchdog kozvetlenul a
 #   LOGIN szereppel kapcsolodik, nem `SET LOCAL ROLE`-lal) NEM
 #   `SET LOCAL ROLE`-lal lep** -> **a LOGIN szerepnek `INHERIT` kell**
-#   -> **a tagsagi jogot orokli".
+#   -> **a tagsagi jogot orokli** (a `GRANT ... WITH INHERIT ...` a
+#   PostgreSQL 16+ tagsagi opciojat is a megfelelo ertekre allitja).
 set -euo pipefail
 
 ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
@@ -131,7 +132,17 @@ BEGIN
     ELSE
         EXECUTE format('ALTER ROLE %I LOGIN %s PASSWORD %L', l, i, p);
     END IF;
-    EXECUTE format('GRANT %I TO %I', r, l);
+    -- **A PostgreSQL 16+ tagsagi opcioja** (`pg_auth_members.inherit_option`):
+    -- a puszta `GRANT` a tagsagot a LOGIN szerep AKBORI `rolinherit`
+    -- ertekebe allitja -> ha a szerep korabban `NOINHERIT` volt, a
+    -- kesobbi `ALTER ROLE ... INHERIT` a meglevo tagsagot NEM irja at
+    -- -> a jogok nem oroklodnek (`WATCHDOG_DATABASE_URL` ->
+    -- `permission denied for table job_run`). A `WITH INHERIT ...` a
+    -- tagsagot is a megfelelo allapotba teszi (idempotens).
+    EXECUTE format(
+        'GRANT %I TO %I WITH INHERIT %s, SET TRUE',
+        r, l, CASE WHEN i = 'INHERIT' THEN 'TRUE' ELSE 'FALSE' END
+    );
     -- **A NAPLÓZASI BIZTONSAG (a `log_error_verbosity`)**
     -- **A PostgreSQL alapertelmezettje `default`** -> **a hiba
     -- reszletei (a `DETAIL`/`HINT`) a naplóba kerulnek** ->

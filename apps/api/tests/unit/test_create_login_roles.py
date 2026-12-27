@@ -128,7 +128,7 @@ def test_the_watchdog_login_role_inherits_the_read_only_grants(role_runner):
     **különben a `vt_watchdog_reader` SELECT jogai nem érvényesülnek**
     (a NAS-on `permission denied for table job_run`).
     """
-    result, args, _ = role_runner(
+    result, args, sql = role_runner(
         None,
         extra="WATCHDOG_DATABASE_URL=postgresql://duna_watchdog:ro@host/db\n",
     )
@@ -138,3 +138,9 @@ def test_the_watchdog_login_role_inherits_the_read_only_grants(role_runner):
     assert "duna_role=vt_watchdog_reader" in args
     assert "duna_inherit=INHERIT" in args
     assert "ro" not in result.stdout
+    # **A PostgreSQL 16+ tagsagi opcio**: a puszta `GRANT` a tagsagot a
+    # LOGIN szerep akkori `rolinherit` ertekebe allitja -> a kesobbi
+    # `ALTER ROLE ... INHERIT` a meglevo tagsagot nem irja at ->
+    # a `WITH INHERIT TRUE/FALSE` a tagsagot is a MAPPING szerint allitja.
+    assert "GRANT %I TO %I WITH INHERIT %s, SET TRUE" in sql
+    assert "CASE WHEN i = 'INHERIT' THEN 'TRUE' ELSE 'FALSE' END" in sql

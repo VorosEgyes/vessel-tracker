@@ -205,8 +205,10 @@ A `infra/watchdog/watchdog.py` az **API konténerben** fut (a host cronja a
 infra/watchdog/watchdog.py`). A DB-kapcsolata külön, csak-olvasó: a
 `WATCHDOG_DATABASE_URL` egy `INHERIT` LOGIN szerep, a `vt_watchdog_reader` NOLOGIN
 szerep tagja (`job_run`, `data_quality_event`, `ais_receiver_site`,
-`vessel_last_position` SELECT); a superuser `MIGRATION_DATABASE_URL` nincs az API
-konténerben (a 6. pont). Ha a `WATCHDOG_DATABASE_URL` nincs beállítva, a script visszaesik a
+`vessel_last_position` SELECT); a `create-login-roles.sh` a `GRANT ... WITH INHERIT
+TRUE/FALSE`-szal a tagsági `inherit_option`-t is beállítja (PostgreSQL 16+; a
+puszta `GRANT` utáni `ALTER ROLE ... INHERIT` a meglévő tagságot nem írja át); a
+superuser `MIGRATION_DATABASE_URL` nincs az API konténerben (a 6. pont). Ha a `WATCHDOG_DATABASE_URL` nincs beállítva, a script visszaesik a
 `MIGRATION_DATABASE_URL`-re, majd a `DATABASE_URL`-re. A következő
 ellenőrzéseket végezheti:
 

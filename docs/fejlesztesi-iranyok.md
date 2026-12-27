@@ -113,8 +113,13 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
    `WATCHDOG_DATABASE_URL` a `create-login-roles.sh`-szal létrehozott `INHERIT`
    LOGIN szerepet használja (a watchdog közvetlenül ezzel kapcsolódik, nem `SET
    ROLE`-lal; a `vt_watchdog_reader` NOLOGIN csoportszerep továbbra is `NOINHERIT`),
-   és a `watchdog.py` ezt olvassa először. A NAS `staging` és `production`
-   env-fájlja megkapta a `WATCHDOG_DATABASE_URL`-t.
+   és a `watchdog.py` ezt olvassa először. A script a `GRANT ... WITH INHERIT
+   TRUE/FALSE`-szal a PostgreSQL 16+ tagsági opcióját (`pg_auth_members.
+   inherit_option`) is beállítja: a puszta `GRANT` a tagságot a LOGIN szerep akkori
+   `rolinherit` értékébe rögzíti, és a későbbi `ALTER ROLE ... INHERIT` a meglévő
+   tagságot nem írja át (emiatt a watchdog `permission denied for table job_run`
+   hibát kapott a NAS-on). A NAS `staging` és `production` env-fájlja megkapta a
+   `WATCHDOG_DATABASE_URL`-t.
 
 7. **Javítva:** a production jóváhagyási kapu a `deployments` lekérdezést
    szerveroldalon a SHA-ra szűri (`sha=${SHA}`), és a sikeres deployment

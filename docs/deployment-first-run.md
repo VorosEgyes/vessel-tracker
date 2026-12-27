@@ -344,6 +344,12 @@ szerepekre) → **az `up -d`**.
   NEM `SET LOCAL ROLE`-lal lép** → **a LOGIN szerepnek `INHERIT` kell** → **a
   tagsági jogot örökli**.
 
+A script a `GRANT ... WITH INHERIT TRUE/FALSE`-szal a **tagság szintjén** is
+beállítja az öröklést (`pg_auth_members.inherit_option`, PostgreSQL 16+): a puszta
+`GRANT` a tagságot a LOGIN szerep akkori `rolinherit` értékébe rögzíti, így egy
+későbbi `ALTER ROLE ... INHERIT` a meglévő tagságot nem írja át (ez okozott
+`permission denied for table job_run` hibát a watchdognál a NAS-on).
+
 ### 4.4 A `.env`
 
 ```ini
