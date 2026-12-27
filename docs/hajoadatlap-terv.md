@@ -26,8 +26,8 @@ frissül. A build után felvett hajó linkje a dinamikus oldalra vezet.
 
 A lap a fotó-first elrendezést követi, a következő részekkel:
 
-1. **Hero.** Két oszlop: az adatok (balra) és a képanyag (jobbra), alattuk a
-   kulcsadatok sávja.
+1. **Hero.** Teljes szélességű név és azonosítók, alattuk a kép és a
+   kulcsadatok; keskeny képernyőn egymás alatt.
    - **Adatok:** a terület feletti sor (`dunaihajok.hu / <terület>`), a hajónév
      (`h1`) mellett a zászló (az ország nevével vagy `MMSI: <ország>` felirattal), a
      kategória (a katalógus kategória-szűrőjére linkelve) és az állapot, az
@@ -50,9 +50,13 @@ A lap a fotó-first elrendezést követi, a következő részekkel:
    állapotsor és az újrapróbálás gomb. A statikus lapon a kliensoldali script
    frissíti az időket, a helyet, a pozícióadatokat és a képeket az
    `/api/v1/vessels/{id}` végpontról.
+5. **Adatmódosítási javaslat.** Az oldal végén lévő gomb nyitja az egy
+   szabadszöveges mezőt tartalmazó űrlapot. A beküldés a meglévő, limitált
+   `POST /api/v1/feedback` végpontra történik, a hajó azonosítójával.
+   JavaScript nélkül a beküldés nem használható, ezt az oldal jelzi.
 
 A statikus lapon nincs külön „Nyilvántartott azonosítók", „Engedélyek", „A mezők
-forrásai", „Adatforrások" vagy „Javító észrevétel" blokk, és nincs bizonyossági
+forrásai" vagy „Adatforrások" blokk, és nincs bizonyossági
 szintet vagy frissességi figyelmeztetést mutató sor sem.
 
 ## 3. A dinamikus adatlap
@@ -63,8 +67,12 @@ nincs:
 
 - **Nyers AIS-mérések.** Összecsukható (`<details>`) blokk a tárolt nyers
   értékekkel, a célállomás és az ETA mezői nélkül (`ais-observations.ts`).
-- **Javító észrevétel.** A `POST /api/v1/feedback` végpontra küldő űrlap
-  (`VesselCorrection` komponens).
+
+A módosítási javaslat mindkét változaton ugyanazt a `VesselCorrection`
+komponenst használja. A szerkesztő a visszajelzések között olvashatja el a
+javaslatot, és a kapcsolt hajó szerkesztői adatlapjára léphet. Az elfogadás csak a
+visszajelzés állapotát változtatja meg: a hajó adatainak átvezetése külön,
+szerkesztői művelet.
 
 A dinamikus nézet a helyet csak a `location_text` mezőből mutatja, a statikus lap a
 tagolt `location_parts` listát használja (ha van), és csak akkor esik vissza a

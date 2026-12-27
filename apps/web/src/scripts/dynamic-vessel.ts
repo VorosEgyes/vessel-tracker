@@ -76,6 +76,7 @@ async function load() {
   status!.hidden = false;
   retry!.hidden = true;
   detail!.hidden = true;
+  correction!.hidden = true;
   try {
     if (!Number.isSafeInteger(id) || id < 1)
       throw new Error("Invalid vessel ID");
@@ -298,21 +299,6 @@ async function load() {
     raw.append(textElement("summary", labels.aisMeasurements), observations);
     positionPanel.append(raw);
     detail!.append(positionPanel);
-    const values = {
-      length_m: vessel.length_m,
-      beam_m: vessel.beam_m,
-      draught_max_m: vessel.draught_max_m,
-      passenger_capacity: vessel.passenger_capacity,
-    };
-    for (const input of correction!.querySelectorAll<HTMLInputElement>(
-      "[data-original]",
-    )) {
-      if (!(input.name in values))
-        throw new Error(`Unknown correction field: ${input.name}`);
-      const value = values[input.name as keyof typeof values];
-      input.value = value == null ? "" : String(value);
-      input.dataset.original = input.value;
-    }
     setupVesselCorrection(correction!, lang!, root!.dataset.apiBase ?? "", id);
     status!.hidden = true;
     detail!.hidden = false;

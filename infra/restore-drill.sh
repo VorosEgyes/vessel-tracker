@@ -101,23 +101,44 @@ failure() {
 
 echo "==> a visszaallitasi proba (${ENVIRONMENT})"
 
-if [ ! -d "$BACKUP_DIR" ]; then
-  failure "a mentesi mappa nem letezik: ${BACKUP_DIR}"
-fi
-
 # **A LEGFRISSEBB TELJES MENTES** -> **a legujabb `full-*` konyvtar,
 # amelyben mind a harom kotelezo fajl megvan es nem ures** -> **egy
 # felig kesz (eppen masolt) konyvtar nem valaszthato**.
 FULL_DIR=""
-while IFS= read -r candidate; do
-  [ -n "$candidate" ] || continue
-  if [ -s "${candidate}/base.tar.gz" ] \
-    && [ -s "${candidate}/pg_wal.tar.gz" ] \
-    && [ -s "${candidate}/backup_manifest" ]; then
-    FULL_DIR="$candidate"
-    break
+WAL_SOURCE="${BACKUP_DIR}/wal"
+OFFSITE_DIR="${DUNA_OFFSITE_DIR:-}"
+if [ -n "$OFFSITE_DIR" ]; then
+  OFFSITE_ENV_DIR="${OFFSITE_DIR}/${ENVIRONMENT}"
+  if [ ! -d "$OFFSITE_ENV_DIR" ]; then
+    failure "az offsite mentesi konyvtar nem letezik: ${OFFSITE_ENV_DIR}"
   fi
-done < <(ls -1dt "${BACKUP_DIR}"/full-* 2>/dev/null || true)
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    if [ -s "${candidate}/base.tar.gz" ] \
+      && [ -s "${candidate}/pg_wal.tar.gz" ] \
+      && [ -s "${candidate}/backup_manifest" ]; then
+      FULL_DIR="$candidate"
+      break
+    fi
+  done < <(ls -1dt "${OFFSITE_ENV_DIR}"/full-* 2>/dev/null || true)
+  if [ -z "$FULL_DIR" ]; then
+    failure "nincs teljes offsite mentes (base.tar.gz, pg_wal.tar.gz, backup_manifest) a ${OFFSITE_ENV_DIR} mappaban"
+  fi
+  if [ ! -d "${OFFSITE_ENV_DIR}/wal" ]; then
+    failure "az offsite WAL-archivum nem letezik: ${OFFSITE_ENV_DIR}/wal"
+  fi
+  WAL_SOURCE="${OFFSITE_ENV_DIR}/wal"
+else
+  while IFS= read -r candidate; do
+    [ -n "$candidate" ] || continue
+    if [ -s "${candidate}/base.tar.gz" ] \
+      && [ -s "${candidate}/pg_wal.tar.gz" ] \
+      && [ -s "${candidate}/backup_manifest" ]; then
+      FULL_DIR="$candidate"
+      break
+    fi
+  done < <(ls -1dt "${BACKUP_DIR}"/full-* 2>/dev/null || true)
+fi
 
 if [ -z "$FULL_DIR" ]; then
   failure "nincs teljes mentes (base.tar.gz, pg_wal.tar.gz, backup_manifest) a ${BACKUP_DIR} mappaban"
@@ -131,6 +152,8 @@ fi
 POSTGRES_IMAGE=$("$DOCKER_BIN" inspect --format '{{.Config.Image}}' "$POSTGRES_CONTAINER")
 
 # **A munkakonyvtar a mentesi mappaban** (a `/volume1`-en van hely) ->
+mkdir -p "$BACKUP_DIR" \
+  || failure "a mentesi munkakonyvtar nem hozhato letre: ${BACKUP_DIR}"
 # **a kontener `postgres` felhasznalojanak irhato** (a visszaallitas a
 # sajat `postgres` felhasznalojaval fut) -> **a kilepeskor torlodik**.
 WORK_DIR=$(mktemp -d "${BACKUP_DIR}/.restore-drill-${STAMP}-XXXXXX")
@@ -157,15 +180,26 @@ chmod 0644 "${DRILL_BACKUP_DIR}/base.tar.gz" \
 
 echo "==> a visszaallitas eldobhato kontenerben (${POSTGRES_IMAGE})"
 set +e
-"$DOCKER_BIN" run --rm \
+RUN_ARGS=(
+  run --rm
   --user postgres \
   --entrypoint sh \
   -e DRILL_BACKUP_DIR=/backup \
   -e DRILL_WORK_DIR=/restore \
+)
+if [ -n "${PITR_TARGET_TIME:-}" ]; then
+  RUN_ARGS+=(-e "PITR_TARGET_TIME=${PITR_TARGET_TIME}")
+fi
+RUN_ARGS+=(
   -v "${DRILL_BACKUP_DIR}:/backup:ro" \
   -v "${WORK_DIR}:/restore" \
   -v "${SCRIPT_DIR}/restore-drill-inner.sh:/drill.sh:ro" \
-  "$POSTGRES_IMAGE" /drill.sh
+)
+if [ -d "$WAL_SOURCE" ]; then
+  RUN_ARGS+=(-v "${WAL_SOURCE}:/wal:ro")
+fi
+RUN_ARGS+=("$POSTGRES_IMAGE" /drill.sh)
+"$DOCKER_BIN" "${RUN_ARGS[@]}"
 RC=$?
 set -e
 

@@ -28,6 +28,7 @@ import {
   vesselTypePath,
 } from "../../../lib/vessel-types";
 import PhotoLightbox from "../../../components/PhotoLightbox.astro";
+import VesselCorrection from "../../../components/VesselCorrection.astro";
 import TranslationNotice from "../../../components/TranslationNotice.astro";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import "../../../styles/catalog.css";
@@ -422,6 +423,7 @@ const vesselJsonLd = JSON.stringify({
           >{detail.receptionRetry}</button
         >
       </section>
+      <VesselCorrection {lang} />
     </main>
     <script>
       import "../../../scripts/vessel-navigation";

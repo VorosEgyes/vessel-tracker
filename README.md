@@ -33,6 +33,7 @@ is futtathatók — a konkrét parancsok a
 | [docs/pozicio-modell-terv.md](docs/pozicio-modell-terv.md) | A pozíciomodell: a legutolsó pozíció tárolása, a napi lehúzás. |
 | [docs/ais-vevo-terv.md](docs/ais-vevo-terv.md) | A vevő: a hardver, a szoftver, a telephely. |
 | [docs/ingest-terv.md](docs/ingest-terv.md) | Az adatút: a vevőtől az adatbázisig. |
+| [docs/ais-kozossegi-halozat-terv.md](docs/ais-kozossegi-halozat-terv.md) | A tervezett önkéntes node-ok és letölthető firmware. |
 | [docs/adatbetoltes-utmutato.md](docs/adatbetoltes-utmutato.md) | Az adatbetöltés üzemeltetése lépésről lépésre. |
 | [docs/pi-eloallitas.md](docs/pi-eloallitas.md) | A vevő előállítása (AIS + ADS-B egy Pi-on). |
 | [docs/deployment-first-run.md](docs/deployment-first-run.md) | Az első telepítés lépésről lépésre. |
@@ -40,9 +41,8 @@ is futtathatók — a konkrét parancsok a
 | [docs/megvalosulas/ket-agent-munkafolyamat.md](docs/megvalosulas/ket-agent-munkafolyamat.md) | A két-agent munkafolyamat szabályai. |
 | [docs/api/v1/openapi.json](docs/api/v1/openapi.json) | A generált API-szerződés. |
 
-> **A repóban nincs történeti anyag.** A dokumentumok a jelenlegi állapotot írják le;
-> ami korábbi döntés, annak a git-történet a helye. A `CHANGELOG.md` az egyetlen
-> történeti jellegű fájl.
+> A dokumentumok a jelenlegi állapotot írják le. Korábbi üzemeltetési vagy döntési
+> események részletei nem képezik a dokumentáció részét.
 
 ## Az üzem
 

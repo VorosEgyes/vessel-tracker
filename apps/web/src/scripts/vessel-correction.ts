@@ -10,31 +10,28 @@ export function setupVesselCorrection(
   const form = root.querySelector<HTMLFormElement>("#correction-form");
   const body = form?.querySelector<HTMLTextAreaElement>('[name="body"]');
   const button = root.querySelector<HTMLButtonElement>("#send-correction");
+  const toggle = root.querySelector<HTMLButtonElement>("#open-correction");
+  const panel = root.querySelector<HTMLElement>("#correction-panel");
   const status = root.querySelector<HTMLElement>("#correction-status");
-  if (!form || !body || !button || !status)
+  if (!form || !body || !button || !toggle || !panel || !status)
     throw new Error("Vessel page is missing correction elements");
 
-  button.addEventListener("click", async () => {
+  toggle.hidden = false;
+  toggle.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) body.focus();
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (button.disabled) return;
     if (!form.reportValidity()) return;
-    const values: Record<string, string | number> = {};
-    for (const input of form.querySelectorAll<HTMLInputElement>(
-      "[data-original]",
-    )) {
-      const value = input.value.trim();
-      if (!value || value === (input.dataset.original ?? "")) continue;
-      values[input.name] = input.type === "number" ? Number(value) : value;
-    }
     button.disabled = true;
     status.hidden = false;
     status.textContent = "";
     const submittedBody = body.value;
     try {
-      const result = await submitCorrection(
-        apiBase,
-        vesselId,
-        submittedBody,
-        values,
-      );
+      const result = await submitCorrection(apiBase, vesselId, submittedBody);
       status.textContent = correctionMessages[lang][result];
       if (result === "success" && body.value === submittedBody) body.value = "";
     } catch (error) {

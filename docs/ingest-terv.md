@@ -1,7 +1,7 @@
 # Adatút: a vevőtől az adatbázisig
 
-**Hatókör:** hogyan jut el az AIS-adat a budapesti vevőről a termékadatbázisba és a
-nyilvános felületre.
+**Hatókör:** a jelenlegi budapesti adatút és a központi, önkéntes node-okból álló
+hálózat tervezett adatútja.
 **Kapcsolódó dokumentumok:** [vevő](ais-vevo-terv.md) · [Pi előállítás](pi-eloallitas.md) ·
 [adatbetöltés](adatbetoltes-utmutato.md) · [pozíciomodell](pozicio-modell-terv.md) ·
 [funkcióleírás](funkcio-leiras.md) · [fejlesztési irányok](fejlesztesi-iranyok.md)
@@ -68,27 +68,32 @@ Pi (AIS-catcher)                NAS                              termék
 
 ## 6. A tervezett élő ingest
 
-A napi lehúzás helyett a későbbi irány a folyamatos betöltés:
+A későbbi irány a központba önkéntesen csatlakozó node-ok folyamatos betöltése.
+A részletes modell, a firmware és a csatlakozás terve:
+[közösségi AIS-hálózat](ais-kozossegi-halozat-terv.md).
 
-- **Broker (MQTT)** a központban, **site-azonosítás** témánként és ACL-lel: egy site
-  csak a saját prefixére írhat.
+- **Broker (MQTT)** a központban, egyedi node-hitelesítéssel és ACL-lel: egy node
+  csak a saját adatát küldheti, és csak a saját nyugtáját kaphatja.
 - **Ingest szolgáltatás**, amely a brokerből olvas, dekódol, dedupol, és a kanonikus
   táblákba ír.
-- A nyers üzenetek tárolása (`ais_message_raw`) és a havi partíció-bootstrap ma nincs
-  bekötve a betöltőkbe; az élő ingest előfeltétele ezek bekötése vagy a kód törlése.
+- A `0059` séma a nyers üzenethez opcionális node-hivatkozást ad, de sem a
+  nyers üzenetek írása, sem az idempotencia és a havi partíció-bootstrap nincs
+  bekötve; mindhárom az élő ingest előfeltétele.
 
 A közvetlen Postgres-kapcsolat a vevőről nem cél: a broker és az ACL választja el a
 site-ot a termékadatbázistól.
 
 ## 7. Kiesés, újrajátszás, dedup
 
-- A nyers adat a vevőn marad, ezért egy kimaradt lehúzás nem jelent adatvesztést: a
-  következő futás a frissebb állapotot hozza.
+- A jelenlegi napi állapot a vevőn keletkezik; egy kimaradt lehúzás után egy
+  következő állapotkép érkezhet, de ez nem garantálja minden köztes üzenet
+  megőrzését. A jövőbeli node-ok pufferének korlátait külön kell meghatározni.
 - A termékadatbázisban nincs dedup-kulcs a pozícióra: a frissebb `last_position_ts`
   nyer, így az átfedő vevők adata nem ütközik.
-- A nyers üzenettároló egyedi kulcsa `(msg_hash, received_at)`; a hash ezredmásodpercre
-  csonkol, ezért az azonos milliszekundumba eső, eltérő mikromásodpercű replay-ek
-  duplikátumot adhatnak (javítás a fejlesztési irányokban).
+- A nyers üzenettárolóba jelenleg nincs bekötve írás, és nincs deduplikációt
+  biztosító egyedi kulcs sem: a korábbi `(msg_hash, received_at)` indexet a
+  `0055` migráció eltávolította. A tervezett idempotenciakulcs `(node, event_id)`;
+  ennek tartós, tranzakciós megvalósítása még hiányzik.
 
 ## 8. Terhelés és sávszélesség
 

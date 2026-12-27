@@ -21,7 +21,11 @@ for file in "${files[@]}"; do
     latest="$file"
   fi
 done
-modified=$(stat -c %Y -- "$latest")
+if stat -c %Y -- "$latest" >/dev/null 2>&1; then
+  modified=$(stat -c %Y -- "$latest")
+else
+  modified=$(stat -f %m -- "$latest")
+fi
 now=$(date +%s)
 # The Monday check is already scheduled after the pull's grace period.
 if (( now - modified >= 7 * 86400 )); then

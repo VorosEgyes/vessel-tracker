@@ -194,20 +194,86 @@ mv "$SCHEMA_TMP" "$SCHEMA_FILE"
 # script hibaval lep ki** (a cron naploban latszik).
 OFFSITE_DIR="${DUNA_OFFSITE_DIR:-}"
 OFFSITE_FAILED=0
+WAL_DIR="${BACKUP_DIR}/wal"
 if [ -n "$OFFSITE_DIR" ]; then
   OFFSITE_ENV_DIR="${OFFSITE_DIR}/${ENVIRONMENT}"
   echo "==> az offsite masolat: ${OFFSITE_ENV_DIR}"
+  OFFSITE_TEMP=""
+  OFFSITE_FULL="${OFFSITE_ENV_DIR}/full-${STAMP}"
   if mkdir -p "$OFFSITE_ENV_DIR" \
-    && rm -rf "${OFFSITE_ENV_DIR}/full-${STAMP}" \
-    && cp -R "$FULL_DIR" "${OFFSITE_ENV_DIR}/full-${STAMP}" \
+    && [ ! -e "$OFFSITE_FULL" ] \
+    && OFFSITE_TEMP=$(mktemp -d "${OFFSITE_ENV_DIR}/.full-${STAMP}.XXXXXXXX") \
+    && cp -R "$FULL_DIR/." "$OFFSITE_TEMP" \
     && cp "$SCHEMA_FILE" "${OFFSITE_ENV_DIR}/"; then
-    find "$OFFSITE_ENV_DIR" -maxdepth 1 -name 'full-*' -mtime +28 -exec rm -rf {} +
-    find "$OFFSITE_ENV_DIR" -maxdepth 1 -name 'schema-*.sql' -mtime +28 -delete
-    echo "    az offsite masolat kesz: ${OFFSITE_ENV_DIR}/full-${STAMP}"
+    OFFSITE_VERIFIED=1
+    for required in base.tar.gz pg_wal.tar.gz backup_manifest; do
+      if [ ! -s "${OFFSITE_TEMP}/${required}" ] \
+        || ! cmp -s "$FULL_DIR/$required" "${OFFSITE_TEMP}/${required}"; then
+        OFFSITE_VERIFIED=0
+      fi
+    done
+    if ! cmp -s "$SCHEMA_FILE" "${OFFSITE_ENV_DIR}/$(basename "$SCHEMA_FILE")"; then
+      OFFSITE_VERIFIED=0
+    fi
+    if [ -d "$WAL_DIR" ]; then
+      if mkdir -p "${OFFSITE_ENV_DIR}/wal"; then
+        shopt -s nullglob
+        for wal_file in "$WAL_DIR"/*; do
+          if [ ! -f "$wal_file" ]; then
+            echo "HIBA: nem fajl a WAL-archivumban: ${wal_file}" >&2
+            OFFSITE_VERIFIED=0
+            continue
+          fi
+          wal_target="${OFFSITE_ENV_DIR}/wal/$(basename "$wal_file")"
+          if [ ! -e "$wal_target" ]; then
+            wal_tmp=$(mktemp "${OFFSITE_ENV_DIR}/wal/.wal-copy.XXXXXXXX") || {
+              OFFSITE_VERIFIED=0
+              continue
+            }
+            if ! cp "$wal_file" "$wal_tmp" || ! cmp -s "$wal_file" "$wal_tmp" \
+              || ! mv -n "$wal_tmp" "$wal_target"; then
+              OFFSITE_VERIFIED=0
+            fi
+            rm -f "$wal_tmp"
+          fi
+          if ! cmp -s "$wal_file" "$wal_target"; then
+            echo "HIBA: az offsite WAL elter: ${wal_target}" >&2
+            OFFSITE_VERIFIED=0
+          fi
+        done
+        shopt -u nullglob
+      else
+        OFFSITE_VERIFIED=0
+      fi
+    else
+      echo "HIBA: a helyi WAL-archivum nem letezik: ${WAL_DIR}" >&2
+      OFFSITE_VERIFIED=0
+    fi
+    if [ "$OFFSITE_VERIFIED" -eq 1 ]; then
+      if [ -e "$OFFSITE_FULL" ] || ! mv -n "$OFFSITE_TEMP" "$OFFSITE_FULL" \
+        || [ -e "$OFFSITE_TEMP" ]; then
+        OFFSITE_VERIFIED=0
+      fi
+    fi
+    if [ "$OFFSITE_VERIFIED" -eq 0 ]; then
+      echo "HIBA: az offsite masolat ellenorzese sikertelen (${OFFSITE_ENV_DIR}) -> a helyi mentes megvan" >&2
+      OFFSITE_FAILED=1
+    else
+      find "$OFFSITE_ENV_DIR" -maxdepth 1 -name 'full-*' -mtime +28 -exec rm -rf {} +
+      find "$OFFSITE_ENV_DIR" -maxdepth 1 -name 'schema-*.sql' -mtime +28 -delete
+      echo "    az offsite masolat kesz: ${OFFSITE_ENV_DIR}/full-${STAMP}"
+    fi
   else
     echo "HIBA: az offsite masolat sikertelen (${OFFSITE_ENV_DIR}) -> a helyi mentes megvan" >&2
     OFFSITE_FAILED=1
   fi
+  if [ "$OFFSITE_FAILED" -eq 1 ] && [ -n "$OFFSITE_TEMP" ] && [ -d "$OFFSITE_TEMP" ]; then
+    echo "FIGYELEM: a felig kesz offsite masolat kezi ellenorzesre megmaradt: ${OFFSITE_TEMP}" >&2
+  fi
+fi
+
+if [ "$OFFSITE_FAILED" -eq 1 ]; then
+  exit 1
 fi
 
 # **A regi mentesek takaritasa** (a 4 hetesek meg tartasa)
@@ -219,13 +285,8 @@ find "${BACKUP_DIR}" -maxdepth 1 -name 'schema-*.sql' -mtime +28 -delete
 # **a `restore_command` a `/srv/app/backups/wal`-bol olvas** ->
 # **a 14 napos archivum a PITR ablakot fedi** (a `09` §3: a 7 napos
 # ablak -> **a 14 nap a biztonsagos hatar**).
-WAL_DIR="${BACKUP_DIR}/wal"
 if [ -d "$WAL_DIR" ]; then
   find "$WAL_DIR" -maxdepth 1 -name '0000*' -mtime +14 -delete
 fi
 
 echo "==> a kesz: ${FULL_DIR} + ${SCHEMA_FILE}"
-
-if [ "$OFFSITE_FAILED" -eq 1 ]; then
-  exit 1
-fi

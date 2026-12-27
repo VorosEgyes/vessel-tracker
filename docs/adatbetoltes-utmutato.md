@@ -384,8 +384,7 @@ adatai rossz MMSI alatt is megjelennek (tükörrekordok). A `load_state.py`
 hozzon létre belőlük új hajót (azokra az esetekre, amikor a hibás MMSI valódi
 országhoz tartozó MID-del kezdődik); **a lista bővítése kódmódosítás**. A
 takarítás után a listát a napi futásokból előkerülő új tükörrekordokkal
-bővíteni kell (2026-12-23-án 8 új MMSI került fel, és 14 tükörrekordot
-töröltünk a production és a staging adatbázisból).
+bővíteni kell.
 
 **A név/azonosító konzisztencia-ellenőrzés (a napi betöltőben):** az ismeretlen
 MMSI-jű sorhoz a betöltő létrehozás előtt megnézi a meglévő hajók nevét
@@ -448,15 +447,15 @@ SELECT count(*), min(ts), max(ts) FROM vessel_last_position WHERE ts IS NOT NULL
 
 ## 5. A tárolás és a tisztítás (5. lépcső)
 
-**A fogadó NEM töröl régi fájlokat.** A NAS `ais-data/` mappája a napi CSV-ket
-(~0,1 MB) és a heti nyers SQLite másolatokat (~762 MB) korlátlanul gyűjti —
-**a takarítás külön feladat, ma nincs ütemezve**. A mérés 2026-12-26-án:
-7,7 GB (7 db `ais-*.db`, 21 db `state-*.csv`); a legutóbbi `ais-*.db` 2026-12-14-i,
-a legutóbbi CSV 2026-12-26-i.
+**A fogadó takarítja a régi nyers fájlokat.** A NAS `nas_receive_ais.sh`
+szkriptje sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és
+`state-*.csv` fájlokat. A célkönyvtárat és a megőrzési időszakot a telepítő
+és a NAS környezetfájljai határozzák meg.
 
 > **A `RETENTION 35` a Pi-n** → a nyers adat 35 napig él a Pi-n → **ha a heti
 > lehúzás egy hétig kimarad, a nyers adat elvész.** A lehúzás elmaradásának
-> riasztására a `infra/watchdog/check-pull.sh` szolgál, de **nincs ütemezve**.
+> riasztására az `infra/watchdog/check-pull.sh` szolgál; a deploy hétfőn 09:00-kor
+> ütemezi.
 
 **A fejlesztési irány:** a fogadó egészítse ki a takarítást (a 35 naposnál
 régebbi `ais-*.db` és `state-*.csv` törlése), vagy a NAS host cronja végezze —

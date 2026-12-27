@@ -1368,7 +1368,11 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html).not.toContain(expected.fieldSources);
       expect(html).not.toContain("field-origins");
       expect(html).not.toContain("data-print");
-      expect(html).not.toContain('id="correction-form"');
+      expect(html).toContain('id="correction-form"');
+      expect(html.indexOf('id="correction-form"')).toBeGreaterThan(
+        html.indexOf('class="detail-panel vessel-ais"'),
+      );
+      expect(html).not.toContain('name="length_m"');
       expect(html).not.toContain("additional-details");
       expect(html).not.toContain(`<dt>${expected.recordUpdated}</dt>`);
       expect(html).not.toContain(`<dt>${expected.operatorCountry}</dt>`);

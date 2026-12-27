@@ -13,9 +13,6 @@ const lang = languages.find((item) => item === root.dataset.detailLang);
 const area = areas.find((item) => item === root.dataset.detailArea);
 if (!lang || !area) throw new Error("Vessel page has invalid language or area");
 
-// **A KORREKCIOS URLAP A MINIMAL ADATLAPON NINCS** (a 2026-12-13-i
-// keres) -> **a script csak akkor kot a urlaphoz, ha letezik** -> **az
-// elozmeny- es a nyelvlink-logika a lap nelkul is mukodik**.
 if (root.querySelector("#correction-form")) {
   setupVesselCorrection(
     root,

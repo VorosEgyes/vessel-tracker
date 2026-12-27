@@ -1,11 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-/** **A MINIMAL ADATLAPON NINCS KORREKCIOS URLAP** (a 2026-12-13-i
- * keres) -> **a javitas- es visszajelzes-tesztek az API-altalan
- * kiszolgalo dinamikus adatlapot hasznaljak** -> **az URLAPOT a
- * `dynamic-vessel.ts` tolti fel** -> **a manifestet ki kell kapcsolni,
- * hogy a katalgus a dinamikus linket adja**. */
 async function openDynamicVessel(page: Page) {
   await page.route("**/vessel-paths.json", (route) =>
     route.fulfill({ json: [] }),
@@ -16,6 +11,7 @@ async function openDynamicVessel(page: Page) {
   await link.click();
   await expect(page.locator("[data-detail] h1")).toHaveText("DUNA TEST");
   await expect(page.locator("[data-vessel-correction]")).toBeVisible();
+  await page.locator("#open-correction").click();
 }
 
 /** **A MINIMAL ADATLAPON NINCS KIKOTO-LINK** (a 2026-12-13-i keres) ->
@@ -1626,27 +1622,51 @@ test("empty search offers the localised catalogue and treats the query as text",
   ).toBe(true);
 });
 
-test("the vessel page sends the corrected field values with the claim", async ({
+test("both vessel views submit a single text suggestion for the correct vessel", async ({
   page,
 }) => {
-  let payload: Record<string, unknown> | undefined;
+  const payloads: Record<string, unknown>[] = [];
   await page.route("**/api/v1/feedback", async (route) => {
-    payload = route.request().postDataJSON();
+    payloads.push(route.request().postDataJSON());
     await route.fulfill({ status: 201, json: { id: 1, status: "new" } });
   });
-  await openDynamicVessel(page);
-  await expect(page.locator("#claim-length")).toHaveValue("85.50");
-  await page.locator("#correction-body").fill("A hossz rossz");
-  await page.locator("#claim-length").fill("91.25");
-  await page.locator("#send-correction").click();
-  await expect(page.locator("#correction-status")).toContainText("rögzítettük");
-  expect(payload).toMatchObject({
-    subject: "data_correction",
-    category: "data_correction",
-    body: "A hossz rossz",
-    claimed_values: { length_m: "91.25" },
-  });
-  expect(typeof payload?.vessel_id).toBe("number");
+  await page.goto("/hu/hajos/browser-test-vessel/");
+  const id = Number(
+    await page.locator("[data-vessel-id]").getAttribute("data-vessel-id"),
+  );
+  for (const path of [
+    "/hu/hajos/browser-test-vessel/",
+    `/hu/hajoadatlap/?id=${id}`,
+  ]) {
+    await page.goto(path);
+    const toggle = page.locator("#open-correction");
+    const form = page.locator("#correction-form");
+    await expect(toggle).toBeVisible();
+    await expect(form).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await toggle.focus();
+    await page.keyboard.press("Enter");
+    await expect(form).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(form.locator("textarea")).toHaveCount(1);
+    await expect(form.locator("input")).toHaveCount(0);
+    await expect(page.locator("#correction-body")).toBeFocused();
+    await page.locator("#correction-body").fill("A hossz 91 méter.");
+    await page.locator("#send-correction").click();
+    await expect(page.locator("#correction-status")).toContainText(
+      "rögzítettük",
+    );
+    await toggle.click();
+    await expect(form).toBeHidden();
+  }
+  expect(payloads).toEqual(
+    Array(2).fill({
+      vessel_id: id,
+      subject: "data_correction",
+      category: "data_correction",
+      body: "A hossz 91 méter.",
+    }),
+  );
 });
 
 test("empty search can submit an unlinked correction and preserves failures", async ({

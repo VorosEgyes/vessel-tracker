@@ -62,6 +62,13 @@ test("both vessel views place the title above the photo and the photo beside the
     expect(mobile.y + mobile.height).toBeLessThan(
       (await facts.boundingBox())!.y,
     );
+    await expect(page.locator(".vessel-identifiers")).toBeVisible();
+    await expect(page.locator(".vessel-identifiers")).toContainText("87654321");
+    await expect(page.locator(".vessel-history p")).toHaveCount(2);
+    await name.evaluate((element) => {
+      element.textContent =
+        "Ferencz Ferdinánd főherczeg és egy rendkívül hosszú hajónév";
+    });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(390);

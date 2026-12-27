@@ -142,8 +142,9 @@ test("an unbuilt vessel accepts corrections without requesting supplementary end
   const id = Number(new URL(page.url()).searchParams.get("id"));
   const correction = page.locator("[data-vessel-correction]");
   await expect(correction).toBeVisible();
+  await expect(correction.locator("#correction-form")).toBeHidden();
+  await correction.locator("#open-correction").click();
   await correction.locator("#correction-body").fill("Javítás szükséges");
-  await correction.locator("#claim-length").fill("123.45");
   let payload: unknown;
   await page.route("**/api/v1/feedback", async (route) => {
     payload = route.request().postDataJSON();
@@ -156,11 +157,11 @@ test("an unbuilt vessel accepts corrections without requesting supplementary end
   await expect(correction.locator("#correction-body")).toHaveValue(
     "Javítás szükséges",
   );
-  expect(payload).toMatchObject({
+  expect(payload).toEqual({
     vessel_id: id,
     subject: "data_correction",
+    category: "data_correction",
     body: "Javítás szükséges",
-    claimed_values: { length_m: "123.45" },
   });
   await page.unroute("**/api/v1/feedback");
   await page.route("**/api/v1/feedback", (route) =>

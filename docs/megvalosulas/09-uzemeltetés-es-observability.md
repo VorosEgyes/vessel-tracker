@@ -2,7 +2,6 @@
 
 **Kapcsolódó dokumentumok:**
 [`../../README.md`](../../README.md) (a projekt) ·
-[`../../CHANGELOG.md`](../../CHANGELOG.md) (a változások) ·
 [`../../db/ddl/schema-source.md`](../../db/ddl/schema-source.md) (a séma forrásfájlja) ·
 [`../ingest-terv.md`](../ingest-terv.md) (az adatút) ·
 [`../ais-vevo-terv.md`](../ais-vevo-terv.md) (a vevőhálózat) ·
@@ -33,11 +32,9 @@ privát címet.
 | **a naplók** | `/var/log/duna-*.log` | `/var/log/duna-production-*.log` |
 | **a mentés és az adat** | `/volume1/docker/duna-staging/{backups,data}` | `/volume1/docker/duna-production/{backups,data}` |
 
-> **A staging adat 2026-12-26-án a `/volume1`-re került:** a korábbi `/srv/app/data`
-> (940 MB, `ais-latest.db` 937 MB) átmozgatva a `/volume1/docker/duna-staging/data`
-> alá, a staging API az új mounttal fut; a `/srv/app/data.old` a megfigyelési idő
-> végéig megmarad. A `/srv/app/backups` nem létezik. A részletek a
-> [build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.1 és 4. pontjában.
+> A staging és production adatköteteit a környezeti fájlok és compose
+> konfigurációk adják meg. Az adatmigráció és a kötethely részletei a
+> [build- és üzemeltetési tervben](../uzemeltetes-ujratervezes.md) találhatók.
 
 **A két környezet szerepe:** a **production** a mérvadó adat helye — a javított
 adatoknak ott kell lenniük, a production adatai irányadók; a **staging** a
@@ -62,10 +59,15 @@ PostgreSQL-be. A Pi soha nem ír a termékadatbázisba.
 | naponta 05:17 | `infra/load-state.sh` | `/var/log/<prefix>-load-state.log` |
 | óránként :23 | `infra/watchdog/watchdog.sh` | `/var/log/<prefix>-watchdog.log` |
 | vasárnap 06:07 | `infra/prune-images.sh --apply` (a közös `/etc/cron.d/duna-prune`-ból) | `/var/log/duna-prune.log` |
+| vasárnap 07:30 | `logrotate` a `infra/logrotate.conf` alapján (közös cron) | `/var/log/duna-logrotate.log` |
 
-A `check-pull.sh` **nincs ütemezve**. A cron-feladatok megosztott (`flock -s`)
+A `check-pull.sh` hétfőn 09:00-kor fut. A cron-feladatok megosztott (`flock -s`)
 zárat tartanak a `/tmp/duna-deploy.lock` fájlon, a deploy (`flock -x`) alatt nem
 futnak.
+
+A deploy végén az `infra/check-ops.sh staging|production` a telepített
+cron-bejegyzéseket ellenőrzi. A még nem létező napló csak figyelmeztetés: az
+ellenőrzés nem indítja el a feladatokat, és nem igazolja azok sikeres futását.
 
 **A host-szintű image-retenció** (`infra/prune-images.sh`, a közös
 `/etc/cron.d/duna-prune` fájlból, vasárnap 06:07, `--apply` kapcsolóval; a
@@ -74,15 +76,8 @@ közül a futó konténerek image-ei, környezetenként a legutóbbi 3 SHA tag �
 postgres legutóbbi 1 tagja marad meg; utána `docker image prune -f` (csak a
 dangling image-ek) és `docker builder prune -f --filter until=168h`. A
 `docker image prune -a` tilos (a NAS-on más appok image-ei is futnak). A script
-`--apply` nélkül dry-run (a törlés nélküli lista); az első kézi `--apply`
-2026-12-26-án lefutott: 12 tag és 15 dangling image törölve, 10 tag (3 api, 1
-postgres, 6 web) és 0 dangling maradt. A cron a 2026-12-26-i staging deployjal
-települt (`/etc/cron.d/duna-prune`); az első ütemezett futás 2026-12-27 06:07. A
-GHCR-en 2026-12-26-án a takarítás megtörtént: 405 tagból 12 maradt (api 6,
-postgres 6 SHA tag, web 0 tag), a `latest` / `staging-latest` / `production-latest`
-tagek törölve; a web csomagban 1 verzió nem törölhető (több mint 5000 letöltés). A
-részletek a [build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.2
-pontjában.
+`--apply` nélkül dry-run (a törlés nélküli lista). A részletek a
+[build- és üzemeltetési terv](../uzemeltetes-ujratervezes.md) 3.2 pontjában.
 
 **A staging automatikus deploy** a `/etc/cron.d/duna-auto` fájlból fut
 (`infra/auto-deploy-staging.sh`, öt percenként, `hermesadmin`): az `origin/main`
@@ -90,15 +85,9 @@ SHA-ját akkor deployolja, ha a `vessel-tracker-api:<sha>` manifest már a GHCR-
 van; a deploy a `deploy-staging.sh`-t futtatja, hiba esetén az
 `infra/rollback-nas.sh` visszaállítja az előző image-eket (és a `deploy.sh` állapotfájlja
 alapján a korábbi séma-revízióra downgradel), és a hibás SHA-t a
-`main` következő változásáig nem próbálja újra. A productiont nem érinti. Az éles
-futások 2026-12-26-án: 11:30–11:52 (`f35194e` → `35cad6a`), 12:00–12:12 (`35cad6a` →
-`cff7967`), 13:30–13:38 (`cff7967` → `2e2e970`), 14:50–14:57 (`2e2e970` → `ba8807b`),
-18:05–18:20 (`886f305` → `1c4cf8e`) és 18:25–18:49 (`1c4cf8e` → `5056544`); a staging
-a `5056544`-et futtatja (API 286 MB, web 78,6 MB). A `release.sh staging` próbája
-12:27–12:35 között, a `release.sh production` a `f35194e`-re (14:26–14:35), a
-`ba8807b`-re (17:45–17:56) és a `1c4cf8e`-re (20:50–21:03) sikeresen lefutott; a
-production a `1c4cf8e`-t futtatja, a `release/nas-production` ág a `1c4cf8e`-n van (a
-`main` csúcsa a `5056544`). A `deploy-production.yml` a `--ref release/nas-production`-sel
+`main` következő változásáig nem próbálja újra. A productiont nem érinti. A
+manifest ellenőrzése és a deploy egyetlen, zárt folyamatként fut. A
+`deploy-production.yml` a `--ref release/nas-production`-sel
 indítandó (a `--ref main` a `production` environment branch policy miatt elbukik); a
 gate jóváhagyása a `production` environment revieweré (a workflow a deployt a LAN
 elérhetetlensége miatt figyelmeztetéssel kihagyja). A kézi kiadás a Macről: `just
@@ -180,24 +169,34 @@ marad el, ha a próba egyáltalán nem futott le.
 6. a smoke teszt
 ```
 
-> **A PITR nincs igazolva:** a 2.2 próba a teljes mentés visszaállítását
-> igazolja, a WAL-visszajátszást (a PITR-t) nem; a PITR lánc éles próbája még
-> hátra van.
+> **A PITR kísérleti:** a restore drill fogad `PITR_TARGET_TIME` céldátumot,
+> de a célidő elérését és az előtte/utána írt adatok állapotát még nem igazoltuk
+> valós, izolált PostgreSQL-próbával.
 
 ### 2.4 RPO/RTO és offsite másolat
 
 | A mutató | Az érték | Az alap |
 |---|---|---|
 | **RPO (AIS-adat)** | ≤ 24 óra | a napi CSV-betöltés; a nyers adat a Pi-n 35 napig megőrződik, a heti SQLite másolat a NAS `ais-data/` mappájában |
-| **RPO (szerkesztői/adatbázis)** | ≤ 7 nap a heti teljes mentéssel; a cél ≤ 15 perc a 14 napos WAL-archívummal (`archive_timeout = 900`) | a heti `full-*` mentés visszaállítható; a WAL-visszajátszás (PITR) a 2.3 lánc szerint, még nincs igazolva |
-| **RTO** | ~30 perc (a szolgáltatás leállítása, a teljes mentés visszaállítása, a WAL-visszajátszás, a migráció és a smoke teszt) | a heti drill a `job_run` `started_at`/`ended_at` mezőjéből méri a visszaállítás és az ellenőrzés idejét; a valós helyreállítás ideje ezzel egy nagyságrendben van |
+| **RPO (szerkesztői/adatbázis)** | cél: ≤ 7 nap a heti teljes mentéssel, illetve ≤ 15 perc WAL-lal | tényleges visszaállítással és PITR-próbával még nem igazolt |
+| **RTO** | cél: ~30 perc | a drill ideje mérhető, de a teljes éles helyreállítás ideje nincs igazolva |
 
 **Az offsite másolat:** a `backup.sh` a sikeres mentés után a `DUNA_OFFSITE_DIR`
 alá (`<környezet>/full-<STAMP>` és `schema-<STAMP>.sql`) másolja a mentést,
-ugyanazzal a 28 napos retencióval; ha a cél nem érhető el, a helyi mentés
-megvan, de a script nem nulla kóddal lép ki. A NAS-on a
+ugyanazzal a 28 napos teljesmentés-retencióval, és fájlegyezéssel ellenőrzi. A
+WAL-szegmenseket a meglévők felülírása és törlése nélkül másolja; a felhalmozódó
+offsite WAL lemezhelyét figyelni kell. Hiba esetén a retenciós takarítás nem fut.
+Az ellenőrzésig a teljes mentés rejtett `.full-*` könyvtárban marad; hiba után
+ezt kézzel kell ellenőrizni és a lemezhelyet figyelni.
+Ha a
+`DUNA_OFFSITE_DIR` be van állítva, a restore-drill az offsite `full-*` mentést
+használja, és a külön `wal` könyvtárat is mountolja. Ha a cél nem érhető el vagy
+az ellenőrzés hibás, a helyi mentés megvan, de a script nem nulla kóddal lép ki.
+A NAS-on a
 `DUNA_OFFSITE_DIR=/volumeUSB1/usbshare/duna-offsite` (külön fizikai USB kötet).
-Ez a lemezkiesés ellen véd, de nem távoli telephely: a második telephelyi másolat
+Az útvonal létezése nem bizonyítja, hogy az USB-kötet valóban csatolva van;
+azt külön ellenőrizni kell. A visszaállítás és a másolat tényleges külön köteten
+létezése még nincs igazolva. Ez nem távoli telephely: a második telephelyi másolat
 és a mentés titkosítása üzemeltetői döntés (a jelenlegi mentés titkosítatlan).
 
 ---
@@ -237,9 +236,9 @@ a forráshoz tartozó aktív telephelyre (`bud01`, a `20261229_0051` migráció 
 ha a Pi kiesik és a CSV elavul, a mező nem frissül és az A3 riaszt. A watchdog
 addig nem futtatja az A3-at, amíg a `STALE_RECEIVER_INTERVAL` üres.
 
-**Az A1 (a heti lehúzás elmaradt) nem a watchdog része:** a
-`infra/watchdog/check-pull.sh` a NAS-on ellenőrizné a legutóbbi `ais-*.db`
-korát (a határ 7 nap), de **nincs ütemezve**.
+**Az A1 (a heti lehúzás elmaradt) külön cronellenőrzés:** az
+`infra/watchdog/check-pull.sh` a NAS-on hétfőn 09:00-kor ellenőrzi a legutóbbi
+`ais-*.db` korát (a határ 7 nap).
 
 ### 3.2 A vevő oldali metrikák (a Pi-n)
 
@@ -285,7 +284,7 @@ hibája ne riasztás-ügyelet legyen).
 
 | # | A riasztás | A határ | A sürgősség | A kód |
 |---|---|---|---|---|
-| A1 | a heti lehúzás elmaradt | nincs fájl, vagy a legutóbbi legalább 7 napos | **kritikus** | `check-pull.sh` (**nincs ütemezve**) |
+| A1 | a heti lehúzás elmaradt | nincs fájl, vagy a legutóbbi legalább 7 napos | **kritikus** | `check-pull.sh` (hétfőn 09:00) |
 | A2 | a feldolgozás hibás | `job_run.status` = `failed`/`partial` | kritikus | `check()` — a `job_run` |
 | A3 | a vevő nem ad heartbeatot | `STALE_RECEIVER_INTERVAL` (a NAS-on 30 óra; üres: kikapcsolva) | kritikus | `check()` — az `ais_receiver_site` (a `load_state` írja a `last_seen_at`-et) |
 | A4 | a nyitott `critical` esemény | > 0 | magas | `check()` — a `data_quality_event` |
@@ -308,7 +307,7 @@ bash infra/watchdog/check-pull.sh
 
 > **A `command=` korlátozás miatt** a Pi a NAS-on **csak** a lehúzást
 > futtathatja → **az ellenőrzés a NAS-on a `hermesadmin` userrel fut**.
-> **A script jelenleg nincs a crontabban.**
+> A heti ellenőrzés cronbejegyzését a deploy telepíti.
 
 ---
 
@@ -338,9 +337,13 @@ bash infra/watchdog/check-pull.sh
 | `ERROR` | a kezelt hibák (a `data_quality_event`-tel párhuzamosan) | 30 nap |
 | `CRITICAL` | a kezeletlen hibák | 30 nap |
 
-**A naplófájlok:** `/var/log/duna-{backup,load-state,watchdog}.log` (staging)
-és `/var/log/duna-production-*.log` (production). A rotáció és a retenció
-üzemeltetői feladat.
+**A host cron naplói:** a `infra/logrotate.conf` heti rotációt állít be a
+backup, restore-drill, load-state, watchdog, check-pull, prune és logrotate
+naplókra mindkét környezetben. Régi fájlt nem töröl és nem tömörít; a
+lemezhasználatot figyelni kell. Ez nem vonatkozik a Docker-naplókra. A NAS-on
+ideiglenes tesztfájlokkal a rotáció és egy régi fájl megőrzése sikerült; a
+telepített cron futása és a tényleges üzemeltetési naplók rotációja még nincs
+igazolva.
 
 ### 5.3 A Pi oldali napló
 
@@ -424,7 +427,7 @@ legnagyobb táblái így:
 | az élő DB | a katalógus + a `job_run` + az `audit_log` (néhány száz MB) |
 | **a heti mentés** (`pg_basebackup`, tömörítve) | a DB méretével arányos |
 | **a WAL-archívum** (a PITR-hez, 14 nap) | a DB méretével arányos |
-| **a NAS `ais-data/`** | 7,7 GB a NAS-on (2026-12-26: 7 db `ais-*.db`, 21 db `state-*.csv`); a heti ~762 MB-os nyers másolatok — **nincs takarítás** |
+| **a NAS `ais-data/`** | a 35 napnál régebbi nyers AIS másolatok takarítása korlátozza a növekedést |
 | **a `restore_test` DB** (a drill, ha bevezetjük) | a teljes mentés mérete → **a staging lemezén** |
 
 **A skálázási trigger:** a heti mentés idejére **duplán kell hely** (a DB + a
@@ -493,13 +496,13 @@ dokumentumban van; az üzemeltetést érintő pontok:
 |---|---|---|
 | 1 | **A visszaállítási próba** | javítva: a heti `restore-drill.sh` eldobható konténerbe tölti a legfrissebb teljes mentést (`pg_verifybackup` + séma- és sor-ellenőrzés) és a `job_run`-ba írja (2.2) |
 | 2 | **A vevő heartbeatja** | javítva: a `20261229_0051` migráció `bud01` sora és a `load_state` frissíti a `last_seen_at`-et; a `STALE_RECEIVER_INTERVAL` 30 óra (A3) |
-| 3 | **A heti lehúzás riasztása** | a `check-pull.sh` nincs ütemezve (A1) |
+| 3 | **A heti lehúzás riasztása** | a `check-pull.sh` hétfőn 09:00-kor fut (A1) |
 | 4 | **A mentés integritása** | javítva: a `backup.sh` a konténerben `pg_verifybackup`-val ellenőriz; a heti drill a visszaállítást is igazolja |
 | 5 | **A `pg_cron` `drop-position-partitions` job** | javítva: a `0047` migráció törli (a `0036` után egy már eldobott táblára hivatkozott); a friss DDL csak két jobot definiál |
 | 6 | **A NAS `ais-data/` takarítása** | javítva: a `nas_receive_ais.sh` a sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a 20. pont) |
 | 7 | **Az `ais_message_raw` írása** | a séma megvan, író modul nincs (a P2-ben a partíció- és nyers tároló modulok törlődtek), a betöltők nem írnak bele |
 | 8 | **A riasztási csatorna** | a napló + a kilépési kód; nincs külső csatorna (a döntés: a napló elég) |
-| 9 | **A naplórotáció** | üzemeltetői feladat, nincs a repóban |
+| 9 | **A naplórotáció** | a host cron naplóira konfigurálva; telepített futás még nem igazolt, automatikus törlés nélkül |
 | 10 | **A Sentry bevezetése** | nincs; a `CRITICAL` szintű hibák a naplóban maradnak |
 
 ---

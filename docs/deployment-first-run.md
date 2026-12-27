@@ -668,8 +668,9 @@ munkakönyvtárába másolja, mert a `full-*` könyvtár `0700 root`), `pg_verif
 és séma-/sor-ellenőrzéssel validálja, és az eredményt a környezet `job_run` táblájába írja (`restore-drill`); a
 watchdog A9 a sikertelen próbára és a 8 napja hiányzó sikeres próbára is riaszt. A
 `backup.sh` a `pg_basebackup` után `pg_verifybackup`-ot futtat, és a `DUNA_OFFSITE_DIR`
-alá (a NAS-on a külön USB kötetre) is másol. A PITR (a WAL-visszaállítás) még nincs
-igazolva; az RPO/RTO a `09` 2.4 pontjában van.
+alá (a NAS-on a külön USB kötetre) is másol. A PITR drill támogatja a céldátumos
+WAL-visszajátszását, az éles pont-helyreállítást még ellenőrizni kell; az RPO/RTO
+a `09` 2.4 pontjában van.
 
 ---
 
@@ -692,8 +693,9 @@ igazolva; az RPO/RTO a `09` 2.4 pontjában van.
 2. **A `docker compose ps`** → mind a három szolgáltatás `running`.
 3. **A nyilvános oldal** (a `VT_SITE_ADDRESS`-en) → a katalógus betölt, és a
    böngésző **az API-t hívja**.
-4. **A `/etc/cron.d/duna-ops`** → a **négy** cron sor a helyén (a heti mentés, a
-   heti visszaállítási próba, a napi betöltés, az óránkénti watchdog).
+4. **A `/etc/cron.d/duna-ops`** → a cronok a helyén (a heti mentés, a
+   heti visszaállítási próba, a napi betöltés, a heti lehúzás ellenőrzése, az
+   óránkénti watchdog).
 5. **A `git log -1` a `/opt/duna`-ban** → a deployolt sha.
 
 **A production után:**
@@ -711,10 +713,10 @@ igazolva; az RPO/RTO a `09` 2.4 pontjában van.
 A teljes lista a [fejlesztési irányok](fejlesztesi-iranyok.md) dokumentumban van;
 a telepítést érintő pontok:
 
-1. **A `check-pull.sh` nincs ütemezve** (A1): a heti lehúzás elmaradását a watchdog
-   nem jelzi.
-2. **A távoli (telephelyi) mentésmásolat és a titkosítás**: az offsite másolat a
-   NAS külön USB kötetén van (`DUNA_OFFSITE_DIR`), a távoli másolat és a mentés
-   titkosítása üzemeltetői döntés.
-3. **A PITR nincs igazolva**: a heti drill a teljes mentés visszaállítását igazolja,
-   a WAL-visszaállítást nem.
+1. **A `check-pull.sh` ütemezése** (A1): hétfőn 09:00-kor ellenőrzi a heti lehúzás
+   frissességét.
+2. **A távoli (telephelyi) mentésmásolat és a titkosítás**: az USB-kötetes offsite
+   másolat fájlegyezését a backup ellenőrzi és a restore-drill használja; a távoli
+   telephelyi másolat és a mentés titkosítása üzemeltetői döntés.
+3. **A PITR éles igazolása**: a restore drill tud céldátumos WAL-visszajátszást,
+   de a NAS-on tényleges pont-helyreállítási próba még szükséges.

@@ -62,11 +62,11 @@ export const vesselMessages = {
     aisType: "AIS hajótípus",
     power: "Teljesítmény",
     recordUpdated: "Utolsó módosítás",
-    correction: "Javító észrevétel",
+    correction: "Adatmódosítást javaslok",
     correctionHelp:
-      "Írd le röviden, melyik adat hiányzik vagy pontatlan. Ne adj meg személyes vagy bizalmas adatot.",
-    correctionLabel: "Észrevétel",
-    correctionSubmit: "Észrevétel beküldése",
+      "Írd le, melyik adatot módosítanád, és mi lenne a helyes érték. Forrást is megadhatsz. A javaslatról szerkesztő dönt. Ne adj meg személyes vagy bizalmas adatot.",
+    correctionLabel: "Javaslatod",
+    correctionSubmit: "Javaslat beküldése",
     correctionNoScript: "Az észrevétel beküldéséhez JavaScript szükséges.",
     role: "Szerep",
     selfPropelled: "Önjáró",
@@ -156,7 +156,7 @@ export const vesselMessages = {
     recordUpdated: "Last updated",
     correction: "Suggest a correction",
     correctionHelp:
-      "Briefly describe which information is missing or inaccurate. Do not include personal or confidential information.",
+      "Describe what should be corrected and include a source if possible. An editor will review your suggestion. Do not include personal or confidential information.",
     correctionLabel: "Suggestion",
     correctionSubmit: "Send suggestion",
     correctionNoScript: "JavaScript is required to send a suggestion.",
@@ -249,7 +249,7 @@ export const vesselMessages = {
     recordUpdated: "Letzte Änderung",
     correction: "Korrektur vorschlagen",
     correctionHelp:
-      "Beschreiben Sie kurz, welche Angabe fehlt oder falsch ist. Geben Sie keine persönlichen oder vertraulichen Daten an.",
+      "Beschreiben Sie die gewünschte Korrektur und nennen Sie nach Möglichkeit eine Quelle. Die Redaktion prüft Ihren Vorschlag. Geben Sie keine persönlichen oder vertraulichen Daten an.",
     correctionLabel: "Hinweis",
     correctionSubmit: "Hinweis senden",
     correctionNoScript:

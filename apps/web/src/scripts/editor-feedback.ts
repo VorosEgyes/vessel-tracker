@@ -12,6 +12,7 @@ const detail = document.querySelector<HTMLElement>("#editor-feedback-detail");
 const title = document.querySelector<HTMLElement>("#editor-feedback-title");
 const meta = document.querySelector<HTMLElement>("#editor-feedback-meta");
 const body = document.querySelector<HTMLElement>("#editor-feedback-body");
+const vessel = document.querySelector<HTMLElement>("#editor-feedback-vessel");
 const actions = document.querySelector<HTMLElement>("#editor-feedback-actions");
 const accept = document.querySelector<HTMLButtonElement>(
   "#editor-feedback-accept",
@@ -40,6 +41,7 @@ if (
   !title ||
   !meta ||
   !body ||
+  !vessel ||
   !actions ||
   !accept ||
   !reject ||
@@ -74,6 +76,8 @@ function clear() {
   title!.textContent = "";
   meta!.textContent = "";
   body!.textContent = "";
+  vessel!.replaceChildren();
+  vessel!.hidden = true;
   actions!.hidden = true;
   accept!.disabled = false;
   reject!.disabled = false;
@@ -208,6 +212,20 @@ async function loadDetail(
     title!.textContent = `Visszajelzés #${item.id_text}`;
     meta!.textContent = `${labels[item.status]} · Hajóazonosító: ${item.vessel_id_text ?? "nincs"} · Tárgy: ${item.subject} · Kategória: ${item.category} · Beküldve: ${item.created_at} · Kezelve: ${item.handled_at ?? "nem"}`;
     body!.textContent = item.body;
+    if (item.vessel_id_text !== null) {
+      vessel!.hidden = false;
+      if (Number.isSafeInteger(item.vessel_id)) {
+        const link = document.createElement("a");
+        link.href = `/szerkeszto/adatlap/?id=${item.vessel_id_text}`;
+        link.textContent = "Hajó adatlapjának szerkesztése";
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        vessel!.append(link);
+      } else {
+        vessel!.textContent =
+          "A hajó adatlapja ezzel az azonosítóval nem nyitható meg.";
+      }
+    }
     detail!.hidden = false;
     back!.hidden = false;
     currentDetail = id;

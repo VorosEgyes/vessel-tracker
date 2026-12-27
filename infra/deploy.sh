@@ -189,7 +189,12 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # legfrissebb teljes mentest egy eldobhato kontenerbe tolti, ellenorzi es
 # az eredmenyt a `job_run`-ba (`restore-drill`) irja** -> **a watchdog A9
 # figyeli** (sikertelen proba vagy 8 napja nem volt sikeres).
-47 4 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ /opt/duna/infra/restore-drill.sh >> /var/log/@@LOG_PREFIX@@-restore-drill.log 2>&1
+47 4 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ DUNA_OFFSITE_DIR=@@OFFSITE_DIR@@ /opt/duna/infra/restore-drill.sh >> /var/log/@@LOG_PREFIX@@-restore-drill.log 2>&1
+
+# **A heti lehuzas ellenorzese** (a 09 §5.3) — hetfon 09:00 (a
+# Pi 04:17-es lehuzasa es a 05:17-es NAS-betoltes utan elegendo kesessel).
+# **A legujabb `ais-*.db` 7 napnal regebb korul elbukik** -> **A1 riasztas**.
+0 9 * * 1 root flock -s -w 1800 /tmp/duna-deploy.lock env AIS_DATA_DIR=@@AIS_DATA_DIR@@ /opt/duna/infra/watchdog/check-pull.sh >> /var/log/@@LOG_PREFIX@@-check-pull.log 2>&1
 
 # a riasztasi watchdog (a 09 §5.1) — orankent
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
@@ -209,6 +214,7 @@ CRON
   CRON_CONTENT=${CRON_CONTENT//@@API_PORT@@/${API_PORT}}
   CRON_CONTENT=${CRON_CONTENT//@@WEB_PORT@@/${WEB_PORT}}
   CRON_CONTENT=${CRON_CONTENT//@@DATA_DIR@@/${DATA_DIR}}
+  CRON_CONTENT=${CRON_CONTENT//@@AIS_DATA_DIR@@/${AIS_DATA_DIR:-/volume1/docker/hermes/data/martin/work/ais-data}}
   if [ -w "$(dirname "$CRON_FILE")" ]; then
     printf '%s\n' "$CRON_CONTENT" > "$CRON_FILE"
   elif command -v sudo > /dev/null 2>&1; then
@@ -239,6 +245,9 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # **A KÖZÖS ZÁR** -> a prune nem futhat a deploy alatt (az image-ek
 # cseréje és a prune versenyezne, a `fejlesztesi-iranyok.md` 13. pontja).
 7 6 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock /opt/duna/infra/prune-images.sh --apply >> /var/log/duna-prune.log 2>&1
+
+# A regi naplok megmaradnak; nincs automatikus torles.
+30 7 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock /usr/bin/logrotate -s /var/lib/duna-logrotate.status /opt/duna/infra/logrotate.conf >> /var/log/duna-logrotate.log 2>&1
 CRON
   )
   if [ -w "$(dirname "$PRUNE_FILE")" ]; then
@@ -471,6 +480,9 @@ echo "==> a cron telepítése"
 # **a crontab a smoke elott telepedik** -> **akkor is van mentes es
 # watchdog, ha a smoke elbukik**.
 install_crontab
+
+echo "==> a cron es naplok ellenorzese"
+bash infra/check-ops.sh "$ENVIRONMENT"
 
 echo "==> a health check"
 ./infra/smoke.sh "${ENVIRONMENT}"

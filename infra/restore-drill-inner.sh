@@ -22,6 +22,8 @@ set -eu
 
 DATA_DIR="${DRILL_WORK_DIR}/data"
 SOCK_DIR="${DRILL_WORK_DIR}/sock"
+PITR_TARGET_TIME="${PITR_TARGET_TIME:-}"
+PITR_WAL_DIR="${PITR_WAL_DIR:-/wal}"
 
 fail() {
   printf '%s\n' "$*" > "${DRILL_WORK_DIR}/error.txt"
@@ -43,8 +45,23 @@ pg_verifybackup --manifest-path="${DRILL_BACKUP_DIR}/backup_manifest" "${DATA_DI
   || fail "a pg_verifybackup sikertelen (a mentes serult)"
 
 echo "==> a szerver inditasa"
+cat >> "${DATA_DIR}/postgresql.auto.conf" <<EOF
+unix_socket_directories = '${SOCK_DIR}'
+EOF
+
+if [ -n "${PITR_TARGET_TIME}" ]; then
+  [ -d "${PITR_WAL_DIR}" ] \
+    || fail "a PITR WAL-archivum nem erheto el: ${PITR_WAL_DIR}"
+  cat >> "${DATA_DIR}/postgresql.auto.conf" <<EOF
+restore_command = 'cp ${PITR_WAL_DIR}/%f %p'
+recovery_target_time = '${PITR_TARGET_TIME}'
+recovery_target_action = 'promote'
+EOF
+  touch "${DATA_DIR}/recovery.signal"
+  echo "    a PITR celido: ${PITR_TARGET_TIME}"
+fi
+
 pg_ctl -D "${DATA_DIR}" -l "${DRILL_WORK_DIR}/postgres.log" \
-  -o "-c unix_socket_directories=${SOCK_DIR}" \
   -w start > /dev/null || fail "a visszaallitott szerver nem indult el"
 stop_server() {
   pg_ctl -D "${DATA_DIR}" -m fast -w stop > /dev/null 2>&1 || true

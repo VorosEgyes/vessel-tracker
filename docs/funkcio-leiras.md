@@ -28,6 +28,11 @@ legfontosabb megkötése, és minden más döntés levezethető belőle:
 - A vevőn kívüli források (másik folyószakasz, másik folyó, külső feed) későbbi
   release-ekben jöhetnek; az R1-ben egyetlen forrás van.
 
+**A tervezett irány:** a központ saját vevői mellett mások önkéntes AIS-node-jai
+is csatlakozhatnak letölthető, támogatott firmware-rel. Ez nem változtatja meg
+észrevétlenül az R1-et; a firmware és a hálózati fogadás még nincs kész.
+Részletek: [közösségi AIS-hálózat](ais-kozossegi-halozat-terv.md).
+
 ## 2. Az R1 célja
 
 Egy **kereshető, olvasható hajókatalógus** a vevő által észlelt hajókról, melynek minden
@@ -136,8 +141,9 @@ hatóköri korlátok:
 
 - A **központi, élő ingest** nincs kész; az R1 napi CSV-lehúzással és offline betöltővel
   dolgozik. Az adatút: [ingest-terv](ingest-terv.md).
-- A **mentés-visszaállítás** a heti visszaállítási próbával igazolt (teljes mentés
-  visszatöltése eldobható konténerbe); a PITR és a távoli offsite másolat még nincs
-  igazolva, a mentés titkosítatlan.
+- A **mentés-visszaállítás** a heti teljes mentés drillje és a céldátumos PITR
+  visszajátszási eszköz része; az USB-offsite másolat egyezését a backup ellenőrzi,
+  és a restore-drill használhatja; éles pont-helyreállítási próba, távoli telephelyi
+  másolat és titkosítás még üzemeltetői igazolást igényel.
 - A **nyilvános domain és TLS** nincs beállítva; a staging és a production LAN-címen
   érhető el.

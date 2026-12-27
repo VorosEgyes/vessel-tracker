@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 type Status = "new" | "accepted" | "rejected";
 const csrfToken = "A".repeat(43);
 
-async function setup(page: Page) {
+async function setup(page: Page, vesselId: number | null = null) {
   const state = {
     status: "new" as Status,
     patchStatus: 204,
@@ -20,8 +20,8 @@ async function setup(page: Page) {
   const record = () => ({
     id: 123,
     id_text: "123",
-    vessel_id: null,
-    vessel_id_text: null,
+    vessel_id: vesselId,
+    vessel_id_text: vesselId === null ? null : String(vesselId),
     subject: "correction",
     category: "data_correction",
     body: "<img src=x onerror=alert(1)> private feedback",
@@ -113,6 +113,18 @@ test("editor review sends a CSRF-bound decision and refreshes the committed stat
   expect(state.decision).toBe("accepted");
   expect(state.details).toBe(2);
   await expect(page.locator("#editor-feedback-body img")).toHaveCount(0);
+  await expect(page.locator("#editor-feedback-vessel")).toBeHidden();
+});
+
+test("linked feedback offers the vessel editor without applying changes", async ({
+  page,
+}) => {
+  await setup(page, 42);
+  const link = page.locator("#editor-feedback-vessel a");
+  await expect(link).toHaveAttribute("href", "/szerkeszto/adatlap/?id=42");
+  await expect(page.locator("#editor-feedback-detail")).toContainText(
+    "a hajó adatát külön kell átvezetni",
+  );
 });
 
 test("editor review reloads the winning decision on conflict", async ({

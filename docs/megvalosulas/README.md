@@ -18,6 +18,9 @@ lépések: [fejlesztési irányok](../fejlesztesi-iranyok.md).
 - **Az adatbázis:** a [migrációk](../../db/migrations/versions/) és a
   [séma forrásfájlja](../../db/ddl/schema-source.md), amiből a
   [schema-v1.1.sql](../../db/ddl/schema-v1.1.sql) generálódik.
+- **A tervezett önkéntes vevőhálózat:** a
+  [közösségi AIS-hálózat terve](../ais-kozossegi-halozat-terv.md). A `0059`
+  migráció az adatmodell alapját adja, nem működő node-regisztrációt vagy ingestet.
 - **A napi betöltés:** a [load_state.py](../../scripts/dev/load_state.py) a vevő
   hajónkénti állapotát (CSV) írja az adatbázisba; a
   [load_measurement.py](../../scripts/dev/load_measurement.py) a heti nyers SQLite
@@ -36,7 +39,7 @@ lépések: [fejlesztési irányok](../fejlesztesi-iranyok.md).
 | `apps/api/src/duna/` | A FastAPI alkalmazás: `api/` (a végpontok), `db/` (az ORM és a sessionök), `ingest/` (a dekóder), `repositories/`, `schemas/`, `services/`, `domain/`, `config.py`, `main.py`. |
 | `apps/web/` | Az Astro statikus frontend: `src/pages/` (a route-ok), `src/lib/` (a közös logika és az i18n szótárak), `src/scripts/` (a böngészőoldali működés), `src/components/`, `src/styles/`. |
 | `packages/api-client/` | A generált TypeScript kliens (`src/generated.ts`) és a generátor (`scripts/generate.mjs`). |
-| `db/migrations/versions/` | Az Alembic migrációk (a `0001` fagyasztott pillanatkép, a `0002`–`0056` a delták). |
+| `db/migrations/versions/` | Az Alembic migrációk (a `0001` fagyasztott pillanatkép, a `0002`–`0059` a delták). |
 | `db/ddl/` | A séma forrásfájlja (`schema-source.md`) és a belőle generált `schema-v1.1.sql`. |
 | `db/tools/` | A DDL-generátor (`gen_ddl.py`) és a DDL-validátor (`validate_ddl.py`). |
 | `scripts/ci/` | A kapu futtatók (`pytest_or_skip.py`, `run_integration.py`, `run_e2e.py`, `check_models.py`, `check_reversible.py`), a build segédek és a riportok. |
@@ -136,9 +139,9 @@ DATABASE_URL=... .venv/bin/python scripts/dev/load_measurement.py --db <meresi.d
 ## 7. A dokumentáció szabálya
 
 - A repóban a **jelenlegi** állapot van: a hatókör, a kiadási feltételek, a vevő, az
-  adatút, a telepítés, a fejlesztési irányok.
-- **Történeti anyag nem marad bent.** Ha egy korábbi döntés kell, a git-történet a
-  helye; a `CHANGELOG.md` az egyetlen történeti jellegű fájl.
+  adatút, a telepítés és a nyitott fejlesztési irányok.
+- Korábbi futások, pillanatfelvételek és deployment-részletek nem részei a
+  dokumentációnak.
 - A kód kommentjei dokumentum-fejezetszámokra hivatkoznak, ezért a hivatkozott
   szakaszok számozását és tartalmát meg kell tartani; a hibás hivatkozásokat a
   [fejlesztési irányok](../fejlesztesi-iranyok.md) 4. pontja sorolja fel.

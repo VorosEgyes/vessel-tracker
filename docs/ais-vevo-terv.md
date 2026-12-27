@@ -16,6 +16,11 @@
 
 > **A termék saját AIS-vevőkre épül, nem szolgáltatói feedre és nem scrapingre.**
 
+Az irány a központi vevők mellett önkéntesek által üzemeltetett node-okat is
+magában foglal. A csatlakozás és a letölthető firmware terve:
+[közösségi AIS-hálózat](ais-kozossegi-halozat-terv.md). A leírásban szereplő
+egyetlen vevő a jelenlegi R1-állapotot jelenti.
+
 **A jelenlegi állapot:** egyetlen vevő, a `bud01` (Budapest, 3. emelet, Pi 4 +
 RTL2832U dongle). Az adatút: a vevő helyi SQLite-ja → napi CSV és heti nyers
 SQLite a NAS-ra → a `load_state.py` és a `load_measurement.py` a PostgreSQL-be.

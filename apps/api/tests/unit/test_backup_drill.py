@@ -53,7 +53,7 @@ sys.exit(0)
 """
 
 
-def _restore_drill_env(tmp_path, *, backup_dir, run_exit="0", error=""):
+def _restore_drill_env(tmp_path, *, backup_dir, run_exit="0", error="", **extra_env):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     docker = bin_dir / "docker"
@@ -61,16 +61,20 @@ def _restore_drill_env(tmp_path, *, backup_dir, run_exit="0", error=""):
     docker.chmod(0o755)
     env_file = tmp_path / "env"
     env_file.write_text("DATABASE_URL=postgresql://localhost/duna\n")
-    return os.environ | {
-        "PATH": f"{bin_dir}:{os.environ['PATH']}",
-        "BACKUP_DIR": str(backup_dir),
-        "DUNA_ENV_FILE": str(env_file),
-        "DUNA_ENVIRONMENT": "staging",
-        "DOCKER_LOG": str(tmp_path / "docker.log"),
-        "JOB_RUN_LOG": str(tmp_path / "job-run.log"),
-        "DRILL_RUN_EXIT": run_exit,
-        "DRILL_ERROR": error,
-    }
+    return (
+        os.environ
+        | extra_env
+        | {
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "BACKUP_DIR": str(backup_dir),
+            "DUNA_ENV_FILE": str(env_file),
+            "DUNA_ENVIRONMENT": "staging",
+            "DOCKER_LOG": str(tmp_path / "docker.log"),
+            "JOB_RUN_LOG": str(tmp_path / "job-run.log"),
+            "DRILL_RUN_EXIT": run_exit,
+            "DRILL_ERROR": error,
+        }
+    )
 
 
 def _make_complete_backup(path):
@@ -162,10 +166,81 @@ def test_restore_drill_without_a_complete_backup_records_a_failure(tmp_path):
     assert "nincs teljes mentes" in job_run
 
 
+def test_restore_drill_uses_the_offsite_backup_when_configured(tmp_path):
+    backup_dir = tmp_path / "backups"
+    offsite = tmp_path / "offsite"
+    offsite_full = offsite / "staging" / "full-20261130-0317"
+    _make_complete_backup(offsite_full)
+    (offsite / "staging" / "wal").mkdir(parents=True)
+
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/restore-drill.sh")],
+        env=_restore_drill_env(
+            tmp_path,
+            backup_dir=backup_dir,
+            DUNA_OFFSITE_DIR=str(offsite),
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    run_call = next(call for call in calls if call.startswith("run\t"))
+    assert ":/backup:ro" in run_call
+    assert f"{offsite}/staging/wal:/wal:ro" in run_call
+
+
+def test_offsite_drill_does_not_fall_back_to_local_wal(tmp_path):
+    backup_dir = tmp_path / "backups"
+    (backup_dir / "wal").mkdir(parents=True)
+    offsite = tmp_path / "offsite"
+    _make_complete_backup(offsite / "staging" / "full-20261130-0317")
+
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/restore-drill.sh")],
+        env=_restore_drill_env(tmp_path, backup_dir=backup_dir, DUNA_OFFSITE_DIR=str(offsite)),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0
+    assert "offsite WAL-archivum nem letezik" in result.stderr
+    assert "'failed'" in (tmp_path / "job-run.log").read_text()
+
+
+def test_restore_drill_passes_the_pitr_target_and_mounts_the_wal_archive(tmp_path):
+    backup_dir = tmp_path / "backups"
+    _make_complete_backup(backup_dir / "full-20261130-0317")
+    (backup_dir / "wal").mkdir()
+
+    result = subprocess.run(
+        ["bash", str(ROOT / "infra/restore-drill.sh")],
+        env=_restore_drill_env(
+            tmp_path,
+            backup_dir=backup_dir,
+            PITR_TARGET_TIME="2026-12-27 12:34:56+00",
+        ),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+
+    calls = (tmp_path / "docker.log").read_text().splitlines()
+    run_call = next(call for call in calls if call.startswith("run\t"))
+    assert "PITR_TARGET_TIME=2026-12-27 12:34:56+00" in run_call
+    assert f"{backup_dir}/wal:/wal:ro" in run_call
+
+
 def test_the_restore_drill_inner_script_checks_the_restored_database():
     source = (ROOT / "infra/restore-drill-inner.sh").read_text()
     assert "pg_verifybackup" in source
     assert "pg_ctl" in source
+    assert "recovery.signal" in source
+    assert "recovery_target_time" in source
+    assert "restore_command" in source
     assert "vessel_last_position" in source
     assert "alembic_version" in source
     subprocess.run(["sh", "-n", str(ROOT / "infra/restore-drill-inner.sh")], check=True)
@@ -527,6 +602,12 @@ def _run_backup(tmp_path, extra_env):
 def test_an_optional_offsite_copy_receives_the_backup(tmp_path):
     _mock_backup_bins(tmp_path / "bin")
     offsite = tmp_path / "offsite"
+    offsite_wal = offsite / "production" / "wal"
+    offsite_wal.mkdir(parents=True)
+    (offsite_wal / "older").write_bytes(b"preserved")
+    local_wal = tmp_path / "backups" / "wal"
+    local_wal.mkdir(parents=True)
+    (local_wal / "000000010000000000000001").write_bytes(b"wal")
     result = _run_backup(tmp_path, {"DUNA_OFFSITE_DIR": str(offsite)})
     assert result.returncode == 0, result.stderr
     copies = list((offsite / "production").glob("full-*"))
@@ -534,6 +615,8 @@ def test_an_optional_offsite_copy_receives_the_backup(tmp_path):
     for name in ("base.tar.gz", "pg_wal.tar.gz", "backup_manifest"):
         assert (copies[0] / name).is_file()
     assert list((offsite / "production").glob("schema-*.sql"))
+    assert (offsite / "production" / "wal" / "000000010000000000000001").read_bytes() == b"wal"
+    assert (offsite_wal / "older").read_bytes() == b"preserved"
 
 
 def test_a_missing_offsite_target_fails_the_backup_but_keeps_the_local_copy(tmp_path):
@@ -544,3 +627,37 @@ def test_a_missing_offsite_target_fails_the_backup_but_keeps_the_local_copy(tmp_
     assert result.returncode != 0
     assert "offsite masolat sikertelen" in result.stderr
     assert list((tmp_path / "backups").glob("full-*"))
+
+
+def test_offsite_backup_fails_if_local_wal_archive_is_missing(tmp_path):
+    _mock_backup_bins(tmp_path / "bin")
+    result = _run_backup(tmp_path, {"DUNA_OFFSITE_DIR": str(tmp_path / "offsite")})
+    assert result.returncode != 0
+    assert "helyi WAL-archivum nem letezik" in result.stderr
+    assert "offsite masolat kesz" not in result.stdout
+    assert list((tmp_path / "backups").glob("full-*"))
+    assert not list((tmp_path / "offsite" / "production").glob("full-*"))
+
+
+def test_offsite_wal_conflict_preserves_existing_archive_and_reports_failure(tmp_path):
+    _mock_backup_bins(tmp_path / "bin")
+    find_marker = tmp_path / "find-called"
+    (tmp_path / "bin" / "find").write_text(f"#!/bin/sh\ntouch '{find_marker}'\n")
+    local_wal = tmp_path / "backups" / "wal"
+    local_wal.mkdir(parents=True)
+    name = "000000010000000000000001"
+    (local_wal / name).write_bytes(b"new")
+    offsite_wal = tmp_path / "offsite" / "production" / "wal"
+    offsite_wal.mkdir(parents=True)
+    (offsite_wal / name).write_bytes(b"old")
+    (offsite_wal / "older").write_bytes(b"preserve")
+
+    result = _run_backup(tmp_path, {"DUNA_OFFSITE_DIR": str(tmp_path / "offsite")})
+    assert result.returncode != 0
+    assert "offsite WAL elter" in result.stderr
+    assert "offsite masolat kesz" not in result.stdout
+    assert (offsite_wal / name).read_bytes() == b"old"
+    assert (offsite_wal / "older").read_bytes() == b"preserve"
+    assert list((tmp_path / "backups").glob("full-*"))
+    assert not list((tmp_path / "offsite" / "production").glob("full-*"))
+    assert not find_marker.exists()
