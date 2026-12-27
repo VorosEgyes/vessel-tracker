@@ -597,3 +597,167 @@ def test_the_loader_updates_the_receiver_heartbeat(
     assert db.scalar(
         sa.text("SELECT last_seen_at FROM ais_receiver_site WHERE code = 'bud01'")
     ) == dt.datetime(2026, 12, 2, 9, 30, tzinfo=dt.UTC)
+
+
+def free_mmsi(db: Connection, start: int) -> int:
+    """A `start`-tól növekvő, még nem használt 9 jegyű MMSI."""
+    mmsi = db.scalar(
+        sa.text(f"""
+            SELECT candidate FROM generate_series({start}, {start + 99}) AS candidate
+            WHERE NOT EXISTS (SELECT 1 FROM vessel WHERE mmsi = candidate)
+              AND NOT EXISTS (
+                  SELECT 1 FROM vessel_identifier
+                  WHERE identifier_type = 'mmsi' AND value = candidate::text AND valid_to IS NULL
+              )
+            LIMIT 1
+        """)
+    )
+    assert mmsi is not None
+    return mmsi
+
+
+def test_a_fresh_invalid_position_keeps_the_stored_position(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A frissebb, de rossz koordinátájú sor** (lat=95) -> **a vételi idő
+    frissül** (`last_ais_received_at`) -> **a korábbi pozíció megmarad**
+    (a `last_position_ts`, a lapos mezők és a `last_geom`)."""
+    mmsi = free_mmsi(db, 201004100)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    valid = tmp_path / "state-20261201-0800.csv"
+    valid.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/12/01 08:00:00,,47.5,19.04,2.0,123,124,0,"
+        "POSITION TEST,HG1234,70,,0,BUDAPEST,10,15,3,4\n",
+        encoding="utf-8",
+    )
+    assert loader.load_state(valid, "postgresql://test", source_code="own-ais-budapest") == 1
+
+    invalid = tmp_path / "state-20261202-0900.csv"
+    invalid.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/12/02 09:00:00,,95,19.04,3.0,200,210,0,"
+        "POSITION TEST,HG1234,70,,0,BUDAPEST,10,15,3,4\n",
+        encoding="utf-8",
+    )
+    assert loader.load_state(invalid, "postgresql://test", source_code="own-ais-budapest") == 1
+
+    row = db.execute(
+        sa.text("""
+            SELECT last_position_ts, last_lat_e7, last_lon_e7, last_sog_mps,
+                   last_cog_deg, last_heading_deg, last_geom, last_ais_received_at
+              FROM vessel WHERE mmsi = :mmsi
+        """),
+        {"mmsi": mmsi},
+    ).one()
+    assert row[0] == dt.datetime(2026, 12, 1, 8, tzinfo=dt.UTC)
+    assert row[1] == 475_000_000
+    assert row[2] == 190_400_000
+    assert str(row[3]) == "1.03"
+    assert str(row[4]) == "123.00"
+    assert str(row[5]) == "124.00"
+    assert row[6] == "POINT(19.0400000 47.5000000)"
+    assert row[7] == dt.datetime(2026, 12, 2, 9, tzinfo=dt.UTC)
+
+
+def test_the_state_loader_ignores_non_finite_and_360_degree_values(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**A NaN sebesség, a 360 fokos irány és az Inf szög -> `None`** ->
+    **a sor betöltődik, a mezők üresek** (a DB CHECK nem bukhat el)."""
+    mmsi = free_mmsi(db, 201004200)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    csv_path = tmp_path / "state-20261203-1000.csv"
+    csv_path.write_text(
+        f"{CSV_HEADER}\n"
+        f"{mmsi},2026/12/03 10:00:00,,47.5,19.04,nan,360,inf,0,"
+        "NUMERIC TEST,,70,,0,,0,0,0,0\n",
+        encoding="utf-8",
+    )
+    assert loader.load_state(csv_path, "postgresql://test", source_code="own-ais-budapest") == 1
+
+    row = db.execute(
+        sa.text("""
+            SELECT last_lat_e7, last_lon_e7, last_sog_mps, last_cog_deg,
+                   last_heading_deg
+              FROM vessel WHERE mmsi = :mmsi
+        """),
+        {"mmsi": mmsi},
+    ).one()
+    assert row[0] == 475_000_000
+    assert row[1] == 190_400_000
+    assert row[2] is None
+    assert row[3] is None
+    assert row[4] is None
+
+
+def test_the_state_loader_records_the_job_run(
+    db: Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """**Minden futás `job_run` sort ír** (a watchdog A2/A10 ellenőrzi):
+    sikeres futás `success`, az üres futás és a kivétellel megszakadt futás
+    `failed` (a hibaüzenettel)."""
+    mmsi = free_mmsi(db, 201004300)
+    monkeypatch.setattr(
+        sa,
+        "create_engine",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            begin=lambda: nullcontext(db), dispose=lambda: None
+        ),
+    )
+
+    def latest_job_run() -> tuple[object, ...]:
+        return db.execute(
+            sa.text("""
+                SELECT status, rows_in, rows_out, error_text, ended_at
+                  FROM job_run WHERE job_name = 'load_state'
+                 ORDER BY id DESC LIMIT 1
+            """)
+        ).one()
+
+    success = tmp_path / "state-20261204-1000.csv"
+    success.write_text(
+        f"{CSV_HEADER}\n{mmsi},2026/12/04 10:00:00,,47.5,19.04,0,,,0,JOB TEST,,70,,0,,0,0,0,0\n",
+        encoding="utf-8",
+    )
+    assert loader.load_state(success, "postgresql://test", source_code="own-ais-budapest") == 1
+    row = latest_job_run()
+    assert row[0] == "success"
+    assert row[1] == 1
+    assert row[2] == 1
+    assert row[3] is None
+    assert row[4] is not None
+
+    empty = tmp_path / "state-20261204-1100.csv"
+    empty.write_text(f"{CSV_HEADER}\n", encoding="utf-8")
+    assert loader.load_state(empty, "postgresql://test", source_code="own-ais-budapest") == 0
+    row = latest_job_run()
+    assert row[0] == "failed"
+    assert row[1] == 0
+    assert row[2] == 0
+    assert row[3] == "No vessels were loaded from the CSV"
+
+    broken = tmp_path / "state-broken.csv"
+    broken.write_text("mmsi,lat,lon\n243000001,47.5,19.04\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="received_at"):
+        loader.load_state(broken, "postgresql://test", source_code="own-ais-budapest")
+    row = latest_job_run()
+    assert row[0] == "failed"
+    assert row[1] is None
+    assert row[2] == 0
+    assert "SystemExit" in str(row[3])
+    assert "received_at" in str(row[3])

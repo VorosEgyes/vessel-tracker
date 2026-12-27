@@ -632,35 +632,62 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
 
 ### 3.5 Betöltők és CI-segédszkriptek
 
-- A heti `last_geom` UPDATE mindig 0 sort érint
-  (`scripts/dev/load_measurement.py:1989-2006`; a feltétel a `:1952-1981` frissítés után
-  már hamis), így a heti betöltő sosem ír `last_geom`-ot, a napi igen
-  (`scripts/dev/load_state.py:726-740`). *Lépés:* a feltétel átrendezése vagy a
-  `last_geom` külön írása.
+- A heti `last_geom` UPDATE mindig 0 sort érint; a heti betöltő sosem ír `last_geom`-ot, a
+  napi igen.
+- **Javítva:** a heti `load_positions` a lapos mezőket és a `last_geom`-ot egyetlen
+  `UPDATE ... FROM`-ben írja (`update_last_positions_from_stage` a közös
+  `apps/api/src/duna/services/loader_common.py`-ban), a külön, mindig 0 sort érintő
+  UPDATE elmaradt. A `last_geom` típusát a `last_geom_is_geometry` (`to_regclass('vessel')`
+  + `pg_attribute`/`format_type`) dönti el: PostGIS `geometry` esetén
+  `ST_GeomFromText(:wkt, 4326)`, PostGIS nélküli `text` oszlopnál nyers WKT. Teszt:
+  `test_positions_stream_and_replay_transactionally`
+  (`apps/api/tests/integration/test_measurement_quality.py`), amely a legfrissebb
+  pozíció `last_geom`-ját is ellenőrzi.
 - A pozíció nélküli vagy rossz koordinátájú frissebb sor kitörli a lapos
-  pozícióértékeket (`last_lat_e7`, `last_lon_e7`, `last_sog_mps`, `last_cog_deg`,
-  `last_heading_deg`), a `last_geom`-ot viszont nem (`scripts/dev/load_state.py:683-740`;
-  a heti ezt a sort kihagyja: `scripts/dev/load_measurement.py:1888-1890`). *Lépés:* a
-  két betöltő azonos szabályt kövessen.
-- A `course`/`heading` 360.0 érvényesnek számít, de a DB `CHECK` `< 360`
-  (`scripts/dev/load_measurement.py:1913-1914`, `_sanitize` `:2011-2028`,
-  `db/ddl/schema-source.md:1044-1047`), így egy érték az egész heti pozíció-tranzakciót
-  elbuktatja; a napi helyesen `< 360`-at használ (`scripts/dev/load_state.py:676-678`).
-  *Lépés:* a heti betöltő is `< 360` feltételt használjon.
-- A `job_run` mindig `success`, hibás vagy üres futásnál nincs sor
-  (`scripts/dev/load_state.py:786-795`, `:473-481`, `:764`), így a watchdog A2 soha nem
-  riaszt a `load_state`-re. *Lépés:* a futás eredménye kerüljön a `job_run` sorba, és a
-  hibás futás is írjon sort.
-- A `to_int` NaN/Inf bemenetre kivételt dob (`scripts/dev/load_state.py:149-160`), így
-  egy hibás CSV-cella megszakítja a teljes napi betöltést. *Lépés:* a nem konvertálható
-  érték legyen `None`, ne kivétel.
-- A betöltő-logika duplikált, és a két példány már elcsúszott
-  (`scripts/dev/load_state.py:234-399` vs.
-  `scripts/dev/load_measurement.py:77-93,232-287,588-786`). *Lépés:* a közös részek
-  (sor-feldolgozás, szanálás, pozíciófrissítés) kerüljenek egy közös modulba.
-- A `seed_build_catalogue.py` nem idempotens: a `vessel` beszúrás a `slug` egyedi
-  kulcson ütközik újrafuttatáskor (`scripts/ci/seed_build_catalogue.py:63-102`).
-  *Lépés:* `ON CONFLICT (slug) DO NOTHING`, vagy a meglévő sor frissítése.
+  pozícióértékeket, a `last_geom`-ot viszont nem.
+- **Javítva:** a napi betöltő csak érvényes `lat_e7`/`lon_e7` esetén hívja az
+  `update_last_position`-t, és a vétel frissessége (`last_ais_received_at`) a pozíciótól
+  függetlenül, `GREATEST`-tel frissül (`update_last_reception`); így a frissebb, rossz
+  koordinátájú sor nem törli a korábbi pozíciót, és a lapos mezők a `last_geom`-mal
+  együtt mennek. A heti betöltő ugyanazt a szabályt használja. Teszt:
+  `test_a_fresh_invalid_position_keeps_the_stored_position`
+  (`apps/api/tests/integration/test_state_loader.py`).
+- A `course`/`heading` 360.0 érvényesnek számít a heti betöltőben, de a DB `CHECK`
+  `< 360`, így egy érték az egész heti pozíció-tranzakciót elbuktatja.
+- **Javítva:** mindkét betöltő a közös `sanitize_number(..., inclusive_max=False)`-t
+  használja a `course`/`heading` mezőkre (a `load_measurement.py` `_sanitize`-je vékony
+  delegáló), így a 360.0 → `None`, a DB `CHECK` nem bukhat el. Teszt:
+  `test_positions_drop_the_invalid_course_and_heading_values`
+  (`apps/api/tests/integration/test_measurement_quality.py`), valamint
+  `test_sanitize_number_rejects_the_upper_bound_for_angles`
+  (`apps/api/tests/unit/test_state_loader.py`).
+- A `job_run` mindig `success`, hibás vagy üres futásnál nincs sor, így a watchdog A2 soha
+  nem riaszt a `load_state`-re.
+- **Javítva:** a `load_state` minden futása ír `job_run` sort (`_record_job_run`):
+  sikeres futás `success` (`rows_in`/`rows_out`), a 0 hajót betöltő futás `failed`
+  (`No vessels were loaded from the CSV`), a kivétellel vagy `SystemExit`-tel megszakadt
+  futás külön tranzakcióban `failed` (`error_text` a hiba típusával és üzenetével), majd
+  az eredeti kivétel újradobva. Teszt: `test_the_state_loader_records_the_job_run`
+  (`apps/api/tests/integration/test_state_loader.py`).
+- A `to_int` NaN/Inf bemenetre kivételt dob, így egy hibás CSV-cella megszakítja a teljes
+  napi betöltést.
+- **Javítva:** a közös `to_float` és `to_int` a nem véges (NaN/Inf/túlcsorduló) és nem
+  szám értéket `None`-ná alakítja, nem dob kivételt; mindkét betöltő ezt használja.
+  Tesztek: `test_to_int_rejects_the_non_finite_values`,
+  `test_to_float_rejects_the_non_finite_values` (`apps/api/tests/unit/test_state_loader.py`).
+- A betöltő-logika duplikált, és a két példány már elcsúszott.
+- **Javítva:** a közös segédek az `apps/api/src/duna/services/loader_common.py`-ba kerültek
+  (numerikus szanálás, MMSI-szűrő, hajótípus-seed, `vessel_slug`/`sort_name`,
+  megfigyelés- és méretgyűjtés/flush, pozíciófrissítés); a `scripts/dev/load_state.py` és
+  a `scripts/dev/load_measurement.py` innen importál, a helyi duplikátumok törölve, a régi
+  belső függvénynevek vékony delegáló wrapperek maradtak. A modul mypy stricthez típusozott.
+- A `seed_build_catalogue.py` nem idempotens: a `vessel` beszúrás a `slug` egyedi kulcson
+  ütközik újrafuttatáskor.
+- **Javítva:** a `scripts/ci/seed_build_catalogue.py` minden lépése select-or-insert +
+  `ON CONFLICT DO NOTHING` (operator, `operator_i18n`, vessel `slug` szerint,
+  `vessel_i18n`, `vessel_identifier`), a záró pozíció-UPDATE a `slug` alapján fut;
+  újrafuttatva nem duplikál és nem ütközik. Teszt: `test_the_build_catalogue_seed_is_idempotent`
+  (`apps/api/tests/integration/test_seed_build_catalogue.py`).
 
 ### 3.6 DB séma, migrációk és DDL-eszközök
 

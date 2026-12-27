@@ -60,7 +60,6 @@ import argparse
 import datetime as dt
 import itertools
 import pathlib
-import re
 import sqlite3
 import sys
 from collections.abc import Mapping
@@ -69,28 +68,28 @@ from typing import TYPE_CHECKING
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 DEFAULT_DB_DIR = pathlib.Path("/opt/data/martin/work/ais-data")
+sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
+
+from duna.services.loader_common import (  # noqa: E402
+    CANONICAL_DIMENSION_FIELDS,
+    KNOTS_TO_MPS,
+    UNKNOWN_TYPE,
+    PendingRecord,
+    flush_canonical_dimensions,
+    flush_origins,
+    is_vessel_mmsi,
+    last_geom_is_geometry,
+    load_type_seed,
+    record_dimensions,
+    record_observations,
+    sanitize_number,
+    sort_name,
+    update_last_positions_from_stage,
+    vessel_slug,
+)
 
 if TYPE_CHECKING:
     from sqlalchemy.engine import Connection
-
-
-def parse_seed(plan: pathlib.Path) -> dict[int, str]:
-    """**A `shiptype` → a magyar hajótípus-név mapping** (a séma forrásfájlból).
-
-    **Ugyanaz a logika**, mint a `scripts/ais-receiver/make_type_case.py`
-    `parse_seed` függvényében → **a DB és a riport mindig egyezik.**
-    """
-    text = plan.read_text(encoding="utf-8")
-    i = text.find("INSERT INTO vessel_type")
-    j = text.find(";", i)
-    if i == -1 or j == -1:
-        raise SystemExit(f"HIBA: a vessel_type seed nem található a {plan}-ben")
-    codes: dict[int, str] = {}
-    for row in re.findall(r"\(\s*'([^']+)'\s*,\s*(\d+)\s*,", text[i:j]):
-        codes[int(row[1])] = row[0]
-    if not codes:
-        raise SystemExit(f"HIBA: a vessel_type seed üres a {plan}-ben")
-    return codes
 
 
 def _decoder_error_detail(ais_type: int) -> str:
@@ -137,39 +136,6 @@ def _record_quality_events(conn: Connection, events: list[Mapping[str, int | str
         ),
         events,
     )
-
-
-# **Az ismeretlen hajótípus** (a `02` seedben az `ERI_8000`, az
-# `ais_type_code` = 8000) -> **a hajótípus nélküli hajók ezt kapják**
-UNKNOWN_TYPE = "ERI_8000"
-
-# **A kanonikus méretoszlopok forrásai** (a hajótest méretei) ->
-# **a `ais.inland.convoy_*` NEM** (az a konvoj hossza, nem a hajóé).
-CANONICAL_DIMENSION_FIELDS = {
-    "ais.5.length_m": "length_m",
-    "ais.5.beam_m": "beam_m",
-    "ais.19.length_m": "length_m",
-    "ais.19.beam_m": "beam_m",
-    "ais.24.length_m": "length_m",
-    "ais.24.beam_m": "beam_m",
-    # **A STATIKUS AIS-MERÜLÉS** (a 5-ös üzenet, 0,1 m) -> **a hajó
-    # legnagyobb merülése** -> **a kanonikus `draught_max_m`** -> **a
-    # `draught_reference` az `RNW`** (a `ingest-terv` 9. pont 5: „a
-    # `draught` a RNW-re értendő? igen — a magyar hajóknál értelmes (a
-    # Balatonnál nem)") -> **a Balaton-hajóknál `unknown`**.
-    "ais.5.draught_m": "draught_max_m",
-}
-
-# **a kanonikus méretoszlopok felső határa** (a `vessel` DDL:
-# `length_m numeric(6,2)`, `beam_m numeric(5,2)`) -> **a hibás érték
-# nem buktatja el a betöltést** (a `numeric` túlcsordulás SQL-hiba lenne).
-CANONICAL_DIMENSION_MAX = {
-    "length_m": 9999.99,
-    "beam_m": 999.99,
-    # **a `numeric(4,2)` oszlop határa** (a statikus AIS-merülés 25,5 m
-    # lehet -> belefér)
-    "draught_max_m": 99.99,
-}
 
 
 def _update_unknown_type(conn: Connection, *, vessel_id: int, type_code: str) -> None:
@@ -252,16 +218,13 @@ def _find_or_create_vessel(
     """
     import sqlalchemy as sa
 
-    from duna.domain.slug import generate_slug
-    from duna.domain.text import normalize_search_text
-
     vessel_id = _find_vessel_id(conn, mmsi)
     if vessel_id is not None:
         # **a hajótípus később kiderülhet** -> **a helyőrzőt frissítjük**
         _update_unknown_type(conn, vessel_id=int(vessel_id), type_code=type_code)
         return int(vessel_id)
 
-    slug = generate_slug(name if slug_name is None else slug_name, mmsi)
+    slug = vessel_slug(name if slug_name is None else slug_name, mmsi)
     for candidate in (slug, f"{slug}-{mmsi}"):
         vessel_id = conn.scalar(
             sa.text("""
@@ -275,7 +238,7 @@ def _find_or_create_vessel(
             {
                 "mmsi": mmsi,
                 "slug": candidate,
-                "sort_name": normalize_search_text(name),
+                "sort_name": sort_name(name),
                 "type_code": type_code,
             },
         )
@@ -366,22 +329,6 @@ def _ensure_mmsi_identifier(
         raise RuntimeError(f"Active MMSI identifier {mmsi} does not belong to vessel {vessel_id}")
 
 
-# **A NEM HAJÓ AIS-állomások MMSI-prefixei** (ITU-R M.1371):
-# - `99` a segédeszköz (a lámpa, a bója) -> **a mérésben 106 lámpaállomás
-#   volt (`992438xxx`)**;
-# - `111` a SAR-repülő;
-# - `970`/`972`/`974` az AIS SART / MOB / EPIRB vészjelző;
-# - `00` a bázisállomás (a parti állomás) -> **ez a kilencjegyű formában
-#   `00`-lal kezdődik, így a számértéke kisebb 100 000 000-nál -> **a
-#   tartományellenőrzés már kizárja**; a prefix itt a szándékot dokumentálja.
-#
-# **A `98` NEM szerepel itt:** az a **segédeszköz a szülő hajóhoz** (a
-# kikötői vontató, a pilóta hajója) -> **az is hajó** (a `decoder.py` is
-# `auxiliary`-ként kezeli).
-#
-# **Ezek nem hajók** -> **nem kerülnek a `vessel` táblába.**
-NON_VESSEL_MMSI_PREFIXES = ("00", "99", "111", "970", "972", "974")
-
 # **A mérési adatbázis vételi-idő oszlopa** (a vevő verziójától függ:
 # a `bud01` AIS-catcher v0.71 a `rxtime`-ot írja, a korábbi a
 # `received_at`-ot) -> **a betöltő nem hardcode-olhatja egyiket sem.**
@@ -389,19 +336,8 @@ RECEPTION_COLUMNS = ("rxtime", "received_at", "rx_time", "timestamp", "ts")
 
 
 def _is_vessel_mmsi(mmsi: int) -> bool:
-    """**Csak a hajók MMSI-jét fogadjuk el** (a lámpa- és bázisállomásokat nem).
-
-    **Csak a 9 jegyű, az ITU MID-táblában szereplő MID-del kezdődő MMSI
-    lehet hajó** -> **a nem kiosztott MID** (pl. `444`, `658`, `779`,
-    `924`) **és a rövid érték nem hoz létre hajót**.
-    """
-    from duna.domain.mmsi import mmsi_country_code
-
-    return (
-        100_000_000 <= mmsi <= 999_999_999
-        and not str(mmsi).startswith(NON_VESSEL_MMSI_PREFIXES)
-        and mmsi_country_code(mmsi) is not None
-    )
+    """**Csak a hajók MMSI-jét fogadjuk el** (a közös szabály)."""
+    return is_vessel_mmsi(mmsi)
 
 
 def _reception_column(source: sqlite3.Connection) -> str:
@@ -569,62 +505,21 @@ def _record_ais_observations(
     observed_at: dt.datetime,
     values: Mapping[str, object],
 ) -> None:
-    """Egy AIS-megfigyelés rögzítése a `vessel_data_origin`-ba.
-
-    **A gyorsítás:** a `vessel_data_origin` a **hajnónkénti LEGUTOLSÓ**
-    AIS-értéket tartja -> **egy régebbi megfigyelés nem írja felül az
-    újat** -> **a `WHERE EXCLUDED.observed_at > ...` feltétel a DB-ben
-    ismét ugyanazt teszi** -> **a `pending` gyűjtőben a régebbi érték
-    eleve kiesik** -> **egy lekérdezés egy hajó minden mezőjére**.
-    """
-
-    for field, value in values.items():
-        if value is None or value == "":
-            continue
-        key = (vessel_id, field)
-        existing = pending.get(key)
-        if existing is not None and existing["observed_at"] >= observed_at:
-            # **A mar bent levo megyelgyel FRISSEBB** -> **nem irjuk
-            # felul** (a `vessel_data_origin` a legfrissebb erteket tartja).
-            continue
-        pending[key] = {
-            "id": vessel_id,
-            "field": field,
-            "value": str(value),
-            "source_id": source_id,
-            "observed_at": observed_at,
-        }
+    """Egy AIS-megfigyelés rögzítése a `vessel_data_origin`-ba (a közös gyűjtő)."""
+    record_observations(
+        pending,
+        vessel_id=vessel_id,
+        source_id=source_id,
+        observed_at=observed_at,
+        values=values,
+    )
 
 
 def _flush_pending_origins(
     conn: Connection, pending: dict[tuple[int, str], Mapping[str, object]]
 ) -> int:
-    """A felhalmozott AIS-megfigyelések egy lekérdezésben a DB-be.
-
-    **A `ON CONFLICT ... WHERE EXCLUDED.observed_at > ...` feltétel
-    megmarad** -> **a DB is eldobja a régebbi értéket**, ha egy másik
-    forrás (pl. a kézi javítás) újabbat írt.
-    """
-    import sqlalchemy as sa
-
-    records = list(pending.values())
-    pending.clear()
-    if not records:
-        return 0
-    for index in range(0, len(records), 1000):
-        conn.execute(
-            sa.text("""
-                INSERT INTO vessel_data_origin
-                    (vessel_id, field_name, origin, value_snapshot, source_id, observed_at)
-                VALUES (:id, :field, 'ais', :value, :source_id, :observed_at)
-                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
-                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
-                    source_id = EXCLUDED.source_id, observed_at = EXCLUDED.observed_at
-                WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
-            """),
-            records[index : index + 1000],
-        )
-    return len(records)
+    """A felhalmozott AIS-megfigyelések egy lekérdezésben a DB-be (a közös flush)."""
+    return flush_origins(conn, pending)
 
 
 def _record_canonical_dimensions(
@@ -634,29 +529,19 @@ def _record_canonical_dimensions(
     observed_at: dt.datetime,
     values: Mapping[str, object],
 ) -> None:
-    """**A kanonikus méretek gyűjtése** (a hajótest méretei az AIS-ből).
-
-    **A `vessel_id` + az oszlop a kulcs** -> **a frissebb megfigyelés
-    nyer** (a `_record_ais_observations` mintája) -> **a határon túli
-    érték kimarad** (a hibás adat nem buktatja el a betöltést).
-    """
+    """**A kanonikus méretek gyűjtése** (a hajótest méretei az AIS-ből)."""
+    dimensions: dict[str, object] = {}
     for field, value in values.items():
         column = CANONICAL_DIMENSION_FIELDS.get(field)
         if column is None or value is None or value == "":
             continue
-        number = float(value)
-        if not 0 < number <= CANONICAL_DIMENSION_MAX[column]:
-            continue
-        key = (vessel_id, column)
-        existing = pending.get(key)
-        if existing is not None and existing["observed_at"] >= observed_at:
-            continue
-        pending[key] = {
-            "id": vessel_id,
-            "column": column,
-            "value": str(number),
-            "observed_at": observed_at,
-        }
+        dimensions[column] = value
+    record_dimensions(
+        pending,
+        vessel_id=vessel_id,
+        observed_at=observed_at,
+        dimensions=dimensions,
+    )
 
 
 def _flush_canonical_dimensions(
@@ -665,136 +550,8 @@ def _flush_canonical_dimensions(
     *,
     source_id: int | None,
 ) -> int:
-    """**A kanonikus `vessel.length_m` / `beam_m` / `draught_max_m`
-    kitöltése az AIS-ből ÉS az eredet rögzítése.**
-
-    **CSAK a még üres oszlop** (a `WHERE ... IS NULL`) -> **a meglévő
-    értéket semmi nem írja felül** (a szerkesztői javítás és a CSV import
-    elsőbbséget kap).
-
-    **A MERÜLÉS A STATIKUS AIS-ÉRTÉKBŐL JÖN** (a 5-ös üzenet, 0,1 m) ->
-    **a `draught_reference` az `RNW`** (a Duna-hajóknál) -> **a Balaton-
-    hajóknál `unknown`** (a `ingest-terv` 9. pont 5: a Balatonnál az RNW-
-    értelmezés nem érvényes) -> **a hajóadatlap megmondja, mire vonatkozik
-    a merülés** -> **a referenciát a `COALESCE` csak az üres helyére
-    írja** -> **a szerkesztői referencia megmarad**.
-
-    **A NAPI CSV MERÜLÉSE NEM ERE**: a vevő `ais_state.draught` oszlopa
-    **vegyes** (a statikus 0,1 m és a dinamikus 1 cm értékek is benne
-    vannak) -> **a jelentése nem egyértelmű** -> **a napi betöltő nem
-    írja a kanonikus mezőbe**.
-
-    **A KANONIKUS EREDET-SOR** (a `vessel_data_origin` `length_m` /
-    `beam_m` / `draught_max_m` sora, `ais` eredettel) -> **a hajóadatlap
-    megmondja, honnan van az érték** -> **a szerkesztő döntése megmarad**
-    (a meglévő eredet-sort nem érintjük) -> **nincs örök konfliktus**.
-
-    **A REFERENCIA EREDET-SORA IS** (a `draught_reference` sora) -> **a
-    hajóadatlap a "Merülés referencia" soránál is forrást mutat** ->
-    **a `NOT EXISTS` miatt a szerkesztő döntése (amelynek van
-    eredet-sora) megmarad**.
-    """
-    import sqlalchemy as sa
-
-    rows = list(pending.values())
-    pending.clear()
-    if not rows:
-        return 0
-    for column in ("length_m", "beam_m", "draught_max_m"):
-        column_rows = [row for row in rows if row["column"] == column]
-        if not column_rows:
-            continue
-        # **a merülésnél a referenciát is beállítjuk** (a terület dönti
-        # el: a Duna -> `RNW`, a Balaton -> `unknown`) -> **de CSAK az
-        # üres helyére** (a `COALESCE`) -> **a szerkesztői referencia
-        # megmarad** (a szerkesztő mindig ír eredet-sort -> a hiányzó
-        # eredet-sor a betöltőt jelöli).
-        assignment = (
-            f"{column} = CAST(:value AS numeric), "
-            "draught_reference = COALESCE(draught_reference, "
-            "CASE WHEN operating_area = 'duna' THEN 'RNW' ELSE 'unknown' END)"
-            if column == "draught_max_m"
-            else f"{column} = CAST(:value AS numeric)"
-        )
-        for index in range(0, len(column_rows), 1000):
-            batch = column_rows[index : index + 1000]
-            conn.execute(
-                sa.text(f"""
-                    UPDATE vessel SET {assignment}
-                     WHERE id = :id AND {column} IS NULL
-                """),
-                batch,
-            )
-            conn.execute(
-                sa.text(f"""
-                    INSERT INTO vessel_data_origin
-                        (vessel_id, field_name, origin, value_snapshot,
-                         source_id, observed_at)
-                    SELECT v.id, :field, 'ais', v.{column}::text, :source_id,
-                           :observed_at
-                      FROM vessel v
-                     WHERE v.id = :id AND v.{column} IS NOT NULL
-                       AND NOT EXISTS (
-                            SELECT 1 FROM vessel_data_origin o
-                             WHERE o.vessel_id = v.id AND o.field_name = :field
-                       )
-                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
-                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
-                                  source_id = EXCLUDED.source_id,
-                                  observed_at = EXCLUDED.observed_at
-                    WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
-                """),
-                [
-                    {
-                        "id": row["id"],
-                        "field": column,
-                        "source_id": source_id,
-                        "observed_at": row["observed_at"],
-                    }
-                    for row in batch
-                ],
-            )
-            if column != "draught_max_m":
-                continue
-            # **A REFERENCIA EREDET-SORA** -> **a hajóadatlap a "Merülés
-            # referencia" soránál is forrást mutat** (a `draught_max_m`
-            # mellett) -> **a `NOT EXISTS` védi a szerkesztő döntését**
-            # (a szerkesztő mindig ír eredet-sort -> az eredet-sor a
-            # döntés jelölője) -> **a betöltő csak a saját döntését
-            # rögzíti** -> **a referencia és a merülés ugyanazt a forrást
-            # mutatja** -> **nincs hamis "nincs forrás megadva"**.
-            conn.execute(
-                sa.text("""
-                    INSERT INTO vessel_data_origin
-                        (vessel_id, field_name, origin, value_snapshot,
-                         source_id, observed_at)
-                    SELECT v.id, 'draught_reference', 'ais',
-                           v.draught_reference::text, :source_id,
-                           :observed_at
-                      FROM vessel v
-                     WHERE v.id = :id
-                       AND v.draught_reference IS NOT NULL
-                       AND NOT EXISTS (
-                            SELECT 1 FROM vessel_data_origin o
-                             WHERE o.vessel_id = v.id
-                               AND o.field_name = 'draught_reference'
-                       )
-                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
-                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
-                                  source_id = EXCLUDED.source_id,
-                                  observed_at = EXCLUDED.observed_at
-                    WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
-                """),
-                [
-                    {
-                        "id": row["id"],
-                        "source_id": source_id,
-                        "observed_at": row["observed_at"],
-                    }
-                    for row in batch
-                ],
-            )
-    return len(rows)
+    """**A kanonikus méretek kitöltése és az eredet rögzítése** (a közös flush)."""
+    return flush_canonical_dimensions(conn, pending, source_id=source_id)
 
 
 def _load_ais_observations(
@@ -1556,23 +1313,22 @@ def load_measurement(
     is beleszámítanak -> **az újonnan létrehozott hajók száma a
     kiírásban külön**).
     """
-    sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
 
     # **A felhalmozott AIS-megfigyelések** (a `vessel_id` + a
     # `field_name` a kulcs) -> **a tranzakció LOKÁLIS változója** ->
     # **egy másik betöltés adatai nem kerülnek bele** ->
     # **a flush a tranzakció végén, egy lekérdezésben**.
-    pending_origins: dict[tuple[int, str], Mapping[str, object]] = {}
+    pending_origins: dict[tuple[int, str], PendingRecord] = {}
 
     # **A felhalmozott kanonikus méretek** (a `vessel_id` + az oszlop a
     # kulcs) -> **ugyanaz a tranzakciós életciklus** (a flush a tranzakció
     # végén, egy lekérdezésben).
-    pending_dimensions: dict[tuple[int, str], Mapping[str, object]] = {}
+    pending_dimensions: dict[tuple[int, str], PendingRecord] = {}
 
     # **a `shiptype` -> a `vessel_type.code`** (a 02 seedből)
     plan = REPO_ROOT / "db" / "ddl" / "schema-source.md"
-    type_by_ais_code = parse_seed(plan)
+    type_by_ais_code = load_type_seed(plan)
 
     # The receiver's message-row MMSI is authoritative for linking;
     # an aggregated ais_state row is not required for a detection.
@@ -1815,7 +1571,6 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
     betöltés ezért kétszer futtatható** (a `vessel.last_position_ts`
     feltétel miatt az upsert idempotens).
     """
-    sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
 
     # --- a hajo id-k ---
@@ -1908,7 +1663,7 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                 speed_limit = 409.35 if row["type"] == 27 else 102.15
                 valid_speed = _sanitize(speed_knots, 0.0, speed_limit, inclusive_max=False)
                 speed = _sanitize(
-                    None if valid_speed is None else valid_speed * (1852 / 3600),
+                    None if valid_speed is None else valid_speed * KNOTS_TO_MPS,
                     0.0,
                     60.0,
                     inclusive_max=False,
@@ -1921,8 +1676,9 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                         stamp,
                         int(row["type"]),
                         speed,
-                        _sanitize(row["course"], 0.0, 360.0),
-                        _sanitize(row["heading"], 0.0, 360.0),
+                        # **a DB `CHECK` `< 360`** -> a 360.0 nem érvényes
+                        _sanitize(row["course"], 0.0, 360.0, inclusive_max=False),
+                        _sanitize(row["heading"], 0.0, 360.0, inclusive_max=False),
                         lat_e7,
                         lon_e7,
                         # **a WKT pont** -> **a `ST_` függvények nélkül**
@@ -1942,101 +1698,19 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
                 file=sys.stderr,
             )
 
-        # **A LEGFRISSEBB POZÍCIÓ HAJÓNKÉNT** -> **a `DISTINCT ON`
-        # kiválasztja** -> **az upsert a `vessel` táblára** ->
-        # **a régebbi megfigyelés nem írja felül az újat**.
-        #
-        # **A `nav_status` a szöveges AIS navigációs állapot** -> **a
-        # `vessel.last_nav_status` egész** -> **az állapot kódja nem
-        # áll rendelkezésre** -> **NULL marad** (a `04` §5 a
-        # navigációs állapotot szövegként tárolja -> **a termék
-        # modellje nem kérdezi**).
-        # **A `vessel.id` egy `GENERATED ALWAYS AS IDENTITY` oszlop** ->
-        # **nem adhatunk meg neki explicit értéket** -> **a `vessel`
-        # meglévő sorát frissítjük** (nem `INSERT`) ->
-        # **a stagingből a hajónkénti legfrissebb pozíciót egy
-        # `UPDATE ... FROM`-mel írjuk be**.
-        #
-        # **A FRISSEBB NYER:** a `WHERE` feltétel (a `vessel` jelenlegi
-        # `last_position_ts`-e vs. a stagingből jövő `ts`) ->
-        # **a régebbi megfigyelés nem írja felül az újat**.
-        conn.execute(
-            sa.text(
-                """
-                WITH latest AS (
-                    SELECT DISTINCT ON (s.vessel_id)
-                           s.vessel_id,
-                           s.ts,
-                           s.lat_e7,
-                           s.lon_e7,
-                           s.sog_mps,
-                           s.cog_deg,
-                           s.heading_deg
-                      FROM position_stage s
-                     ORDER BY s.vessel_id, s.ts DESC
-                )
-                UPDATE vessel v
-                   SET last_position_ts = l.ts,
-                       last_lat_e7 = l.lat_e7,
-                       last_lon_e7 = l.lon_e7,
-                       last_sog_mps = l.sog_mps,
-                       last_cog_deg = l.cog_deg,
-                       last_heading_deg = l.heading_deg,
-                       last_ais_received_at = GREATEST(
-                           v.last_ais_received_at, l.ts)
-                  FROM latest l
-                 WHERE l.vessel_id = v.id
-                   AND (v.last_position_ts IS NULL OR v.last_position_ts < l.ts)
-                """
-            )
-        )
-
-        # **A pont KÜLÖN update-ben** -> **a `WHERE` feltétel (a
-        # `pg_typeof`) a `ST_` hívás ELŐTT** fut -> **ahol nincs
-        # PostGIS (a fejlesztői `pgserver`), a `WHERE` hamis** ->
-        # **a `ST_MakePoint` nem értékelődik ki** -> **a `last_geom`
-        # NULL marad** -> **a koordináták a `last_lat_e7`/`last_lon_e7`
-        # oszlopokban vannak** (a termék ezeket használja).
-        conn.execute(
-            sa.text(
-                """
-                WITH latest AS (
-                    SELECT DISTINCT ON (s.vessel_id)
-                           s.vessel_id, s.ts, s.lat_e7, s.lon_e7, s.geom_wkt
-                      FROM position_stage s
-                     ORDER BY s.vessel_id, s.ts DESC
-                )
-                UPDATE vessel v
-                   SET last_geom = l.geom_wkt
-                  FROM latest l
-                 WHERE l.vessel_id = v.id
-                   AND (v.last_position_ts IS NULL OR v.last_position_ts < l.ts)
-                   AND l.geom_wkt IS NOT NULL
-                """
-            )
-        )
+        # **A LEGFRISSEBB POZÍCIÓ HAJÓNKÉNT** -> **a közös modul
+        # `UPDATE ... FROM`-je**: a lapos mezők és a `last_geom`
+        # ugyanabban a frissítésben, a frissebb nyer feltétellel ->
+        # **a régebbi megfigyelés nem írja felül az újat** és a
+        # `last_geom` sem marad el.
+        update_last_positions_from_stage(conn, geom_is_geometry=last_geom_is_geometry(conn))
 
     return written
 
 
 def _sanitize(value, low: float, high: float, inclusive_max: bool = True):
-    """**A fizikailag lehetetlen értékek -> `None`** (a `04` §7).
-
-    **A DB `CHECK` constraintjei** (a `position_sog_check` stb.)
-    **megérlnek** -> **a betöltés nem hagyhatja, hogy egy hibás sor
-    elbuktassa a WHOLE batch-et.**
-
-    **A nem számérték** (a vevő SQLite-jében szöveg is lehet) ->
-    **`None`** (ismeretlen) -> **soha nem kivétel.**
-    """
-    if value is None:
-        return None
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        return None
-    ok = low <= number <= high if inclusive_max else low <= number < high
-    return number if ok else None
+    """**A fizikailag lehetetlen értékek -> `None`** (a közös szanálás)."""
+    return sanitize_number(value, low, high, inclusive_max=inclusive_max)
 
 
 def main() -> int:

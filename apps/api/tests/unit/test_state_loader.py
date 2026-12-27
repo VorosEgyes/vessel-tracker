@@ -166,3 +166,56 @@ def test_the_loader_updates_the_receiver_heartbeat_with_the_newest_observation()
     loader._update_receiver_heartbeat(conn, source_id=None, seen_at=seen)
     loader._update_receiver_heartbeat(conn, source_id=3, seen_at=None)
     assert len(conn.calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("12", 12),
+        (" 12 ", 12),
+        ("12.7", 12),
+        ("-12.7", -12),
+        ("1e3", 1000),
+        ("nan", None),
+        ("inf", None),
+        ("-inf", None),
+        ("1e400", None),
+        ("", None),
+        ("abc", None),
+        (None, None),
+        (True, None),
+    ],
+)
+def test_to_int_rejects_the_non_finite_values(value: object, expected: int | None) -> None:
+    """**A `nan`/`inf`/`-inf`/túlcsorduló szám -> `None`** (nem ismeretlen
+    `int`, nem kivétel) -> **a betöltő kihagyja a mezőt**."""
+    assert loader.to_int(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("12.5", 12.5),
+        ("-3", -3.0),
+        (" nan ", None),
+        ("inf", None),
+        ("-inf", None),
+        ("1e400", None),
+        (float("nan"), None),
+        (float("inf"), None),
+        (None, None),
+        (True, None),
+    ],
+)
+def test_to_float_rejects_the_non_finite_values(value: object, expected: float | None) -> None:
+    """**A nem véges számérték -> `None`** (a sebesség, a koordináta és a
+    szög mezőkben sem kerülhet be NaN/Inf)."""
+    assert loader.to_float(value) == expected
+
+
+def test_sanitize_number_rejects_the_upper_bound_for_angles() -> None:
+    """**A 360 fok a szög-mezőkben már érvénytelen** (a DB CHECK `< 360`)
+    -> **a felső határ zárt a koordinátáknál és nyílt a szögeknél**."""
+    assert loader.sanitize_number("360", 0.0, 360.0) == 360.0
+    assert loader.sanitize_number("360", 0.0, 360.0, inclusive_max=False) is None
+    assert loader.sanitize_number("NaN", 0.0, 360.0) is None

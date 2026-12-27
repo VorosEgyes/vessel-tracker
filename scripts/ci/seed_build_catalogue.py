@@ -63,24 +63,42 @@ def main() -> int:
             operator_id = conn.scalar(
                 sa.text(
                     """
-                    INSERT INTO operator (legal_name, country_code)
-                    VALUES ('Build catalogue operator', 'DE') RETURNING id
-                """
+                    SELECT id FROM operator
+                     WHERE legal_name = 'Build catalogue operator'
+                     ORDER BY id LIMIT 1
+                    """
                 )
             )
+            if operator_id is None:
+                operator_id = conn.scalar(
+                    sa.text(
+                        """
+                        INSERT INTO operator (legal_name, country_code)
+                        VALUES ('Build catalogue operator', 'DE') RETURNING id
+                        """
+                    )
+                )
             conn.execute(
                 sa.text(
                     """
                     INSERT INTO operator_i18n (operator_id, lang, display_name)
                     VALUES (:id, 'hu', 'Build catalogue operator')
+                    ON CONFLICT (operator_id, lang) DO NOTHING
                     """
                 ),
                 {"id": operator_id},
             )
-            conn.execute(
+            vessel_id = conn.scalar(
                 sa.text(
                     """
-                    WITH inserted AS (
+                    SELECT id FROM vessel WHERE slug = 'build-catalogue-vessel'
+                    """
+                )
+            )
+            if vessel_id is None:
+                vessel_id = conn.scalar(
+                    sa.text(
+                        """
                         INSERT INTO vessel
                             (slug, sort_name, eni, vessel_type_code, flag_country_code,
                              home_river_section_id, length_m, draught_max_m,
@@ -90,46 +108,51 @@ def main() -> int:
                                 'HU',
                                 (SELECT id FROM river_section WHERE code = 'DUNA-01'),
                                 85.5, 2.5, 'RNW', :operator_id)
+                        ON CONFLICT (slug) DO NOTHING
                         RETURNING id
-                    )
-                    INSERT INTO vessel_i18n (vessel_id, lang, name)
-                    SELECT inserted.id, l.code, 'BUILD CATALOGUE'
-                    FROM inserted CROSS JOIN language AS l
-                    WHERE l.code IN ('hu', 'de', 'en')
-                    """
-                ),
-                {"operator_id": operator_id},
-            )
-            conn.execute(
-                sa.text(
-                    """
-                    INSERT INTO vessel_identifier
-                        (vessel_id, identifier_type, value, is_primary, origin)
-                    SELECT id, 'mmsi', '243000001', true, 'ais'
-                    FROM vessel WHERE slug = 'build-catalogue-vessel'
-                    """
+                        """
+                    ),
+                    {"operator_id": operator_id},
                 )
-            )
-            conn.execute(
-                sa.text(
-                    """
-                    INSERT INTO vessel_identifier
-                        (vessel_id, identifier_type, value, is_primary, origin)
-                    SELECT id, 'eni', '87654321', true, 'official'
-                    FROM vessel WHERE slug = 'build-catalogue-vessel'
-                    """
+            if vessel_id is None:
+                vessel_id = conn.scalar(
+                    sa.text("SELECT id FROM vessel WHERE slug = 'build-catalogue-vessel'")
                 )
-            )
-            conn.execute(
-                sa.text(
-                    """
-                    INSERT INTO vessel_identifier
-                        (vessel_id, identifier_type, value, is_primary, origin)
-                    SELECT id, 'callsign', 'BUILD1', false, 'ais'
-                    FROM vessel WHERE slug = 'build-catalogue-vessel'
-                    """
+            if vessel_id is None:
+                raise SystemExit("HIBA: a build katalogus hajo nem hozhato letre")
+            for lang in ("hu", "de", "en"):
+                conn.execute(
+                    sa.text(
+                        """
+                        INSERT INTO vessel_i18n (vessel_id, lang, name)
+                        VALUES (:id, :lang, 'BUILD CATALOGUE')
+                        ON CONFLICT (vessel_id, lang) DO NOTHING
+                        """
+                    ),
+                    {"id": vessel_id, "lang": lang},
                 )
-            )
+            for identifier_type, value, primary, origin in (
+                ("mmsi", "243000001", True, "ais"),
+                ("eni", "87654321", True, "official"),
+                ("callsign", "BUILD1", False, "ais"),
+            ):
+                conn.execute(
+                    sa.text(
+                        """
+                        INSERT INTO vessel_identifier
+                            (vessel_id, identifier_type, value, is_primary, origin)
+                        VALUES (:id, :type, :value, :primary, :origin)
+                        ON CONFLICT DO NOTHING
+                        """
+                    ),
+                    {
+                        "id": vessel_id,
+                        "type": identifier_type,
+                        "value": value,
+                        "primary": primary,
+                        "origin": origin,
+                    },
+                )
             conn.execute(
                 sa.text(
                     """

@@ -1953,6 +1953,12 @@ def test_positions_stream_and_replay_transactionally(
             200000000,
         ),
     ]
+    # **a `last_geom` is a legfrissebb pozícióból** (a lapos mezőkkel
+    # együtt, ugyanabban az UPDATE-ben) -> **a pont a 9. üzenet WKT-ja**.
+    assert (
+        db.scalar(sa.text("SELECT last_geom FROM vessel WHERE id = :id"), {"id": vessel_id})
+        == "POINT(20.0000000 48.0000000)"
+    )
     db.execute(
         sa.text(
             "UPDATE vessel SET last_position_ts = NULL, last_sog_mps = NULL, "
@@ -1999,6 +2005,74 @@ def test_positions_stream_and_replay_transactionally(
     with connect(database) as source:
         source.execute("DELETE FROM ais_message")
     assert loader.load_positions(engine, database) == 0
+
+
+def test_positions_drop_the_invalid_course_and_heading_values(
+    db: Connection, tmp_path: Path
+) -> None:
+    """**A 360 fokos course/heading -> `None`** -> **a DB `CHECK` nem
+    bukhat el** -> **a pozíció betöltődik, a szögek üresek**."""
+
+    class TransactionalEngine:
+        def connect(self):
+            return nullcontext(db)
+
+        @contextmanager
+        def begin(self):
+            with db.begin_nested():
+                yield db
+                db.execute(sa.text("DROP TABLE IF EXISTS pg_temp.position_stage"))
+
+    engine = TransactionalEngine()
+    schema = f"angle_test_{uuid4().hex}"
+    db.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
+    db.exec_driver_sql(
+        f'CREATE TABLE "{schema}".vessel ('
+        "id bigint PRIMARY KEY, mmsi bigint, "
+        "last_position_ts timestamptz, last_lat_e7 integer, last_lon_e7 integer, "
+        "last_sog_mps numeric(5,2), "
+        "last_cog_deg numeric(5,2) "
+        "CHECK (last_cog_deg IS NULL OR (last_cog_deg >= 0 AND last_cog_deg < 360)), "
+        "last_heading_deg numeric(5,2) "
+        "CHECK (last_heading_deg IS NULL OR (last_heading_deg >= 0 AND last_heading_deg < 360)), "
+        "last_geom text, last_ais_received_at timestamptz)"
+    )
+    db.exec_driver_sql(f'SET LOCAL search_path TO "{schema}", public')
+    mmsi = 100_000_000 + uuid4().int % 800_000_000
+    database = tmp_path / "measurement.db"
+    with sqlite3.connect(database) as source:
+        source.executescript(
+            "CREATE TABLE ais_message (id INTEGER PRIMARY KEY, mmsi, received_at, type);"
+            "CREATE TABLE ais_position (msg_id, lat, lon, speed, course, heading);"
+        )
+        source.execute(
+            "INSERT INTO ais_message VALUES (?, ?, ?, ?)",
+            (1, mmsi, "2040-01-05 00:00:00", 1),
+        )
+        source.execute(
+            "INSERT INTO ais_position VALUES (?, ?, ?, ?, ?, ?)",
+            (1, 47.5, 19.0, 10, 360, 360),
+        )
+    vessel_id = 1
+    db.execute(
+        sa.text("INSERT INTO vessel (id, mmsi) VALUES (:id, :mmsi)"),
+        {"id": vessel_id, "mmsi": mmsi},
+    )
+
+    assert loader.load_positions(engine, database) == 1
+    row = db.execute(
+        sa.text("""
+            SELECT last_lat_e7, last_lon_e7, last_sog_mps, last_cog_deg,
+                   last_heading_deg
+              FROM vessel WHERE id = :id
+        """),
+        {"id": vessel_id},
+    ).one()
+    assert row[0] == 475_000_000
+    assert row[1] == 190_000_000
+    assert str(row[2]) == "5.14"
+    assert row[3] is None
+    assert row[4] is None
 
 
 def measurement_db(tmp_path: Path, messages: list[tuple[int, int, str, str]]) -> Path:

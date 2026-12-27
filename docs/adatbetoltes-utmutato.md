@@ -257,11 +257,16 @@ jelenik meg**.
 | Lépés | A `vessel` | Egyeb |
 |---|---|---|
 | a hajóvéglegesítés | ✅ létrehozza a hajót (a slug a névből, az MMSI a tartalék) | a `vessel_i18n` (a magyar név), a `vessel_identifier` (az MMSI, a hívójel, a 7 jegyű IMO) |
-| a legutolsó pozíció | ✅ a `last_*` mezők | **a frissebb nyer** (a régebbi nem írja felül); a sebesség m/s-re, a koordináta e7-re konvertálva; a 60 m/s feletti sebesség eldobva |
+| a legutolsó pozíció | ✅ a `last_*` mezők és a `last_geom` | **a frissebb nyer** (a régebbi nem írja felül); **csak érvényes koordinátájú sor frissíti** (a lapos mezők és a `last_geom` együtt), a vétel (`last_ais_received_at`) a pozíciótól függetlenül frissül; a sebesség m/s-re, a koordináta e7-re konvertálva; a 60 m/s feletti sebesség, a `NaN`/`Inf` és a 360°-os `course`/`heading` eldobva |
 | a hajótípus | ✅ frissíti, ha korábban ismeretlen volt | a `vessel_type_code` |
 | a mezőeredet | — | a `vessel_data_origin`: a CSV statikus AIS-mezői `ais.5.*` néven (név, hívójel, típuskód, `to_bow`/`to_stern`/`to_port`/`to_starboard`, hossz, szélesség, célállomás) — **a frissebb nyer** |
 | a hajótest méretei | ✅ a `length_m` / `beam_m` — **csak a még üres oszlopot** (a meglévő értéket nem írja felül) | a `to_bow` + `to_stern`, a `to_port` + `to_starboard` összege **+ az eredet-sor is** (a `vessel_data_origin` `length_m` / `beam_m` sora, `ais` eredettel) |
-| a futás naplója | — | a `job_run` bejegyzés (a watchdog A10 checkéhez) |
+| a futás naplója | — | a `job_run` bejegyzés: sikeres futás `success` (`rows_in`/`rows_out`), a 0 hajós vagy hibás futás `failed` (`error_text`-tel) — a watchdog A2/A10 ezt figyeli |
+
+> **A hibás számcella nem szakítja meg a betöltést:** a közös `to_float`/`to_int`
+> (`apps/api/src/duna/services/loader_common.py`) a `NaN`, `Inf`/`-Inf` és a nem szám
+> értéket `None`-ná alakítja (a mező üres marad). A `course`/`heading` felső határa
+> nyílt (`< 360`), a `lat`/`lon` zárt (`-90..90`, `-180..180`).
 
 > **A napi betöltő NEM írja:**
 > - a `draught`-ot — a vevő `ais_state.draught` egysége a repóban nem igazolt (a
@@ -315,6 +320,15 @@ docker compose -f infra/compose/staging.yml exec \
 24-es üzenet hajótest-méreteiből) → **a 4.1 pont szabálya azonos**: **csak a még
 üres** `length_m` / `beam_m` oszlop töltődik → **a kitöltött érték eredete is
 rögzül** (a `vessel_data_origin` sora, `ais` eredettel).
+
+**A heti betöltő a legfrissebb pozíciót is írja** (`last_position_ts`, a `last_*`
+lapos mezők és a `last_geom`): a `position_stage` staging táblából egyetlen
+`UPDATE ... FROM` választja hajónként a legfrissebb sort, a frissebb nyer
+feltétellel. A lapos mezők és a `last_geom` ugyanabban a frissítésben mennek; a
+`last_geom` típusa PostGIS `geometry` (ekkor `ST_GeomFromText`), illetve PostGIS
+nélküli `text` oszlop (ekkor nyers WKT). Ez a pozíciófrissítés és a szanálás a
+napi betöltővel közös (`apps/api/src/duna/services/loader_common.py`), így a két
+betöltő azonos szabályt követ.
 
 **A MERÜLÉS A HETI ÚTBÓL JÖN** → **a `draught_max_m` a STATIKUS AIS-merülés**
 (a 5-ös üzenet, 0,1 m — a hajó legnagyobb merülése) → **a `draught_reference` az
@@ -383,6 +397,7 @@ töröltünk a production és a staging adatbázisból).
 | `HIBA: az ismeretlen vagy inaktív adatforrás: <code>` | a `--source-code` rossz |
 | `HIBA: a befolyt CSV fejlece hibas` (a fogadóban) | a hibás CSV a standard inputon |
 | `HIBA: a befolyt DB SERULT (integrity_check: ...)` | a Pi oldali `.backup` hibás |
+| `FIGYELMEZTETÉS: a sikertelen futas job_run bejegyzese nem irhato` | a hibás futás `job_run` sora sem volt írható (az eredeti kivétel újradobva) |
 
 ### 4.5 Az ellenőrzés a betöltés után
 

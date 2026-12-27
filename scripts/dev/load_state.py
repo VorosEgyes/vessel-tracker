@@ -52,16 +52,27 @@ import sys
 from collections.abc import Mapping
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
 
-# **a knot -> m/s arany** (a `0035` migrációval azonos) ->
-# **a `load_measurement.py` is ugyanezt használja** -> **a két helyen
-# azonos az átváltás.**
-KNOTS_TO_MPS = 1852.0 / 3600.0
-
-# **a nem hajó AIS-állomások** (a `99` lámpa, a `00` bázisállomás, a
-# `111` SAR, a `970`/`972`/`974` vészjelző) -> **nem hajók** ->
-# **nem kerülnek a `vessel` táblába** (a `load_measurement.py` mintája).
-NON_VESSEL_MMSI_PREFIXES = ("00", "99", "111", "970", "972", "974")
+from duna.services.loader_common import (  # noqa: E402
+    KNOTS_TO_MPS,
+    UNKNOWN_TYPE,
+    PendingRecord,
+    flush_canonical_dimensions,
+    flush_origins,
+    is_vessel_mmsi,
+    last_geom_is_geometry,
+    load_type_seed,
+    record_dimensions,
+    record_observations,
+    sanitize_number,
+    sort_name,
+    to_float,
+    to_int,
+    update_last_position,
+    update_last_reception,
+    vessel_slug,
+)
 
 # **a vevő `ais_state`-táblájában maradt, torz MMSI-jű állapot-sorok** ->
 # **nem valódi hajók** (ismert hajók adatai rossz MMSI alatt; a kanonikus
@@ -89,39 +100,14 @@ IGNORED_STATE_MMSI = frozenset(
     }
 )
 
-# **a hajótípus nélküli hajók** (a `02` seed placeholderje)
-UNKNOWN_TYPE = "ERI_8000"
-
-# **a kanonikus méretoszlopok felső határa** (a `vessel` DDL:
-# `length_m numeric(6,2)`, `beam_m numeric(5,2)`) -> **a vevő hibás
-# adata nem buktatja el a betöltést** (a `numeric` túlcsordulás SQL-hiba
-# lenne) -> **a határon túli érték kimarad**.
-CANONICAL_DIMENSION_MAX = {"length_m": 9999.99, "beam_m": 999.99}
+# **a kanonikus méretoszlopok felső határa** és a hajótípus nélküli
+# hajók típusa (`ERI_8000`) a közös modulból jön -> **a napi és a heti
+# betöltő azonos szabályt használ**.
 
 # **a CSV oszlopnevei** (a vevő `ais_state` táblája) -> **a fejlécek
 # alapján** (nem a sorrend alapján) -> **a vevő egy új oszlopa nem
 # rontja el a betöltést**.
 REQUIRED_COLUMNS = ("mmsi", "received_at")
-
-
-def is_vessel_mmsi(mmsi: int) -> bool:
-    """**A nem hajó AIS-állomások kizárása** (a `load_measurement.py` mintája).
-
-    **Csak a 9 jegyű, az ITU MID-táblában szereplő MID-del kezdődő MMSI
-    lehet hajó** -> **a rövidebb érték** (pl. a `00`-val kezdődő
-    bázisállomás számként elvesztett vezető nullája után) **és a nem
-    kiosztott MID** (pl. `444`, `658`, `779`, `924`) **nem hoz létre
-    hajót** (a torz nevet sugárzó készülékek, pl. `JWKGIA FEL/3CEGNE`).
-    """
-    from duna.domain.mmsi import mmsi_country_code
-
-    if not 100_000_000 <= mmsi <= 999_999_999:
-        return False
-    # **a `98` NEM szerepel itt:** az a **segédeszköz a szülő hajóhoz**
-    # (kikötői vontató, pilóta hajója) -> **az is hajó**.
-    if str(mmsi).startswith(NON_VESSEL_MMSI_PREFIXES):
-        return False
-    return mmsi_country_code(mmsi) is not None
 
 
 def parse_timestamp(value: str | None) -> dt.datetime | None:
@@ -153,33 +139,6 @@ def parse_timestamp(value: str | None) -> dt.datetime | None:
     if parsed.tzinfo is None:
         return parsed.replace(tzinfo=dt.UTC)
     return parsed.astimezone(dt.UTC)
-
-
-def to_float(value: str | None) -> float | None:
-    """A szöveges szám -> `float` (a hibás érték -> `None`)."""
-    if value is None:
-        return None
-    text = value.strip()
-    if not text:
-        return None
-    try:
-        return float(text)
-    except ValueError:
-        return None
-
-
-def to_int(value: str | None) -> int | None:
-    """A szöveges egész -> `int` (a hibás érték -> `None`)."""
-    if value is None:
-        return None
-    text = value.strip()
-    if not text:
-        return None
-    try:
-        return int(text)
-    except ValueError:
-        number = to_float(text)
-        return int(number) if number is not None else None
 
 
 def _ais_dimensions(row: Mapping[str, str]) -> dict[str, float]:
@@ -253,134 +212,15 @@ def _ais_static_origins(row: Mapping[str, str]) -> dict[str, str]:
     return values
 
 
-def _flush_origins(conn, records: list[dict[str, object]]) -> int:
-    """**A felhalmozott AIS-megfigyelések a `vessel_data_origin`-ba.**
-
-    **A `load_measurement.py` `_flush_pending_origins` mintája** (azonos
-    `ON CONFLICT` és `WHERE EXCLUDED.observed_at > ...` feltétel) ->
-    **a frissebb megfigyelés nyer**, a régebbi nem írja felül.
-    """
-    import sqlalchemy as sa
-
-    if not records:
-        return 0
-    for index in range(0, len(records), 1000):
-        conn.execute(
-            sa.text("""
-                INSERT INTO vessel_data_origin
-                    (vessel_id, field_name, origin, value_snapshot, source_id, observed_at)
-                VALUES (:id, :field, 'ais', :value, :source_id, :observed_at)
-                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
-                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
-                    source_id = EXCLUDED.source_id, observed_at = EXCLUDED.observed_at
-                WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
-            """),
-            records[index : index + 1000],
-        )
-    return len(records)
-
-
 def _record_dimensions(
-    records: dict[tuple[int, str], dict[str, object]],
+    records: dict[tuple[int, str], PendingRecord],
     *,
     vessel_id: int,
     observed_at: dt.datetime,
-    dimensions: Mapping[str, float],
+    dimensions: Mapping[str, object],
 ) -> None:
-    """**A kanonikus méretek gyűjtése** (a `vessel_id` + az oszlop a kulcs).
-
-    **A frissebb megfigyelés nyer** (a `vessel_data_origin` mintája) ->
-    **a határon túli érték kimarad** (a vevő hibás adata nem buktatja el
-    a betöltést).
-    """
-    for column, value in dimensions.items():
-        if not 0 < value <= CANONICAL_DIMENSION_MAX[column]:
-            continue
-        key = (vessel_id, column)
-        existing = records.get(key)
-        if existing is not None and existing["observed_at"] >= observed_at:
-            continue
-        records[key] = {
-            "id": vessel_id,
-            "column": column,
-            "value": str(value),
-            "observed_at": observed_at,
-        }
-
-
-def _flush_dimensions(
-    conn, records: dict[tuple[int, str], dict[str, object]], *, source_id: int | None
-) -> int:
-    """**A kanonikus `vessel.length_m` / `beam_m` kitöltése ÉS az eredet
-    rögzítése.**
-
-    **1. A KANONIKUS OSZLOP** -> **CSAK a még üres** (a `WHERE ... IS
-    NULL`) -> **a meglévő értéket semmi nem írja felül** (a szerkesztői
-    javítás és a CSV import elsőbbséget kap) -> **az oszlop a
-    `numeric(6,2)` / `numeric(5,2)` határáig tart**.
-
-    **2. AZ EREDET-SOR** (a `vessel_data_origin` `length_m` / `beam_m`
-    sora, `ais` eredettel) -> **a hajóadatlap „Műszaki adatok" blokkja
-    megmondja, honnan van az érték** -> **az érték a DB oszlopának alakja**
-    (a `::text` a `numeric` formáját adja).
-
-    **A MINDEN más írási út EREDET-SORT ÍR** (a szerkesztő: `editorial`;
-    a claim: `operator_claimed`; a CSV import: a saját eredete) ->
-    **a `length_m` mezőnél az eredet-sor HIÁNYA egyértelmű jelzés: az
-    értéket egy BETÖLTŐ töltötte ki** -> **ezért a betöltő a már
-    kitöltött oszlop eredetét is felírhatja** (a `NOT EXISTS` miatt) ->
-    **a korábbi betöltések után is helyes lesz az eredet** (a staging
-    188 hajója a következő futáskor megkapja) -> **a szerkesztő
-    döntése viszont megmarad** (a kikapcsolt vagy más eredetű sorhoz
-    nem nyúlunk) -> **nincs örök konfliktus**.
-    """
-    import sqlalchemy as sa
-
-    rows = list(records.values())
-    records.clear()
-    if not rows:
-        return 0
-    for column in ("length_m", "beam_m"):
-        column_rows = [row for row in rows if row["column"] == column]
-        for index in range(0, len(column_rows), 1000):
-            batch = column_rows[index : index + 1000]
-            conn.execute(
-                sa.text(f"""
-                    UPDATE vessel SET {column} = CAST(:value AS numeric)
-                     WHERE id = :id AND {column} IS NULL
-                """),
-                batch,
-            )
-            conn.execute(
-                sa.text(f"""
-                    INSERT INTO vessel_data_origin
-                        (vessel_id, field_name, origin, value_snapshot,
-                         source_id, observed_at)
-                    SELECT v.id, :field, 'ais', v.{column}::text, :source_id,
-                           :observed_at
-                      FROM vessel v
-                     WHERE v.id = :id AND v.{column} IS NOT NULL
-                       AND NOT EXISTS (
-                            SELECT 1 FROM vessel_data_origin o
-                             WHERE o.vessel_id = v.id AND o.field_name = :field
-                       )
-                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
-                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
-                                  source_id = EXCLUDED.source_id,
-                                  observed_at = EXCLUDED.observed_at
-                    WHERE EXCLUDED.observed_at > vessel_data_origin.observed_at
-                """),
-                [
-                    {
-                        "id": row["id"],
-                        "field": column,
-                        "source_id": source_id,
-                        "observed_at": row["observed_at"],
-                    }
-                    for row in batch
-                ],
-            )
-    return len(rows)
+    """**A kanonikus méretek gyűjtése** (a közös `record_dimensions`)."""
+    record_dimensions(records, vessel_id=vessel_id, observed_at=observed_at, dimensions=dimensions)
 
 
 def _update_receiver_heartbeat(conn, *, source_id: int | None, seen_at: dt.datetime | None) -> None:
@@ -411,44 +251,6 @@ def _update_receiver_heartbeat(conn, *, source_id: int | None, seen_at: dt.datet
     )
 
 
-def _slug_for(name: str | None, mmsi: int) -> str:
-    """A hajó slug-je (a `load_measurement.py` mintája)."""
-    from duna.domain.slug import generate_slug
-
-    candidate = generate_slug(name if name else None, mmsi)
-    if not candidate:
-        candidate = generate_slug(None, mmsi)
-    return candidate
-
-
-def _sort_name(name: str | None) -> str:
-    """A `sort_name` a normalizált alak (a `02` v1.12: az alkalmazás írja)."""
-    from duna.domain.text import normalize_search_text
-
-    return normalize_search_text(name) if name else ""
-
-
-def _load_vessel_type_codes(plan: pathlib.Path) -> dict[int, str]:
-    """**a `shiptype` -> a magyar hajótípus-nev** (a `02` seedből).
-
-    **Ugyanaz a logika**, mint a `make_type_case.py` `parse_seed`
-    függvényében -> **a DB és a riport mindig egyezik**.
-    """
-    import re
-
-    text = plan.read_text(encoding="utf-8")
-    i = text.find("INSERT INTO vessel_type")
-    j = text.find(";", i)
-    if i == -1 or j == -1:
-        raise SystemExit(f"HIBA: a vessel_type seed nem található a {plan}-ben")
-    codes: dict[int, str] = {}
-    for row in re.findall(r"\(\s*'([^']+)'\s*,\s*(\d+)\s*,", text[i:j]):
-        codes[int(row[1])] = row[0]
-    if not codes:
-        raise SystemExit(f"HIBA: a vessel_type seed üres a {plan}-ben")
-    return codes
-
-
 def _shiptype_to_code(shiptype: int | None, type_by_ais_code: Mapping[int, str]) -> str:
     """**a vevő `shiptype` -> a `vessel_type.code`** (a `02` seed mappingje).
 
@@ -460,6 +262,35 @@ def _shiptype_to_code(shiptype: int | None, type_by_ais_code: Mapping[int, str])
     return type_by_ais_code.get(int(shiptype), UNKNOWN_TYPE)
 
 
+def _record_job_run(
+    conn,
+    *,
+    started_at: dt.datetime,
+    status: str,
+    rows_in: int | None,
+    rows_out: int,
+    error_text: str | None = None,
+) -> None:
+    """**A futás `job_run` sora** (a watchdog A2/A10 ellenőrzi)."""
+    import sqlalchemy as sa
+
+    conn.execute(
+        sa.text("""
+            INSERT INTO job_run (job_name, started_at, ended_at, status,
+                                 rows_in, rows_out, error_text)
+            VALUES ('load_state', :started_at, now(), :status,
+                    :rows_in, :rows_out, :error_text)
+        """),
+        {
+            "started_at": started_at,
+            "status": status,
+            "rows_in": rows_in,
+            "rows_out": rows_out,
+            "error_text": error_text,
+        },
+    )
+
+
 def load_state(
     csv_path: pathlib.Path,
     database_url: str,
@@ -469,22 +300,27 @@ def load_state(
     """A CSV beolvasása és a `vessel` tábla frissítése.
 
     **A visszatérés:** a **frissített hajók száma**.
+
+    **A `job_run` sor mindig megszületik:** sikeres futás `success`, üres
+    futás (nem töltődött be hajó) `failed`, a kivétellel megszakadt futás
+    szintén `failed` (`error_text`-tel) -> **a watchdog A2 riaszt**.
     """
-    sys.path.insert(0, str(REPO_ROOT / "apps" / "api" / "src"))
     import sqlalchemy as sa
 
     from duna.domain.text import is_valid_ais_name
 
     plan = REPO_ROOT / "db" / "ddl" / "schema-source.md"
-    type_by_ais_code = _load_vessel_type_codes(plan)
+    type_by_ais_code = load_type_seed(plan)
+    started_at = dt.datetime.now(dt.UTC)
 
     engine = sa.create_engine(
         database_url.replace("+asyncpg", "+psycopg"), poolclass=sa.pool.NullPool
     )
     updated = 0
+    rows_in: int | None = None
     latest_seen_at: dt.datetime | None = None
-    origin_records: list[dict[str, object]] = []
-    dimension_records: dict[tuple[int, str], dict[str, object]] = {}
+    pending_origins: dict[tuple[int, str], PendingRecord] = {}
+    pending_dimensions: dict[tuple[int, str], PendingRecord] = {}
     try:
         with csv_path.open(encoding="utf-8", newline="") as handle:
             reader = csv.DictReader(handle)
@@ -495,22 +331,12 @@ def load_state(
                     f"(a meglévők: {', '.join(reader.fieldnames or [])})"
                 )
             rows = list(reader)
+        rows_in = len(rows)
 
         with engine.begin() as conn:
-            # **A `last_geom` oszlop tipusa** -> **`geometry` (PostGIS
-            # mellett) vagy `text` (PostGIS nelkul)** -> **a pont beiras
-            # modja** -> **Egy lekérdezés a betoltes elejen** (nem
-            # hajonkent).
-            geom_type = conn.scalar(
-                sa.text(
-                    """
-                    SELECT udt_name FROM information_schema.columns
-                     WHERE table_schema = 'public' AND table_name = 'vessel'
-                       AND column_name = 'last_geom'
-                    """
-                )
-            )
-            geom_is_geometry = geom_type == "geometry"
+            # **A `last_geom` oszlop tipusa** (`geometry` PostGIS mellett,
+            # `text` PostGIS nélkül) -> **a közös modul dönt**.
+            geom_is_geometry = last_geom_is_geometry(conn)
 
             source_id = None
             if source_code is not None:
@@ -570,7 +396,7 @@ def load_state(
                         {"mmsi": str(mmsi)},
                     )
                 if vessel_id is None:
-                    slug = _slug_for(name, mmsi)
+                    slug = vessel_slug(name, mmsi)
                     vessel_id = conn.scalar(
                         sa.text(
                             """
@@ -586,7 +412,7 @@ def load_state(
                         {
                             "mmsi": mmsi,
                             "slug": slug,
-                            "sort_name": _sort_name(name),
+                            "sort_name": sort_name(name),
                             "type_code": type_code,
                         },
                     )
@@ -607,7 +433,7 @@ def load_state(
                             {
                                 "mmsi": mmsi,
                                 "slug": f"{slug}-{mmsi}",
-                                "sort_name": _sort_name(name),
+                                "sort_name": sort_name(name),
                                 "type_code": type_code,
                             },
                         )
@@ -705,111 +531,53 @@ def load_state(
                 sog_mps = None
                 if speed_knots is not None and speed_knots >= 0:
                     sog_mps = round(speed_knots * KNOTS_TO_MPS, 2)
-                    # **a fizikai határ** (a `position` CHECK-je) -> **a
+                    # **a fizikai határ** (a `vessel` CHECK-je) -> **a
                     # hibás érték nem kerül be**.
                     if sog_mps > 60:
                         sog_mps = None
 
-                lat = to_float(row.get("lat"))
-                lon = to_float(row.get("lon"))
-                lat_e7 = None
-                lon_e7 = None
-                if lat is not None and -90.0 <= lat <= 90.0:
-                    lat_e7 = round(lat * 10_000_000)
-                if lon is not None and -180.0 <= lon <= 180.0:
-                    lon_e7 = round(lon * 10_000_000)
+                lat = sanitize_number(row.get("lat"), -90.0, 90.0)
+                lon = sanitize_number(row.get("lon"), -180.0, 180.0)
+                lat_e7 = round(lat * 10_000_000) if lat is not None else None
+                lon_e7 = round(lon * 10_000_000) if lon is not None else None
+                cog_deg = sanitize_number(row.get("course"), 0.0, 360.0, inclusive_max=False)
+                heading_deg = sanitize_number(row.get("heading"), 0.0, 360.0, inclusive_max=False)
 
-                geom_wkt = (
-                    None
-                    if lat_e7 is None or lon_e7 is None
-                    else f"POINT({lon_e7 / 10_000_000:.7f} {lat_e7 / 10_000_000:.7f})"
-                )
+                # **A VÉTEL FRISSESSÉGE** a pozíciótól függetlenül frissül.
+                update_last_reception(conn, vessel_id=vessel_id, observed_at=observed_at)
 
-                cog = to_float(row.get("course"))
-                cog_deg = cog if cog is not None and 0.0 <= cog < 360.0 else None
-                heading = to_float(row.get("heading"))
-                heading_deg = heading if heading is not None and 0.0 <= heading < 360.0 else None
-
-                # **A FRISSEBB NYER** -> **a régebbi megfigyelés nem
-                # írja felül az újat** -> **a multi-node átfedés nem
-                # veszít adatot**.
-                conn.execute(
-                    sa.text(
-                        """
-                        UPDATE vessel
-                           SET last_position_ts = :ts,
-                               last_lat_e7 = :lat_e7,
-                               last_lon_e7 = :lon_e7,
-                               last_sog_mps = :sog_mps,
-                               last_cog_deg = :cog_deg,
-                               last_heading_deg = :heading_deg,
-                               -- **A pont NEM itt keszul el** -> **a
-                               -- `CASE` agai tipusai (`text` vs
-                               -- `geometry`) nem egyeztethetok** ->
-                               -- **kulon `UPDATE` kell** ->
-                               -- **a `pg_typeof` alapjan dont a
-                               -- ketto kozott** (latsd a kovetkezo
-                               -- blokkot).
-                               last_ais_received_at = GREATEST(
-                                   last_ais_received_at, :ts)
-                         WHERE id = :id
-                           AND (last_position_ts IS NULL OR last_position_ts < :ts)
-                        """
-                    ),
-                    {
-                        "id": vessel_id,
-                        "ts": observed_at,
-                        "lat_e7": lat_e7,
-                        "lon_e7": lon_e7,
-                        "sog_mps": sog_mps,
-                        "cog_deg": cog_deg,
-                        "heading_deg": heading_deg,
-                        # **a pont WKT szövegen** -> **a `geometry` oszlop
-                        # a `ST_GeomFromText`-tel, a `text` oszlop a nyers
-                        # WKT-t kapja**
-                    },
-                )
-
-                # **A PONT KÜLÖN UPDATE-BEN** -> **a `CASE` ágai
-                # (`text` vs `geometry`) nem egyeztethetők** ->
-                # **a `pg_typeof` alapján dönt a kettő között**:
-                # - a `geometry` oszlop (PostGIS mellett) ->
-                #   `ST_GeomFromText(:wkt, 4326)`;
-                # - a `text` oszlop (PostGIS nélkül) -> a nyers WKT.
-                if geom_wkt is not None:
-                    # **a `geometry` oszlop a `ST_GeomFromText`-tel, a
-                    # `text` oszlop a nyers WKT-t kapja**
-                    geom_sql = "ST_GeomFromText(:wkt, 4326)" if geom_is_geometry else ":wkt"
-                    conn.execute(
-                        sa.text(
-                            f"""
-                            UPDATE vessel SET last_geom = {geom_sql}
-                             WHERE id = :id
-                               AND (last_position_ts IS NULL
-                                    OR last_position_ts <= :ts)
-                            """
-                        ),
-                        {"id": vessel_id, "wkt": geom_wkt, "ts": observed_at},
+                # **A FRISSEBB NYER**, és **a pozíció nélküli vagy rossz
+                # koordinátájú sor NEM törli a korábbi pozíciót** ->
+                # **a napi és a heti betöltő azonos szabályt követ**.
+                if lat_e7 is not None and lon_e7 is not None:
+                    update_last_position(
+                        conn,
+                        vessel_id=vessel_id,
+                        observed_at=observed_at,
+                        lat_e7=lat_e7,
+                        lon_e7=lon_e7,
+                        sog_mps=sog_mps,
+                        cog_deg=cog_deg,
+                        heading_deg=heading_deg,
+                        geom_is_geometry=geom_is_geometry,
                     )
+
                 # --- a mezőeredet (a `vessel_data_origin`) ---
                 # **a napi út a beállított statikus AIS-mezők eredetét
                 # írja** (a docstring 3. pontja) -> **a heti betöltővel
                 # azonos `ais.5.*` nevekkel** -> **a hajóadatlap „Nyers
                 # AIS-mérések" blokkja a napi úton is megtelik**.
-                for field, value in _ais_static_origins(row).items():
-                    origin_records.append(
-                        {
-                            "id": vessel_id,
-                            "field": field,
-                            "value": value,
-                            "source_id": source_id,
-                            "observed_at": observed_at,
-                        }
-                    )
+                record_observations(
+                    pending_origins,
+                    vessel_id=vessel_id,
+                    source_id=source_id,
+                    observed_at=observed_at,
+                    values=_ais_static_origins(row),
+                )
                 # **a kanonikus méretoszlopok** (a `vessel.length_m` /
                 # `beam_m`) -> **csak a még üres oszlop** (a flush feltétele)
                 _record_dimensions(
-                    dimension_records,
+                    pending_dimensions,
                     vessel_id=vessel_id,
                     observed_at=observed_at,
                     dimensions=_ais_dimensions(row),
@@ -823,36 +591,57 @@ def load_state(
 
             # **A MEZŐEREDET EGY LEKÉRDEZÉSBEN** (a heti betöltő mintája:
             # 1000 soros kötegekben, a `frissebb nyer` feltétellel).
-            _flush_origins(conn, origin_records)
+            flush_origins(conn, pending_origins)
 
             # **A KANONIKUS MÉRETEK** (a `vessel.length_m` / `beam_m`) ->
             # **csak a még üres oszlop** -> **a meglévő érték megmarad** ->
             # **a betöltött érték eredete is rögzül** (a `vessel_data_origin`
             # `length_m` / `beam_m` sora) -> **a hajóadatlap megmondja,
             # honnan van az érték**.
-            _flush_dimensions(conn, dimension_records, source_id=source_id)
+            flush_canonical_dimensions(conn, pending_dimensions, source_id=source_id)
 
-            # **A `job_run` bejegyezes** -> **a watchdog A10 ellenőrzi**
-            # ("24 óra alatt nem futott egyetlen job_run sem") ->
-            # **a napi betoltes a rendszer egyetlen rendszeres munkaja**
-            # -> **a futasa itt rogzul** (a `rows_in` a feldolgozott
-            # hajok szama, a `rows_out` a frissitett poziciok).
-            #
-            # **A `job_name` a betoltes neve** -> **a watchdog a
-            # `failed`/`partial` statuszt figyeli** -> **a sikeres futas
-            # `success`**.
-            conn.execute(
-                sa.text(
-                    """
-                    INSERT INTO job_run (job_name, started_at, ended_at, status,
-                                         rows_in, rows_out)
-                    VALUES ('load_state', now(), now(), 'success', :rows_in, :rows_out)
-                    """
-                ),
-                {"rows_in": len(rows), "rows_out": updated},
-            )
+            # **A `job_run` bejegyezes** -> **a watchdog A2 a
+            # `failed`/`partial` sorokat, az A10 pedig a 24 órán belüli
+            # futástfigyeli** -> **minden futás ír sort**: sikeres futás
+            # `success`, üres futás (nincs betöltött hajó) `failed`.
+            if updated > 0:
+                _record_job_run(
+                    conn,
+                    started_at=started_at,
+                    status="success",
+                    rows_in=rows_in,
+                    rows_out=updated,
+                )
+            else:
+                _record_job_run(
+                    conn,
+                    started_at=started_at,
+                    status="failed",
+                    rows_in=rows_in,
+                    rows_out=updated,
+                    error_text="No vessels were loaded from the CSV",
+                )
 
         return updated
+    except (Exception, SystemExit) as exc:
+        # **A hibás futás is ír `job_run` sort** -> a fő tranzakció
+        # visszagördült, ezért külön kapcsolaton/tranzakcióban.
+        try:
+            with engine.begin() as conn:
+                _record_job_run(
+                    conn,
+                    started_at=started_at,
+                    status="failed",
+                    rows_in=rows_in,
+                    rows_out=updated,
+                    error_text=f"{type(exc).__name__}: {exc}",
+                )
+        except Exception:
+            print(
+                "FIGYELMEZTETÉS: a sikertelen futas job_run bejegyzese nem irhato",
+                file=sys.stderr,
+            )
+        raise
     finally:
         engine.dispose()
 

@@ -21,7 +21,10 @@ lépések: [fejlesztési irányok](../fejlesztesi-iranyok.md).
 - **A napi betöltés:** a [load_state.py](../../scripts/dev/load_state.py) a vevő
   hajónkénti állapotát (CSV) írja az adatbázisba; a
   [load_measurement.py](../../scripts/dev/load_measurement.py) a heti nyers SQLite
-  mérésből tölt.
+  mérésből tölt. A közös segédek (szanálás, MMSI-szűrő, megfigyelés- és méretgyűjtés,
+  pozíciófrissítés) az
+  [apps/api/src/duna/services/loader_common.py](../../apps/api/src/duna/services/loader_common.py)-ban
+  vannak.
 - **A hajóképek betöltése:** a [load_photos.py](../../scripts/dev/load_photos.py) a
   képet a `vessel_photo` táblába írja, a forrást és a felhasználási jogot is megőrizve
   (a Commons-fájl oldalát a `source`, a licencet a `rights` oszlop tartja).
