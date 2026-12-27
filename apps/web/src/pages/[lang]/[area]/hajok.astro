@@ -194,10 +194,12 @@ const alternatePaths = Object.fromEntries(
         <p id="legacy-section-notice" class="notice" role="status" hidden>
           {t.sectionFilterRemoved}
         </p>
-        <p id="feedback" role="status" aria-live="polite" hidden></p>
+        <p id="feedback" role="status" aria-live="polite" tabindex="-1" hidden>
+        </p>
         <button id="catalog-retry" type="button" hidden>{t.retry}</button>
         <div class="table-wrap">
-          <table>
+          <table tabindex="-1">
+            <caption id="results-caption" class="sr-only">{t.title}</caption>
             <thead>
               <tr>
                 <th scope="col" aria-sort="ascending">

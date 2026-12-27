@@ -26,7 +26,7 @@ def downgrade() -> None:
     op.execute("REVOKE SELECT ON vessel_data_origin_conflicts FROM vt_vessel_editor")
     op.execute("REVOKE UPDATE (is_current) ON vessel_data_origin FROM vt_vessel_editor")
     op.execute("""
-        REVOKE SELECT (id, operator_id, home_port_id, destination_port_id),
+        REVOKE SELECT (operator_id, home_port_id, destination_port_id),
                 UPDATE (operator_id, home_port_id, destination_port_id)
         ON vessel FROM vt_vessel_editor
     """)

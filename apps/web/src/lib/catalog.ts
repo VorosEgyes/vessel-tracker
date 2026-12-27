@@ -91,7 +91,7 @@ export function vesselLanguageForLanguages(
   return preference.find((language) => availableLanguages.includes(language));
 }
 
-type CatalogQuery =
+export type CatalogQuery =
   operations["list_vessels_endpoint_api_v1_vessels_get"]["parameters"]["query"];
 
 export async function collectReferencePages<T>(
@@ -631,11 +631,9 @@ export class CatalogRequestError extends Error {
   }
 }
 
-export async function fetchCatalog(
+export async function fetchCatalogQuery(
   baseUrl: string,
-  area: PublicArea,
-  lang: Language,
-  params: URLSearchParams,
+  query: CatalogQuery,
   fetcher?: typeof fetch,
 ): Promise<Catalog> {
   const client = createApiClient({
@@ -643,12 +641,22 @@ export async function fetchCatalog(
     ...(fetcher ? { fetch: fetcher } : {}),
   });
   const result = await client.GET("/api/v1/vessels", {
-    params: { query: parseQuery(params, area, lang) },
+    params: { query },
   });
   if (!result.response.ok || !result.data) {
     throw new CatalogRequestError(result.response.status);
   }
   return result.data;
+}
+
+export function fetchCatalog(
+  baseUrl: string,
+  area: PublicArea,
+  lang: Language,
+  params: URLSearchParams,
+  fetcher?: typeof fetch,
+): Promise<Catalog> {
+  return fetchCatalogQuery(baseUrl, parseQuery(params, area, lang), fetcher);
 }
 
 export function translatedValue(lang: Language, value: string): string {

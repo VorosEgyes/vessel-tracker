@@ -1,68 +1,104 @@
-"""A crontab kornyezete (a deploy altal generalt sorok).
+"""A crontab környezete (a deploy által generált sorok viselkedése).
 
-**A `watchdog.sh` a compose fajlt a `DUNA_ENVIRONMENT` alapjan
-valasztja** (`${DUNA_ENVIRONMENT:-production}`) -> **a stagingen a
-production compose-t targetta volna** -> **a szolgalat nem futott
-volna** (a NAS-proban: "service api is not running").
-
-**A `backup.sh` a `BACKUP_DIR`-t es a `DUNA_ENV_FILE`-t hasznalja** ->
-**a cron ezeket nem kapta meg** -> **a default helyek mukodtek, de a
-beallitott helyek nem** -> **a crontabban a KORNYEZETET is
-at kell adni**.
-
-**A HEREDOK IDEZOJELES** (a `<<'CRON'`) -> **a valtozok nem
-bonthatoak ki benne** -> **a helyettesites utag tortenik** (a
-`@@...@@` jeloles) -> **a nyers `${ENVIRONMENT}` a crontabban
-szovegkent maradna** -> **a cron nem ismerné a valtozot**.
+A teszt a valódi `install_crontab` függvényt futtatja ideiglenes
+cron könyvtárba, és a létrejött fájlok tartalmát vizsgálja — a
+környezeti változók, a helyettesített értékek és a napló-prefixek
+tényleges megjelenését.
 """
 
 from __future__ import annotations
 
+import os
 import pathlib
+import subprocess
 
-ROOT = pathlib.Path(__file__).resolve().parents[4]
-DEPLOY = ROOT / "infra/deploy.sh"
-
-
-def test_the_crontab_carries_the_environment():
-    """**A `DUNA_ENVIRONMENT` a crontab sorában** -> **a watchdog a
-    megfelelő compose-t célozza** -> **a stagingen nem a
-    productiont** (a `09` §5.1).
-    """
-    source = DEPLOY.read_text()
-    assert "DUNA_ENVIRONMENT=@@ENVIRONMENT@@" in source
-    assert "DUNA_ENV_FILE=@@ENV_FILE@@" in source
-    assert "BACKUP_DIR=@@BACKUP_DIR@@" in source
+from .deploy_support import ROOT, install_crontab, write_executable
 
 
-def test_the_placeholders_are_substituted():
-    """**A heredok idezojeles** -> **a helyettesites utag kell** ->
-    **a crontabban a tenyleges ertekek szerepelnek**.
-    """
-    source = DEPLOY.read_text()
-    assert "CRON_CONTENT=${CRON_CONTENT//@@ENVIRONMENT@@/${ENVIRONMENT}}" in source
-    assert "CRON_CONTENT=${CRON_CONTENT//@@ENV_FILE@@/${DUNA_ENV_FILE}}" in source
-    assert "CRON_CONTENT=${CRON_CONTENT//@@BACKUP_DIR@@/${BACKUP_DIR}}" in source
-    assert "CRON_CONTENT=${CRON_CONTENT//@@OFFSITE_DIR@@/${DUNA_OFFSITE_DIR:-}}" in source
+def test_the_crontab_carries_the_environment(tmp_path: pathlib.Path) -> None:
+    """A `DUNA_ENVIRONMENT` és a többi env-érték a cron sorában van."""
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir()
+    install_crontab("staging", cron_dir, DUNA_OFFSITE_DIR="/volume1/offsite")
+
+    content = (cron_dir / "duna-ops").read_text()
+    assert "DUNA_ENVIRONMENT=staging" in content
+    assert "DUNA_ENV_FILE=/srv/app/staging.env" in content
+    assert "BACKUP_DIR=/srv/app/backups" in content
+    assert "DUNA_OFFSITE_DIR=/volume1/offsite" in content
+    assert "@@" not in content
 
 
-def test_the_log_prefix_is_substituted():
-    """**A naplo neve kornyezetenkent kulonbozo** -> **a production nem
-    ir a staging naplojaba** -> **a helyettesites a `@@LOG_PREFIX@@`** ->
-    **a staging `duna`, a production `duna-production`**.
-    """
-    source = DEPLOY.read_text()
-    assert "CRON_CONTENT=${CRON_CONTENT//@@LOG_PREFIX@@/${LOG_PREFIX}}" in source
-    assert "@@LOG_PREFIX@@-backup.log" in source
-    assert "@@LOG_PREFIX@@-load-state.log" in source
-    assert "@@LOG_PREFIX@@-restore-drill.log" in source
-    assert "@@LOG_PREFIX@@-watchdog.log" in source
+def test_the_placeholders_are_substituted(tmp_path: pathlib.Path) -> None:
+    """A heredoc idézőjeles -> a helyettesítés utólag, a tényleges
+    értékekkel történik; egyetlen `@@` jelölő sem marad a fájlban."""
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir()
+    install_crontab("production", cron_dir, DUNA_OFFSITE_DIR="/volume1/offsite")
+
+    content = (cron_dir / "duna-ops-production").read_text()
+    assert "@@" not in content
+    assert "@@" not in (cron_dir / "duna-prune").read_text()
+    assert "DUNA_ENVIRONMENT=production" in content
+    assert "DUNA_ENV_FILE=/srv/app/production.env" in content
+    assert "BACKUP_DIR=/srv/app/backups" in content
+    assert "DUNA_OFFSITE_DIR=/volume1/offsite" in content
+    assert "POSTGRES_PORT=55432" in content
+    assert "API_PORT=8002" in content
+    assert "WEB_PORT=8083" in content
+    assert "DATA_DIR=/srv/app/data-production" in content
 
 
-def test_the_watchdog_selects_the_compose_by_the_environment():
-    """**A `watchdog.sh` a `DUNA_ENVIRONMENT`-bol olvas** -> **a cron
-    sorának meg kell adnia** -> **kulonben a production compose-t
-    targetna**.
-    """
-    launcher = (ROOT / "infra/watchdog/watchdog.sh").read_text()
-    assert "${DUNA_ENVIRONMENT:-production}" in launcher
+def test_the_log_prefix_is_substituted(tmp_path: pathlib.Path) -> None:
+    """A napló neve környezetenként különböző: a staging `duna`,
+    a production `duna-production` prefixet kap."""
+    cron_dir = tmp_path / "cron.d"
+    cron_dir.mkdir()
+    install_crontab("staging", cron_dir)
+
+    content = (cron_dir / "duna-ops").read_text()
+    assert "/var/log/duna-backup.log" in content
+    assert "/var/log/duna-load-state.log" in content
+    assert "/var/log/duna-restore-drill.log" in content
+    assert "/var/log/duna-watchdog.log" in content
+    assert "@@LOG_PREFIX@@" not in content
+
+    install_crontab("production", cron_dir)
+    production = (cron_dir / "duna-ops-production").read_text()
+    assert "/var/log/duna-production-backup.log" in production
+    assert "/var/log/duna-production-load-state.log" in production
+    assert "/var/log/duna-production-restore-drill.log" in production
+    assert "/var/log/duna-production-watchdog.log" in production
+    assert "@@LOG_PREFIX@@" not in production
+
+
+def test_the_watchdog_selects_the_compose_by_the_environment(tmp_path: pathlib.Path) -> None:
+    """A `watchdog.sh` a `DUNA_ENVIRONMENT` alapján választja a compose
+    fájlt: a staging a `staging.yml`-t, a production (és a default) a
+    `production.yml`-t adja a docker compose-nak."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    log = tmp_path / "docker.log"
+    write_executable(bin_dir / "docker", f'printf "%s\\n" "$*" >> "{log}"\n')
+    watchdog = ROOT / "infra/watchdog/watchdog.sh"
+
+    for environment, expected in (
+        ("staging", "infra/compose/staging.yml"),
+        ("production", "infra/compose/production.yml"),
+    ):
+        log.unlink(missing_ok=True)
+        env = dict(os.environ)
+        env["PATH"] = f"{bin_dir}:{env['PATH']}"
+        env["DUNA_ENVIRONMENT"] = environment
+        env["DUNA_ENV_FILE"] = f"/srv/app/{environment}.env"
+        result = subprocess.run(["bash", str(watchdog)], capture_output=True, text=True, env=env)
+        assert result.returncode == 0, result.stderr
+        assert f"-f {expected}" in log.read_text()
+
+    log.unlink(missing_ok=True)
+    env = dict(os.environ)
+    env.pop("DUNA_ENVIRONMENT", None)
+    env["PATH"] = f"{bin_dir}:{env['PATH']}"
+    result = subprocess.run(["bash", str(watchdog)], capture_output=True, text=True, env=env)
+    assert result.returncode == 0, result.stderr
+    assert "-f infra/compose/production.yml" in log.read_text()

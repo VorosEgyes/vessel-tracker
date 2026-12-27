@@ -166,12 +166,25 @@ def test_translation_report_includes_older_reviewed_translation():
                 ),
                 {"key": key},
             )
+            # **A `set_updated_at` trigger minden UPDATE-nel a `now()`-t
+            # irja** (a `0055` javitas) -> a teszt idobelyegeit a trigger
+            # kikapcsolasaval allitjuk be.
+            conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+            conn.execute(
+                sa.text(
+                    "UPDATE content_text SET updated_at = '2026-01-02T00:00:00Z' "
+                    "WHERE content_key = :key AND lang = 'hu'"
+                ),
+                {"key": key},
+            )
+            conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             by_language = {
                 row["lang"]: row for row in report.translation_gaps(conn) if row["key"] == key
             }
             assert by_language["hu"]["source_newer"] is None
             assert by_language["en"]["source_newer"] is False
             assert by_language["de"]["source_newer"] is True
+            conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
             conn.execute(
                 sa.text("""
                     UPDATE content_text SET updated_at = '2026-01-03T00:00:00Z'
@@ -179,6 +192,7 @@ def test_translation_report_includes_older_reviewed_translation():
                 """),
                 {"key": key},
             )
+            conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             by_language = {
                 row["lang"]: row for row in report.translation_gaps(conn) if row["key"] == key
             }
@@ -193,6 +207,15 @@ def test_translation_report_includes_older_reviewed_translation():
                 ),
                 {"key": key},
             )
+            conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+            conn.execute(
+                sa.text(
+                    "UPDATE content_text SET updated_at = '2026-01-02T00:00:00Z' "
+                    "WHERE content_key = :key AND lang = 'hu'"
+                ),
+                {"key": key},
+            )
+            conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             assert not any(row["key"] == key for row in report.translation_gaps(conn))
             transaction.rollback()
     finally:

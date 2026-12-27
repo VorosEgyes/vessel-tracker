@@ -115,3 +115,38 @@ def test_the_dry_run_does_not_write_anything(monkeypatch, tmp_path) -> None:
 
     assert failures == 0
     assert called is False
+
+
+def test_a_malformed_manifest_entry_does_not_stop_the_upload(monkeypatch, tmp_path, capsys) -> None:
+    """**A hibás manifest-sor kiesik, a többi kép betöltődik** -> nem
+    áll meg a feltöltés egy hiányzó vagy nem olvasható mezőn."""
+    saved: list[int] = []
+
+    async def save_photo(
+        factory, *, vessel_id, actor_id, content, media_type, source, rights, position
+    ):
+        saved.append(vessel_id)
+        return True
+
+    _install_duna_stubs(monkeypatch, save_photo)
+
+    path = tmp_path / "1.jpg"
+    path.write_bytes(b"jpeg-bytes")
+    photos = [
+        {"vessel_id": 1, "file": str(path)},
+        {"vessel_id": "nope", "file": str(path), "source": "x", "rights": "y"},
+        "not a mapping",
+        {
+            "vessel_id": 3,
+            "file": str(path),
+            "source": "https://example.test/3",
+            "rights": "CC BY-SA 4.0",
+        },
+    ]
+
+    failures = asyncio.run(loader.load_photos(photos, "postgresql://stub", 1, False))
+
+    assert failures == 3
+    assert saved == [3]
+    error = capsys.readouterr().err
+    assert error.count("manifest-sor érvénytelen") == 3

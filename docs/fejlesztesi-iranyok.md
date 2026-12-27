@@ -31,7 +31,7 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   migrációk. A megállapítások olvasással igazoltak; a futással nem igazolt pontokat a
   6. fejezet sorolja fel.
 - A sémaforrás (`db/ddl/schema-source.md`) és a generált `db/ddl/schema-v1.1.sql`
-  egyezik, a revíziós lánc `0001`→`0054` elágazásmentes, az objektumkészlet a forrás és
+  egyezik, a revíziós lánc `0001`→`0056` elágazásmentes, az objektumkészlet a forrás és
   a migrációk között eltérés nélkül azonos. A `position` tábla csak a migrációkban él, a
   `0036` dobta el.
 
@@ -705,7 +705,7 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   commitol), a `0001` `_run_sql()`-ja pedig `psql --single-transaction`-nel futtatja a
   pillanatképet (a leírásban nincs explicit `BEGIN`/`COMMIT` és `CONCURRENTLY`, a
   digest változatlan), így egy hiba nem hagy részben alkalmazott `0001` sémát. A
-  `db/migrations/README` a legutolsó revíziót (`0054`) és a
+  `db/migrations/README` a legutolsó revíziót (`0056`) és a
   `alembic stamp 20241124_0001` utáni újrafuttatást is rögzíti.
 - A `schema-source.md` seedje elmarad a migrációk által létrehozott referenciadatoktól
   (`db/ddl/schema-source.md:2915-2929`, `:3035-3129`, `:2751-2790`, `:2835-2870` vs.
@@ -818,6 +818,12 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   neve és értéke változatlan. Tesztek: `apps/api/tests/unit/test_lifespan.py`.
 - **A build felesleges kérései.** A teljes katalógus kétszer kérődik le
   (`apps/web/src/lib/vessel.ts:804-825`, `apps/web/src/lib/sitemap.ts:36`).
+- **Javítva:** a `listAllVessels` a build alatt a `(baseUrl, area)` kulcsra
+  promise-t cache-el (`vesselListSnapshots`, `apps/web/src/lib/vessel.ts`), így a
+  katalógusoldal és a `sitemap.ts` ugyanazt a letöltést használja (a saját
+  `fetcher`-t adó hívás nem cache-el). Teszt:
+  `shares one catalogue download between build snapshots`
+  (`apps/web/tests/catalog.test.ts`).
 - **Rendezés és lapozás.** A `sort=name` a `sort_name` oszlopra fusson, ne korrelált
   subqueryre (`apps/api/src/duna/repositories/vessel_repo.py:299-317`); a wildcard `q`
   ág térjen át keyset-lapozásra (`:378-397`).
@@ -853,6 +859,20 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   (`apps/api/tests/unit/test_nas_production_deploy.py`, `test_crontab_environment.py`,
   `test_web_image_build.py`); a `test_web_image_build.py` a `build.yml` és a NAS
   deploy szerződését ellenőrzi.
+- **Javítva:** a deploy-tesztek a valódi scripteket futtatják hamis
+  `docker`/`curl`/`ssh`/`gh`/`deploy` CLI-kkel és a hívásnaplót vizsgálják: a közös
+  segédek az `apps/api/tests/unit/deploy_support.py`-ban vannak (`run_deploy_sh`,
+  `run_environment_script`, `run_nas_deploy`, `install_crontab`, `extract_function`).
+  A `test_crontab_environment.py` az `install_crontab` függvényt és a `watchdog.sh`-t
+  futtatja mindkét környezetre, a `test_nas_production_deploy.py` a production deploy
+  lépéseit (a helyi web image buildje, a WAL-könyvtár tulajdonjoga, a proxy-projekt,
+  a jóváhagyási kapu, az SSH előtti értékellenőrzés, a `main` checkout visszaállítása
+  hibánál, a katalógus betöltése üres állapotban), a `test_web_image_build.py` pedig a
+  build workflow és a NAS deploy scriptek szerződését (`yaml.safe_load`-dal, tag- és
+  `latest`-ellenőrzéssel). A három fájl együtt 56 tesztet futtat. A
+  `scripts/ci/run_integration.py` `main()` a futás végén visszaállítja a
+  `DATABASE_URL`-t, így a környezet nélküli gépen sem szivárog a telepített
+  teszt-URL a későbbi tesztekbe.
 - **Dokumentáció és kód kapcsolata.** A kód kommentjei dokumentum-fejezetszámokra
   hivatkoznak; a működő horgokat (`funkcio-leiras` §1 és §3.1, `release-terv` §3.3,
   `ingest-terv` 9. pont 5., `ais-vevo-terv` 4.2 / 5.2 / 5.3 / 10.,
@@ -860,8 +880,30 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   (`release-terv` §3.5, §9, §11 és „5. pontja" az `infra/smoke.sh`, `infra/deploy.sh`,
   `infra/deploy-nas.sh`, `infra/deploy-staging.sh`, `infra/deploy-production.sh` és a
   `docs/megvalosulas/09-…` fájlokban) pedig a kommentekben kell javítani.
+- **Javítva:** a kód kommentjeiben lévő fejezet- és pontszám-hivatkozások
+  ellenőrzése megtörtént: a `funkcio-leiras` §1 és §3.1, a `release-terv` §3.3,
+  §3.5, §5, §9 és §11, az `ingest-terv` 9. pont 5., az `ais-vevo-terv` 4.2, 5.2,
+  5.3 és 10., valamint az `adatbetoltes-utmutato` 4. pontja mind létező és
+  tartalmilag egyező hivatkozás, ezért a kommenteken javítani nem kellett. A
+  `02`-re hivatkozó kommentek egy külső dokumentumra mutatnak, azok nem részei a
+  repónak.
 - **Tartalom.** A német referenciafordítások hiánya (`just content-report`), valamint a
   hajóknál hiányzó üzemeltető, honos kikötő és lobogó adatok.
+- **Javítva:** a hiányzó német referenciafordítások pótlása a
+  `20261231_0056_reference_german_translations.py` migrációval és a séma seedjével:
+  `river_section_i18n` 11, `basin_i18n` 4, `cargo_type_i18n` 8 és
+  `operator_i18n` 5 német sor (a meglévő sorokat `ON CONFLICT DO NOTHING` nem írja
+  felül), a `basin.*` tartalmi kulcsokhoz mindhárom nyelven `published`
+  `content_text` sor (a szerző és a lektor a rendszeraktor), valamint a `basin.*`
+  kulcsok leírásának elgépelései javítva. A referenciabaseline a pótolt sorokkal
+  frissült (`basin_i18n` 12, `cargo_type_i18n` 24, `river_section_i18n` 33). Tesztek:
+  `apps/api/tests/integration/test_reference_german_translations.py`;
+  `test_reference_baseline.py`. A hajószintű üzemeltető, honos kikötő és lobogó
+  adat nem kódból pótolható: szerkesztői adatfelvételt igényel, a hiánylistát a
+  `scripts/ci/report_missing_vessel_data.py` adja; a lobogó megjelenítése a
+  `flag_country_code`, végső soron a MID-ből számított `mmsi_country_code`
+  (`apps/api/src/duna/domain/mmsi.py`, `apps/web/src/lib/vessel.ts:454`) alapján már
+  működik.
 - **Web kliensoldali scriptek és stílusok – kisebb hibák.** A `/vessel-paths.json`
   minden szűrésnél újra letöltődik (`apps/web/src/scripts/catalog.ts:227-238`,
   `apps/web/src/scripts/operator-fleet.ts:143-149`,
@@ -876,6 +918,24 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   `:754-765`); lapozáskor nincs fókusz-visszaállítás, és a `#feedback` elrejtődik
   (`apps/web/src/scripts/catalog.ts:189-190,240-246,264-272`); felesleges `parseQuery`
   hívás (`apps/web/src/scripts/catalog.ts:194,226`).
+- **Javítva:** a `/vessel-paths.json` oldalbetöltésenként egyszer töltődik le: a
+  `fetchBuiltVesselPaths` promise-t cache-el (`apps/web/src/lib/port-vessel-links.ts`,
+  hiba esetén nullázza), így a katalógus, az üzemeltetői flotta és a kikötőoldal
+  ugyanazt használja; a nginx `no-cache` fejléce marad (a manifest a build
+  verziójával változik). A CSRF-token és az `ORIGIN_LABELS` egy helyen van:
+  `readCsrfToken` és `editorOriginLabel` (`apps/web/src/lib/editor-session.ts`),
+  ezt használja az `editor-claims.ts`, `editor-conflicts.ts`, `editor-feedback.ts` és
+  `editor-import.ts`. A cikkoldal az érvénytelen `page` paraméterre (és a többszörös
+  `page`-re) törli az eredményt, elrejti a lapozást és a három nyelvű
+  `invalidPage`/`resetPage` üzenettel egy első oldalra vivő gombot mutat; a `retry`
+  szövege újrapróbálásnál a `retry` kulcsból jön. A konfliktus-döntés csak sikeres
+  lista-frissítés után írja ki a „rögzítve” üzenetet (`loadConflicts(): Promise<boolean>`).
+  A duplikált `.detail-panel h2/h3` szabályok a `catalog.css`-ből törölve. Lapozáskor
+  és rendezéskor a fókusz a táblázatra (`tabindex="-1"`, frissített sr-only
+  `caption`-nel) kerül, hiba esetén a retry gombra vagy a `#feedback` elemre
+  (`tabindex="-1"`); a katalógus a `parseQuery`-t egyszer hívja (`fetchCatalogQuery`).
+  Tesztek: `apps/web/tests/catalog.test.ts`, `port-vessel-links.test.ts`,
+  `e2e/catalog.e2e.ts`.
 - **Betöltők és CI-segédszkriptek – kisebb hibák.** A `load_photos.py` egy hibás
   manifest-sor miatt megállítja a feltöltést (`scripts/dev/load_photos.py:59-78`); a
   `preview.py` sikertelen build után a régi `dist/`-et szolgálja ki
@@ -884,6 +944,18 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   `scripts/dev/load_measurement.py:391-393`); a heti betöltő többször végigfut a teljes
   üzenettáblán, a `--limit` pedig rendezetlen
   (`scripts/dev/load_measurement.py:1007-1012,1316-1319,1482-1500,1837-1838`).
+- **Javítva:** a `load_photos.py` a hibás manifest-sort hibával kihagyja és
+  számolja, a feltöltés a többi képpel folytatódik; a `preview.py` hiányzó `pnpm`
+  esetén és sikertelen build után `SystemExit`-tel leáll (a régi `dist/` nem
+  szolgálható ki, a tudatos kihagyás a `--no-build`). A napi MMSI-szűrő a közös
+  `is_vessel_mmsi`-t használja (9 jegyű tartomány + ITU MID), ez a P1 3.5-ben készült
+  el. A heti betöltő a legfrissebb család-jelöltet SQLite `ROW_NUMBER()` ablakkal
+  választja ki (nem fut végig Pythonban a teljes üzenettáblán), a hibás legfrissebb
+  jelölt után a `_previous_position_message` a család következő régebbi üzenetét
+  próbálja, a `load_positions` pedig `ORDER BY m.id DESC`-t kapott a `--limit` elé.
+  Tesztek: `test_load_photos.py`, `test_measurement_frames.py`, valamint a
+  `test_measurement_quality.py` meglévő pozíció-megfigyelés tesztje (a hibás
+  legfrissebb üzenet visszaesését is ellenőrzi).
 - **DB séma és migrációk – kisebb hibák.** A `check_reversible.py` kapuja csak a `public`
   BASE TABLE-eket számolja, a `downgrade base` pedig szerepköröket és extensionöket hagy
   hátra (`scripts/ci/check_reversible.py:31-39`, `:98-126`,
@@ -901,6 +973,28 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   `apps/api/src/duna/ingest/dedup.py:10-30`); a `0026` downgrade visszavonja a `0022`
   által adott oszlopszintű `SELECT (id)`-t
   (`db/migrations/versions/20261130_0026_vessel_conflicts.py:29-31`).
+- **Javítva:** a `20261231_0055_schema_fixes.py` migráció: a
+  `trg_vessel_sync_identifiers` a `vessel_identifier` minden UPDATE-jére fut, a
+  `sync_vessel_from_identifiers` csak nem-NULL értéket ír a lapos
+  `mmsi`/`eni`/`imo`/`callsign` oszlopba (üres eredmény nem nulláz), a `port`,
+  `notice`, `article` és `content_text` tábla megkapta a `set_updated_at` triggert,
+  elkészült a 7 hiányzó FK-index (`terminal_port_idx`, `lock_port_idx`,
+  `vessel_alias_vessel_idx`, `convoy_lead_vessel_idx`, `notice_type_idx`,
+  `event_port_vessel_idx`, `article_category_idx`), és eldobtuk az
+  `ais_message_raw_hash_uniq` egyediségi indexet (a partíciós kulcsot tartalmazó
+  index nem deduplikál; a valódi dedup a P3 élő ingest feladata). A `0001` downgrade a
+  migrációk által létrehozott szerepköröket is eldobja (a még függő objektumok
+  esetén figyelmeztetéssel), a `0026` downgrade nem vonja vissza a `0022`-es
+  `SELECT (id)` grantot, a `0032` downgrade pedig a rendszeraktor törlése előtt
+  NULL-ra állítja az őt hivatkozó `audit_log.actor_id`-t (a `0056` seedelt
+  `content_text` sorai audit-naplót írnak). A `check_reversible.py` a migráció előtti, a migráció
+  utáni, a downgrade utáni (elvárt: kezdeti állapot + `alembic_version`) és az
+  újramigráció utáni teljes állapotot hasonlítja (táblák, nézetek, sequence-ök,
+  szerepkörök, extensionök, sémák). A sémaforrás és a generált `schema-v1.1.sql`
+  frissült, a `validate_ddl.py` smoke a seedelt rendszer-usert `ON CONFLICT`-tal
+  kezeli. Tesztek: `apps/api/tests/integration/test_schema_fixes.py`,
+  `apps/api/tests/unit/test_check_reversible.py`; a lokális migrációs ciklus és a
+  `check_models.py`, `gen_ddl.py --check`, `validate_ddl.py --no-gis` zöld.
 
 ## 5. P3 – hosszú táv (funkcionális irányok)
 

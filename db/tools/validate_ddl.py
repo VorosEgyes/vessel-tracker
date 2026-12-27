@@ -587,7 +587,8 @@ INSERT INTO vessel_i18n (vessel_id, lang, name)
 INSERT INTO app_user (email, display_name, role, auth_provider, password_hash)
     VALUES ('system@vessel-tracker.local', 'System', 'admin', 'system', NULL),
            ('editor@vessel-tracker.local', 'Szerkeszto', 'editor', 'local',
-            '$argon2id$seed$placeholder');
+            '$argon2id$seed$placeholder')
+    ON CONFLICT (email) DO NOTHING;
 INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, origin)
     VALUES (1, 'mmsi', '244660000', true, 'ais');
 INSERT INTO vessel_identifier (vessel_id, identifier_type, value, is_primary, origin)
@@ -773,7 +774,7 @@ WHERE vessel_id = 1 AND identifier_type = 'callsign' AND valid_to IS NULL;
     # magat adminna
     r = psql(
         stdin_text="""
-UPDATE app_user SET role = 'admin' WHERE id = 2;
+UPDATE app_user SET role = 'admin' WHERE email = 'editor@vessel-tracker.local';
 """
     )
     expect_sql_error(r, "P0001")

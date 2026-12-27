@@ -289,6 +289,7 @@ CREATE TABLE terminal (
     rail_access         boolean NOT NULL DEFAULT false,
     gear_types          text[]
 );
+CREATE INDEX terminal_port_idx ON terminal (port_id);
 
 CREATE TABLE lock (
     id                 bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -304,6 +305,7 @@ CREATE TABLE lock (
     geom               geometry(Point,4326)
 );
 CREATE INDEX lock_geom_gix ON lock USING GIST (geom);
+CREATE INDEX lock_port_idx ON lock (port_id);
 
 -- A zsilip neve fordul (C-3): a Gabcikovo, Zezelj, Iron Gate
 -- a katalogus "legyogu valaszai".
@@ -618,6 +620,7 @@ CREATE TABLE vessel_alias (
 );
 CREATE INDEX vessel_alias_name_trgm ON vessel_alias
     USING GIN (lower(name) gin_trgm_ops);
+CREATE INDEX vessel_alias_vessel_idx ON vessel_alias (vessel_id);
 
 -- A területenként eltérő azonosítók (README 2.10 b)
 CREATE TABLE vessel_identifier (
@@ -803,6 +806,7 @@ CREATE TABLE convoy (
     CHECK ((status = 'dissolved' AND dissolved_at IS NOT NULL)
            OR (status = 'active' AND dissolved_at IS NULL))
 );
+CREATE INDEX convoy_lead_vessel_idx ON convoy (lead_vessel_id);
 
 CREATE TABLE convoy_member (
     convoy_id        bigint NOT NULL REFERENCES convoy(id) ON DELETE CASCADE,
@@ -893,11 +897,12 @@ CREATE TABLE ais_message_raw (
     PRIMARY KEY (id, received_at)
 ) PARTITION BY RANGE (received_at);
 
--- A dedup egyedisegi indexe. **A particios kulcsot is tartalmaznia
--- kell** (a Postgres egy particionalt tablan a unique indexet csak
--- a particios kulccsal egyutt engedi).
-CREATE UNIQUE INDEX ais_message_raw_hash_uniq
-    ON ais_message_raw (msg_hash, received_at);
+-- **A dedup egyedisegi indexe eldobva** (a `0055` migracio) ->
+-- a `(msg_hash, received_at)` egyedisegi index a particios kulcsot
+-- (`received_at`) is tartalmazza -> ket azonos hash-u uzenet kulon
+-- `received_at`-tel nem utkozik -> nem deduplikal. A dedup a P3 elo
+-- ingest tervezésének része (a nyers `ais_message_raw` iras
+-- ujraepul); addig nincs egyedisegi index a nyers tablan.
 
 -- **A DEFAULT partíció KÖTELEZŐ** (V-C-1): a havi partíciókat a
 -- `pg_cron` hozza létre, de az első INSERT előtt (vagy a partíciók
@@ -1172,6 +1177,7 @@ CREATE TABLE notice (
 );
 CREATE INDEX notice_valid_idx ON notice (valid_from, valid_to);
 CREATE INDEX notice_geom_gix ON notice USING GIST (geom);
+CREATE INDEX notice_type_idx ON notice (notice_type);
 
 CREATE TABLE notice_i18n (
     notice_id bigint NOT NULL REFERENCES notice(id) ON DELETE CASCADE,
@@ -1200,6 +1206,7 @@ CREATE TABLE event (
 );
 CREATE INDEX event_starts_idx ON event (starts_at DESC);
 CREATE INDEX event_geom_gix ON event USING GIST (geom);
+CREATE INDEX event_port_vessel_idx ON event (port_id, vessel_id);
 
 CREATE TABLE event_i18n (
     event_id    bigint NOT NULL REFERENCES event(id) ON DELETE CASCADE,
@@ -1223,6 +1230,7 @@ CREATE TABLE article (
     updated_at        timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX article_status_idx ON article (status, published_at DESC);
+CREATE INDEX article_category_idx ON article (category_id);
 
 CREATE TABLE article_i18n (
     article_id       bigint NOT NULL REFERENCES article(id) ON DELETE CASCADE,
@@ -1426,6 +1434,22 @@ $$;
 
 CREATE TRIGGER trg_vessel_updated_at
     BEFORE UPDATE ON vessel
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_port_updated_at
+    BEFORE UPDATE ON port
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_notice_updated_at
+    BEFORE UPDATE ON notice
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_article_updated_at
+    BEFORE UPDATE ON article
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
+
+CREATE TRIGGER trg_content_text_updated_at
+    BEFORE UPDATE ON content_text
     FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 ```
 
@@ -1906,23 +1930,45 @@ $$;
 -- oszlopot kezelnie** (a DB garantalja a konzisztenciat).
 CREATE OR REPLACE FUNCTION sync_vessel_from_identifiers() RETURNS trigger
 LANGUAGE plpgsql AS $$
+DECLARE
+    v_mmsi int;
+    v_eni text;
+    v_imo text;
+    v_callsign text;
 BEGIN
     SELECT
         max(value) FILTER (WHERE identifier_type = 'mmsi')::int,
         max(value) FILTER (WHERE identifier_type = 'eni'),
-        max(value) FILTER (WHERE identifier_type = 'imo'),
-        (SELECT value FROM (
-            SELECT value FROM vessel_identifier
-             WHERE vessel_id = NEW.id
-               AND identifier_type = 'callsign'
-               AND valid_to IS NULL
-             ORDER BY id DESC LIMIT 1
-         ) latest)
-    INTO NEW.mmsi, NEW.eni, NEW.imo, NEW.callsign
+        max(value) FILTER (WHERE identifier_type = 'imo')
+    INTO v_mmsi, v_eni, v_imo
     FROM vessel_identifier
     WHERE vessel_id = NEW.id
       AND valid_to IS NULL
       AND is_primary;
+
+    -- **Ha nincs aktiv primer azonosito, a lapos oszlop marad**
+    -- (kulonben egy tetszoleges `vessel` UPDATE nullazna oket).
+    IF v_mmsi IS NOT NULL THEN
+        NEW.mmsi := v_mmsi;
+    END IF;
+    IF v_eni IS NOT NULL THEN
+        NEW.eni := v_eni;
+    END IF;
+    IF v_imo IS NOT NULL THEN
+        NEW.imo := v_imo;
+    END IF;
+
+    SELECT value INTO v_callsign
+    FROM vessel_identifier
+    WHERE vessel_id = NEW.id
+      AND identifier_type = 'callsign'
+      AND valid_to IS NULL
+    ORDER BY id DESC
+    LIMIT 1;
+
+    IF v_callsign IS NOT NULL THEN
+        NEW.callsign := v_callsign;
+    END IF;
 
     RETURN NEW;
 END;
@@ -1958,9 +2004,10 @@ $$;
 -- a kod ugyancsak feltolti.
 
 -- (1) a vessel_identifier -> vessel irany
+-- A trigger a `vessel_identifier` MINDEN UPDATE-jet lefedi (a
+-- `vessel_id` es az `identifier_type` valtozasa is szamit).
 CREATE TRIGGER trg_vessel_sync_identifiers
-    AFTER INSERT OR UPDATE OF value, is_primary, valid_to
-        ON vessel_identifier
+    AFTER INSERT OR UPDATE ON vessel_identifier
     FOR EACH ROW EXECUTE FUNCTION sync_vessel_identifiers();
 
 CREATE TRIGGER trg_vessel_sync_identifiers_del
@@ -2787,6 +2834,14 @@ VALUES ('hu', 'magyar', 'Hungarian', false),
        ('en', 'English', 'English', false),
        ('de', 'Deutsch', 'German', false);
 
+-- A rendszeraktor (az audit-trigger `actor_id`-ja; a `0032` migracio
+-- is pótolja az Alembic-lancban). A `password_hash` NULL -> a
+-- `system` providerhez a CHECK nem kovetel -> a rendszeraktor nem tud
+-- bejelentkezni.
+INSERT INTO app_user (email, display_name, role, auth_provider, password_hash)
+VALUES ('system@vessel-tracker.local', 'System', 'admin', 'system', NULL)
+ON CONFLICT (email) DO NOTHING;
+
 -- A vizszonyatok (a 02-es terv 4.1a sza szerint: a szamok a
 -- hivatkozott oszlopok)
 INSERT INTO data_source
@@ -2889,26 +2944,37 @@ SELECT r.id, v.lang, v.name, v.description
 FROM (VALUES
     ('DUNA-06', 'hu', 'Baja - Mohács', NULL),
     ('DUNA-06', 'en', 'Baja - Mohács', NULL),
+    ('DUNA-06', 'de', 'Baja - Mohács', NULL),
     ('DUNA-05', 'hu', 'Szekszárd - Baja', NULL),
     ('DUNA-05', 'en', 'Szekszárd - Baja', NULL),
+    ('DUNA-05', 'de', 'Szekszárd - Baja', NULL),
     ('DUNA-04', 'hu', 'Dunaföldvár - Szekszárd', NULL),
     ('DUNA-04', 'en', 'Dunaföldvár - Szekszárd', NULL),
+    ('DUNA-04', 'de', 'Dunaföldvár - Szekszárd', NULL),
     ('DUNA-03', 'hu', 'Adony - Dunaföldvár', NULL),
     ('DUNA-03', 'en', 'Adony - Dunaföldvár', NULL),
+    ('DUNA-03', 'de', 'Adony - Dunaföldvár', NULL),
     ('DUNA-02', 'hu', 'Csepel - Adony', NULL),
     ('DUNA-02', 'en', 'Csepel - Adony', NULL),
+    ('DUNA-02', 'de', 'Csepel - Adony', NULL),
     ('DUNA-01', 'hu', 'Budapest - Csepel', NULL),
     ('DUNA-01', 'en', 'Budapest - Csepel', NULL),
+    ('DUNA-01', 'de', 'Budapest - Csepel', NULL),
     ('BAL-05', 'hu', 'Szarvas', NULL),
     ('BAL-05', 'en', 'Szarvas', NULL),
+    ('BAL-05', 'de', 'Szarvas', NULL),
     ('BAL-04', 'hu', 'Tihany', NULL),
     ('BAL-04', 'en', 'Tihany', NULL),
+    ('BAL-04', 'de', 'Tihany', NULL),
     ('BAL-03', 'hu', 'Balatonfűred', NULL),
     ('BAL-03', 'en', 'Balatonfűred', NULL),
+    ('BAL-03', 'de', 'Balatonfűred', NULL),
     ('BAL-02', 'hu', 'Siófok', NULL),
     ('BAL-02', 'en', 'Siófok', NULL),
+    ('BAL-02', 'de', 'Siófok', NULL),
     ('BAL-01', 'hu', 'Keszthely', NULL),
-    ('BAL-01', 'en', 'Keszthely', NULL)
+    ('BAL-01', 'en', 'Keszthely', NULL),
+    ('BAL-01', 'de', 'Keszthely', NULL)
 ) AS v(code, lang, name, description)
 JOIN river_section r ON r.code = v.code;
 
@@ -2919,10 +2985,32 @@ JOIN river_section r ON r.code = v.code;
 -- `content_key` a UI-szovegek, a rendszeruzenetek es a sugo taroloja
 -- a README 4.2 szerint).
 INSERT INTO content_key (key, domain, description, source_lang, is_placeholder)
-VALUES ('basin.duna_upper', 'ui', 'A Dunakulcs medence neve', 'hu', false),
-       ('basin.duna_middle', 'ui', 'A Duna-kozep medence neve', 'hu', false),
-       ('basin.duna_lower', 'ui', 'A Dunakozsog medence neve', 'hu', false),
+VALUES ('basin.duna_upper', 'ui', 'A Felső-Duna medence neve', 'hu', false),
+       ('basin.duna_middle', 'ui', 'A Középső-Duna medence neve', 'hu', false),
+       ('basin.duna_lower', 'ui', 'Az Alsó-Duna medence neve', 'hu', false),
        ('basin.balaton', 'ui', 'A Balatoni medence neve', 'hu', false);
+
+-- A medence-nevek szovege (a `content_key`-ekhez harom nyelven) ->
+-- a `content-report` ne jelezze hianyzonak. A rendszeraktor a
+-- lektor (a `reviewed_by` a `content-report` feltetele).
+INSERT INTO content_text (content_key, lang, text, status, author_id, reviewed_by)
+SELECT v.key, v.lang, v.text, 'published', u.id, u.id
+FROM (VALUES
+    ('basin.duna_upper', 'hu', 'Felső-Duna'),
+    ('basin.duna_upper', 'en', 'Upper Danube'),
+    ('basin.duna_upper', 'de', 'Obere Donau'),
+    ('basin.duna_middle', 'hu', 'Középső-Duna'),
+    ('basin.duna_middle', 'en', 'Middle Danube'),
+    ('basin.duna_middle', 'de', 'Mittlere Donau'),
+    ('basin.duna_lower', 'hu', 'Alsó-Duna'),
+    ('basin.duna_lower', 'en', 'Lower Danube'),
+    ('basin.duna_lower', 'de', 'Untere Donau'),
+    ('basin.balaton', 'hu', 'Balatoni medence'),
+    ('basin.balaton', 'en', 'Lake Balaton basin'),
+    ('basin.balaton', 'de', 'Balatonbecken')
+) AS v(key, lang, text)
+JOIN app_user u ON u.email = 'system@vessel-tracker.local'
+ON CONFLICT (content_key, lang) DO NOTHING;
 
 INSERT INTO basin (waterway_id, code, name_key, geo_extent)
 SELECT w.id, v.code, v.name_key, NULL
@@ -2940,12 +3028,16 @@ SELECT b.id, v.lang, v.name
 FROM (VALUES
     ('DUNA-LOWER', 'hu', 'Alsó-Duna'),
     ('DUNA-LOWER', 'en', 'Lower Danube'),
+    ('DUNA-LOWER', 'de', 'Untere Donau'),
     ('DUNA-MIDDLE', 'hu', 'Középső-Duna'),
     ('DUNA-MIDDLE', 'en', 'Middle Danube'),
+    ('DUNA-MIDDLE', 'de', 'Mittlere Donau'),
     ('DUNA-UPPER', 'hu', 'Felső-Duna'),
     ('DUNA-UPPER', 'en', 'Upper Danube'),
+    ('DUNA-UPPER', 'de', 'Obere Donau'),
     ('BALATON', 'hu', 'Balatoni medence'),
-    ('BALATON', 'en', 'Lake Balaton basin')
+    ('BALATON', 'en', 'Lake Balaton basin'),
+    ('BALATON', 'de', 'Balatonbecken')
 ) AS v(code, lang, name)
 JOIN basin b ON b.code = v.code;
 
@@ -2964,20 +3056,28 @@ INSERT INTO cargo_type_i18n (cargo_type_code, lang, name, description)
 VALUES
     ('BULK', 'hu', 'Száraz teher', NULL),
     ('BULK', 'en', 'dry cargo', NULL),
+    ('BULK', 'de', 'Trockenfracht', NULL),
     ('CONTAINER', 'hu', 'Konténer', NULL),
     ('CONTAINER', 'en', 'container', NULL),
+    ('CONTAINER', 'de', 'Container', NULL),
     ('EMPTY', 'hu', 'Üres', NULL),
     ('EMPTY', 'en', 'empty', NULL),
+    ('EMPTY', 'de', 'Leer', NULL),
     ('GENERAL', 'hu', 'Általános teher', NULL),
     ('GENERAL', 'en', 'general cargo', NULL),
+    ('GENERAL', 'de', 'Allgemeine Fracht', NULL),
     ('LIQUID', 'hu', 'Folyadék', NULL),
     ('LIQUID', 'en', 'liquid', NULL),
+    ('LIQUID', 'de', 'Flüssigfracht', NULL),
     ('MIXED', 'hu', 'Vegyes', NULL),
     ('MIXED', 'en', 'mixed', NULL),
+    ('MIXED', 'de', 'Gemischt', NULL),
     ('PASSENGER', 'hu', 'Utas', NULL),
     ('PASSENGER', 'en', 'passenger', NULL),
+    ('PASSENGER', 'de', 'Fahrgäste', NULL),
     ('RO_RO', 'hu', 'Ro-ro', NULL),
-    ('RO_RO', 'en', 'ro-ro', NULL);
+    ('RO_RO', 'en', 'ro-ro', NULL),
+    ('RO_RO', 'de', 'Ro-Ro', NULL);
 
 -- Az uzemeltetok (a `operator` — a hajok uzemeltetoi)
 INSERT INTO operator (legal_name, country_code, website, founded)
@@ -2999,14 +3099,19 @@ SELECT o.id, v.lang, v.display_name, v.description
 FROM (VALUES
     ('Magyarországi Állami Hajózási Társaság', 'hu', 'MAHAB', NULL),
     ('Magyarországi Állami Hajózási Társaság', 'en', 'MAHAB', NULL),
+    ('Magyarországi Állami Hajózási Társaság', 'de', 'MAHAB', NULL),
     ('Budapesti Hajózási Zártkörűen Működő Részvénytársaság', 'hu', 'BAH', NULL),
     ('Budapesti Hajózási Zártkörűen Működő Részvénytársaság', 'en', 'BAH', NULL),
+    ('Budapesti Hajózási Zártkörűen Működő Részvénytársaság', 'de', 'BAH', NULL),
     ('Fonyódi Hajózati Zártkörűen Működő Részvénytársaság', 'hu', 'Fonyódi Hajózati Zrt.', NULL),
     ('Fonyódi Hajózati Zártkörűen Működő Részvénytársaság', 'en', 'Fonyódi Hajózati Zrt.', NULL),
+    ('Fonyódi Hajózati Zártkörűen Működő Részvénytársaság', 'de', 'Fonyódi Hajózati Zrt.', NULL),
     ('Balatoni Hajózási Zártkörűen Működő Részvénytársaság', 'hu', 'Balatoni Hajózási Zrt.', NULL),
     ('Balatoni Hajózási Zártkörűen Működő Részvénytársaság', 'en', 'Balatoni Hajózási Zrt.', NULL),
+    ('Balatoni Hajózási Zártkörűen Működő Részvénytársaság', 'de', 'Balatoni Hajózási Zrt.', NULL),
     ('Hajózási Szolgáltatók', 'hu', 'Hajózási Szolgáltatók', NULL),
-    ('Hajózási Szolgáltatók', 'en', 'Hajózási Szolgáltatók', NULL)
+    ('Hajózási Szolgáltatók', 'en', 'Hajózási Szolgáltatók', NULL),
+    ('Hajózási Szolgáltatók', 'de', 'Schifffahrtsdienstleister', NULL)
 ) AS v(legal_name, lang, display_name, description)
 JOIN operator o ON o.legal_name = v.legal_name;
 

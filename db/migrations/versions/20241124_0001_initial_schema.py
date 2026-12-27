@@ -285,6 +285,36 @@ def downgrade() -> None:
     visszafordíthatóság).
     """
     op.execute(sa.text("DROP SCHEMA public CASCADE"))
+    # **A migrációk által létrehozott szerepkörök eldobása** -> a
+    # `downgrade base` eddig 20+ `vt_*` és alap szerepkört hagyott
+    # hátra. A `DROP ROLE` a még használatban lévő (bejelentkezési
+    # tagokkal rendelkező) szerepkört nem tudja eldobni -> a
+    # `dependent_objects_still_exist` kivételt elkapjuk és jelzünk
+    # (a fejlesztői DB-kben a login szerepek tagjai maradnak).
+    op.execute(
+        sa.text(
+            r"""
+            DO $$
+            DECLARE
+                r record;
+            BEGIN
+                FOR r IN
+                    SELECT rolname FROM pg_roles
+                    WHERE rolname IN ('anon','public_api','admin_api','app_user_role',
+                                      'editor','admin','etl','api_client')
+                       OR rolname LIKE 'vt\_%'
+                LOOP
+                    BEGIN
+                        EXECUTE format('DROP ROLE %I', r.rolname);
+                    EXCEPTION WHEN dependent_objects_still_exist THEN
+                        RAISE NOTICE 'a % szerepkör használatban van, nem dobható el', r.rolname;
+                    END;
+                END LOOP;
+            END;
+            $$
+            """
+        )
+    )
     op.execute(sa.text("CREATE SCHEMA public"))
     op.execute(sa.text("GRANT ALL ON SCHEMA public TO postgres"))
     # **Az `alembic_version` újra, a sorral** (a `DROP SCHEMA` törölte)

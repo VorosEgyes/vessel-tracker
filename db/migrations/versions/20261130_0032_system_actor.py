@@ -36,6 +36,20 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # **Az audit-nyomvonal a rendszeraktortol szarmazhat** (a seed es a
+    # migraciok irasai) -> **az `audit_log.actor_id` FK a torles elott
+    # NULL-ra allitva** -> **a rendszeraktor a regi sémában nem letezik,
+    # de az audit-sorok megmaradnak** (a `REFERENCES app_user(id)`
+    # `ON DELETE SET NULL` nelkul a torlest blokkolná).
+    op.execute("""
+        UPDATE public.audit_log
+        SET actor_id = NULL
+        WHERE actor_id = (
+            SELECT id FROM public.app_user
+            WHERE email = 'system@vessel-tracker.local'
+              AND auth_provider = 'system'
+        )
+    """)
     op.execute("""
         DELETE FROM public.app_user
         WHERE email = 'system@vessel-tracker.local'

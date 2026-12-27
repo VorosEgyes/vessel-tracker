@@ -692,7 +692,24 @@ export function renderPhotoThumbs(
   });
 }
 
-export async function listAllVessels(
+const vesselListSnapshots = new Map<string, Promise<ListItem[]>>();
+
+export function listAllVessels(
+  baseUrl: string,
+  area: PublicArea,
+  fetcher?: typeof fetch,
+): Promise<ListItem[]> {
+  if (fetcher) return collectAllVessels(baseUrl, area, fetcher);
+  const key = `${baseUrl}\u0000${area}`;
+  let snapshot = vesselListSnapshots.get(key);
+  if (!snapshot) {
+    snapshot = collectAllVessels(baseUrl, area);
+    vesselListSnapshots.set(key, snapshot);
+  }
+  return snapshot;
+}
+
+async function collectAllVessels(
   baseUrl: string,
   area: PublicArea,
   fetcher?: typeof fetch,

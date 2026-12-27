@@ -378,6 +378,27 @@ def test_identifier_whitespace_and_unmatched_core_are_reported():
                 """),
                 {"id": ids[8]},
             )
+            # **Az `identifier_type` valtozasa is szinkronizalja a lapos
+            # oszlopokat** (a `0055` javitas) -> az `eni`/`imo`/`mmsi`
+            # bekerul a `vessel` sorba.
+            assert (
+                conn.scalar(sa.text("SELECT eni FROM vessel WHERE id = :id"), {"id": ids[5]})
+                == "87654321"
+            )
+            assert (
+                conn.scalar(sa.text("SELECT imo FROM vessel WHERE id = :id"), {"id": ids[6]})
+                == "9876543"
+            )
+            assert (
+                conn.scalar(sa.text("SELECT mmsi FROM vessel WHERE id = :id"), {"id": ids[7]})
+                == 876543210
+            )
+            # **A regi adatokbol szarmazó elteres** (a lapos oszlop
+            # ures, de van aktiv primer azonosito) -> a trigger kikapcsolva
+            # allitjuk elo, mert a szinkron mar minden irasnal fut.
+            conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+            conn.execute(sa.text("UPDATE vessel SET eni = NULL WHERE id = :id"), {"id": ids[5]})
+            conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             result = report.vessel_quality(conn)
             group = next(
                 row
@@ -391,7 +412,9 @@ def test_identifier_whitespace_and_unmatched_core_are_reported():
             assert ids[0] not in group["unmatched_core_identifier_ids"]
             assert ids[3] not in group["unmatched_core_identifier_ids"]
             assert ids[4] not in group["unmatched_core_identifier_ids"]
-            assert all(vessel_id in group["missing_core_identifier_ids"] for vessel_id in ids[5:8])
+            assert ids[5] in group["missing_core_identifier_ids"]
+            assert ids[6] not in group["missing_core_identifier_ids"]
+            assert ids[7] not in group["missing_core_identifier_ids"]
             assert ids[3] not in group["missing_core_identifier_ids"]
             assert ids[4] not in group["missing_core_identifier_ids"]
             assert ids[8] not in group["missing_core_identifier_ids"]

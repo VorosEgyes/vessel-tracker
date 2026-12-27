@@ -317,6 +317,31 @@ def test_preview_stops_on_a_failed_measurement_load(
         preview._load_measurement("postgresql://test")
 
 
+def test_preview_stops_when_the_frontend_build_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """**A sikertelen build után a régi dist/ nem szolgálható ki** -> a
+    preview hibával leáll, nem a stale oldalt mutatja."""
+    monkeypatch.setattr(preview.shutil, "which", lambda _: "/usr/bin/pnpm")
+    monkeypatch.setattr(
+        preview.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=1)
+    )
+    with pytest.raises(SystemExit) as excinfo:
+        preview._build_frontend("http://127.0.0.1:8000", 8000, "http://127.0.0.1:8931")
+    assert "a frontend build elbukott" in str(excinfo.value)
+    assert "nem szolgalhato ki" in str(excinfo.value)
+
+
+def test_preview_stops_when_pnpm_is_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """**A hiányzó pnpm nem némán hagyja ki a buildet** -> a preview nem
+    szolgál ki régi dist/-et; a --no-build a tudatos kihagyás útja."""
+    monkeypatch.setattr(preview.shutil, "which", lambda _: None)
+    with pytest.raises(SystemExit) as excinfo:
+        preview._build_frontend("http://127.0.0.1:8000", 8000, "http://127.0.0.1:8931")
+    assert "a pnpm nem található" in str(excinfo.value)
+    assert "--no-build" in str(excinfo.value)
+
+
 def test_measurement_timestamps_are_utc() -> None:
     assert loader._parse_timestamp("2026/12/01 00:01:02") == datetime(
         2026, 12, 1, 0, 1, 2, tzinfo=UTC

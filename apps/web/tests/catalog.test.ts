@@ -426,6 +426,35 @@ describe("vessel pages", () => {
     ).rejects.toThrow("Repeated vessel");
   });
 
+  it("shares one catalogue download between build snapshots", async () => {
+    const fetchSpy = vi.fn(async () =>
+      Response.json({
+        data: [
+          {
+            id: 1,
+            slug: "ship-1",
+            operating_area: "duna",
+            available_languages: ["hu", "en"],
+          },
+        ],
+        meta: { page: 1, total: 1, per_page: 1, has_more: false },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    try {
+      const first = await listAllVessels("https://cache.example", "duna");
+      const second = await listAllVessels("https://cache.example", "duna");
+      expect(first.map((item) => item.id)).toEqual([1]);
+      expect(second).toBe(first);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const paths = await vesselStaticPaths("https://cache.example");
+      expect(paths.filter((path) => path.props.vesselId === 1)).toHaveLength(2);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("propagates a detail request failure", async () => {
     const detailFailure: typeof fetch = async () =>
       new Response(null, { status: 503 });

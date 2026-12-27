@@ -1,7 +1,7 @@
 import {
   CatalogRequestError,
   catalogPaginationPages,
-  fetchCatalog,
+  fetchCatalogQuery,
   formatAisDate,
   liveVesselPath,
   catalogFormFields,
@@ -43,6 +43,8 @@ const pageLabel = document.querySelector<HTMLElement>("#page-label");
 const previousPages = document.querySelector<HTMLElement>("#previous-pages");
 const nextPages = document.querySelector<HTMLElement>("#next-pages");
 const pagination = document.querySelector<HTMLElement>(".pagination");
+const table = document.querySelector<HTMLTableElement>(".table-wrap table");
+const caption = document.querySelector<HTMLElement>("#results-caption");
 
 if (
   !root ||
@@ -59,7 +61,9 @@ if (
   !pageLabel ||
   !previousPages ||
   !nextPages ||
-  !pagination
+  !pagination ||
+  !table ||
+  !caption
 ) {
   throw new Error("Catalogue page is missing required elements");
 }
@@ -71,6 +75,7 @@ const area = root.dataset.area as PublicArea;
 const t = messages[lang];
 const apiBase = root.dataset.apiBase || window.location.origin;
 let requestId = 0;
+let moveFocus = false;
 
 const SORT_KEYS = ["name", "type", "operator", "updated_at"] as const;
 type SortKey = (typeof SORT_KEYS)[number];
@@ -140,6 +145,7 @@ function render(catalog: Catalog, paths: Set<string> | null) {
   previous!.disabled = catalog.meta.page <= 1;
   next!.disabled = !catalog.meta.has_more;
   pageLabel!.textContent = `${t.page} ${catalog.meta.page}`;
+  caption!.textContent = `${t.title} · ${t.page} ${catalog.meta.page}`;
   const pages = catalogPaginationPages(
     catalog.meta.page,
     catalog.meta.per_page,
@@ -252,12 +258,7 @@ async function load() {
       }
     }
     const [data, paths] = await Promise.all([
-      fetchCatalog(
-        apiBase,
-        area,
-        lang,
-        new URLSearchParams(window.location.search),
-      ),
+      fetchCatalogQuery(apiBase, query),
       fetchBuiltVesselPaths().catch((error: unknown) => {
         console.error("Vessel path manifest unavailable", error);
         return null;
@@ -271,6 +272,13 @@ async function load() {
     } else {
       feedback!.hidden = true;
     }
+    // **A LAPOZAS/FORGATAS UTAN A FOKUSZ A FRISS TABLAZATRA KERUL** ->
+    // **a kepernyoolvaso a captiont (oldalszam) es a sorokat olvassa**
+    // -> **a kattintott lapgomb elveszhet, a fokusz nem veszik el**.
+    if (moveFocus) {
+      moveFocus = false;
+      table!.focus();
+    }
   } catch (error) {
     if (current !== requestId) return;
     console.error("Catalogue request failed", error);
@@ -283,10 +291,17 @@ async function load() {
     );
     results!.replaceChildren();
     empty!.hidden = true;
+    if (moveFocus) {
+      moveFocus = false;
+      (retry!.hidden ? feedback! : retry!).focus();
+    }
   }
 }
 
-retry.addEventListener("click", () => void load());
+retry.addEventListener("click", () => {
+  moveFocus = true;
+  void load();
+});
 
 head.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
@@ -313,6 +328,7 @@ function navigate(params: URLSearchParams) {
     "",
     `${window.location.pathname}${query ? `?${query}` : ""}`,
   );
+  moveFocus = true;
   void load();
 }
 

@@ -18,6 +18,10 @@ import pathlib
 import re
 import subprocess
 
+import pytest
+
+from .deploy_support import run_deploy_sh, run_environment_script, run_nas_deploy
+
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "infra/deploy.sh"
 DEPLOY_NAS = ROOT / "infra/deploy-nas.sh"
@@ -128,20 +132,29 @@ def test_the_cron_jobs_take_the_shared_deploy_lock(tmp_path):
     assert "flock -s -w 1800 /tmp/duna-deploy.lock /opt/duna/infra/prune-images.sh" in prune_line
 
 
-def test_the_web_image_is_not_pulled_from_the_registry():
-    """**A registryben lévő web image a seedelt (1 hajós) DB-vel épül** ->
-    **a productionben nem futhat** -> **a `pull` csak a postgres-t és az
-    api-t érinti** -> **a helyi (a valós DB-vel épített) image marad**.
+def test_the_web_image_is_not_pulled_from_the_registry(tmp_path):
+    """**A helyi (a valós DB-vel épített) web image marad** -> a deploy
+    `pull` hívásai csak a postgres-t és az api-t érintik, a webet nem.
     """
-    source = DEPLOY.read_text()
-    assert 'WEB_IMAGE_SOURCE="${DUNA_WEB_IMAGE_SOURCE:-local}"' in source
-    assert 'elif [ "$WEB_IMAGE_SOURCE" = "local" ]; then' in source
-    # **a `local` ágban a pull csak a postgres-re és az api-ra fut**
-    local_branch = source.split('elif [ "$WEB_IMAGE_SOURCE" = "local" ]; then', 1)[1]
-    local_branch = local_branch.split("\nelse", 1)[0]
-    assert "pull" in local_branch
-    assert "postgres api" in local_branch
-    assert 'pull "${PULL_FLAGS[@]+"${PULL_FLAGS[@]}"}"\n' not in local_branch
+    result, docker_lines, _ = run_deploy_sh("staging", tmp_path)
+    assert result.returncode == 0, result.stderr
+    pulls = [line for line in docker_lines if " pull" in line]
+    assert pulls
+    assert any("postgres api" in line for line in pulls)
+    assert all("web" not in line for line in pulls)
+
+
+def test_a_missing_local_web_image_stops_the_deploy(tmp_path):
+    """**A hiányzó helyi web image hiba** -> a deploy a pull után,
+    a konténerek leállítása előtt megáll (nem húzza a seedelt image-et).
+    """
+    result, docker_lines, _ = run_deploy_sh(
+        "staging", tmp_path, extra_env={"FAKE_IMAGE_INSPECT_EXIT": "1"}
+    )
+    assert result.returncode != 0
+    assert "helyi web image" in result.stderr
+    assert not any("stop api" in line for line in docker_lines)
+    assert not any("up -d" in line for line in docker_lines)
 
 
 def _run_rollback(tmp_path: pathlib.Path, values: dict[str, str]) -> str:
@@ -376,126 +389,271 @@ def test_the_deploy_records_the_revision_and_rolls_back_the_schema(tmp_path):
     assert "a DB sema visszaallitva: 20261227_0049" in result.stdout
 
 
-def test_the_previous_image_is_read_before_the_containers_are_stopped():
+def test_the_previous_image_is_read_before_the_containers_are_stopped(tmp_path):
     """**A korábbi image tagjét a recreate ELŐTT kell megjegyezni** ->
     **a `docker compose stop api` és az `up -d` után már nincs régi
-    konténer**.
+    konténer** -> a hívásnaplóban a `ps`/`inspect` megelőzi a `stop`-ot.
     """
-    source = DEPLOY.read_text()
-    capture = source.index("PREVIOUS_API_IMAGE=$(docker inspect")
-    stop = source.index('docker compose -f "$COMPOSE" stop api')
-    up = source.index('docker compose -f "$COMPOSE" up -d --wait --wait-timeout 120 postgres api')
-    assert capture < stop < up
-    assert 'docker start "$PREVIOUS_API_CONTAINER"' not in source
+    result, docker_lines, _ = run_deploy_sh(
+        "staging",
+        tmp_path,
+        extra_env={
+            "FAKE_API_CONTAINER": "api-old-container",
+            "FAKE_WEB_CONTAINER": "web-old-container",
+            "FAKE_API_IMAGE": "ghcr.io/vorosegyes/vessel-tracker-api:oldsha",
+            "FAKE_WEB_IMAGE": "ghcr.io/vorosegyes/vessel-tracker-web:staging-oldsha",
+        },
+    )
+    assert result.returncode == 0, result.stderr
+    ps = next(i for i, line in enumerate(docker_lines) if "ps -q api" in line)
+    capture = next(
+        i
+        for i, line in enumerate(docker_lines)
+        if "inspect --format" in line and "api-old-container" in line
+    )
+    stop = next(i for i, line in enumerate(docker_lines) if "stop api" in line)
+    up = next(
+        i
+        for i, line in enumerate(docker_lines)
+        if "up -d --wait --wait-timeout 180 postgres" in line
+    )
+    assert ps < capture < stop < up
+    assert not any(" start " in line for line in docker_lines)
 
 
 def test_the_production_has_its_own_proxy_project():
     """**A két proxy külön compose projekt** -> **a staging proxyja és a
-    production proxyja nem ütközik** (a `name:` a compose projekt neve) ->
-    **a production a `duna-production` projekthez csatlakozik**.
+    production proxyja nem ütközik** -> a compose fájlok projektneve
+    eltérő.
     """
-    assert "name: duna-staging" in PROXY_STAGING.read_text()
-    assert "name: duna-production" in PROXY_PRODUCTION.read_text()
+    yaml = pytest.importorskip("yaml")
+    staging = yaml.safe_load(PROXY_STAGING.read_text())
+    production = yaml.safe_load(PROXY_PRODUCTION.read_text())
+    assert staging["name"] == "duna-staging"
+    assert production["name"] == "duna-production"
+    assert "proxy" in staging["services"]
+    assert "proxy" in production["services"]
 
 
-def test_the_wal_directory_gets_the_postgres_ownership():
-    """**A WAL archívumot a postgres felhasználó írja** -> **a friss
-    környezetben a könyvtár root:root maradna** -> **a deploy rootként
-    fut -> a `chown` a javítás** -> **nem kell kézi beállítás**.
+def test_the_wal_directory_gets_the_postgres_ownership(tmp_path):
+    """**A WAL archívumot a postgres felhasználó írja** -> a deploy a
+    postgres image-ből kérdezi a UID-et, majd a postgres felhasználóként
+    ellenőrzi az írhatóságot; a WAL könyvtár a BACKUP_DIR alatt jön létre.
     """
-    source = DEPLOY.read_text()
-    assert "POSTGRES_UID=$(docker run --rm --pull never" in source
-    assert 'chown "${POSTGRES_UID}" "$WAL_DIR"' in source
-    # **a hibaüzenet a UID-et mutatja** (a régi üzenet egy újabb
-    # `docker run`-t indított volna)
-    assert "a `postgres` UID-je: ${POSTGRES_UID:-nincs}" in source
+    result, docker_lines, _ = run_deploy_sh(
+        "staging", tmp_path, extra_env={"FAKE_POSTGRES_UID": "999"}
+    )
+    assert result.returncode == 0, result.stderr
+    uid_calls = [line for line in docker_lines if "id -u postgres" in line]
+    assert len(uid_calls) == 1
+    assert "vessel-tracker-postgres" in uid_calls[0]
+    wal_calls = [line for line in docker_lines if "test -w /wal" in line]
+    assert len(wal_calls) == 1
+    assert "--user postgres" in wal_calls[0]
+    assert (tmp_path / "backups" / "wal").is_dir()
 
 
-def test_the_production_deploy_script_builds_the_web_image_locally():
-    """**A production web image a NAS-on épül** (a valós DB ellen) ->
-    **a registrybeli seedelt image nem futhat**.
+def test_an_unwritable_wal_directory_stops_the_deploy_with_the_uid(tmp_path):
+    """**A nem írható WAL könyvtár hiba** -> a deploy az UID-et kiírja,
+    de nem indít újabb `docker run`-t a hibaüzenet miatt, és a migráció
+    el sem indul.
     """
-    source = DEPLOY_PRODUCTION.read_text()
-    assert "nas-production-env.sh" in source
-    assert "vessel-tracker-web:production-${IMAGE_TAG}" in source
-    assert "infra/compose/nas-proxy-production.yml" in source
-    assert "DUNA_WEB_IMAGE_SOURCE=local" in source
+    result, docker_lines, _ = run_deploy_sh(
+        "staging",
+        tmp_path,
+        extra_env={"FAKE_POSTGRES_UID": "999", "FAKE_WAL_EXIT": "1"},
+    )
+    assert result.returncode != 0
+    assert "WAL archivum nem irhato" in result.stderr
+    assert "999" in result.stderr
+    assert len([line for line in docker_lines if "id -u postgres" in line]) == 1
+    assert not any("alembic" in line for line in docker_lines)
 
 
-def test_the_production_deploy_bootstraps_the_api_before_the_web_build():
-    """**A web image buildnek futó API kell** -> **a production DB
-    friss** -> **a `--api-only` deploy hozza fel a DB-t és az API-t** ->
-    **a build a valós (a betöltött) katalógust látja** ->
-    **a `build_web_image.py` üres katalógusnál elbukik**.
+PRODUCTION_ENV = "API_PORT=8002\nVT_SITE_ADDRESS=https://duna.example.test\nIMAGE_TAG=stale\n"
+
+
+def test_the_production_deploy_builds_the_web_image_locally_after_the_api_bootstrap(
+    tmp_path,
+):
+    """**A web image a NAS-on épül** (a valós DB ellen) -> a production
+    deploy előbb a DB-t és az API-t hozza fel (`--api-only`), utána
+    buildel `production-<sha>` taggel (`--latest-tag` nélkül), utána
+    `DUNA_WEB_IMAGE_SOURCE=local`-lal deployol, végül a production
+    proxyt indítja. A `nas-production-env.sh` régi `IMAGE_TAG`-jét a
+    `DEPLOY_SHA` felülírja.
     """
-    source = DEPLOY_PRODUCTION.read_text()
-    api_only = source.index("deploy.sh production --api-only")
-    web_build = source.index("build_web_image.py")
-    assert api_only < web_build
-    # **az üres katalógus betöltést igényel** -> **a CSV betöltő a
-    # production DB-be töltsön** (a `DUNA_ENVIRONMENT` a helperen át)
-    assert "DUNA_ENVIRONMENT=production deploy ./infra/load-state.sh" in source
+    sha = "c" * 40
+    result, lines = run_environment_script(
+        "deploy-production.sh",
+        "production",
+        tmp_path,
+        image_tag=sha,
+        env_content=PRODUCTION_ENV,
+        extra_env={"FAKE_CATALOGUE": "1"},
+    )
+    assert result.returncode == 0, result.stderr
+    assert all(f"IMAGE_TAG={sha}" in line for line in lines)
+    assert lines[0].endswith("./infra/deploy.sh production --api-only")
+    build_index = next(i for i, line in enumerate(lines) if "build_web_image.py" in line)
+    build = lines[build_index]
+    assert f"vessel-tracker-web:production-{sha}" in build
+    assert "--latest-tag" not in build
+    assert "--site-url https://duna.example.test" in build
+    assert "--public-api-base-url https://duna.example.test" in build
+    assert "--build-api-base-url http://127.0.0.1:8002" in build
+    assert not any("load-state.sh" in line for line in lines)
+    deploy_index = next(
+        i
+        for i, line in enumerate(lines)
+        if "./infra/deploy.sh production" in line and "--api-only" not in line
+    )
+    assert "WEB_IMAGE_SOURCE=local" in lines[deploy_index]
+    assert build_index < deploy_index
+    assert any("nas-proxy-production.yml up -d" in line for line in lines)
 
 
-def test_the_lan_deploy_supports_the_production_with_the_approval_gate():
+def test_the_production_deploy_loads_the_state_when_the_catalogue_is_empty(tmp_path):
+    """**A web image buildnek nem lehet üres a katalógus** -> üres
+    katalógusnál a deploy `DUNA_ENVIRONMENT=production`-nal futtatja a
+    napi betöltőt a build ELŐTT.
+    """
+    sha = "c" * 40
+    result, lines = run_environment_script(
+        "deploy-production.sh",
+        "production",
+        tmp_path,
+        image_tag=sha,
+        env_content=PRODUCTION_ENV,
+        extra_env={"FAKE_CATALOGUE": "0"},
+    )
+    assert result.returncode == 0, result.stderr
+    load_index = next(i for i, line in enumerate(lines) if "load-state.sh" in line)
+    assert "DUNA_ENVIRONMENT=production" in lines[load_index]
+    build_index = next(i for i, line in enumerate(lines) if "build_web_image.py" in line)
+    assert load_index < build_index
+
+
+def test_the_production_deploy_requires_the_environment_file(tmp_path):
+    """**A `nas-production-env.sh` nélkül a deploy nem indul.**"""
+    result, lines = run_environment_script(
+        "deploy-production.sh", "production", tmp_path, env_content=None
+    )
+    assert result.returncode != 0
+    assert lines == []
+
+
+def test_the_lan_deploy_checks_the_production_approval_before_ssh(tmp_path):
     """**A production deploy a LAN-on fut** -> **a jóváhagyást (a
     GitHub environment reviewer) a LAN-on futó deploynek is ellenőriznie
-    kell** -> **a jóváhagyott commitot a deployment-mentés tartalmazza**.
+    kell** -> a jóváhagyás után az SSH a release branchre checkoutol,
+    lefuttatja a `deploy-production.sh`-t, majd visszaáll a `main`-re.
     """
-    source = DEPLOY_NAS.read_text()
-    assert 'case "$ENVIRONMENT" in' in source
-    assert "check-production-approval.sh" in source
-    assert "infra/deploy-production.sh" in source
-    # **a release branch kötelező** (a `release-terv` 9.)
-    assert "release/" in source
+    result, calls = run_nas_deploy(
+        "production",
+        tmp_path,
+        extra_env={"PRODUCTION_BRANCH": "release/nas-production"},
+        approved=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert any(
+        line.startswith(
+            "gh api repos/VorosEgyes/vessel-tracker/deployments?environment=production&sha="
+        )
+        for line in calls
+    )
+    ssh_calls = [line for line in calls if line.startswith("ssh ")]
+    assert len(ssh_calls) == 2
+    assert "git checkout --force --quiet " + "a" * 40 in ssh_calls[0]
+    assert "bash infra/deploy-production.sh" in ssh_calls[0]
+    assert "origin release/nas-production" in ssh_calls[0]
+    assert "origin/main" in ssh_calls[1]
 
 
-def test_the_checkout_overwrites_a_conflicting_untracked_file():
-    """**A NAS-on untracked segédfájlok vannak** (a `nas-env.sh`, a
-    fázis-scriptek) -> **ha a checkout egy untracked fájlt felülírna**,
-    **a checkout megállna** -> **a deploy nem indulna el** ->
-    **a `--force` csak az ütköző fájlt írja felül**, a NAS env fájljai
-    érintetlenek maradnak.
+def test_the_lan_deploy_does_not_ssh_without_approval(tmp_path):
+    """Jóváhagyás nélkül a production deploy el sem indul (nincs SSH)."""
+    result, calls = run_nas_deploy(
+        "production",
+        tmp_path,
+        extra_env={"PRODUCTION_BRANCH": "release/nas-production"},
+        approved=False,
+    )
+    assert result.returncode != 0
+    assert not any(line.startswith("ssh ") for line in calls)
+
+
+def test_the_lan_staging_deploy_uses_a_forced_checkout_and_main(tmp_path):
+    """**A NAS-on untracked segédfájlok vannak** -> a checkout `--force`
+    a commit változatával írja felül az ütköző fájlt; a staging a `main`
+    branchről megy, és a jóváhagyás-kaput nem hívja.
     """
-    source = DEPLOY_NAS.read_text()
-    assert "git checkout --force --quiet ${SHA}" in source
+    result, calls = run_nas_deploy("staging", tmp_path)
+    assert result.returncode == 0, result.stderr
+    ssh_calls = [line for line in calls if line.startswith("ssh ")]
+    assert len(ssh_calls) == 1
+    assert "origin main" in ssh_calls[0]
+    assert "git checkout --force --quiet " + "a" * 40 in ssh_calls[0]
+    assert "bash infra/deploy-staging.sh" in ssh_calls[0]
+    assert not any(line.startswith("gh ") for line in calls)
 
 
-def test_the_production_deploy_restores_the_main_checkout():
-    """**A `/opt/duna` a staging auto-deploy (`duna-auto`) és a
-    `duna-prune` cron forrása is** -> a production release-ág checkoutja
-    után a main-en lévő scriptek (`auto-deploy-staging.sh`,
-    `rollback-nas.sh`, `prune-images.sh`) nem lennének meg -> a cronok
-    hibáznának -> **a production deploy után (sikeres és hibás esetben
-    is) a checkout visszaáll a `main`-re**, a hibakód megőrzésével.
+def test_the_production_deploy_restores_the_main_checkout_on_failure(tmp_path):
+    """**A production deploy után (sikeres és hibás esetben is) a
+    checkout visszaáll a `main`-re**, a hibakód megőrzésével.
     """
-    source = DEPLOY_NAS.read_text()
-    assert 'if [ "$REMOTE_BRANCH" != "main" ]; then' in source
-    assert "git checkout --force --quiet origin/main" in source
-    assert 'if [ "$DEPLOY_STATUS" -ne 0 ]; then' in source
+    result, calls = run_nas_deploy(
+        "production",
+        tmp_path,
+        extra_env={"PRODUCTION_BRANCH": "release/nas-production"},
+        ssh_exit=7,
+    )
+    assert result.returncode == 7
+    ssh_calls = [line for line in calls if line.startswith("ssh ")]
+    assert len(ssh_calls) == 2
+    assert "origin/main" in ssh_calls[1]
+    assert "HIBA: a production deploy elbukott" in result.stderr
 
 
-def test_the_deploy_values_are_validated_before_the_ssh_command():
-    """**A SHA és a branch az SSH parancs szövegébe kerül** -> **egy
-    oda nem tartozó érték shell parancsként futna a NAS-on** ->
-    **a SHA csak hexa, a branch csak az engedélyezett karaktereket
-    tartalmazhatja**.
+@pytest.mark.parametrize(
+    ("environment", "sha", "extra_env"),
+    [
+        ("staging", "not-a-sha", {}),
+        ("production", "a" * 40, {"PRODUCTION_BRANCH": "release/nas product"}),
+        ("staging", "a" * 40, {"STAGING_HOST": "bad host"}),
+        ("staging", "a" * 40, {"STAGING_USER": "bad user"}),
+        ("prod", "a" * 40, {}),
+    ],
+)
+def test_the_deploy_values_are_validated_before_the_ssh_command(
+    tmp_path, environment, sha, extra_env
+):
+    """**Egy oda nem tartozó érték shell parancsként futna a NAS-on** ->
+    a deploy a hibás SHA-t, brancht, hostot, usert vagy környezetet az
+    SSH hívás előtt elutasítja.
     """
-    source = DEPLOY_NAS.read_text()
-    assert '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]]' in source
-    assert '[[ "$REMOTE_BRANCH" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]' in source
-    assert '[[ "$HOST" =~ ^[A-Za-z0-9._:-]+$ ]]' in source
-    assert '[[ "$USER_NAME" =~ ^[A-Za-z0-9._-]+$ ]]' in source
+    result, calls = run_nas_deploy(
+        environment, tmp_path, sha=sha, extra_env=extra_env, approved=True
+    )
+    assert result.returncode != 0
+    assert not any(line.startswith("ssh ") for line in calls)
 
 
-def test_the_approval_check_uses_the_production_environment():
+def test_the_approval_check_queries_the_production_environment_for_the_sha(tmp_path):
     """**A jóváhagyás a `production` environment deploymentjeiben van** ->
-    **a staging deploymentjei nem számítanak**, és a lekérdezés a SHA-ra szűr.
+    a kapu a `production` environmentre és a SHA-ra szűrve kérdez, a
+    deployment státuszát és a hozzá tartozó Actions futást is ellenőrzi.
     """
-    source = (ROOT / "infra/check-production-approval.sh").read_text()
-    assert "deployments?environment=production&sha=${SHA}" in source
-    assert 'state // "none"' in source
-    assert 'DEPLOY_WORKFLOW=".github/workflows/deploy-production.yml"' in source
+    result = _gate_with_fake_gh(
+        tmp_path,
+        deployments=f"8868156895 {APPROVAL_SHA}\n",
+        status=f"success\t{APPROVAL_URL}\t{APPROVAL_URL}",
+        run=f".github/workflows/deploy-production.yml\t{APPROVAL_SHA}\tsuccess",
+    )
+    assert result.returncode == 0, result.stderr
+    calls = (tmp_path / "gh.log").read_text().splitlines()
+    assert any(f"deployments?environment=production&sha={APPROVAL_SHA}" in call for call in calls)
+    assert any("/deployments/8868156895/statuses" in call for call in calls)
+    assert any("/actions/runs/123456" in call for call in calls)
 
 
 APPROVAL_SHA = "a" * 40
@@ -509,6 +667,7 @@ def _gate_with_fake_gh(tmp_path, *, deployments: str, status: str, run: str):
     gh = bin_dir / "gh"
     gh.write_text(
         "#!/usr/bin/env bash\n"
+        'printf "%s\\n" "$*" >> "$GH_LOG"\n'
         'if [ "$1 $2" = "auth status" ]; then exit 0; fi\n'
         'case "$2" in\n'
         '  *"/deployments?environment=production"*) printf "%s" "$FAKE_DEPLOYMENTS" ;;\n'
@@ -524,6 +683,7 @@ def _gate_with_fake_gh(tmp_path, *, deployments: str, status: str, run: str):
         FAKE_DEPLOYMENTS=deployments,
         FAKE_STATUS=status,
         FAKE_RUN=run,
+        GH_LOG=str(tmp_path / "gh.log"),
     )
     return subprocess.run(
         ["bash", str(ROOT / "infra/check-production-approval.sh"), APPROVAL_SHA],
@@ -652,11 +812,13 @@ def test_the_api_container_reads_only_the_allowlisted_app_env(tmp_path):
 def test_the_nas_compose_api_uses_the_app_env_file():
     """**A staging és a production `api` service az app-env fájlt kapja**,
     nem a teljes `.env`-et."""
+    yaml = pytest.importorskip("yaml")
     for filename, default in (
         ("staging.yml", "/srv/app/app-staging.env"),
         ("production.yml", "/srv/app/app-production.env"),
     ):
-        content = (ROOT / "infra/compose" / filename).read_text()
-        assert f"${{DUNA_APP_ENV_FILE:-{default}}}" in content
-        api_section = content.split("  api:", 1)[1].split("  web:", 1)[0]
-        assert "${DUNA_ENV_FILE" not in api_section
+        compose = yaml.safe_load((ROOT / "infra/compose" / filename).read_text())
+        api = compose["services"]["api"]
+        assert api["env_file"] == [f"${{DUNA_APP_ENV_FILE:-{default}}}"]
+        assert "/srv/app/.env" not in api["env_file"]
+        assert "DUNA_ENV_FILE" not in (api.get("environment") or {})

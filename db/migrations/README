@@ -11,8 +11,8 @@ A db/migrations/ — az Alembic migrációk a telepített séma forrásai.
 - `versions/20261127_0003_retention_schedule.py` — a `pg_cron` megléte esetén
   telepíti a heti megőrzési feladatokat; az ismét futtatható SQL ugyanebben a
   könyvtárban található.
-- `versions/20261128_0004…` – `versions/20261230_0054_vessel_updated_at_grant.py` — a
-  további delták. **A legutolsó revízió a `0054`.**
+- `versions/20261128_0004…` – `versions/20261231_0056_reference_german_translations.py` — a
+  további delták. **A legutolsó revízió a `0056`.**
 
 A telepített séma a migrációk eredménye. A kanonikus sémaforrás a
 `db/ddl/schema-source.md`, amiből a `db/ddl/schema-v1.1.sql` generálódik

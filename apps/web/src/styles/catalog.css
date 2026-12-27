@@ -269,13 +269,6 @@ td {
   cursor: pointer;
   font-weight: 700;
 }
-.detail-panel h2 {
-  margin-top: 0;
-  font-size: 1.2rem;
-}
-.detail-panel h3 {
-  font-size: 1rem;
-}
 .detail-panel dl > div {
   display: flex;
   justify-content: space-between;

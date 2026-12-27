@@ -201,7 +201,15 @@ test("article list distinguishes errors and invalid pages from an empty list", a
   await page.goto("/en/cikkek/?page=99");
   await expect(page.locator("#articles-status")).toContainText("No articles");
   await page.goto("/en/cikkek/?page=invalid");
-  await expect(page.locator("#articles-status")).toContainText("unavailable");
+  await expect(page.locator("#articles-status")).toContainText(
+    "Invalid page number.",
+  );
+  await expect(page.locator("#articles-results li")).toHaveCount(0);
+  await page.getByRole("button", { name: "Return to the first page" }).click();
+  await expect(page).toHaveURL(/\/en\/cikkek\/$/);
+  await expect(page.locator("#articles-status")).not.toContainText(
+    "Invalid page number.",
+  );
   await page.route(/\/api\/v1\/articles\?/, (route) =>
     route.fulfill({ status: 503, body: "unavailable" }),
   );

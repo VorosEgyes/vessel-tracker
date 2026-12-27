@@ -77,10 +77,16 @@ const client = createApiClient({
 const query = new URLSearchParams(location.search);
 const slug = query.get("slug");
 const category = query.get("category");
-const rawPage = query.get("page") ?? "1";
+const pageValues = query.getAll("page");
+const rawPage = pageValues[0] ?? "1";
+const parsedPage = Number(rawPage);
 const page =
-  /^[1-9]\d*$/.test(rawPage) && Number.isSafeInteger(Number(rawPage))
-    ? Number(rawPage)
+  pageValues.length <= 1 &&
+  /^[1-9]\d*$/.test(rawPage) &&
+  Number.isSafeInteger(parsedPage) &&
+  Number.isSafeInteger((parsedPage - 1) * 50) &&
+  Number.isSafeInteger(parsedPage + 1)
+    ? parsedPage
     : null;
 for (const link of document.querySelectorAll<HTMLAnchorElement>(
   "[data-article-language]",
@@ -224,6 +230,7 @@ async function load(reloadCategories = true) {
   activeRequest = controller;
   const currentGeneration = ++generation;
   status!.textContent = t.loading;
+  retry!.textContent = t.retry;
   retry!.hidden = true;
   try {
     if (slug !== null) {
@@ -270,9 +277,16 @@ async function load(reloadCategories = true) {
       return;
     }
 
-    if (page === null) throw new Error("Invalid article page");
     categoryFilter!.hidden = category === null;
     if (reloadCategories) void loadCategories(1);
+    if (page === null) {
+      results!.replaceChildren();
+      pagination!.hidden = true;
+      status!.textContent = t.invalidPage;
+      retry!.textContent = t.resetPage;
+      retry!.hidden = false;
+      return;
+    }
     const response = await client.GET("/api/v1/articles", {
       params: {
         query: {
@@ -332,11 +346,17 @@ async function load(reloadCategories = true) {
     if (currentGeneration !== generation) return;
     console.error("Article request failed", error);
     status!.textContent = t.error;
-    retry!.hidden = page === null && slug === null;
+    retry!.hidden = false;
   }
 }
 
-retry.addEventListener("click", () => void load(false));
+retry.addEventListener("click", () => {
+  if (slug === null && page === null) {
+    location.href = pageUrl(1, category);
+    return;
+  }
+  void load(false);
+});
 void load();
 window.addEventListener("pagehide", () => {
   generation++;

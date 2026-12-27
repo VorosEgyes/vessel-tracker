@@ -1,4 +1,5 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
+import { readCsrfToken } from "../lib/editor-session";
 
 type Feedback = components["schemas"]["EditorFeedback"];
 type FeedbackStatus = Feedback["status"];
@@ -250,28 +251,18 @@ async function decide(decision: "accepted" | "rejected") {
   status!.textContent = "A döntés feldolgozása…";
   let sent = false;
   try {
-    const csrf = await client.GET("/api/admin/v1/csrf", {
-      credentials: "include",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-      signal,
-    });
+    const csrf = await readCsrfToken(client, signal);
     if (viewId !== requestId) return;
-    if (!csrf.response.ok || !csrf.data) {
-      decisionError(id, csrf.response.status, false);
+    if (!csrf.token) {
+      decisionError(id, csrf.status, false);
       return;
     }
-    if (
-      typeof csrf.data.csrf_token !== "string" ||
-      !/^[A-Za-z0-9_-]{43}$/.test(csrf.data.csrf_token)
-    )
-      throw new Error("Invalid CSRF response");
     pendingDecisions.add(id);
     sent = true;
     const result = await client.PATCH("/api/admin/v1/feedback/{feedback_id}", {
       params: {
         path: { feedback_id: id },
-        header: { "X-CSRF-Token": csrf.data.csrf_token },
+        header: { "X-CSRF-Token": csrf.token },
       },
       body: { decision },
       credentials: "include",

@@ -18,7 +18,23 @@ function key(id: number, slug: string, area: string, lang: string): string {
   return JSON.stringify([id, slug, area, lang]);
 }
 
-export async function fetchBuiltVesselPaths(): Promise<Set<string>> {
+let builtVesselPaths: Promise<Set<string>> | null = null;
+
+// **A MANIFESZT EGY OLDALBETOLTES ALATT EGYSZER TOLTODIK LE** (a
+// `funkcio-leiras` §1: a linkek csak a buildelt hajoadatlapokra
+// mutatnak) -> **a szures/lapozas nem keri ujra a halmazt** -> **a
+// hibas kerest nullazuk, hogy a kovetkezo proba ujra kerjen**.
+export function fetchBuiltVesselPaths(): Promise<Set<string>> {
+  if (builtVesselPaths) return builtVesselPaths;
+  const pending = loadBuiltVesselPaths().catch((error: unknown) => {
+    if (builtVesselPaths === pending) builtVesselPaths = null;
+    throw error;
+  });
+  builtVesselPaths = pending;
+  return pending;
+}
+
+async function loadBuiltVesselPaths(): Promise<Set<string>> {
   const response = await fetch("/vessel-paths.json");
   if (!response.ok)
     throw new Error(`Vessel path manifest: HTTP ${response.status}`);

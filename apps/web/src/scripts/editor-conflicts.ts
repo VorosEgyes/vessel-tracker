@@ -1,4 +1,5 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
+import { editorOriginLabel, readCsrfToken } from "../lib/editor-session";
 
 type Conflict = components["schemas"]["VesselConflict"];
 type Origin = Conflict["origins"][number]["origin"];
@@ -29,12 +30,6 @@ const client = createApiClient({
   baseUrl: root.dataset.apiBase || location.origin,
 });
 const PER_PAGE = 50;
-const ORIGIN_LABELS: Record<string, string> = {
-  ais: "AIS",
-  operator_claimed: "Üzemeltetői állítás",
-  official: "Hivatalos",
-  editorial: "Szerkesztői",
-};
 const DECISION_LABELS: Record<Origin, string> = {
   ais: "Az AIS értéke az igaz",
   operator_claimed: "Az üzemeltetői állítás az igaz",
@@ -68,19 +63,6 @@ function decisionError(code: number) {
   return "A döntés nem sikerült. Próbáld újra.";
 }
 
-async function csrfToken(): Promise<string | null> {
-  const result = await client.GET("/api/admin/v1/csrf", {
-    credentials: "include",
-    cache: "no-store",
-    referrerPolicy: "no-referrer",
-  });
-  if (!result.response.ok || !result.data) return null;
-  const token = result.data.csrf_token;
-  return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token)
-    ? token
-    : null;
-}
-
 async function decide(
   conflict: Conflict,
   decision: Decision,
@@ -88,7 +70,7 @@ async function decide(
 ) {
   button.disabled = true;
   try {
-    const token = await csrfToken();
+    const { token } = await readCsrfToken(client);
     if (!token) {
       status!.textContent = "A biztonsági token nem érhető el.";
       return;
@@ -114,8 +96,7 @@ async function decide(
       status!.textContent = decisionError(result.response.status);
       return;
     }
-    await loadConflicts(page);
-    status!.textContent = "A döntés rögzítve.";
+    if (await loadConflicts(page)) status!.textContent = "A döntés rögzítve.";
   } catch {
     status!.textContent = "A döntés nem sikerült. Próbáld újra.";
   } finally {
@@ -124,7 +105,7 @@ async function decide(
 }
 
 async function loadConflicts(target: number) {
-  if (!Number.isSafeInteger(target) || target < 1) return;
+  if (!Number.isSafeInteger(target) || target < 1) return false;
   page = target;
   activeRequest?.abort();
   activeRequest = new AbortController();
@@ -141,10 +122,10 @@ async function loadConflicts(target: number) {
       referrerPolicy: "no-referrer",
       signal: activeRequest.signal,
     });
-    if (id !== requestId) return;
+    if (id !== requestId) return false;
     if (!result.response.ok || !result.data) {
       showError(result.response.status);
-      return;
+      return false;
     }
     const { data, meta } = result.data;
     if (!meta || meta.page !== target || !Array.isArray(data))
@@ -157,7 +138,7 @@ async function loadConflicts(target: number) {
       const values = document.createElement("ul");
       for (const origin of conflict.origins) {
         const item = document.createElement("li");
-        item.textContent = `${ORIGIN_LABELS[origin.origin] ?? origin.origin}: ${
+        item.textContent = `${editorOriginLabel(origin.origin)}: ${
           origin.value_snapshot ?? "nincs érték"
         } (${origin.observed_at})`;
         values.append(item);
@@ -190,8 +171,10 @@ async function loadConflicts(target: number) {
     previous!.disabled = target <= 1;
     next!.disabled = !meta.has_more || !Number.isSafeInteger(target + 1);
     pagination!.hidden = target === 1 && !meta.has_more;
+    return true;
   } catch {
     if (id === requestId) showError(0);
+    return false;
   }
 }
 

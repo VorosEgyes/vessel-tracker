@@ -1,4 +1,5 @@
 import { createApiClient } from "@vessel-tracker/api-client";
+import { readCsrfToken } from "../lib/editor-session";
 
 type ImportIssue = {
   record_index: number | null;
@@ -42,19 +43,6 @@ root!.dataset.importReady = "true";
 // **a script bekapcsolja**.
 submit!.disabled = false;
 
-async function csrfToken(): Promise<string | null> {
-  const response = await client.GET("/api/admin/v1/csrf", {
-    credentials: "include",
-    cache: "no-store",
-    referrerPolicy: "no-referrer",
-  });
-  if (!response.response.ok || !response.data) return null;
-  const token = response.data.csrf_token;
-  return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token)
-    ? token
-    : null;
-}
-
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const chosen = file!.files?.[0];
@@ -64,7 +52,7 @@ form.addEventListener("submit", async (event) => {
   result!.hidden = true;
   errors!.replaceChildren();
   try {
-    const token = await csrfToken();
+    const { token } = await readCsrfToken(client);
     if (!token) {
       status!.textContent = "A biztonsági token nem érhető el.";
       return;

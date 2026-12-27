@@ -1,4 +1,5 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
+import { editorOriginLabel, readCsrfToken } from "../lib/editor-session";
 
 type Claim = components["schemas"]["ClaimSummary"];
 type ClaimDetail = components["schemas"]["ClaimDetail"];
@@ -49,12 +50,6 @@ const client = createApiClient({
   baseUrl: root.dataset.apiBase || location.origin,
 });
 const PER_PAGE = 50;
-const ORIGIN_LABELS: Record<string, string> = {
-  ais: "AIS",
-  operator_claimed: "Üzemeltetői állítás",
-  official: "Hivatalos",
-  editorial: "Szerkesztői",
-};
 const VALUE_FIELDS = [
   "length_m",
   "beam_m",
@@ -74,19 +69,6 @@ function showError(code: number) {
         ? "A kérelmek nem érhetők el. Próbáld újra később."
         : "A kérelmek nem tölthetők be. Próbáld újra később.";
   retry!.hidden = false;
-}
-
-async function csrfToken(): Promise<string | null> {
-  const result = await client.GET("/api/admin/v1/csrf", {
-    credentials: "include",
-    cache: "no-store",
-    referrerPolicy: "no-referrer",
-  });
-  if (!result.response.ok || !result.data) return null;
-  const token = result.data.csrf_token;
-  return typeof token === "string" && /^[A-Za-z0-9_-]{43}$/.test(token)
-    ? token
-    : null;
 }
 
 async function openClaim(claim: Claim) {
@@ -148,7 +130,7 @@ async function openClaim(claim: Claim) {
     }
     for (const origin of detail.origins) {
       const row = document.createElement("li");
-      const label = ORIGIN_LABELS[origin.origin] ?? origin.origin;
+      const label = editorOriginLabel(origin.origin);
       row.textContent = `${origin.field_name}: ${label}: ${origin.value_snapshot ?? "nincs érték"}`;
       rows.append(row);
     }
@@ -195,7 +177,7 @@ async function decide(approveClaim: boolean) {
     ? "A kérelem jóváhagyása…"
     : "A kérelem elutasítása…";
   try {
-    const token = await csrfToken();
+    const { token } = await readCsrfToken(client);
     if (current?.id !== claimId) return;
     if (!token) {
       editorMessage!.textContent = "A biztonsági token nem érhető el.";

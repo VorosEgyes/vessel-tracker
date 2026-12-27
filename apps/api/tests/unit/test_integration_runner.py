@@ -40,6 +40,7 @@ def test_migration_failure_stops_runner_and_restores_directory(monkeypatch, tmp_
     with pytest.raises(RuntimeError, match="migration failed"):
         runner.main()
     assert Path.cwd() == tmp_path
+    assert "DATABASE_URL" not in os.environ
 
 
 @pytest.mark.parametrize("exit_code", [0, 1, 4, 5])
@@ -57,15 +58,21 @@ def test_pytest_exit_code_is_propagated(monkeypatch, exit_code, external_db):
     monkeypatch.setattr(runner, "_run_migrations", lambda: migrated.append(True))
     monkeypatch.setattr(runner.sys, "argv", ["run_integration.py", "integration", "-q"])
     calls = []
+    seen_urls = []
 
     def run(args):
         calls.append(args)
+        seen_urls.append(os.environ.get("DATABASE_URL"))
         return SimpleNamespace(returncode=exit_code)
 
     monkeypatch.setattr(runner.subprocess, "run", run)
     assert runner.main() == exit_code
     assert calls == [[runner.sys.executable, "-m", "pytest", "integration", "-q"]]
     assert started == migrated == ([] if external_db else [True])
-    assert os.environ["DATABASE_URL"] == (
+    assert seen_urls == [
         "postgresql+asyncpg://external" if external_db else "postgresql+asyncpg://local"
-    )
+    ]
+    if external_db:
+        assert os.environ["DATABASE_URL"] == "postgresql+asyncpg://external"
+    else:
+        assert "DATABASE_URL" not in os.environ

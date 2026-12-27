@@ -79,15 +79,28 @@ def _run_migrations() -> None:
 
 
 def main() -> int:
-    """A `pytest` futtatása a DB-vel."""
-    if not os.environ.get("DATABASE_URL"):
-        url = _start_pgserver()
-        os.environ["DATABASE_URL"] = url
-        print(f"a ideiglenes PostgreSQL: {url.split('@')[-1]}")
-        _run_migrations()
+    """A `pytest` futtatása a DB-vel.
 
-    proc = subprocess.run([sys.executable, "-m", "pytest", *sys.argv[1:]])
-    return proc.returncode
+    **Az ideiglenes `DATABASE_URL` a futás után visszaáll** (a
+    `check_models` mintája) -> **a hívó folyamat környezete nem
+    változik meg** -> **a később futó tesztek nem látják a pgserver
+    URL-jét**.
+    """
+    original_url = os.environ.get("DATABASE_URL")
+    try:
+        if not original_url:
+            url = _start_pgserver()
+            os.environ["DATABASE_URL"] = url
+            print(f"a ideiglenes PostgreSQL: {url.split('@')[-1]}")
+            _run_migrations()
+
+        proc = subprocess.run([sys.executable, "-m", "pytest", *sys.argv[1:]])
+        return proc.returncode
+    finally:
+        if original_url is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = original_url
 
 
 if __name__ == "__main__":

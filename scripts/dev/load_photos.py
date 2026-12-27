@@ -57,13 +57,24 @@ async def load_photos(entries: list[dict], url: str, actor_id: int, dry_run: boo
     failures = 0
     try:
         for entry in entries:
-            vessel_id = int(entry["vessel_id"])
-            path = Path(entry["file"])
-            source = str(entry["source"])
-            rights = str(entry["rights"])
-            # **A HELY** (a `0039` bovites) -> **a pozicio 1 a FO KEP**,
-            # **a 2-3 a galeria** -> **a manifest opcionalisan megadja**.
-            position = int(entry.get("position", 1))
+            # **A HIBAZ MANIFEST-SOR NEM ALLITJA MEG A TELJES
+            # FELTOLTEST** (a korabbi DB-hiba mellett a hianyzo vagy
+            # hibas mezo is) -> **a sor kiesik, a tobbi kep betoltodik**.
+            try:
+                vessel_id = int(entry["vessel_id"])
+                path = Path(entry["file"])
+                source = str(entry["source"])
+                rights = str(entry["rights"])
+                # **A HELY** (a `0039` bovites) -> **a pozicio 1 a FO KEP**,
+                # **a 2-3 a galeria** -> **a manifest opcionalisan megadja**.
+                position = int(entry.get("position", 1))
+            except (KeyError, TypeError, ValueError) as error:
+                print(
+                    f"HIBA: a manifest-sor érvénytelen ({str(entry)[:120]}): {error}",
+                    file=sys.stderr,
+                )
+                failures += 1
+                continue
             if not path.exists():
                 print(f"HIBA: a képfájl nem létezik: {path}", file=sys.stderr)
                 failures += 1

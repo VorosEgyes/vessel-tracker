@@ -7,8 +7,12 @@
    `alembic_version` marad);
 3. a `just db-migrate` újra → a séma újraépül.
 
-**A `mmsi`/`mmsi` ellenőrzés:** a táblák száma a ciklus előtt és
-után **azonos** kell lennie → **a migráció determinisztikus**.
+**Az ellenőrzés:** a ciklus előtti állapot (`database_state`: táblák,
+nézetek, szekvenciák, szerepkörök, extensionök, sémák) a
+visszafordítás után az `alembic_version` táblán kívül **azonos** kell
+legyen, az újraépítés után pedig **teljesen azonos** a migráció utáni
+állapottal → a migráció determinisztikus és nem hagy hátra
+szerepköröket/extensionöket.
 
 Kizárólag eldobható adatbázison szabad futtatni: a `DATABASE_URL`
 mellett a `VT_ALLOW_DESTRUCTIVE_MIGRATION_TEST=1` kifejezett opt-in kell.
@@ -27,16 +31,45 @@ from sqlalchemy.engine import Engine, make_url
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
+_STATE_QUERIES = {
+    "tables": (
+        "SELECT table_name::text FROM information_schema.tables "
+        "WHERE table_schema = 'public' AND table_type = 'BASE TABLE'"
+    ),
+    "views": (
+        "SELECT table_name::text FROM information_schema.views WHERE table_schema = 'public'"
+    ),
+    "sequences": (
+        "SELECT sequence_name::text FROM information_schema.sequences "
+        "WHERE sequence_schema = 'public'"
+    ),
+    "roles": "SELECT rolname::text FROM pg_roles WHERE rolname NOT LIKE 'pg\\_%'",
+    "extensions": "SELECT extname::text FROM pg_extension",
+    "schemas": (
+        "SELECT nspname::text FROM pg_namespace "
+        "WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema'"
+    ),
+}
 
-def table_count(engine: Engine) -> int:
-    """Count base tables on the same connection target as the migration."""
+
+def database_state(engine: Engine) -> dict[str, list[str]]:
+    """A migrációs ciklus összehasonlítható állapotlenyomata."""
     with engine.connect() as conn:
-        return conn.scalar(
-            sa.text(
-                "SELECT count(*) FROM information_schema.tables "
-                "WHERE table_schema='public' AND table_type='BASE TABLE'"
-            )
-        )
+        return {
+            name: sorted(str(row) for row in conn.scalars(sa.text(query)) if row is not None)
+            for name, query in _STATE_QUERIES.items()
+        }
+
+
+def state_difference(expected: dict[str, list[str]], actual: dict[str, list[str]]) -> str | None:
+    """Az eltérő állapotrészek leírása (`None`, ha azonos)."""
+    parts: list[str] = []
+    for key in sorted(set(expected) | set(actual)):
+        wanted = expected.get(key, [])
+        found = actual.get(key, [])
+        if wanted != found:
+            parts.append(f"{key}: elvárt {wanted}, tényleges {found}")
+    return "; ".join(parts) if parts else None
 
 
 def run_just(recipe: str) -> None:
@@ -96,33 +129,43 @@ def main() -> int:
 
 
 def check_reversible(engine: Engine) -> int:
-    """Run the destructive migration cycle and compare table counts."""
+    """Run the destructive migration cycle and compare schema states."""
+
+    initial = database_state(engine)
 
     print("--- 1. a `just db-migrate` (a séma létrejön) ---")
     run_just("db-migrate")
-    before = table_count(engine)
-    print(f"    a táblák száma: {before}")
-    if before < 2:
-        print(f"HIBA: a séma nem jött létre (csak {before} tábla)")
+    before = database_state(engine)
+    print(f"    a táblák száma: {len(before['tables'])}")
+    if len(before["tables"]) < 2:
+        print(f"HIBA: a séma nem jött létre (csak {len(before['tables'])} tábla)")
         return 1
 
     print("--- 2. a `just db-migrate-down` (a séma eldobódik) ---")
     run_just("db-migrate-down")
-    after_down = table_count(engine)
-    print(f"    a táblák száma: {after_down}")
-    if after_down >= before:
-        print(f"HIBA: a visszafordítás nem dobta el a sémát ({after_down} >= {before})")
+    after_down = database_state(engine)
+    print(f"    a táblák száma: {len(after_down['tables'])}")
+    expected_down = {key: list(values) for key, values in initial.items()}
+    expected_down["tables"] = sorted(set(initial["tables"]) | {"alembic_version"})
+    difference = state_difference(expected_down, after_down)
+    if difference is not None:
+        print(f"HIBA: a visszafordítás után eltér az állapot: {difference}")
         return 1
 
     print("--- 3. a `just db-migrate` újra (a séma újraépül) ---")
     run_just("db-migrate")
-    after_up = table_count(engine)
-    print(f"    a táblák száma: {after_up}")
-    if after_up != before:
-        print(f"HIBA: a séma nem azonos (előtte {before}, utána {after_up})")
+    after_up = database_state(engine)
+    print(f"    a táblák száma: {len(after_up['tables'])}")
+    difference = state_difference(before, after_up)
+    if difference is not None:
+        print(f"HIBA: a séma nem azonos: {difference}")
         return 1
 
-    print(f"OK: a migráció visszafordítható ({before} tábla -> {after_down} -> {after_up})")
+    print(
+        f"OK: a migráció visszafordítható "
+        f"({len(before['tables'])} tábla -> {len(after_down['tables'])} -> "
+        f"{len(after_up['tables'])})"
+    )
     return 0
 
 

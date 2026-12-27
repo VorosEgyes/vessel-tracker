@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from .deploy_support import run_environment_script
+
 ROOT = Path(__file__).resolve().parents[4]
 spec = importlib.util.spec_from_file_location(
     "build_web_image", ROOT / "scripts/ci/build_web_image.py"
@@ -196,17 +198,17 @@ def test_image_build_rejects_missing_or_unsafe_api(monkeypatch, api):
 
 def test_the_build_workflow_builds_the_images_in_parallel_without_latest_tags():
     """**A main build ~1 perc** -> a `postgres` és az `api` párhuzamosan
-    buildel (nincs `needs: [postgres]`), és csak SHA taget publikál ->
-    a `latest` tagek kivezetve (a deploy SHA-t használ).
+    buildel (nincs `needs`), és csak SHA taget publikál -> a `latest`
+    tagek kivezetve (a deploy SHA-t használ).
     """
     yaml = pytest.importorskip("yaml")
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
     jobs = yaml.safe_load(workflow)["jobs"]
+    assert set(jobs) == {"postgres", "api"}
     assert all("needs" not in job for job in jobs.values())
-    assert "vessel-tracker-api:latest" not in workflow
-    assert "vessel-tracker-postgres:latest" not in workflow
-    assert "vessel-tracker-api:${{ github.sha }}" in workflow
-    assert "vessel-tracker-postgres:${{ github.sha }}" in workflow
+    assert all(":latest" not in str(job) for job in jobs.values())
+    assert "${{ github.sha }}" in str(jobs["postgres"])
+    assert "${{ github.sha }}" in str(jobs["api"])
 
 
 def test_the_build_workflow_has_no_web_job_and_no_production_gate():
@@ -219,31 +221,46 @@ def test_the_build_workflow_has_no_web_job_and_no_production_gate():
     workflow = (ROOT / ".github/workflows/build.yml").read_text()
     jobs = yaml.safe_load(workflow)["jobs"]
     assert set(jobs) == {"postgres", "api"}
-    assert "environment:" not in workflow
-    assert "vessel-tracker-web" not in workflow
-    assert "duna_build" not in workflow
-    assert "seed_build_catalogue.py" not in workflow
+    assert all("environment" not in job for job in jobs.values())
+    rendered = str(jobs)
+    assert "vessel-tracker-web" not in rendered
+    assert "duna_build" not in rendered
+    assert "seed_build_catalogue" not in rendered
 
 
-def test_the_nas_deploy_scripts_build_the_web_image_without_latest_tags():
+@pytest.mark.parametrize(
+    ("script", "environment"),
+    [
+        ("deploy-staging.sh", "staging"),
+        ("deploy-production.sh", "production"),
+    ],
+)
+def test_the_nas_deploy_scripts_build_the_web_image_without_latest_tags(
+    tmp_path, script, environment
+):
     """**A web image a NAS-on, a valós API ellen épül** -> a deploy
     scriptek hívják a `build_web_image.py`-t, `latest` tag nélkül (a
     deploy a `staging-<sha>` / `production-<sha>` taget használja).
     """
-    for name, env in (
-        ("infra/deploy-staging.sh", "staging"),
-        ("infra/deploy-production.sh", "production"),
-    ):
-        source = (ROOT / name).read_text()
-        assert "build_web_image.py" in source
-        assert f"vessel-tracker-web:{env}-${{IMAGE_TAG}}" in source
-        assert not any(line.strip().startswith("--latest-tag") for line in source.splitlines()), (
-            f"{name}: a --latest-tag kivezetve"
-        )
-    assert (
-        "seed_build_catalogue.py" in (ROOT / "scripts/ci").glob("*.py").__str__()
-        or (ROOT / "scripts/ci/seed_build_catalogue.py").exists()
+    sha = "d" * 40
+    result, lines = run_environment_script(
+        script,
+        environment,
+        tmp_path,
+        image_tag=sha,
+        env_content=("API_PORT=8001\nVT_SITE_ADDRESS=https://site.example.test\nIMAGE_TAG=old\n"),
+        extra_env={"FAKE_CATALOGUE": "1"},
     )
+    assert result.returncode == 0, result.stderr
+    build = next(line for line in lines if "build_web_image.py" in line)
+    assert f"ghcr.io/vorosegyes/vessel-tracker-web:{environment}-{sha}" in build
+    assert "--latest-tag" not in build
+    web_deploy = next(
+        line
+        for line in lines
+        if f"./infra/deploy.sh {environment}" in line and "--api-only" not in line
+    )
+    assert "WEB_IMAGE_SOURCE=local" in web_deploy
 
 
 def test_the_build_passes_the_data_version_so_the_cached_html_is_refreshed(monkeypatch):

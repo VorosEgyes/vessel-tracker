@@ -14,6 +14,52 @@ export function editorApi(baseUrl: string) {
 }
 
 /**
+ * Read the session-bound CSRF token for an editor write request. The status is
+ * returned so callers can distinguish an unavailable session from an invalid
+ * token.
+ */
+export async function readCsrfToken(
+  client: ReturnType<typeof editorApi>,
+  signal?: AbortSignal,
+): Promise<{ token: string | null; status: number }> {
+  const result = await readCsrfResponse(client, signal);
+  if (!result.response.ok || !result.data)
+    return { token: null, status: result.response.status };
+  const token = result.data.csrf_token;
+  return {
+    token: validCsrfToken(token) ? token : null,
+    status: result.response.status,
+  };
+}
+
+function readCsrfResponse(
+  client: ReturnType<typeof editorApi>,
+  signal?: AbortSignal,
+) {
+  return client.GET("/api/admin/v1/csrf", {
+    credentials: "include",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    signal,
+  });
+}
+
+function validCsrfToken(token: unknown): token is string {
+  return typeof token === "string" && CSRF_TOKEN.test(token);
+}
+
+const ORIGIN_LABELS: Record<string, string> = {
+  ais: "AIS",
+  operator_claimed: "Üzemeltetői állítás",
+  official: "Hivatalos",
+  editorial: "Szerkesztői",
+};
+
+export function editorOriginLabel(origin: string): string {
+  return Object.hasOwn(ORIGIN_LABELS, origin) ? ORIGIN_LABELS[origin]! : origin;
+}
+
+/**
  * Read the session-bound CSRF token. The endpoint also reports whether the
  * account still owes the mandatory password change.
  */
@@ -21,15 +67,10 @@ export async function readEditorSession(
   client: ReturnType<typeof editorApi>,
   signal?: AbortSignal,
 ): Promise<EditorSession | null> {
-  const result = await client.GET("/api/admin/v1/csrf", {
-    credentials: "include",
-    cache: "no-store",
-    referrerPolicy: "no-referrer",
-    signal,
-  });
+  const result = await readCsrfResponse(client, signal);
   if (!result.response.ok || !result.data) return null;
   const token = result.data.csrf_token;
-  if (typeof token !== "string" || !CSRF_TOKEN.test(token)) return null;
+  if (!validCsrfToken(token)) return null;
   return {
     csrfToken: token,
     passwordChangeRequired: result.data.password_change_required === true,

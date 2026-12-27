@@ -10,8 +10,11 @@ export const articleMessages = {
   hu: {
     title: "Cikkek",
     loading: "Cikkek betöltése…",
+    retry: "Újrapróbálás",
     empty: "Nincs megjeleníthető cikk ezen az oldalon.",
     error: "A cikkek nem érhetők el. Próbáld újra később.",
+    invalidPage: "Érvénytelen oldalszám.",
+    resetPage: "Vissza az első oldalra",
     missing: "A cikk nem található vagy már nem érhető el.",
     nojs: "A cikkek megjelenítéséhez JavaScript szükséges.",
     back: "Vissza a cikkekhez",
@@ -29,8 +32,11 @@ export const articleMessages = {
   en: {
     title: "Articles",
     loading: "Loading articles…",
+    retry: "Try again",
     empty: "No articles are available on this page.",
     error: "Articles are unavailable. Please try again later.",
+    invalidPage: "Invalid page number.",
+    resetPage: "Return to the first page",
     missing: "This article was not found or is no longer available.",
     nojs: "JavaScript is required to display articles.",
     back: "Back to articles",
@@ -48,9 +54,12 @@ export const articleMessages = {
   de: {
     title: "Artikel",
     loading: "Artikel werden geladen…",
+    retry: "Erneut versuchen",
     empty: "Auf dieser Seite sind keine Artikel verfügbar.",
     error:
       "Artikel sind nicht verfügbar. Bitte versuchen Sie es später erneut.",
+    invalidPage: "Ungültige Seitenzahl.",
+    resetPage: "Zurück zur ersten Seite",
     missing:
       "Dieser Artikel wurde nicht gefunden oder ist nicht mehr verfügbar.",
     nojs: "Für die Anzeige der Artikel ist JavaScript erforderlich.",

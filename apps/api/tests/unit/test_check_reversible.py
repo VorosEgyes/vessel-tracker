@@ -123,10 +123,82 @@ def test_rejects_host_with_embedded_port_or_multiple_servers(
         check.main()
 
 
-def test_failed_downgrade_stops_before_upgrade(monkeypatch: pytest.MonkeyPatch) -> None:
+def _state(
+    tables: list[str] | None = None,
+    **extra: list[str],
+) -> dict[str, list[str]]:
+    state = {
+        "tables": tables if tables is not None else [],
+        "views": [],
+        "sequences": [],
+        "roles": ["postgres"],
+        "extensions": ["plpgsql", "postgis"],
+        "schemas": ["ci_postgis", "public"],
+    }
+    state.update(extra)
+    return state
+
+
+def test_reversible_cycle_compares_full_database_state(monkeypatch: pytest.MonkeyPatch) -> None:
     run = MagicMock()
     monkeypatch.setattr(check, "run_just", run)
-    monkeypatch.setattr(check, "table_count", MagicMock(side_effect=[10, 10]))
+    initial = _state()
+    upgraded = _state(tables=["alembic_version", "port", "vessel"])
+    after_down = _state(tables=["alembic_version"])
+    monkeypatch.setattr(
+        check, "database_state", MagicMock(side_effect=[initial, upgraded, after_down, upgraded])
+    )
+
+    assert check.check_reversible(MagicMock()) == 0
+    assert [call.args[0] for call in run.call_args_list] == [
+        "db-migrate",
+        "db-migrate-down",
+        "db-migrate",
+    ]
+
+
+@pytest.mark.parametrize(
+    "leftover",
+    [
+        {"roles": ["postgres", "vt_vessel_editor"]},
+        {"extensions": ["pg_trgm", "plpgsql", "postgis"]},
+        {"views": ["vessel_live"]},
+        {"sequences": ["vessel_id_seq"]},
+        {"schemas": ["ci_postgis", "public", "vt_feedback_private"]},
+        {"tables": ["alembic_version", "vessel"]},
+    ],
+)
+def test_leftover_objects_fail_before_the_rebuild(
+    monkeypatch: pytest.MonkeyPatch, leftover: dict[str, list[str]]
+) -> None:
+    run = MagicMock()
+    monkeypatch.setattr(check, "run_just", run)
+    initial = _state()
+    upgraded = _state(tables=["alembic_version", "port", "vessel"])
+    after_down = _state(tables=["alembic_version"])
+    after_down.update(leftover)
+    monkeypatch.setattr(
+        check, "database_state", MagicMock(side_effect=[initial, upgraded, after_down])
+    )
 
     assert check.check_reversible(MagicMock()) == 1
     assert [call.args[0] for call in run.call_args_list] == ["db-migrate", "db-migrate-down"]
+
+
+def test_rebuild_must_match_the_migrated_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    run = MagicMock()
+    monkeypatch.setattr(check, "run_just", run)
+    initial = _state()
+    upgraded = _state(tables=["alembic_version", "port", "vessel"])
+    after_down = _state(tables=["alembic_version"])
+    after_up = _state(tables=["alembic_version", "port"])
+    monkeypatch.setattr(
+        check, "database_state", MagicMock(side_effect=[initial, upgraded, after_down, after_up])
+    )
+
+    assert check.check_reversible(MagicMock()) == 1
+    assert [call.args[0] for call in run.call_args_list] == [
+        "db-migrate",
+        "db-migrate-down",
+        "db-migrate",
+    ]

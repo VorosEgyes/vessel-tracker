@@ -200,8 +200,10 @@ def _build_frontend(public_url: str, api_port: int, site_url: str) -> None:
     """
     pnpm = shutil.which("pnpm")
     if not pnpm:
-        print("a pnpm nem található -> a frontend build kihagyva")
-        return
+        raise SystemExit(
+            "HIBA: a pnpm nem található -> a frontend build nem futhat "
+            "(a meglévő dist/ kiszolgálásához használd a --no-build opciót)"
+        )
     env = dict(os.environ)
     env["API_BASE_URL"] = f"http://127.0.0.1:{api_port}"
     env["PUBLIC_API_BASE_URL"] = public_url
@@ -215,7 +217,12 @@ def _build_frontend(public_url: str, api_port: int, site_url: str) -> None:
         env=env,
     )
     if proc.returncode != 0:
-        print("a frontend build elbukott -> a régi dist/ marad")
+        # **A SIKERTELEN BUILD UTAN A REGI `dist/` NEM SZOLGALHATO KI**
+        # -> **a stale oldal a preview-ban teves adatot mutatna** ->
+        # **a preview hibaval all le**.
+        raise SystemExit(
+            "HIBA: a frontend build elbukott -> a regi dist/ nem szolgalhato ki (a preview leall)"
+        )
 
 
 def main() -> int:

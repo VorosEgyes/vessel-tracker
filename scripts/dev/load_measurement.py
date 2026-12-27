@@ -729,6 +729,27 @@ def _load_ais_observations(
         _record_quality_events(conn, events)
 
 
+def _previous_position_message(
+    source: sqlite3.Connection,
+    reception_column: str,
+    mmsi: int,
+    family: int,
+    before_id: int,
+) -> sqlite3.Row | None:
+    """A család következő (régebbi) üzenete a hibás legfrissebb jelölt után."""
+    return source.execute(
+        f"""
+        SELECT id, mmsi, type, nmea, {reception_column}
+          FROM ais_message
+         WHERE id < ? AND mmsi = ?
+           AND CASE WHEN type IN (1, 2, 3) THEN 1 ELSE type END = ?
+         ORDER BY id DESC
+         LIMIT 1
+        """,
+        (before_id, mmsi, family),
+    ).fetchone()
+
+
 def _load_position_observations(
     conn: Connection,
     source: sqlite3.Connection,
@@ -746,106 +767,109 @@ def _load_position_observations(
     vessel_ids = _vessel_id_map(conn)
 
     invalid_count = 0
-    # **A LEGFRISSEBB üzenet hajónként és családonként** ->
-    # **a `MAX(id)` a SQLite-ban** (a `ais_message.id` a beérkezési
-    # sorrend) -> **a rendezés NEM kell** -> **a dekódolás a ~1 700
-    # legfrissebb üzenetre korlátozódik** (a 1 492 000 helyett).
+    # **A LEGFRISSEBB üzenet hajónként és családonként** -> **a SQLite
+    # ablakfüggvénye (`ROW_NUMBER`) választja ki a legfrissebb id-t** ->
+    # **a Python nem fut végig a ~1,5 millió pozícióüzeneten** ->
+    # **csak a hajónkénti legfrissebb jelölt dekódolása történik meg**.
     #
     # **A `vessel_data_origin` a legfrissebb értéket tartja** -> **a
     # gyűjtő a frissebb `observed_at`-ot tartja** -> **a sorrend nem
     # befolyásolja a végeredményt.**
     # **A CSALÁD az 1/2/3-as üzeneteket vonja össze** (a `family=1`) ->
-    # **a `GROUP BY` a családon** (nem a `type`-on) -> **a kulcs egyezik
-    # a kereséssel** -> **a legfrissebb üzenet mindegyik családban megvan**.
-    # **A CSALÁD az 1/2/3-as üzeneteket vonja össze** (a `family=1`) ->
-    # **családonként az első DEKÓDOLHATÓ üzenet nyer**.
+    # **a `PARTITION BY` a családon** (nem a `type`-on) -> **a kulcs
+    # egyezik a kereséssel** -> **a legfrissebb üzenet mindegyik
+    # családban megvan**.
     #
-    # **A `id DESC` a sorrend** (a beérkezési sorrend fordított) -> **a
-    # rendezés az indexen fut** (gyors) -> **a dekódolás csak a ~570
-    # utolsó üzenetre korlátozódik** (a hibásak kivételével).
-    #
-    # **MIÉRT NEM A `MAX(id)`:** **a beérkezési sorrend nem azonos a
-    # vételi idővel** -> **ha a legutolsó üzenet hibás (a hibás frame),
-    # a jó adata nem kerülne be** -> **a dekódolás sikertelensége nem
-    # nyelheti el a jó megfigyelést**.
-    #
-    # **A `vessel_data_origin` a legfrissebb értéket tartja** -> **a
-    # gyűjtő a frissebb `observed_at`-ot tartja** -> **a sorrend nem
-    # befolyásolja a végeredményt.**
-    seen_families: set[tuple[int, int]] = set()
-    for row in source.execute(
-        f"SELECT id, mmsi, type, nmea, {reception_column} FROM ais_message "
-        "WHERE type IN (1, 2, 3, 18, 27) AND mmsi IS NOT NULL "
-        "ORDER BY id DESC"
-    ):
-        mmsi = int(row["mmsi"])
-        message_type = int(row["type"])
-        family = 1 if message_type in (1, 2, 3) else message_type
-        if (mmsi, family) in seen_families:
-            continue
+    # **A LEGUTOLSÓ ÜZENET HIBÁS LEHET** -> **a `MAX(id)` nem elég** ->
+    # **ha a legfrissebb jelölt nem dekódolható, a család következő
+    # (régebbi) üzenete jön** (`_previous_position_message`) -> **a jó
+    # megfigyelés nem vész el**.
+    candidates = source.execute(
+        f"""
+        SELECT id, mmsi, type, nmea, {reception_column}, family
+          FROM (
+            SELECT id, mmsi, type, nmea, {reception_column},
+                   CASE WHEN type IN (1, 2, 3) THEN 1 ELSE type END AS family,
+                   ROW_NUMBER() OVER (
+                     PARTITION BY mmsi,
+                                  CASE WHEN type IN (1, 2, 3) THEN 1 ELSE type END
+                     ORDER BY id DESC
+                   ) AS family_rank
+              FROM ais_message
+             WHERE type IN (1, 2, 3, 18, 27) AND mmsi IS NOT NULL
+          )
+         WHERE family_rank = 1
+         ORDER BY id DESC
+        """
+    )
+    for candidate in candidates:
+        mmsi = int(candidate["mmsi"])
         if not _is_vessel_mmsi(mmsi):
             continue
         if allowed_mmsis is not None and mmsi not in allowed_mmsis:
             continue
-        try:
-            observed_at = _parse_timestamp(row[reception_column])
-            frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
-            if invalid or frame is None:
-                raise ValueError("invalid or incomplete AIS frame")
-            bits = payload_to_bits(frame.payload, frame.fill_bits, physical=True)
-            minimum_length = 96 if message_type == 27 else 168
-            if len(bits) < minimum_length or bits_to_int(bits, 0, 6) != message_type:
-                raise ValueError("invalid AIS position payload")
-        except ValueError:
-            invalid_count += 1
-            continue
-        vessel_id = vessel_ids.get(mmsi)
-        if vessel_id is None:
-            raise RuntimeError(f"Vessel for AIS position MMSI {mmsi} was not created")
-        # **A család megjelölve** (a SIKERES dekódolás után) -> **a
-        # következő (régebbi) üzenet már nem kerül feldolgozásra** ->
-        # **a hibás üzenet dekódolási hibája nem nyelheti el a jó
-        # megfigyelést** (a hiba esetén a család NEM jelölődik meg).
-        seen_families.add((mmsi, family))
-        if family == 1:
-            turn = bits_to_int(bits, 42, 8)
-            values = {
-                "ais.class_a.nav_status": bits_to_int(bits, 38, 4),
-                "ais.class_a.turn_code": turn - 256 if turn >= 128 else turn,
-                "ais.class_a.position_accuracy": bits_to_int(bits, 60, 1),
-                "ais.class_a.utc_second": bits_to_int(bits, 137, 6),
-                "ais.class_a.maneuver": bits_to_int(bits, 143, 2),
-                "ais.class_a.raim": bits_to_int(bits, 148, 1),
-                "ais.class_a.radio": bits_to_int(bits, 149, 19),
-            }
-        elif family == 18:
-            values = {
-                "ais.18.position_accuracy": bits_to_int(bits, 56, 1),
-                "ais.18.utc_second": bits_to_int(bits, 133, 6),
-                "ais.18.cs": bits_to_int(bits, 141, 1),
-                "ais.18.display": bits_to_int(bits, 142, 1),
-                "ais.18.dsc": bits_to_int(bits, 143, 1),
-                "ais.18.band": bits_to_int(bits, 144, 1),
-                "ais.18.msg22": bits_to_int(bits, 145, 1),
-                "ais.18.assigned": bits_to_int(bits, 146, 1),
-                "ais.18.raim": bits_to_int(bits, 147, 1),
-                "ais.18.radio": bits_to_int(bits, 148, 20),
-            }
-        else:
-            values = {
-                "ais.27.position_accuracy": bits_to_int(bits, 38, 1),
-                "ais.27.raim": bits_to_int(bits, 39, 1),
-                "ais.27.nav_status": bits_to_int(bits, 40, 4),
-                "ais.27.gnss": bits_to_int(bits, 94, 1),
-            }
-        _record_ais_observations(
-            conn,
-            pending,
-            vessel_id=int(vessel_id),
-            source_id=source_id,
-            observed_at=observed_at,
-            values=values,
-        )
+        family = int(candidate["family"])
+        row: Mapping[str, object] | None = candidate
+        while row is not None:
+            message_type = int(row["type"])
+            try:
+                observed_at = _parse_timestamp(row[reception_column])
+                frame, invalid = assemble_frames((row["nmea"] or "").split("\n"))
+                if invalid or frame is None:
+                    raise ValueError("invalid or incomplete AIS frame")
+                bits = payload_to_bits(frame.payload, frame.fill_bits, physical=True)
+                minimum_length = 96 if message_type == 27 else 168
+                if len(bits) < minimum_length or bits_to_int(bits, 0, 6) != message_type:
+                    raise ValueError("invalid AIS position payload")
+            except ValueError:
+                invalid_count += 1
+                row = _previous_position_message(
+                    source, reception_column, mmsi, family, int(row["id"])
+                )
+                continue
+            vessel_id = vessel_ids.get(mmsi)
+            if vessel_id is None:
+                raise RuntimeError(f"Vessel for AIS position MMSI {mmsi} was not created")
+            if family == 1:
+                turn = bits_to_int(bits, 42, 8)
+                values = {
+                    "ais.class_a.nav_status": bits_to_int(bits, 38, 4),
+                    "ais.class_a.turn_code": turn - 256 if turn >= 128 else turn,
+                    "ais.class_a.position_accuracy": bits_to_int(bits, 60, 1),
+                    "ais.class_a.utc_second": bits_to_int(bits, 137, 6),
+                    "ais.class_a.maneuver": bits_to_int(bits, 143, 2),
+                    "ais.class_a.raim": bits_to_int(bits, 148, 1),
+                    "ais.class_a.radio": bits_to_int(bits, 149, 19),
+                }
+            elif family == 18:
+                values = {
+                    "ais.18.position_accuracy": bits_to_int(bits, 56, 1),
+                    "ais.18.utc_second": bits_to_int(bits, 133, 6),
+                    "ais.18.cs": bits_to_int(bits, 141, 1),
+                    "ais.18.display": bits_to_int(bits, 142, 1),
+                    "ais.18.dsc": bits_to_int(bits, 143, 1),
+                    "ais.18.band": bits_to_int(bits, 144, 1),
+                    "ais.18.msg22": bits_to_int(bits, 145, 1),
+                    "ais.18.assigned": bits_to_int(bits, 146, 1),
+                    "ais.18.raim": bits_to_int(bits, 147, 1),
+                    "ais.18.radio": bits_to_int(bits, 148, 20),
+                }
+            else:
+                values = {
+                    "ais.27.position_accuracy": bits_to_int(bits, 38, 1),
+                    "ais.27.raim": bits_to_int(bits, 39, 1),
+                    "ais.27.nav_status": bits_to_int(bits, 40, 4),
+                    "ais.27.gnss": bits_to_int(bits, 94, 1),
+                }
+            _record_ais_observations(
+                conn,
+                pending,
+                vessel_id=int(vessel_id),
+                source_id=source_id,
+                observed_at=observed_at,
+                values=values,
+            )
+            break
     if invalid_count:
         print(
             f"FIGYELMEZTETÉS: {invalid_count} hibás AIS pozícióüzenet nem használható",
@@ -1599,6 +1623,7 @@ def load_positions(engine, db_path: pathlib.Path, limit: int | None = None) -> i
               FROM ais_message m
               JOIN ais_position p ON p.msg_id = m.id
              WHERE m.type IN (1, 2, 3, 18, 19, 27)
+             ORDER BY m.id DESC
         """
         if limit:
             sql += f" LIMIT {int(limit)}"
