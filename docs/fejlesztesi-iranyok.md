@@ -495,24 +495,40 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   jár el (a `readEditorSession` után `if (editing?.id !== vesselId) return;`). E2E teszt:
   `a claim opened while the token loads does not receive the old decision`
   (`apps/web/tests/e2e/editor-claims.e2e.ts`).
+- **Új:** üzemeltető-karbantartó szerkesztői menüpont (`/szerkeszto/uzemeltetok/`, a
+  munkafelület „Üzemeltetők karbantartása” kártyája): a szerkesztő listázhatja,
+  keresheti és módosíthatja az üzemeltetők törzsadatait (`legal_name`, `country_code`,
+  `website`, `founded`) és a nyelvi szövegeiket (`operator_i18n.display_name`,
+  `description`). A DB-írás a külön `vt_operator_editor` NOLOGIN szerepen fut
+  (`db/migrations/versions/20261231_0057_operator_editor_role.py`,
+  `OPERATOR_EDITOR_DATABASE_URL` / `duna_operator_editor` LOGIN szerep), az API
+  (`GET /api/admin/v1/operators`, `GET/PATCH /api/admin/v1/operators/{id}`,
+  `apps/api/src/duna/api/editor_operators.py`,
+  `apps/api/src/duna/services/operator_editor.py`) szerkesztői munkamenetet és CSRF-et
+  kér; az `operator` változásokat a `trg_operator_audit` trigger, az `operator_i18n`
+  sorokat kézi `audit_log` bejegyzés naplózza. Tesztek:
+  `apps/api/tests/integration/test_operator_editor.py` (API) és
+  `apps/web/tests/e2e/editor-operators.e2e.ts` (web).
 
 ### 3.2 Publikus felület
 
-- **Javítva:** a cikkek szekció elérhető: a katalógus oldal intrójában link a cikkekre és
-  az üzemeltetőkre (`apps/web/src/pages/[lang]/[area]/hajok.astro`), a cikkek lista
-  `noindex`-e lekerült, a `<head>` canonical és `hreflang` alternates linkeket kapott
+- **Javítva:** a cikkek szekció elérhető: a cikkek lista `noindex`-e lekerült, a
+  `<head>` canonical és `hreflang` alternates linkeket kapott
   (`apps/web/src/pages/[lang]/cikkek/index.astro`), a sitemap pedig tartalmazza a
-  `/{lang}/cikkek/` oldalakat (`apps/web/src/lib/sitemap.ts`). Teszt: a build teszt a
-  cikkek oldal canonical/hreflang linkjeit, a katalógus linkjeit és a sitemap-bejegyzést
+  `/{lang}/cikkek/` oldalakat (`apps/web/src/lib/sitemap.ts`). A katalógus oldal
+  intrójában lévő „Cikkek · Üzemeltetők” linkek 2026-12-27-én, a felhasználó kérésére
+  elkerültek a `hajok.astro`-ból (a build teszt kifejezetten a linkek hiányát
+  ellenőrzi a katalógus oldalon). Teszt: a build teszt a cikkek oldal
+  canonical/hreflang linkjeit, a katalógus linkjeinek hiányát és a sitemap-bejegyzést
   ellenőrzi.
 - **Javítva:** az üzemeltetői lista és a flottaoldal befelé mutató linket kapott: a
-  katalógus intrójából az üzemeltető listára, a hajóadatlap üzemeltetőlinkje
-  (`vesselOperatorLink`, `apps/web/src/lib/vessel.ts`) innentől a flottaoldalra
-  (`operatorFleetPath`) mutat; a lista és a flottaoldal `noindex`-e lekerült, canonical
-  és `hreflang` alternates került a `<head>`-be (`uzemeltetok/index.astro`,
-  `uzemeltetok/[id].astro`), és a sitemap tartalmazza a `/{lang}/uzemeltetok/` lista- és
-  flottaoldalakat (nyelvenként, ahol elérhetők). Teszt: build teszt (operátor link,
-  canonical/hreflang, sitemap).
+  hajóadatlap üzemeltetőlinkje (`vesselOperatorLink`, `apps/web/src/lib/vessel.ts`)
+  innentől a flottaoldalra (`operatorFleetPath`) mutat; a lista és a flottaoldal
+  `noindex`-e lekerült, canonical és `hreflang` alternates került a `<head>`-be
+  (`uzemeltetok/index.astro`, `uzemeltetok/[id].astro`), és a sitemap tartalmazza a
+  `/{lang}/uzemeltetok/` lista- és flottaoldalakat (nyelvenként, ahol elérhetők). A
+  katalógus oldal intrójából az üzemeltető listára mutató link 2026-12-27-én elkerült.
+  Teszt: build teszt (operátor link, canonical/hreflang, sitemap).
 - **Javítva:** a kezdőlap `SearchAction` JSON-LD-je és a többnyelvű kezdőlap mondatai már
   nincsenek a repóban: az `apps/web/src/pages/index.astro` 301-gyel a `/hu/duna/hajok/`-ra
   irányít (`f35194e` óta), a `SearchAction` JSON-LD és a `lang` attribútumos mondatok is

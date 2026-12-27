@@ -1518,8 +1518,10 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       // 2026-12-08-i keres) -> **a katalogus oldalrol a zsilipek oldal
       // NEM elerheto egy kattintassal** -> **a zsilip lista oldalon van**.
       expect(catalog).not.toContain(`href="/${lang}/zsilipek/"`);
-      expect(catalog).toContain(`href="/${lang}/cikkek/"`);
-      expect(catalog).toContain(`href="/${lang}/uzemeltetok/"`);
+      // **A Cikkek es az Uzemeltetok linkek sem kerulhetnek a katalogus
+      // oldalra** (2026-12-27-i keres) -> **a katalogus fultiszta**.
+      expect(catalog).not.toContain(`href="/${lang}/cikkek/"`);
+      expect(catalog).not.toContain(`href="/${lang}/uzemeltetok/"`);
     }
     const list = await readFile(
       join(output, `${lang}/zsilipek/index.html`),

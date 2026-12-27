@@ -219,6 +219,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/operators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Operators Endpoint
+         * @description List the operators ordered by legal name with an optional search term.
+         */
+        get: operations["list_operators_endpoint_api_admin_v1_operators_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/v1/operators/{operator_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Operator Endpoint
+         * @description Read one operator with every configured language.
+         */
+        get: operations["read_operator_endpoint_api_admin_v1_operators__operator_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Operator Endpoint
+         * @description Update the operator fields and the submitted translation rows.
+         */
+        patch: operations["update_operator_endpoint_api_admin_v1_operators__operator_id__patch"];
+        trace?: never;
+    };
     "/api/admin/v1/password-change": {
         parameters: {
             query?: never;
@@ -1642,6 +1686,82 @@ export interface components {
             website: string | null;
         };
         /**
+         * OperatorDetail
+         * @description Az uzemelteto szerkesztoi nezzete.
+         */
+        OperatorDetail: {
+            /** Country Code */
+            country_code: string;
+            /** Founded */
+            founded: number | null;
+            /** Id */
+            id: number;
+            /** Legal Name */
+            legal_name: string;
+            /** Translations */
+            translations: components["schemas"]["OperatorTranslation"][];
+            /** Website */
+            website: string | null;
+        };
+        /**
+         * OperatorSummary
+         * @description Az uzemelteto lista egy sora.
+         */
+        OperatorSummary: {
+            /** Country Code */
+            country_code: string;
+            /** Display Name */
+            display_name?: string | null;
+            /** Founded */
+            founded: number | null;
+            /** Id */
+            id: number;
+            /** Legal Name */
+            legal_name: string;
+            /** Website */
+            website: string | null;
+        };
+        /**
+         * OperatorTranslation
+         * @description Az uzemelteto egy nyelvi szovege.
+         */
+        OperatorTranslation: {
+            /** Description */
+            description?: string | null;
+            /** Display Name */
+            display_name?: string | null;
+            /** Lang */
+            lang: string;
+        };
+        /**
+         * OperatorTranslationUpdate
+         * @description Egy nyelv szovegenek mentese.
+         */
+        OperatorTranslationUpdate: {
+            /** Description */
+            description?: string | null;
+            /** Display Name */
+            display_name?: string | null;
+            /** Lang */
+            lang: string;
+        };
+        /**
+         * OperatorUpdate
+         * @description Az uzemelteto szerkesztheto mezoi (az űrlap teljes tartalma).
+         */
+        OperatorUpdate: {
+            /** Country Code */
+            country_code: string;
+            /** Founded */
+            founded?: number | null;
+            /** Legal Name */
+            legal_name: string;
+            /** Translations */
+            translations?: components["schemas"]["OperatorTranslationUpdate"][] | null;
+            /** Website */
+            website?: string | null;
+        };
+        /**
          * OriginRecord
          * @description Egy mező eredetének rögzítése (a F-ADM-03).
          */
@@ -1762,6 +1882,12 @@ export interface components {
         Page_Lock_: {
             /** Data */
             data: components["schemas"]["Lock"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** Page[OperatorSummary] */
+        Page_OperatorSummary_: {
+            /** Data */
+            data: components["schemas"]["OperatorSummary"][];
             meta: components["schemas"]["PageMeta"];
         };
         /** Page[Operator] */
@@ -3559,6 +3685,178 @@ export interface operations {
                 content?: never;
             };
             /** @description Editor login unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    list_operators_endpoint_api_admin_v1_operators_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+                q?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_OperatorSummary_"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid operator page request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Operator maintenance unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_operator_endpoint_api_admin_v1_operators__operator_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorDetail"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Operator not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Operator maintenance unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    update_operator_endpoint_api_admin_v1_operators__operator_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                operator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Operator not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid operator data */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Operator maintenance unavailable */
             503: {
                 headers: {
                     [name: string]: unknown;

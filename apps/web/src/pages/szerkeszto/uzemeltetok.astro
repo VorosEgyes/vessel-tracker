@@ -1,0 +1,101 @@
+---
+import "../../styles/catalog.css";
+---
+
+<!doctype html>
+<html lang="hu">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Üzemeltetők karbantartása · dunaihajok.hu</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
+    </header>
+    <main
+      id="editor-operators"
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <p class="eyebrow">Szerkesztő</p>
+        <h1>Üzemeltetők karbantartása</h1>
+        <p>
+          Az üzemeltetők törzsadatai és a nyelvi megnevezéseik szerkeszthetők. A
+          mentés naplózott, és azonnal az adatbázisba kerül.
+        </p>
+        <p>
+          <a href="/szerkeszto/">Munkafelület</a>
+          <a href="/szerkeszto/bejelentkezes/">Bejelentkezés</a>
+        </p>
+      </section>
+      <section class="catalog-panel" aria-label="Üzemeltetők listája">
+        <form id="operator-search" class="filters" action="">
+          <label for="operator-search-input"
+            >Keresés
+            <input
+              id="operator-search-input"
+              name="q"
+              type="search"
+              maxlength="100"
+              placeholder="Jogi név vagy megjelenített név"
+            />
+          </label>
+          <button id="operator-search-submit" type="submit">Keresés</button>
+        </form>
+        <p id="operator-status" role="status" aria-live="polite"></p>
+        <button id="operator-retry" type="button" hidden>Újrapróbálás</button>
+        <p id="operator-count"></p>
+        <noscript
+          >Az üzemeltetők megjelenítéséhez JavaScript szükséges.</noscript
+        >
+        <ul id="operator-list" class="operator-list"></ul>
+        <nav id="operator-pagination" aria-label="Lapozás" hidden>
+          <button id="operator-previous" type="button">Előző</button>
+          <span id="operator-page"></span>
+          <button id="operator-next" type="button">Következő</button>
+        </nav>
+      </section>
+      <article id="operator-editor" hidden>
+        <h2>Üzemeltető szerkesztése <span id="operator-editor-id"></span></h2>
+        <form id="operator-form" class="editor-form">
+          <label for="operator-legal-name">Jogi név</label>
+          <input
+            id="operator-legal-name"
+            name="legal_name"
+            type="text"
+            maxlength="300"
+            required
+          />
+          <label for="operator-country">Ország</label>
+          <select id="operator-country" name="country_code"></select>
+          <label for="operator-website">Weboldal</label>
+          <input
+            id="operator-website"
+            name="website"
+            type="url"
+            maxlength="500"
+            placeholder="https://"
+          />
+          <label for="operator-founded">Alapítás éve</label>
+          <input
+            id="operator-founded"
+            name="founded"
+            type="number"
+            min="1000"
+            max="2100"
+            step="1"
+          />
+          <div id="operator-translations"></div>
+          <button id="operator-save" type="submit">Mentés</button>
+          <button id="operator-cancel" type="button">Mégse</button>
+          <p id="operator-editor-message" role="status" aria-live="polite"></p>
+        </form>
+      </article>
+    </main>
+    <script>
+      import "../../scripts/editor-operators";
+    </script>
+  </body>
+</html>

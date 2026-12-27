@@ -43,6 +43,7 @@ async def test_lifespan_without_extra_roles_only_creates_and_disposes_the_base_e
         assert app.state.user_admin_session_factory is None
         assert app.state.vessel_editor_session_factory is None
         assert app.state.translation_editor_session_factory is None
+        assert app.state.operator_editor_session_factory is None
         assert app.state.vessel_import_session_factory is None
         assert app.state.password_change is None
     assert base.disposed == 1
@@ -72,6 +73,11 @@ async def test_lifespan_without_extra_roles_only_creates_and_disposes_the_base_e
             "translation_editor_database_url",
             "create_translation_editor_engine",
             "translation_editor_session_factory",
+        ),
+        (
+            "operator_editor_database_url",
+            "create_operator_editor_engine",
+            "operator_editor_session_factory",
         ),
         (
             "vessel_import_database_url",

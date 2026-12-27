@@ -343,6 +343,50 @@ td {
 .editor-form input {
   width: min(100%, 24rem);
 }
+.editor-form select,
+.editor-form textarea {
+  width: min(100%, 32rem);
+}
+.operator-list {
+  list-style: none;
+  padding: 0;
+  margin: 0.75rem 0;
+  display: grid;
+  gap: 0.4rem;
+}
+.operator-list button {
+  width: 100%;
+  text-align: left;
+}
+#operator-pagination {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+#operator-pagination[hidden] {
+  display: none;
+}
+#operator-editor {
+  margin-top: 1.5rem;
+}
+#operator-translations {
+  display: grid;
+  gap: 0.5rem;
+}
+.operator-language {
+  border: 1px solid #d6e3e2;
+  border-radius: 0.5rem;
+  padding: 0.85rem;
+  margin: 0.5rem 0 0;
+  display: grid;
+  justify-items: start;
+  gap: 0.45rem;
+  max-width: 44rem;
+}
+.operator-language legend {
+  font-weight: 700;
+  padding: 0 0.4rem;
+}
 /* **A KÉPHELYEK** (a `0039` bővítés) -> **a három hely listája** ->
    **a szerkesztő lássa, mi van betöltve** -> **a törlés helye
    gombbal**. */

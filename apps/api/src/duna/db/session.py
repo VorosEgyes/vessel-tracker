@@ -95,6 +95,11 @@ def create_translation_editor_engine(database_url: str) -> AsyncEngine:
     return _create_private_role_engine(database_url, "vt_translation_editor")
 
 
+def create_operator_editor_engine(database_url: str) -> AsyncEngine:
+    """Create a separate, restricted connection for the operator maintenance."""
+    return _create_private_role_engine(database_url, "vt_operator_editor")
+
+
 def create_vessel_import_engine(database_url: str) -> AsyncEngine:
     """Create a separate, restricted connection for the vessel CSV import."""
     return _create_private_role_engine(database_url, "vt_vessel_import")
@@ -129,6 +134,7 @@ def _create_private_role_engine(
         "vt_user_admin",
         "vt_vessel_editor",
         "vt_translation_editor",
+        "vt_operator_editor",
         "vt_vessel_import",
         "vt_feedback_limiter",
         "vt_feedback_reader",
@@ -144,6 +150,7 @@ def _create_private_role_engine(
         "vt_user_admin": "SET LOCAL ROLE vt_user_admin",
         "vt_vessel_editor": "SET LOCAL ROLE vt_vessel_editor",
         "vt_translation_editor": "SET LOCAL ROLE vt_translation_editor",
+        "vt_operator_editor": "SET LOCAL ROLE vt_operator_editor",
         "vt_vessel_import": "SET LOCAL ROLE vt_vessel_import",
         "vt_feedback_limiter": "SET LOCAL ROLE vt_feedback_limiter",
         "vt_feedback_reader": "SET LOCAL ROLE vt_feedback_reader",

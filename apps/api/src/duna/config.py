@@ -33,6 +33,7 @@ EMPTY_AS_NONE_FIELDS = (
     "user_admin_database_url",
     "vessel_editor_database_url",
     "translation_editor_database_url",
+    "operator_editor_database_url",
     "vessel_import_database_url",
     "login_session_database_url",
     "login_limiter_database_url",
@@ -71,6 +72,7 @@ class Settings(BaseSettings):
     user_admin_database_url: SecretStr | None = None
     vessel_editor_database_url: SecretStr | None = None
     translation_editor_database_url: SecretStr | None = None
+    operator_editor_database_url: SecretStr | None = None
     vessel_import_database_url: SecretStr | None = None
 
     cors_origins: list[str] = ["http://localhost:4321"]

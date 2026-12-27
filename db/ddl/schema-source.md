@@ -2622,6 +2622,77 @@ GRANT SELECT (id, email)
     ON app_user TO vt_translation_editor;
 GRANT INSERT (actor_id, action, entity_type, entity_id, before, after)
     ON audit_log TO vt_translation_editor;
+
+-- **Az uzemelteto karbantartas kulon szerepe** (a `20261231_0057`
+-- migracio) -> **az `operator` es az `operator_i18n` szerkesztheto
+-- mezoit irja** -> **csak UPDATE/INSERT, torles nincs** -> **a
+-- referencia-ellenorzeshez a `country` es a `language` olvashato**.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vt_operator_editor') THEN
+        CREATE ROLE vt_operator_editor NOLOGIN NOINHERIT;
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_roles r
+        WHERE r.rolname = 'vt_operator_editor'
+          AND (r.rolcanlogin OR r.rolsuper OR r.rolcreatedb OR r.rolcreaterole
+               OR r.rolreplication OR r.rolbypassrls OR r.rolinherit
+               OR EXISTS (
+                   SELECT 1 FROM pg_auth_members m
+                   WHERE m.member = r.oid OR m.roleid = r.oid
+               ))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n, LATERAL aclexplode(n.nspacl) a
+        WHERE n.nspname = 'public'
+          AND a.grantee = (SELECT oid FROM pg_roles WHERE rolname = 'vt_operator_editor')
+          AND a.privilege_type = 'USAGE'
+    ) OR EXISTS (
+        SELECT 1 FROM pg_namespace n
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND has_schema_privilege('vt_operator_editor', n.oid, 'CREATE')
+    ) OR EXISTS (
+        SELECT 1 FROM pg_default_acl d, LATERAL aclexplode(d.defaclacl) a
+        WHERE a.grantee IN (0, (SELECT oid FROM pg_roles WHERE rolname = 'vt_operator_editor'))
+          AND (d.defaclobjtype IN ('r', 'S')
+               OR (d.defaclobjtype = 'n' AND a.privilege_type = 'CREATE'))
+    ) OR EXISTS (
+        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
+          AND (
+            (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
+              has_table_privilege(
+                'vt_operator_editor', c.oid,
+                'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER'
+              )
+              OR has_any_column_privilege(
+                'vt_operator_editor', c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'
+              )
+            ))
+            OR (c.relkind = 'S' AND has_sequence_privilege(
+                'vt_operator_editor', c.oid, 'USAGE, SELECT, UPDATE'
+            ))
+          )
+    ) THEN
+        RAISE EXCEPTION 'vt_operator_editor must be a restricted, unprivileged NOLOGIN role';
+    END IF;
+END;
+$$;
+GRANT USAGE ON SCHEMA public TO vt_operator_editor;
+GRANT SELECT (id, legal_name, country_code, website, founded),
+      UPDATE (legal_name, country_code, website, founded)
+    ON operator TO vt_operator_editor;
+GRANT SELECT (operator_id, lang, display_name, description),
+      INSERT (operator_id, lang, display_name, description),
+      UPDATE (display_name, description)
+    ON operator_i18n TO vt_operator_editor;
+GRANT SELECT (code, name_local) ON country TO vt_operator_editor;
+GRANT SELECT (code) ON language TO vt_operator_editor;
+-- **Az `audit_row_change` trigger** a 'system' aktort az `app_user`
+-- tabellabol keresi -> **a szerepnek olvasnia kell**.
+GRANT SELECT (id, email)
+    ON app_user TO vt_operator_editor;
+GRANT INSERT (actor_id, action, entity_type, entity_id, before, after)
+    ON audit_log TO vt_operator_editor;
 -- **Az `ON CONFLICT ... DO UPDATE` miatt a SELECT is kell** ->
 -- **a konfliktus-cel egyuttal a `vessel_data_origin` sorokat is olvassa.**
 GRANT SELECT (vessel_id, field_name, origin, value_snapshot, observed_at, confidence, is_current),

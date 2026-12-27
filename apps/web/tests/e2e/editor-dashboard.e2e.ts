@@ -145,6 +145,9 @@ test("the dashboard shows the pending counts and links to the editors", async ({
   await expect(
     page.locator('a.dashboard-card[href="/szerkeszto/adatlap/"]'),
   ).toContainText("Adatlapok szerkesztése");
+  await expect(
+    page.locator('a.dashboard-card[href="/szerkeszto/uzemeltetok/"]'),
+  ).toContainText("Üzemeltetők karbantartása");
   for (const [key, href] of [
     ["feedback", "/szerkeszto/visszajelzesek/"],
     ["claims", "/szerkeszto/keresek/"],
@@ -275,6 +278,7 @@ test("every editor page links back to the dashboard", async ({ page }) => {
     "/szerkeszto/forditasok/",
     "/szerkeszto/adatlap/",
     "/szerkeszto/import/",
+    "/szerkeszto/uzemeltetok/",
     "/szerkeszto/jelszocsere/",
   ]) {
     await page.goto(path);

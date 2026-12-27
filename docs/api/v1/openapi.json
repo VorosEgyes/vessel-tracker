@@ -1656,6 +1656,261 @@
         "title": "Operator",
         "type": "object"
       },
+      "OperatorDetail": {
+        "description": "Az uzemelteto szerkesztoi nezzete.",
+        "properties": {
+          "country_code": {
+            "title": "Country Code",
+            "type": "string"
+          },
+          "founded": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Founded"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "legal_name": {
+            "title": "Legal Name",
+            "type": "string"
+          },
+          "translations": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorTranslation"
+            },
+            "title": "Translations",
+            "type": "array"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "id",
+          "legal_name",
+          "country_code",
+          "website",
+          "founded",
+          "translations"
+        ],
+        "title": "OperatorDetail",
+        "type": "object"
+      },
+      "OperatorSummary": {
+        "description": "Az uzemelteto lista egy sora.",
+        "properties": {
+          "country_code": {
+            "title": "Country Code",
+            "type": "string"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "founded": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Founded"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "legal_name": {
+            "title": "Legal Name",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "id",
+          "legal_name",
+          "country_code",
+          "website",
+          "founded"
+        ],
+        "title": "OperatorSummary",
+        "type": "object"
+      },
+      "OperatorTranslation": {
+        "description": "Az uzemelteto egy nyelvi szovege.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "lang": {
+            "title": "Lang",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lang"
+        ],
+        "title": "OperatorTranslation",
+        "type": "object"
+      },
+      "OperatorTranslationUpdate": {
+        "additionalProperties": false,
+        "description": "Egy nyelv szovegenek mentese.",
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "lang": {
+            "maxLength": 2,
+            "minLength": 2,
+            "title": "Lang",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lang"
+        ],
+        "title": "OperatorTranslationUpdate",
+        "type": "object"
+      },
+      "OperatorUpdate": {
+        "additionalProperties": false,
+        "description": "Az uzemelteto szerkesztheto mezoi (az űrlap teljes tartalma).",
+        "properties": {
+          "country_code": {
+            "maxLength": 2,
+            "minLength": 2,
+            "title": "Country Code",
+            "type": "string"
+          },
+          "founded": {
+            "anyOf": [
+              {
+                "maximum": 2100.0,
+                "minimum": 1000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Founded"
+          },
+          "legal_name": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Legal Name",
+            "type": "string"
+          },
+          "translations": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/OperatorTranslationUpdate"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translations"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "legal_name",
+          "country_code"
+        ],
+        "title": "OperatorUpdate",
+        "type": "object"
+      },
       "OriginRecord": {
         "additionalProperties": false,
         "description": "Egy mező eredetének rögzítése (a F-ADM-03).",
@@ -1970,6 +2225,26 @@
           "meta"
         ],
         "title": "Page[Lock]",
+        "type": "object"
+      },
+      "Page_OperatorSummary_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/OperatorSummary"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[OperatorSummary]",
         "type": "object"
       },
       "Page_Operator_": {
@@ -5842,6 +6117,222 @@
         "summary": "Editor Login",
         "tags": [
           "editor authentication"
+        ]
+      }
+    },
+    "/api/admin/v1/operators": {
+      "get": {
+        "description": "List the operators ordered by legal name with an optional search term.",
+        "operationId": "list_operators_endpoint_api_admin_v1_operators_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_OperatorSummary_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "422": {
+            "description": "Invalid operator page request"
+          },
+          "503": {
+            "description": "Operator maintenance unavailable"
+          }
+        },
+        "security": [
+          {
+            "EditorSession": []
+          }
+        ],
+        "summary": "List Operators Endpoint",
+        "tags": [
+          "editor operators"
+        ]
+      }
+    },
+    "/api/admin/v1/operators/{operator_id}": {
+      "get": {
+        "description": "Read one operator with every configured language.",
+        "operationId": "read_operator_endpoint_api_admin_v1_operators__operator_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Operator Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "404": {
+            "description": "Operator not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Operator maintenance unavailable"
+          }
+        },
+        "security": [
+          {
+            "EditorSession": []
+          }
+        ],
+        "summary": "Read Operator Endpoint",
+        "tags": [
+          "editor operators"
+        ]
+      },
+      "patch": {
+        "description": "Update the operator fields and the submitted translation rows.",
+        "operationId": "update_operator_endpoint_api_admin_v1_operators__operator_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Operator Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Operator not found"
+          },
+          "422": {
+            "description": "Invalid operator data"
+          },
+          "503": {
+            "description": "Operator maintenance unavailable"
+          }
+        },
+        "security": [
+          {
+            "EditorSession": []
+          }
+        ],
+        "summary": "Update Operator Endpoint",
+        "tags": [
+          "editor operators"
         ]
       }
     },

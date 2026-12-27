@@ -29,6 +29,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from duna.api.auth import router as editor_auth_router
 from duna.api.editor_feedback import router as editor_feedback_router
 from duna.api.editor_import import router as editor_import_router
+from duna.api.editor_operators import router as editor_operators_router
 from duna.api.editor_translations import router as editor_translations_router
 from duna.api.editor_users import router as editor_users_router
 from duna.api.editor_vessels import claim_router as editor_claims_router
@@ -51,6 +52,7 @@ from duna.db.session import (
     create_feedback_reader_engine,
     create_feedback_review_engine,
     create_login_limiter_engine,
+    create_operator_editor_engine,
     create_password_change_engine,
     create_session_factory,
     create_translation_editor_engine,
@@ -310,6 +312,24 @@ def _role_engine_specs() -> tuple[_RoleEngineSpec, ...]:
                 "vessel_editor_database_url",
             ),
         ),
+        _RoleEngineSpec(
+            setting="operator_editor_database_url",
+            factory=create_operator_editor_engine,
+            state_attr="operator_editor_session_factory",
+            log_message="Invalid operator editor configuration",
+            invalid_message="Invalid operator editor connection",
+            conflict_message="Operator editing requires a separate login",
+            conflicts=(
+                "database_url",
+                "anon_database_url",
+                "admin_database_url",
+                "login_session_database_url",
+                "user_admin_database_url",
+                "vessel_editor_database_url",
+                "translation_editor_database_url",
+                "feedback_reader_database_url",
+            ),
+        ),
     )
 
 
@@ -360,6 +380,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.user_admin_session_factory = None
     app.state.vessel_editor_session_factory = None
     app.state.translation_editor_session_factory = None
+    app.state.operator_editor_session_factory = None
     app.state.vessel_import_session_factory = None
     try:
         settings = get_settings()
@@ -510,6 +531,7 @@ def create_app() -> FastAPI:
         or settings.user_admin_database_url is not None
         or settings.vessel_editor_database_url is not None
         or settings.translation_editor_database_url is not None
+        or settings.operator_editor_database_url is not None
         or settings.vessel_import_database_url is not None
     ) and "*" in settings.cors_origins:
         raise RuntimeError("Editor authentication requires explicit CORS origins")
@@ -629,6 +651,7 @@ def create_app() -> FastAPI:
     app.include_router(editor_auth_router, prefix="/api/admin/v1")
     app.include_router(editor_feedback_router, prefix="/api/admin/v1")
     app.include_router(editor_translations_router, prefix="/api/admin/v1")
+    app.include_router(editor_operators_router, prefix="/api/admin/v1")
     app.include_router(editor_users_router, prefix="/api/admin/v1")
     app.include_router(editor_vessels_router, prefix="/api/admin/v1")
     app.include_router(editor_conflicts_router, prefix="/api/admin/v1")

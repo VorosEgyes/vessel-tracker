@@ -327,6 +327,7 @@ szerepekre) → **az `up -d`**.
 | `USER_ADMIN_DATABASE_URL` | `vt_user_admin` | `NOINHERIT` |
 | `VESSEL_EDITOR_DATABASE_URL` | `vt_vessel_editor` | `NOINHERIT` |
 | `TRANSLATION_EDITOR_DATABASE_URL` | `vt_translation_editor` | `NOINHERIT` |
+| `OPERATOR_EDITOR_DATABASE_URL` | `vt_operator_editor` | `NOINHERIT` |
 | `VESSEL_IMPORT_DATABASE_URL` | `vt_vessel_import` | `NOINHERIT` |
 | `FEEDBACK_READER_DATABASE_URL` | `vt_feedback_reader` | `NOINHERIT` |
 | `FEEDBACK_REVIEW_DATABASE_URL` | `vt_feedback_review_caller` | `NOINHERIT` |

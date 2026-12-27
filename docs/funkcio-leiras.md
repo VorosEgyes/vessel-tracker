@@ -93,6 +93,9 @@ megjelenítési szabályok): [hajóadatlap](hajoadatlap-terv.md).
   el; a döntés auditált.
 - Az **észrevétel** (javítási kérés) a nyilvános adatlapról és a keresőből is érkezhet,
   és a szerkesztő dönt róla. Az operátori adatigény (claim) külön folyamat.
+- A szerkesztő **karbantartja az üzemeltetőket**: az „Üzemeltetők karbantartása”
+  menüpontban a törzsadatok (jogi név, ország, weboldal, alapítás éve) és a nyelvi
+  megnevezések, leírások szerkeszthetők; a módosítás auditált.
 - **A nem szükséges felületeket elrejtjük, az adataikat nem töröljük.**
 
 ## 6. A nyelv
