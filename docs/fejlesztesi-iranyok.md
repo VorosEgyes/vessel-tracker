@@ -110,9 +110,11 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
    szerepet kapott: a `0049` migráció létrehozza a `vt_watchdog_reader`
    NOLOGIN szerepet (`job_run`, `data_quality_event`, `ais_receiver_site`,
    `vessel_last_position` SELECT, feltételes `pg_stat_statements`), a
-   `WATCHDOG_DATABASE_URL` a `create-login-roles.sh`-szal létrehozott LOGIN
-   szerepet használja, és a `watchdog.py` ezt olvassa először. A NAS
-   `staging` és `production` env-fájlja megkapta a `WATCHDOG_DATABASE_URL`-t.
+   `WATCHDOG_DATABASE_URL` a `create-login-roles.sh`-szal létrehozott `INHERIT`
+   LOGIN szerepet használja (a watchdog közvetlenül ezzel kapcsolódik, nem `SET
+   ROLE`-lal; a `vt_watchdog_reader` NOLOGIN csoportszerep továbbra is `NOINHERIT`),
+   és a `watchdog.py` ezt olvassa először. A NAS `staging` és `production`
+   env-fájlja megkapta a `WATCHDOG_DATABASE_URL`-t.
 
 7. **Javítva:** a production jóváhagyási kapu a `deployments` lekérdezést
    szerveroldalon a SHA-ra szűri (`sha=${SHA}`), és a sikeres deployment
@@ -202,7 +204,10 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
     `backup_manifest`-et és a WAL-t (a tar-t ideiglenes könyvtárba csomagolja ki); hiba
     esetén a mentés nem kerül a hostra. A `restore-drill.sh` a legfrissebb teljes
     mentést egy eldobható postgres konténerbe tölti (`--rm`, a futó DB image-ével):
-    kicsomagol, `pg_verifybackup`-ot futtat, a szervert csak a saját unix socketjén
+    a mentés három fájlját olvasható másolatként a drill munkakönyvtárába másolja (a
+    `full-*` könyvtár `0700 root`, a konténer `postgres` felhasználója másképp nem
+    olvasná), majd kicsomagol, `pg_verifybackup`-ot futtat, a szervert csak a saját
+    unix socketjén
     indítja, ellenőrzi az alapvető táblákat, az `alembic_version`-t, a referencia-seedet
     (`language` ≥ 3, `vessel_type` ≥ 1) és a `vessel_last_position` nézetet, majd a
     konténert és a munkakönyvtárat törli; az eredményt a `job_run`-ba írja

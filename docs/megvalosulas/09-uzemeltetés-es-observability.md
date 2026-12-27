@@ -137,7 +137,8 @@ a unix socketen csatlakozik, majd a `compose cp` a hostra másolja.
 
 A heti próba a legfrissebb **teljes** mentést (`full-<STAMP>`, a három kötelező
 fájllal) egy **eldobható** `postgres` konténerbe tölti (`--rm`, a futó postgres
-konténer image-ével, a mentés csak olvashatóan csatolva). A konténerbeli
+konténer image-ével, a mentés fájljainak olvasható másolata a munkakönyvtárban, csak
+olvashatóan csatolva). A konténerbeli
 `infra/restore-drill-inner.sh`:
 1. kicsomagolja a `base.tar.gz`-t és a `pg_wal.tar.gz`-t egy ideiglenes
    adatkönyvtárba;
@@ -202,10 +203,10 @@ Ez a lemezkiesés ellen véd, de nem távoli telephely: a második telephelyi m�
 A `infra/watchdog/watchdog.py` az **API konténerben** fut (a host cronja a
 `watchdog.sh`-val indítja, `docker compose exec -T api python
 infra/watchdog/watchdog.py`). A DB-kapcsolata külön, csak-olvasó: a
-`WATCHDOG_DATABASE_URL` a `vt_watchdog_reader` NOLOGIN szerep tagja
-(`job_run`, `data_quality_event`, `ais_receiver_site`, `vessel_last_position`
-SELECT); a superuser `MIGRATION_DATABASE_URL` nincs az API konténerben (a 6.
-pont). Ha a `WATCHDOG_DATABASE_URL` nincs beállítva, a script visszaesik a
+`WATCHDOG_DATABASE_URL` egy `INHERIT` LOGIN szerep, a `vt_watchdog_reader` NOLOGIN
+szerep tagja (`job_run`, `data_quality_event`, `ais_receiver_site`,
+`vessel_last_position` SELECT); a superuser `MIGRATION_DATABASE_URL` nincs az API
+konténerben (a 6. pont). Ha a `WATCHDOG_DATABASE_URL` nincs beállítva, a script visszaesik a
 `MIGRATION_DATABASE_URL`-re, majd a `DATABASE_URL`-re. A következő
 ellenőrzéseket végezheti:
 

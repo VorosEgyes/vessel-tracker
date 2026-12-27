@@ -25,8 +25,8 @@ def role_runner(tmp_path):
     )
     psql.chmod(0o755)
 
-    def run(url, *, fail=False):
-        env_file.write_text(f"DATABASE_URL={url}\n")
+    def run(url, *, fail=False, extra=""):
+        env_file.write_text((f"DATABASE_URL={url}\n" if url else "") + extra)
         result = subprocess.run(
             ["bash", str(ROOT / "infra/create-login-roles.sh")],
             env=os.environ
@@ -120,3 +120,21 @@ def test_the_roles_get_the_safe_error_verbosity(role_runner):
     assert result.returncode == 0, result.stderr
     assert "ALTER ROLE %I SET log_error_verbosity = %L" in sql
     assert "'terse'" in sql
+
+
+def test_the_watchdog_login_role_inherits_the_read_only_grants(role_runner):
+    """**A watchdog kozvetlenul a LOGIN szereppel kapcsolodik** (nem
+    `SET LOCAL ROLE`-lal) -> **a LOGIN szerepnek `INHERIT` kell** ->
+    **különben a `vt_watchdog_reader` SELECT jogai nem érvényesülnek**
+    (a NAS-on `permission denied for table job_run`).
+    """
+    result, args, _ = role_runner(
+        None,
+        extra="WATCHDOG_DATABASE_URL=postgresql://duna_watchdog:ro@host/db\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert "duna_login=duna_watchdog" in args
+    assert "duna_password=ro" in args
+    assert "duna_role=vt_watchdog_reader" in args
+    assert "duna_inherit=INHERIT" in args
+    assert "ro" not in result.stdout

@@ -35,6 +35,13 @@ if "run" in argv:
     for index, arg in enumerate(argv):
         if arg == "-v" and argv[index + 1].endswith(":/restore"):
             work_dir = argv[index + 1].split(":", 1)[0]
+        if arg == "-v" and argv[index + 1].endswith(":/backup:ro"):
+            backup = pathlib.Path(argv[index + 1].split(":", 1)[0])
+            listing = ",".join(
+                sorted(f"{p.name}:{p.stat().st_size}" for p in backup.iterdir())
+            )
+            with open(os.environ["DOCKER_LOG"], "a") as fh:
+                fh.write("backup\\t" + listing + "\\n")
     exit_code = int(os.environ.get("DRILL_RUN_EXIT", "0"))
     if exit_code and work_dir:
         (pathlib.Path(work_dir) / "error.txt").write_text(
@@ -95,8 +102,11 @@ def test_restore_drill_restores_the_newest_complete_backup(tmp_path):
     run_call = next(call for call in calls if call.startswith("run\t"))
     assert "--user\tpostgres" in run_call
     assert "--entrypoint\tsh" in run_call
-    assert f"{older}:/backup:ro" in run_call
+    assert f"{older}:/backup:ro" not in run_call
+    assert ":/backup:ro" in run_call
     assert ":/restore" in run_call
+    backup_call = next(call for call in calls if call.startswith("backup\t"))
+    assert backup_call == ("backup\tbackup_manifest:6,base.tar.gz:6,pg_wal.tar.gz:6")
     assert "restore-drill-inner.sh:/drill.sh:ro" in run_call
     assert "ghcr.io/vorosegyes/vessel-tracker-postgres:test" in run_call
 

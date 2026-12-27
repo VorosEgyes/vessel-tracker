@@ -140,6 +140,21 @@ cleanup() {
 trap cleanup EXIT
 chmod 0777 "$WORK_DIR"
 
+# **A MENTES OLVASHATO MASOLATA A DRILL KONTENERENEK** -> **a `full-*`
+# konyvtar `0700 root`** -> **a kontener `postgres` (uid 999)
+# felhasznaloja a `:ro` kotetrol nem tudna olvasni** ("Cannot open:
+# Permission denied") -> **a harom fajl a munkakonyvtarba kerul
+# (mindig torlodik a `trap`-ben), olvashato moddal**.
+DRILL_BACKUP_DIR="${WORK_DIR}/backup"
+mkdir -p "$DRILL_BACKUP_DIR"
+for required in base.tar.gz pg_wal.tar.gz backup_manifest; do
+  cp "${FULL_DIR}/${required}" "${DRILL_BACKUP_DIR}/${required}" \
+    || failure "a mentes nem masolhato a drill munkakonyvtaraba: ${required}"
+done
+chmod 0755 "$DRILL_BACKUP_DIR"
+chmod 0644 "${DRILL_BACKUP_DIR}/base.tar.gz" \
+  "${DRILL_BACKUP_DIR}/pg_wal.tar.gz" "${DRILL_BACKUP_DIR}/backup_manifest"
+
 echo "==> a visszaallitas eldobhato kontenerben (${POSTGRES_IMAGE})"
 set +e
 "$DOCKER_BIN" run --rm \
@@ -147,7 +162,7 @@ set +e
   --entrypoint sh \
   -e DRILL_BACKUP_DIR=/backup \
   -e DRILL_WORK_DIR=/restore \
-  -v "${FULL_DIR}:/backup:ro" \
+  -v "${DRILL_BACKUP_DIR}:/backup:ro" \
   -v "${WORK_DIR}:/restore" \
   -v "${SCRIPT_DIR}/restore-drill-inner.sh:/drill.sh:ro" \
   "$POSTGRES_IMAGE" /drill.sh

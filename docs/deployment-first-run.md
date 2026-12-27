@@ -332,16 +332,17 @@ szerepekre) → **az `up -d`**.
 | `FEEDBACK_REVIEW_DATABASE_URL` | `vt_feedback_review_caller` | `NOINHERIT` |
 | `FEEDBACK_LIMITER_DATABASE_URL` | `vt_feedback_limiter` | `NOINHERIT` |
 | `TRANSLATION_READER_DATABASE_URL` | `vt_translation_gap_reader` | `NOINHERIT` |
-| `WATCHDOG_DATABASE_URL` | `vt_watchdog_reader` | `NOINHERIT` |
+| `WATCHDOG_DATABASE_URL` | `vt_watchdog_reader` | `INHERIT` |
 
 **Az `INHERIT` és a `NOINHERIT` különbsége** (a script automatikusan dönt):
 
 - a **`SET LOCAL ROLE`-lal lépő** URL-ek (a session, a szerkesztő, az import, …)
   → **a LOGIN szerep `NOINHERIT`** → **a `SET LOCAL ROLE` kulcsolja a jogot** (a
   `duna/db/session.py` mintája);
-- **a `DATABASE_URL` (a `public_api`) és az `ANON_DATABASE_URL` (az `anon`) NEM
-  `SET LOCAL ROLE`-lal lép** → **a LOGIN szerepnek `INHERIT` kell** → **a tagsági
-  jogot örökli**.
+- **a `DATABASE_URL` (a `public_api`), az `ANON_DATABASE_URL` (az `anon`) és a
+  `WATCHDOG_DATABASE_URL` (a watchdog közvetlenül a LOGIN szereppel kapcsolódik)
+  NEM `SET LOCAL ROLE`-lal lép** → **a LOGIN szerepnek `INHERIT` kell** → **a
+  tagsági jogot örökli**.
 
 ### 4.4 A `.env`
 
@@ -655,8 +656,9 @@ rollback csak az image-eket állítja vissza. Részletek a
 [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontjában.
 
 A heti visszaállítási próba (`restore-drill.sh`) a legfrissebb teljes mentést egy
-eldobható `postgres` konténerbe tölti, `pg_verifybackup`-val és séma-/sor-ellenőrzéssel
-validálja, és az eredményt a környezet `job_run` táblájába írja (`restore-drill`); a
+eldobható `postgres` konténerbe tölti (a mentés fájljait olvasható másolatként a drill
+munkakönyvtárába másolja, mert a `full-*` könyvtár `0700 root`), `pg_verifybackup`-val
+és séma-/sor-ellenőrzéssel validálja, és az eredményt a környezet `job_run` táblájába írja (`restore-drill`); a
 watchdog A9 a sikertelen próbára és a 8 napja hiányzó sikeres próbára is riaszt. A
 `backup.sh` a `pg_basebackup` után `pg_verifybackup`-ot futtat, és a `DUNA_OFFSITE_DIR`
 alá (a NAS-on a külön USB kötetre) is másol. A PITR (a WAL-visszaállítás) még nincs

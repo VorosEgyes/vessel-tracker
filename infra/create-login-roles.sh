@@ -15,9 +15,11 @@
 # - a **`SET LOCAL ROLE`-lal lepo** URL-ek (a session, a szerkeszto, az
 #   import, ...) -> **a LOGIN szerep `NOINHERIT`** -> **a `SET LOCAL
 #   ROLE` kulcsolja a jogot** (a `duna/db/session.py` mintaja);
-# - **a `DATABASE_URL` (a `public_api`) es az `ANON_DATABASE_URL` (az
-#   `anon`) NEM `SET LOCAL ROLE`-lal lep** -> **a LOGIN szerepnek
-#   `INHERIT` kell** -> **a tagsagi jogot orokli".
+# - **a `DATABASE_URL` (a `public_api`), az `ANON_DATABASE_URL` (az
+#   `anon`) es a `WATCHDOG_DATABASE_URL` (a watchdog kozvetlenul a
+#   LOGIN szereppel kapcsolodik, nem `SET LOCAL ROLE`-lal) NEM
+#   `SET LOCAL ROLE`-lal lep** -> **a LOGIN szerepnek `INHERIT` kell**
+#   -> **a tagsagi jogot orokli".
 set -euo pipefail
 
 ENV_FILE="${DUNA_ENV_FILE:-/srv/app/.env}"
@@ -84,7 +86,7 @@ MAPPING=(
   "FEEDBACK_REVIEW_DATABASE_URL|vt_feedback_review_caller|NOINHERIT"
   "FEEDBACK_LIMITER_DATABASE_URL|vt_feedback_limiter|NOINHERIT"
   "TRANSLATION_READER_DATABASE_URL|vt_translation_gap_reader|NOINHERIT"
-  "WATCHDOG_DATABASE_URL|vt_watchdog_reader|NOINHERIT"
+  "WATCHDOG_DATABASE_URL|vt_watchdog_reader|INHERIT"
 )
 
 if [ ! -f "$ENV_FILE" ]; then
