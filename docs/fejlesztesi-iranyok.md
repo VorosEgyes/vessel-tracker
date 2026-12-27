@@ -782,8 +782,29 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   `FieldOrigins.astro` komponens törlendő
   (`apps/web/src/lib/catalog.ts:141-183`, `apps/web/src/lib/vessel.ts:116-118`,
   `apps/web/src/styles/catalog.css:107-125`).
+- **Javítva:** a nem bekötött modulok törölve (`ingest/raw_store.py`,
+  `ingest/partitions.py`, `ingest/models.py`, `ingest/dedup.py`,
+  `services/origin_service.py`, `domain/verification.py`) a hozzájuk tartozó
+  unit/integrációs/property tesztekkel, és a `vessel_service.py` `upsert_vessel_name`
+  függvénye is; a `decoder.py`-ból a `PositionReport`/`AidToNavigationReport`/
+  `MessageHeader` és a hozzájuk tartozó `decode_*` függvények kerültek ki (a P3 élő
+  ingest újraépíti őket). A weben 55 halott i18n kulcs törlődött
+  (`messages` 23, `vesselMessages` 31, `searchMessages` 1), a nem importált
+  `FieldOrigins.astro` komponens, valamint a halott `.area-tabs` CSS-szabályok
+  (`apps/web/src/styles/catalog.css`). A dekóder új tesztje:
+  `test_a_nem_5_os_payload_hibat_dob` (`apps/api/tests/unit/test_decoder.py`).
 - **Duplikált jogosultság-ellenőrző SQL** közös helperbe
   (`apps/api/src/duna/services/feedback_review.py:40-143`).
+- **Javítva:** a közös feltételek a `duna.db.role_guard` modulba kerültek
+  (`restricted_role_pair_sql`, `relation_privilege_guard_sql`,
+  `role_dependency_guard_sql`), és a `feedback_review.py`, `feedback_limit.py`,
+  `editor_translations.py` valamint az `editor_login.py`
+  `require_login_connection` használja őket; a saját, szerepkör-specifikus
+  ellenőrzések (függvény-ACL, `current_user`, engedélyezett tábla) maradtak. A
+  `feedback_limit` alapellenőrzése ezzel a `feedback_review`-éval azonos lett
+  (`current_user = 'vt_feedback_limiter'`, DB/séma `CREATE` tiltás, `pg_shdepend`
+  ellenőrzés). Teszt: `apps/api/tests/unit/test_role_guard.py`; a szerepkörös
+  integrációs tesztek zöldek.
 - **A lifespan** táblázatvezérelt helperre (`apps/api/src/duna/main.py:126`).
 - **A build felesleges kérései.** A teljes katalógus kétszer kérődik le
   (`apps/web/src/lib/vessel.ts:804-825`, `apps/web/src/lib/sitemap.ts:36`).
@@ -792,10 +813,22 @@ A „Javítva” jelölés kódváltozást jelent, nem éles telepítést.
   ág térjen át keyset-lapozásra (`:378-397`).
 - **Dekóder.** A holt `text_payload` levágás és a `decode_static` típusellenőrzés
   (`apps/api/src/duna/ingest/decoder.py:447`).
+- **Javítva:** a `decode_static` közvetlenül a payloadot adja vissza (a
+  `fill_bits // 6` mindig 0 volt, a levágás holt kód volt), és a 6 bites üzenettípus
+  ellenőrzése (`bits_to_int(bits, 0, 6) != 5`) kivételt dob, ha nem 5-ös AIS-üzenet
+  érkezik. A levágott és a hibás típusú payload tesztje:
+  `apps/api/tests/unit/test_decoder.py`.
 - **Dedup.** A `received_at` normalizálása a hash pontosságára
   (`apps/api/src/duna/ingest/dedup.py:20-23`).
+- **Javítva:** a nem bekötött és a törölt `ingest/dedup.py`-val a normalizálás is
+  megszűnt; a nyers `ais_message_raw` írás a P3 élő ingesttel együtt épül újra (a
+  séma oldali `ais_message_raw_hash_uniq` kérdését lásd a DB séma pontnál).
 - **Kikötő oldal.** Az elavult „célkikötő" szöveg és a holt ág törlése
   (`apps/web/src/lib/ports.ts:83-84`, `apps/web/src/scripts/port-connections.ts:138`).
+- **Javítva:** a kikötőoldal üzemeltetői figyelmeztetése a „honos kikötő" alapján
+  fogalmaz (a „célkikötő" szó kikerült a magyar, angol és német szövegből is), a holt
+  `destinationRelation` kulcs és a `port-connections.ts`ben a nem létező
+  „destination" relációra mutató ág törölve (az API kizárólag `home` relációt ad).
 - **Tesztek.** A forrásszöveget ellenőrző tesztek helyett viselkedést vizsgáló tesztek
   (`apps/api/tests/unit/test_nas_production_deploy.py`, `test_crontab_environment.py`,
   `test_web_image_build.py`); a `test_web_image_build.py` a `build.yml` és a NAS

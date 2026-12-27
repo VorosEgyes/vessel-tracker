@@ -68,10 +68,11 @@ közül a régebbi nem írja felül a frissebbet, és nem vész el adat.
 - A `drop-position-partitions` pg_cron jobot a
   `20261226_0047_unschedule_position_retention.py` migráció törölte; a friss DDL már
   csak két jobot ütemez: `drop-raw-partitions`, `drop-water-level-partitions`.
-- Az `ingest/partitions.py` `PARTITIONED_TABLES` nyilvántartása már nem tartalmazza a
-  `position` táblát (csak az `ais_message_raw` és a `water_level` partícióit).
-- A nyers `ais_message_raw` írás és a havi partíció-bootstrap nincs bekötve egyik
-  betöltőbe sem, holott a séma és a kód adott hozzá.
+- A `position` tábla a `0036` migrációval megszűnt; a nyers `ais_message_raw` írás és
+  a havi partíció-bootstrap nincs bekötve egyik betöltőbe sem, és a P2 holt kód törlése
+  a nem használt partíció-kezelő és nyers tároló modulokat (`ingest/partitions.py`,
+  `ingest/raw_store.py`, `ingest/dedup.py`) is eltávolította — ezek a P3 élő ingesttel
+  együtt épülnek újra.
 
 A javítások és a hosszú távú irányok (élő ingest, több vevő) a
 [fejlesztési irányok](fejlesztesi-iranyok.md) 2.1, 4. és 5. pontjában vannak.

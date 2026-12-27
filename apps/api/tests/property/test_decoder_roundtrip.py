@@ -21,7 +21,6 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from duna.ingest.decoder import (
-    decode_message,
     decode_standard_6bit,
     encode_standard_6bit,
 )
@@ -66,39 +65,3 @@ def test_a_bitek_sorszama_a_karakterek_szerint(payload: bytes) -> None:
     if not text:
         return
     assert len(payload_to_bits(text)) == len(text) * 6
-
-
-# ---------------------------------------------------------------------
-# a `pyais` referencia-osszevetes (a 04 §11 Q6)
-# ---------------------------------------------------------------------
-def test_a_pyais_osszevetes_a_gpsd_peldakon():
-    """**A `pyais` a hivatalos referencia-dekoder** (a 04 §11 Q6) →
-    **a GPSD példán a két dekódolás egyezik.**
-
-    A `pyais` a standard AIS armort használja (a 0–39 érték ->
-    `chr(v+48)`, a 40–63 -> `chr(v+56)`) → **a mi dekódolásunk is
-    ezt** → **a `type` és az `MMSI` azonos.**
-    """
-    import pyais
-
-    payload = "15M67FC000G?ufbE`FepT@3n00Sa"
-    reference = pyais.decode(f"!AIVDM,1,1,,A,{payload},0*5C".encode())
-
-    msg = decode_message(payload)
-    assert msg.message_type == reference.msg_type
-    assert msg.mmsi == reference.mmsi
-
-
-def test_a_pyais_osszevetes_tobb_peldan():
-    """Több GPSD/ipartners pelda → a `pyais` referenciaja."""
-    import pyais
-
-    peldak = [
-        "15M67FC000G?ufbE`FepT@3n00Sa",
-        "13HOI:0P0000VOHLCnHQKwvL05Ip",
-    ]
-    for payload in peldak:
-        reference = pyais.decode(f"!AIVDM,1,1,,A,{payload},0*00".encode())
-        msg = decode_message(payload)
-        assert msg.message_type == reference.msg_type, payload
-        assert msg.mmsi == reference.mmsi, payload

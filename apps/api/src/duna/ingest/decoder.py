@@ -1,4 +1,4 @@
-"""A 6 bites AIS karakterkódolás és az üzenetfejlécek dekódolása.
+"""A 6 bites AIS karakterkódolás és az AIS üzenetek dekódolása.
 
 **A specifikáció:** a `04` – parser-terv §4.1 (a 6 bites
 karakterkódolás), §4.2 (az üzenet fejléce), §3.3 (a `fill_bits`).
@@ -195,118 +195,6 @@ def decode_physical_6bit(payload: str) -> list[int]:
 
 
 @dataclass(frozen=True, slots=True)
-class PositionReport:
-    """A pozícióüzenet (a Msg 1/2/3) mezői (a `04` §4.3).
-
-    **A standard AIS bit-sorrend (a GPSD/`pyais` szerint):**
-    - 0–5: az üzenettípus;
-    - 6–7: az ismétlődés;
-    - 8–37: az MMSI;
-    - 38–41: a navigációs állapot (4 bit);
-    - 42–49: a manöverjelzés (8 bit, a ROT);
-    - 50–59: a SOG (10 bit, 1/10 csomó, m/s-ra átalakítva);
-    - 60: a pozíció pontossága (1 bit);
-    - 61–88: a LON (28 bit, 1/10000 perc);
-    - 89–115: a LAT (27 bit, 1/10000 perc);
-    - 116–127: a COG (12 bit, 1/10 fok);
-    - 128–136: a heading (9 bit, egész fok);
-    - 137–142: az időbélyeg (6 bit);
-    - 143–144: a manöver (2 bit);
-    - 145–147: a tartalék (3 bit);
-    - 148: a RAIM (1 bit);
-    - 149–167: a rádióállapot (19 bit).
-
-    **A `04` §4.3 táblázata a 18 bites LAT/LON-t és a 4 bites rádiót
-    írja** → **a standard AIS-ben 27/28 bites LAT/LON és 19 bites
-    rádió** → **a terv javítva lett** (a 2026-11-24-i implementáció).
-    """
-
-    message_type: int
-    repeat: int
-    mmsi: int
-    nav_status: int
-    lat: float | None
-    lon: float | None
-    sog_mps: float | None
-    cog_deg: float | None
-    # A true heading mező egész fokban van.
-    heading_deg: float | None
-    timestamp: int | None
-    maneuver: int | None
-    raim: bool | None
-    radio: int | None
-
-    @property
-    def is_position(self) -> bool:
-        """A pozíciót adó üzenettípusok (a `04` §4.3)."""
-        return self.message_type in (1, 2, 3)
-
-
-def _signed(value: int, bits: int) -> int:
-    """Az előjeles mező (a `04` §4.3: az előjel a 17. bit).
-
-    **A standard AIS-ben a LAT/LON 27 bites, két's komplementes**
-    → a 26. bit az előjel.
-    """
-    sign_bit = 1 << (bits - 1)
-    if value & sign_bit:
-        return value - (1 << bits)
-    return value
-
-
-def decode_position(payload: str, fill_bits: int = 0, *, physical: bool = False) -> PositionReport:
-    """A pozícióüzenet dekódolása (a Msg 1/2/3).
-
-    Args:
-        payload: a NMEA payload.
-        fill_bits: a kitöltő bitek száma (0–5).
-        physical: a vevő oszlopát jelöli (a `bud01` mérési adata).
-
-    Returns:
-        A `PositionReport`.
-
-    Raises:
-        ValueError: ha a payload túl rövid (a pozícióhoz 148 bit kell).
-    """
-    bits = payload_to_bits(payload, fill_bits, physical=physical)
-    if len(bits) < 168:
-        raise ValueError(f"a payload túl rövid a pozícióhoz: {len(bits)} bit (168 kell)")
-
-    # **A LAT/LON a `pyais` szerint** (a hivatalos referencia): a nyers
-    # érték / 600000 (a `−90`/`−180` eltolás NEM kell) → **a GPSD
-    # referencia-példán a `lat=37.802118`, a `lon=-122.341618`.**
-    #
-    # A "not available" sentinel: a LAT 0x3412140 (a 91°), a LON
-    # 0x6791AC0 (a 181°) → **a `pyais` ezeket 0.0-ra cseréli**.
-    lon_raw = _signed(bits_to_int(bits, 61, 28), 28)
-    lat_raw = _signed(bits_to_int(bits, 89, 27), 27)
-    # a `pyais` 6 tizedesre kerekít -> **a `round(..., 6)` a
-    # bit-azonosságot is megőrzi** (a `pyais` `to_lat_lon`ja)
-    lat = None if lat_raw == 0x3412140 else round(lat_raw / 600000.0, 6)
-    lon = None if lon_raw == 0x6791AC0 else round(lon_raw / 600000.0, 6)
-
-    sog_raw = bits_to_int(bits, 50, 10)
-    cog_raw = bits_to_int(bits, 116, 12)
-    head_raw = bits_to_int(bits, 128, 9)
-
-    return PositionReport(
-        message_type=bits_to_int(bits, 0, 6),
-        repeat=bits_to_int(bits, 6, 2),
-        mmsi=bits_to_int(bits, 8, 30),
-        nav_status=bits_to_int(bits, 38, 4),
-        lat=lat,
-        lon=lon,
-        sog_mps=None if sog_raw == 1023 else sog_raw / 10.0 * (1852 / 3600),
-        cog_deg=None if cog_raw == 3600 else cog_raw / 10.0,
-        heading_deg=None if head_raw == 511 else float(head_raw),
-        timestamp=bits_to_int(bits, 137, 6),
-        maneuver=bits_to_int(bits, 143, 2),
-        raim=bool(bits_to_int(bits, 148, 1)),
-        radio=bits_to_int(bits, 149, 19),
-    )
-
-
-@dataclass(frozen=True, slots=True)
 class StaticReport:
     """A statikus üzenet (a Msg 5) mezői (a `04` §4.4).
 
@@ -437,15 +325,16 @@ def decode_static(payload: str, fill_bits: int = 0, *, physical: bool = False) -
         A `StaticReport`.
 
     Raises:
-        ValueError: ha a payload túl rövid (a statikushoz 424 bit kell).
+        ValueError: ha a payload túl rövid (a statikushoz 424 bit kell),
+            vagy ha nem 5-ös üzenet.
     """
     bits = payload_to_bits(payload, fill_bits, physical=physical)
     if len(bits) < 424:
         raise ValueError(f"a payload túl rövid a statikushoz: {len(bits)} bit (424 kell)")
+    if bits_to_int(bits, 0, 6) != 5:
+        raise ValueError("nem 5-ös AIS üzenet")
     # a szovegmezok a KARAKTER-beli bitekbol olvasandoak -> a payload
-    # (a fill_bits levagasa utan) kell, nem a bitek
-    text_payload = payload[: len(payload) - (fill_bits // 6)] if fill_bits else payload
-
+    # (a bitek helyett; a fill_bits csak az utolso bit parjat erinti)
     imo_raw = bits_to_int(bits, 40, 30)
     draught_raw = bits_to_int(bits, 294, 8)
     # **A STATIKUS MERÜLÉS SZENTINELLJEI** (az ITU-R M.1371 szerint a
@@ -460,8 +349,8 @@ def decode_static(payload: str, fill_bits: int = 0, *, physical: bool = False) -
         mmsi=bits_to_int(bits, 8, 30),
         ais_version=bits_to_int(bits, 38, 2),
         imo=None if imo_raw == 0 else imo_raw,
-        callsign=decode_text_field(text_payload, 70, 42),
-        shipname=decode_text_field(text_payload, 112, 120),
+        callsign=decode_text_field(payload, 70, 42),
+        shipname=decode_text_field(payload, 112, 120),
         ship_type=bits_to_int(bits, 232, 8),
         to_bow=bits_to_int(bits, 240, 9),
         to_stern=bits_to_int(bits, 249, 9),
@@ -473,7 +362,7 @@ def decode_static(payload: str, fill_bits: int = 0, *, physical: bool = False) -
         eta_hour=(hour if (hour := bits_to_int(bits, 283, 5)) < 24 else None),
         eta_minute=(minute if (minute := bits_to_int(bits, 288, 6)) < 60 else None),
         draught_m=None if draught_raw in (0, 255) else draught_raw / 10.0,
-        destination=decode_text_field(text_payload, 302, 120),
+        destination=decode_text_field(payload, 302, 120),
         dte=bool(bits_to_int(bits, 422, 1)),
     )
 
@@ -610,105 +499,6 @@ def decode_inland_static(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class AidToNavigationReport:
-    """A 21-es üzenet (a `pyais` szerint az AtoN — a navigációs segéd).
-
-    **A `bud01` vevő a belvízi FI 10-at is a 21-es mezőkkel dekódolja**
-    (a mérésben a 93 645 `type=21` üzenet `shipname`-je a hívójel,
-    pl. a `1658.8_G`) → **a 21-es üzenet a gyakorlatban a belvízi
-    statikus (a `04` §4.5) vagy az AtoN** → **a hívójel a `name`
-    mezőben van** (a `pyais` szerint a 43–162. bit).
-
-    **A bit-sorrend (a GPSD/`pyais` szerint):**
-    - 0–5: az üzenettípus;
-    - 6–7: az ismétlődés;
-    - 8–37: az MMSI;
-    - 38–42: a navigációs segéd típusa (5 bit);
-    - 43–162: a név (120 bit = 20 karakter);
-    - 163: a pozíció pontossága;
-    - 164–191: a LON (28 bit);
-    - 192–218: a LAT (27 bit);
-    - 219–227: a hajó orrától a GNSS-antenna (9 bit);
-    - 228–236: a hajó fartól (9 bit);
-    - 237–242: a bal oldali szélesség (6 bit);
-    - 243–248: a jobb oldali szélesség (6 bit);
-    - 249–252: az EPFD (4 bit);
-    - 253–258: az időbélyeg (6 bit);
-    - 259: a pozíciótól való eltérés;
-    - 260–267: a tartalék (8 bit);
-    - 268: a RAIM;
-    - 269: a virtuális AtoN;
-    - 270: a kiosztott;
-    - 271: a tartalék.
-    """
-
-    message_type: int
-    repeat: int
-    mmsi: int
-    aid_type: int
-    name: str
-    accuracy: bool
-    lat: float | None
-    lon: float | None
-    to_bow: int
-    to_stern: int
-    to_port: int
-    to_starboard: int
-    epfd: int
-    timestamp: int
-    off_position: bool
-    raim: bool
-
-
-def decode_aid_to_navigation(
-    payload: str, fill_bits: int = 0, *, physical: bool = False
-) -> AidToNavigationReport:
-    """A 21-es üzenet dekódolása (a `pyais` szerint).
-
-    **A `bud01` vevőn a 21-es üzenet a belvízi statikus (a `04`
-    §4.5) vagy az AtoN** → **a hívójel a `name` mezőben van**
-    (a mérésben: a `1658.8_G`).
-
-    Args:
-        payload: a NMEA payload.
-        fill_bits: a kitöltő bitek száma (0–5).
-        physical: a vevő oszlopát jelöli (a `bud01` mérési adata).
-
-    Returns:
-        Az `AidToNavigationReport`.
-
-    Raises:
-        ValueError: ha a payload túl rövid (a 21-eshez 272 bit kell).
-    """
-    bits = payload_to_bits(payload, fill_bits, physical=physical)
-    if len(bits) < 272:
-        raise ValueError(f"a payload túl rövid a 21-es üzenethez: {len(bits)} bit (272 kell)")
-    text_payload = payload[: len(payload) - (fill_bits // 6)] if fill_bits else payload
-
-    lon_raw = _signed(bits_to_int(bits, 164, 28), 28)
-    lat_raw = _signed(bits_to_int(bits, 192, 27), 27)
-
-    return AidToNavigationReport(
-        message_type=bits_to_int(bits, 0, 6),
-        repeat=bits_to_int(bits, 6, 2),
-        mmsi=bits_to_int(bits, 8, 30),
-        aid_type=bits_to_int(bits, 38, 5),
-        name=decode_text_field(text_payload, 43, 120),
-        accuracy=bool(bits_to_int(bits, 163, 1)),
-        lat=None if lat_raw == 0x3412140 else round(lat_raw / 600000.0, 6),
-        lon=None if lon_raw == 0x6791AC0 else round(lon_raw / 600000.0, 6),
-        to_bow=bits_to_int(bits, 219, 9),
-        to_stern=bits_to_int(bits, 228, 9),
-        to_port=bits_to_int(bits, 237, 6),
-        to_starboard=bits_to_int(bits, 243, 6),
-        epfd=bits_to_int(bits, 249, 4),
-        timestamp=bits_to_int(bits, 253, 6),
-        off_position=bool(bits_to_int(bits, 259, 1)),
-        raim=bool(bits_to_int(bits, 268, 1)),
-    )
-
-
 def payload_to_bits(payload: str, fill_bits: int = 0, *, physical: bool = False) -> list[int]:
     """A payload -> a bit-listája (MSB first).
 
@@ -741,62 +531,3 @@ def bits_to_int(bits: list[int], start: int, length: int) -> int:
     for offset in range(length):
         value = (value << 1) | bits[start + offset]
     return value
-
-
-@dataclass(frozen=True, slots=True)
-class MessageHeader:
-    """Az AIS üzenet fejléce (a `04` §4.2).
-
-    **Az első 168 bit (22 karakter):**
-    - 0–5: az üzenettípus;
-    - 6–7: az ismétlődés (a számozott üzenetek sorszáma);
-    - 8–37: az MMSI (30 bit).
-    """
-
-    message_type: int
-    repeat: int
-    mmsi: int
-
-    @property
-    def is_position(self) -> bool:
-        """A pozíciót adó üzenettípusok (a `04` §4.3)."""
-        return self.message_type in (1, 2, 3)
-
-    @property
-    def is_static(self) -> bool:
-        """A statikus üzenettípusok (a `04` §4.4: az 5, a 21)."""
-        return self.message_type in (5, 21)
-
-
-def decode_header(payload: str, fill_bits: int = 0, *, physical: bool = False) -> MessageHeader:
-    """Az AIS üzenet fejlécének dekódolása.
-
-    Args:
-        payload: a NMEA payload.
-        fill_bits: a kitöltő bitek száma (0–5).
-        physical: a vevő fizikai értékeit használjuk-e (a `bud01`
-            mérési adata) vagy a standard AIS armort.
-
-    Returns:
-        A `MessageHeader` (az üzenettípus, az ismétlődés, az MMSI).
-
-    Raises:
-        ValueError: ha a payload túl rövid (a fejlécnek 38 bit kell).
-    """
-    bits = payload_to_bits(payload, fill_bits, physical=physical)
-    if len(bits) < 38:
-        raise ValueError(f"a payload túl rövid a fejléchez: {len(bits)} bit (38 kell)")
-    return MessageHeader(
-        message_type=bits_to_int(bits, 0, 6),
-        repeat=bits_to_int(bits, 6, 2),
-        mmsi=bits_to_int(bits, 8, 30),
-    )
-
-
-def decode_message(payload: str, fill_bits: int = 0, *, physical: bool = False) -> MessageHeader:
-    """Az AIS üzenet dekódolása (egyelőre csak a fejléc).
-
-    **A teljes dekódolás (a dinamikus és a statikus mezők) a `04`
-    §4.3–§4.7 szerint** — az a következő lépés.
-    """
-    return decode_header(payload, fill_bits, physical=physical)

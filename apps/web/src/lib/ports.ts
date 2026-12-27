@@ -81,7 +81,7 @@ export const portMessages = {
     unavailable: "Adatlap nem érhető el.",
     operators: "Kapcsolódó üzemeltetők",
     operatorNotice:
-      "A hajók nyilvántartott hazai és célkikötői alapján; ez nem tényleges kikötői forgalom.",
+      "A hajók nyilvántartott honos kikötője alapján; ez nem tényleges kikötői forgalom.",
     operatorEmpty:
       "Ezen az oldalon nincs nyilvántartott kapcsolódó üzemeltető vagy hajó.",
     operatorError: "A kapcsolódó üzemeltetők listája nem érhető el.",
@@ -93,7 +93,6 @@ export const portMessages = {
     vesselLinksError: "A hajóadatlap-linkek nem ellenőrizhetők.",
     vesselFound: (count: number) => `Ezen az oldalon ${count} hajó szerepel.`,
     homeRelation: "Hazai kikötő",
-    destinationRelation: "Célkikötő",
     unknownOperators: "Ismeretlen üzemeltető(k)",
     types: {
       public_port: "Közforgalmú kikötő",
@@ -138,7 +137,7 @@ export const portMessages = {
     unavailable: "Detail page unavailable.",
     operators: "Associated operators",
     operatorNotice:
-      "Based on vessels' registered home and destination ports; this is not observed port traffic.",
+      "Based on vessels' registered home port; this is not observed port traffic.",
     operatorEmpty:
       "No associated operators or vessels are registered on this page.",
     operatorError: "The associated operators list is unavailable.",
@@ -149,7 +148,6 @@ export const portMessages = {
     vesselLinksError: "Vessel detail links cannot be verified.",
     vesselFound: (count: number) => `${count} vessels on this page.`,
     homeRelation: "Home port",
-    destinationRelation: "Destination port",
     unknownOperators: "Unknown operator(s)",
     types: {
       public_port: "Public port",
@@ -197,7 +195,7 @@ export const portMessages = {
     unavailable: "Detailseite nicht verfügbar.",
     operators: "Zugeordnete Betreiber",
     operatorNotice:
-      "Nach den registrierten Heimat- und Zielhäfen der Schiffe; dies ist kein tatsächlicher Hafenverkehr.",
+      "Nach dem registrierten Heimathafen der Schiffe; dies ist kein tatsächlicher Hafenverkehr.",
     operatorEmpty:
       "Auf dieser Seite sind keine zugeordneten Betreiber oder Schiffe registriert.",
     operatorError: "Die Liste der zugeordneten Betreiber ist nicht verfügbar.",
@@ -209,7 +207,6 @@ export const portMessages = {
     vesselLinksError: "Links zu Schiffsdetails können nicht überprüft werden.",
     vesselFound: (count: number) => `${count} Schiffe auf dieser Seite.`,
     homeRelation: "Heimathafen",
-    destinationRelation: "Zielhafen",
     unknownOperators: "Unbekannte Betreiber",
     types: {
       public_port: "Öffentlicher Hafen",

@@ -19,13 +19,10 @@ import pytest
 
 from duna.ingest.decoder import (
     STANDARD_ARMOR,
-    decode_aid_to_navigation,
     decode_class_b_extended,
     decode_class_b_static,
     decode_inland_static,
-    decode_message,
     decode_physical_6bit,
-    decode_position,
     decode_standard_6bit,
     decode_static,
     encode_standard_6bit,
@@ -121,122 +118,12 @@ def test_a_payload_to_bits_a_hossz():
 
 
 # ---------------------------------------------------------------------
-# a GPSD referencia-peldak (a 08 §4.1)
+# a `fill_bits` érvényessége
 # ---------------------------------------------------------------------
-def test_a_gpsd_referencia_pelda():
-    """**A GPSD/AIS referencia-példa** — a `pyais` referenciaértékei.
-
-    A `!AIVDM,1,1,,A,15M67FC000G?ufbE`FepT@3n00Sa,0*5C` → a `type=1`,
-    az **MMSI 366 053 209**.
-    """
-    msg = decode_message("15M67FC000G?ufbE`FepT@3n00Sa")
-    assert msg.message_type == 1
-    assert msg.mmsi == 366053209
-    assert msg.is_position
-    assert not msg.is_static
-
-
-def test_a_meresi_peldak():
-    """A `bud01` mérési payloadjai (a `08` §4.1).
-
-    **A `physical=True` a vevő oszlopát jelöli** → **a `type` a
-    mérési `type` oszloppal egyezik** (a mérés 8000/8000).
-    """
-    # a 08 §4.1 peldak (a fizikai MMSI-vel, a 2026-11-24-i javitas)
-    assert decode_message("13HOI:0P0000VOHLCnHQKwvL05Ip", physical=True).message_type == 1
-    assert decode_message("83Wj9l@j2dv=d<N=MhO@S@QU3L00", physical=True).message_type == 8
-
-
-def test_a_rovid_payload_hibat_dob():
-    """A túl rövid payload → `ValueError` (a `04` §7)."""
-    with pytest.raises(ValueError, match="túl rövid"):
-        decode_message("13")
-
-
-# ---------------------------------------------------------------------
-# a pozicio dekódolasa (a 04 §4.3) — a `pyais` referenciával
-# ---------------------------------------------------------------------
-def test_a_pozicio_a_gpsd_peldan():
-    """**A GPSD pozíció-példa** — a `pyais` minden referenciaértéke.
-
-    A `15M67FC000G?ufbE`FepT@3n00Sa` → a `lat=37.802118`,
-    a `lon=-122.341618`, a `sog=0.0`, a `cog=219.3`, a `heading=1`
-    (a nyers 9 bites érték), a `status=3`, a `second=59`,
-    a `maneuver=0`, a `raim=False`, a `radio=2281`.
-    """
-    p = decode_position("15M67FC000G?ufbE`FepT@3n00Sa")
-    assert p.message_type == 1
-    assert p.mmsi == 366053209
-    assert p.lat == 37.802118
-    assert p.lon == -122.341618
-    assert p.sog_mps == 0.0
-    assert p.cog_deg == 219.3
-    assert p.heading_deg == 1.0
-    assert p.nav_status == 3
-    assert p.timestamp == 59
-    assert p.maneuver == 0
-    assert p.raim is False
-    assert p.radio == 2281
-    assert p.is_position
-
-
-def test_a_pozicio_egyezik_a_pyais_szal():
-    """**A `pyais` a hivatalos referencia** (a 04 §11 Q6) → **a
-    pozíciómezők minden GPSD-példán egyeznek.**
-    """
-    import pyais
-
-    payload = "15M67FC000G?ufbE`FepT@3n00Sa"
-    reference = pyais.decode(f"!AIVDM,1,1,,A,{payload},0*5C".encode())
-    p = decode_position(payload)
-
-    assert p.message_type == reference.msg_type
-    assert p.mmsi == reference.mmsi
-    assert p.lat == reference.lat
-    assert p.lon == reference.lon
-    assert p.sog_mps == pytest.approx(reference.speed * 1852 / 3600)
-    assert p.cog_deg == reference.course
-    assert p.heading_deg == reference.heading
-    assert p.nav_status == reference.status
-    assert p.timestamp == reference.second
-    assert p.maneuver == reference.maneuver
-    assert p.raim == reference.raim
-    assert p.radio == reference.radio
-
-
-def test_a_sebesseg_es_irany_mertekegysege():
-    bits = payload_to_bits("15M67FC000G?ufbE`FepT@3n00Sa")
-    bits[50:60] = [int(bit) for bit in f"{100:010b}"]
-    bits[128:137] = [int(bit) for bit in f"{90:09b}"]
-    values = [int("".join(str(bit) for bit in bits[i : i + 6]), 2) for i in range(0, len(bits), 6)]
-    report = decode_position(encode_standard_6bit(values))
-    assert report.sog_mps == pytest.approx(10 * 1852 / 3600)
-    assert report.heading_deg == 90
-
-
 @pytest.mark.parametrize("fill_bits", [-1, 6, 100])
 def test_a_hibas_fill_bits_hibat_dob(fill_bits):
     with pytest.raises(ValueError, match="fill_bits"):
         payload_to_bits("1234567", fill_bits)
-
-
-def test_a_pozicio_a_meresi_peldan():
-    """A `bud01` mérési payloadja (a fizikai oszlop) → **a `type` és
-    az `mmsi` a mérésivel egyezik** (a `08` §4.1).
-
-    **A `lat`/`lon` NEM a mérésivel egyezik** → **a vevő
-    normalizálja** (a `04` §5, a Q8) → **a mérési adatot nem szabad
-    nyers payloadként kezelni.**
-    """
-    p = decode_position("13HOI:0P0000VOHLCnHQKwvL05Ip", physical=True)
-    assert p.message_type == 1
-    assert p.mmsi == 227006760
-
-
-def test_a_rovid_pozicio_payload_hibat_dob():
-    """A túl rövid payload → `ValueError` (a `04` §7)."""
-    with pytest.raises(ValueError, match="túl rövid"):
-        decode_position("13HOI")
 
 
 # ---------------------------------------------------------------------
@@ -532,49 +419,17 @@ def test_class_b_static_parts_match_reference():
         decode_class_b_static("15M67FC000G?ufbE`FepT@3n00Sa")
 
 
-# ---------------------------------------------------------------------
-# a 21-es uzenet (a belvizi statikus / az AtoN) — a `pyais` referenciával
-# ---------------------------------------------------------------------
-def test_a_21_es_uzenet_a_pyais_szal():
-    """**A 21-es üzenet egyezik a `pyais`-szal.**
-
-    **A `bud01` vevőn a 21-es a belvízi statikus** (a `04` §4.5) →
-    **a hívójel a `name` mezőben van** (a mérésben: a `1658.8_G`).
-    """
-    import pyais
-
-    payload = "ENjMWo@HsJtGL?SP00000000000@ccok=WUg`00001oRP0"
-    ref = pyais.decode(f"!AIVDM,1,1,,A,{payload},4*64".encode())
-    ours = decode_aid_to_navigation(payload, 4)
-
-    assert ours.message_type == ref.msg_type
-    assert ours.mmsi == ref.mmsi
-    assert ours.name == ref.name
-    assert ours.lat == ref.lat
-    assert ours.lon == ref.lon
-    assert ours.aid_type == ref.aid_type
-    assert ours.name == "1658.8_G"
-
-
-def test_a_21_es_uzenet_a_meresi_peldan():
-    """A mérési `type=21` példa → **a `type` és az MMSI a mérésivel
-    egyezik** (a `08` §4.1)."""
-    payload = "ENjMWo@HsJtGL?SP00000000000@ccok=WUg`00001oRP0"
-    ours = decode_aid_to_navigation(payload, 4)
-    assert ours.message_type == 21
-    assert ours.mmsi == 992438237
+def test_a_nem_5_os_payload_hibat_dob():
+    """A `decode_static` csak az 5-ös üzenetet fogadja el."""
+    values = [1] + [0] * 71
+    with pytest.raises(ValueError, match="nem 5"):
+        decode_static(encode_standard_6bit(values))
 
 
 def test_a_rovid_statikus_payload_hibat_dob():
     """A túl rövid payload → `ValueError` (a `04` §7)."""
     with pytest.raises(ValueError, match="túl rövid"):
         decode_static("53Wktk")
-
-
-def test_a_rovid_21_es_payload_hibat_dob():
-    """A túl rövid payload → `ValueError` (a `04` §7)."""
-    with pytest.raises(ValueError, match="túl rövid"):
-        decode_aid_to_navigation("ENjMW")
 
 
 def test_a_rovid_szovegmezok_a_payload_vegen():

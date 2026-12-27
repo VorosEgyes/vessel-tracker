@@ -401,11 +401,12 @@ legnagyobb táblái így:
 | `water_level` | **90 nap** | a vízállás-mérések |
 | `vessel`, `vessel_i18n`, `vessel_identifier`, `vessel_data_origin` | nincs törlés | a katalógus (néhány ezer sor) |
 
-> **Az `ais_message_raw` írása nincs bekötve:** a séma, a partíció-kezelés
-> (`apps/api/src/duna/ingest/partitions.py`) és a nyers tároló
-> (`apps/api/src/duna/ingest/raw_store.py`) megvan, de a betöltők nem írnak
-> bele — a részletek az [`ingest-terv.md`](../ingest-terv.md)-ben. A 14 napos
-> megőrzési job így egy üres táblán fut.
+> **Az `ais_message_raw` írása nincs bekötve:** a partíciós tábla és a
+> 14 napos `pg_cron` törlés a sémában megvan, de író modul nincs (a P2 holt
+> kód törlésekor a `partitions.py`, a `raw_store.py` és a `dedup.py` is
+> megszűnt) — a betöltők nem írnak bele, a részletek az
+> [`ingest-terv.md`](../ingest-terv.md)-ben. A 14 napos megőrzési job így egy
+> üres táblán fut.
 
 ### 7.2 A lemezigény
 
@@ -487,7 +488,7 @@ dokumentumban van; az üzemeltetést érintő pontok:
 | 4 | **A mentés integritása** | javítva: a `backup.sh` a konténerben `pg_verifybackup`-val ellenőriz; a heti drill a visszaállítást is igazolja |
 | 5 | **A `pg_cron` `drop-position-partitions` job** | javítva: a `0047` migráció törli (a `0036` után egy már eldobott táblára hivatkozott); a friss DDL csak két jobot definiál |
 | 6 | **A NAS `ais-data/` takarítása** | javítva: a `nas_receive_ais.sh` a sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a 20. pont) |
-| 7 | **Az `ais_message_raw` írása** | a séma és a kód megvan, a betöltők nem írnak bele |
+| 7 | **Az `ais_message_raw` írása** | a séma megvan, író modul nincs (a P2-ben a partíció- és nyers tároló modulok törlődtek), a betöltők nem írnak bele |
 | 8 | **A riasztási csatorna** | a napló + a kilépési kód; nincs külső csatorna (a döntés: a napló elég) |
 | 9 | **A naplórotáció** | üzemeltetői feladat, nincs a repóban |
 | 10 | **A Sentry bevezetése** | nincs; a `CRITICAL` szintű hibák a naplóban maradnak |

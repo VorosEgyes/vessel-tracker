@@ -31,7 +31,6 @@ from pyais.messages import (
 )
 from sqlalchemy.engine import Connection
 
-from duna.ingest import partitions
 from duna.ingest.frames import compute_checksum
 
 pytestmark = pytest.mark.skipif(
@@ -2296,13 +2295,6 @@ def test_a_malformed_position_timestamp_or_a_text_value_skips_the_row(
                 yield db
 
     engine = Engine()
-    ensure_partitions = partitions.ensure_partitions
-
-    def capture_partitions(conn, table, months):
-        return ensure_partitions(conn, table, months, schema=schema)
-
-    monkeypatch.setattr(partitions, "ensure_partitions", capture_partitions)
-
     mmsi = 100_000_000 + uuid4().int % 800_000_000
     database = tmp_path / "measurement.db"
     with sqlite3.connect(database) as source:

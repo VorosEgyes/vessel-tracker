@@ -12,6 +12,11 @@ from sqlalchemy import Column, DateTime, MetaData, Table, Text, delete, func, se
 from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from duna.db.role_guard import (
+    relation_privilege_guard_sql,
+    restricted_role_pair_sql,
+    role_dependency_guard_sql,
+)
 from duna.db.session import require_private_parameters, require_restricted_system_functions
 
 WINDOW = timedelta(hours=1)
@@ -58,49 +63,16 @@ async def reserve_feedback_attempt(
         await session.execute(text("SET LOCAL search_path = pg_catalog, public"))
         if require_restricted_login:
             restricted = await session.scalar(
-                text("""
-                    SELECT r.rolcanlogin AND NOT (
-                        r.rolsuper OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication
-                        OR r.rolbypassrls OR r.rolinherit
-                    )
-                    AND EXISTS (
-                        SELECT 1 FROM pg_auth_members m
-                        JOIN pg_roles granted ON granted.oid = m.roleid
-                        WHERE m.member = r.oid AND granted.rolname = 'vt_feedback_limiter'
-                    )
-                    AND NOT EXISTS (
-                        SELECT 1 FROM pg_auth_members m
-                        JOIN pg_roles granted ON granted.oid = m.roleid
-                        WHERE m.member = r.oid AND granted.rolname <> 'vt_feedback_limiter'
-                    )
-                    AND NOT EXISTS (
-                        SELECT 1 FROM pg_namespace n
-                        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
-                          AND (has_schema_privilege(r.oid, n.oid, 'CREATE')
-                               OR has_schema_privilege(current_user, n.oid, 'CREATE'))
-                    )
-                    AND NOT EXISTS (
-                        SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-                        WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
-                          AND c.oid <> 'public.feedback_attempt_limit'::regclass
-                          AND (
-                            (c.relkind IN ('r', 'p', 'v', 'm', 'f') AND (
-                                has_table_privilege(r.oid, c.oid,
-                                    'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
-                                OR has_any_column_privilege(r.oid, c.oid,
-                                    'SELECT, INSERT, UPDATE, REFERENCES')
-                                OR has_table_privilege(current_user, c.oid,
-                                    'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
-                                OR has_any_column_privilege(current_user, c.oid,
-                                    'SELECT, INSERT, UPDATE, REFERENCES')
-                            ))
-                            OR (c.relkind = 'S' AND has_sequence_privilege(
-                                r.oid, c.oid, 'USAGE, SELECT, UPDATE'))
-                            OR (c.relkind = 'S' AND has_sequence_privilege(
-                                current_user, c.oid, 'USAGE, SELECT, UPDATE'))
-                          )
-                    )
-                    FROM pg_roles r WHERE r.rolname = session_user
+                text(f"""
+                    SELECT current_user = 'vt_feedback_limiter'
+                      AND {restricted_role_pair_sql()}
+                      AND {
+                    relation_privilege_guard_sql(allowed_tables=("public.feedback_attempt_limit",))
+                }
+                      AND {role_dependency_guard_sql()}
+                    FROM pg_catalog.pg_roles login
+                    JOIN pg_catalog.pg_roles caller ON caller.rolname = 'vt_feedback_limiter'
+                    WHERE login.rolname = session_user
                 """)
             )
             if restricted is not True:

@@ -133,11 +133,7 @@ function setupConnections(kind: "operators" | "vessels") {
               ).slice(connection.name.length),
             ),
           );
-        item.append(
-          document.createTextNode(
-            ` · ${connection.relations.map((relation) => (relation === "home" ? t.homeRelation : t.destinationRelation)).join(", ")}`,
-          ),
-        );
+        item.append(document.createTextNode(` · ${t.homeRelation}`));
         list.append(item);
       }
       results!.replaceChildren(list);

@@ -27,6 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from starlette.requests import ClientDisconnect
 
 from duna.config import Settings
+from duna.db.role_guard import restricted_role_pair_sql
 from duna.db.session import (
     create_login_limiter_engine,
     create_login_session_engine,
@@ -70,32 +71,9 @@ async def require_login_connection(factory: async_sessionmaker[AsyncSession], ro
         raise ValueError("Login SQL logging is enabled")
     async with factory() as session:
         restricted = await session.scalar(
-            text("""
+            text(f"""
                 SELECT current_user = :role
-                  AND login.rolcanlogin AND NOT (
-                    login.rolsuper OR login.rolcreatedb OR login.rolcreaterole
-                    OR login.rolreplication OR login.rolbypassrls OR login.rolinherit)
-                  AND NOT (
-                    target.rolcanlogin OR target.rolsuper OR target.rolcreatedb
-                    OR target.rolcreaterole OR target.rolreplication
-                    OR target.rolbypassrls OR target.rolinherit)
-                  AND EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_auth_members m
-                    WHERE m.member = login.oid AND m.roleid = target.oid
-                      AND NOT m.admin_option AND m.set_option)
-                  AND NOT EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_auth_members m
-                    WHERE (m.member = login.oid AND m.roleid <> target.oid)
-                       OR m.member = target.oid)
-                  AND NOT pg_catalog.has_database_privilege(
-                    login.oid, current_database(), 'CREATE')
-                  AND NOT pg_catalog.has_database_privilege(
-                    target.oid, current_database(), 'CREATE')
-                  AND NOT EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_namespace n
-                    WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
-                      AND (pg_catalog.has_schema_privilege(login.oid, n.oid, 'CREATE')
-                        OR pg_catalog.has_schema_privilege(target.oid, n.oid, 'CREATE')))
+                  AND {restricted_role_pair_sql(login="login", caller="target")}
                   AND NOT EXISTS (
                     SELECT 1 FROM pg_catalog.pg_proc p
                     JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace

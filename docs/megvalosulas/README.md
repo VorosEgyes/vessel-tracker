@@ -36,7 +36,7 @@ lépések: [fejlesztési irányok](../fejlesztesi-iranyok.md).
 | `apps/api/src/duna/` | A FastAPI alkalmazás: `api/` (a végpontok), `db/` (az ORM és a sessionök), `ingest/` (a dekóder), `repositories/`, `schemas/`, `services/`, `domain/`, `config.py`, `main.py`. |
 | `apps/web/` | Az Astro statikus frontend: `src/pages/` (a route-ok), `src/lib/` (a közös logika és az i18n szótárak), `src/scripts/` (a böngészőoldali működés), `src/components/`, `src/styles/`. |
 | `packages/api-client/` | A generált TypeScript kliens (`src/generated.ts`) és a generátor (`scripts/generate.mjs`). |
-| `db/migrations/versions/` | Az Alembic migrációk (a `0001` fagyasztott pillanatkép, a `0002`–`0043` a delták). |
+| `db/migrations/versions/` | Az Alembic migrációk (a `0001` fagyasztott pillanatkép, a `0002`–`0054` a delták). |
 | `db/ddl/` | A séma forrásfájlja (`schema-source.md`) és a belőle generált `schema-v1.1.sql`. |
 | `db/tools/` | A DDL-generátor (`gen_ddl.py`) és a DDL-validátor (`validate_ddl.py`). |
 | `scripts/ci/` | A kapu futtatók (`pytest_or_skip.py`, `run_integration.py`, `run_e2e.py`, `check_models.py`, `check_reversible.py`), a build segédek és a riportok. |

@@ -190,8 +190,8 @@ test-domain:
 # az ingest réteg 90%-os küszöbe  — az AIS parser
 # (a 04) a legbitebb kód -> a legmagasabb küszöb
 test-ingest:
-    # A partíciós és nyersüzenet-tesztekhez a runner migrált adatbázist indít, ha nincs DATABASE_URL.
-    {{UV}} python scripts/ci/run_integration.py {{TESTS}}/unit {{TESTS}}/property {{TESTS}}/integration/test_partitions.py {{TESTS}}/integration/test_ingest_raw_store.py --cov=duna.ingest --cov-report=term-missing --cov-fail-under=90
+    # Az ingest réteg 90%-os küszöbe: a tesztek a unit/property készletben futnak.
+    {{UV}} python scripts/ci/run_integration.py {{TESTS}}/unit {{TESTS}}/property --cov=duna.ingest --cov-report=term-missing --cov-fail-under=90
 
 # **A MODELLEK ELLENORZESE**  -> **a `db/models.py` a
 # `02` DDL ORM-reprezentacioja** -> **a kezi modellek elcsuszasat a

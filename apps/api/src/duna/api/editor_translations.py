@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csrf
 from duna.api.params import LanguagePath
+from duna.db.role_guard import restricted_role_pair_sql
 from duna.db.session import require_private_parameters, require_restricted_system_functions
 from duna.schemas.common import Page, PageMeta
 from duna.services.translation_editor import (
@@ -65,35 +66,9 @@ async def list_translation_gaps(
         require_private_parameters(factory)
         async with factory() as session, session.begin():
             restricted = await session.scalar(
-                text("""
+                text(f"""
                 SELECT current_user = 'vt_translation_gap_reader'
-                  AND login.rolcanlogin AND NOT (
-                    login.rolsuper OR login.rolcreatedb OR login.rolcreaterole
-                    OR login.rolreplication OR login.rolbypassrls OR login.rolinherit
-                  )
-                  AND NOT (
-                    reader.rolcanlogin OR reader.rolsuper OR reader.rolcreatedb
-                    OR reader.rolcreaterole OR reader.rolreplication
-                    OR reader.rolbypassrls OR reader.rolinherit
-                  )
-                  AND EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_auth_members m
-                    WHERE m.member = login.oid AND m.roleid = reader.oid
-                      AND NOT m.admin_option AND m.set_option
-                  )
-                  AND NOT EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_auth_members m
-                    WHERE (m.member = login.oid AND m.roleid <> reader.oid)
-                       OR m.member = reader.oid
-                  )
-                  AND NOT pg_catalog.has_database_privilege(login.oid, current_database(), 'CREATE')
-                  AND NOT pg_catalog.has_database_privilege(reader.oid, current_database(), 'CREATE')
-                  AND NOT EXISTS (
-                    SELECT 1 FROM pg_catalog.pg_namespace n
-                    WHERE left(n.nspname, 3) <> 'pg_' AND n.nspname <> 'information_schema'
-                      AND (pg_catalog.has_schema_privilege(login.oid, n.oid, 'CREATE')
-                        OR pg_catalog.has_schema_privilege(reader.oid, n.oid, 'CREATE'))
-                  )
+                  AND {restricted_role_pair_sql(login="login", caller="reader")}
                   AND EXISTS (
                     SELECT 1 FROM pg_catalog.pg_class v
                     JOIN pg_catalog.pg_roles owner_role ON owner_role.oid = v.relowner
