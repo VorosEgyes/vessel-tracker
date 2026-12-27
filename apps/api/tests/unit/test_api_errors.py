@@ -2,6 +2,7 @@
 
 from fastapi.testclient import TestClient
 
+from duna.db.session import get_session
 from duna.main import create_app
 
 
@@ -49,7 +50,12 @@ def test_editor_and_article_errors_keep_their_cache_headers_and_vary():
     assert editor.headers["vary"] == "Cookie, Origin"
     assert editor.headers["access-control-allow-origin"] == "http://localhost:4321"
 
-    with TestClient(_boom_app("/api/v1/articles/boom"), raise_server_exceptions=False) as client:
+    def refuse_session() -> None:
+        raise RuntimeError("private server detail")
+
+    app = create_app()
+    app.dependency_overrides[get_session] = refuse_session
+    with TestClient(app, raise_server_exceptions=False) as client:
         article = client.get("/api/v1/articles/boom", headers={"Origin": "http://localhost:4321"})
     assert article.status_code == 500
     assert article.headers["cache-control"] == "no-store"
