@@ -60,7 +60,11 @@ test("the hamburger menu closes when clicking outside and speaks English and Ger
     expect(box!.x + box!.width).toBeLessThanOrEqual(360);
     await toggle.click();
     await expect(panel.getByRole("link", { name: firstItem })).toBeVisible();
-    await page.locator("main h1").click();
+    // 360 px-en a nyitott panel rálóg a tartalomra, ezért a menün kívüli,
+    // szabad bal felső területre kattintunk a `<main>` felső margójára.
+    const mainBox = await page.locator("main").boundingBox();
+    expect(mainBox).not.toBeNull();
+    await page.mouse.click(mainBox!.x + 4, mainBox!.y + 4);
     await expect(panel).toBeHidden();
   }
 });
