@@ -439,6 +439,46 @@ const server = createServer((request, response) => {
     );
     return;
   }
+  if (url.pathname === "/api/v1/data-sources") {
+    if (failEndpoint === url.pathname) {
+      response.writeHead(503);
+      response.end(JSON.stringify({ error: "unavailable" }));
+      return;
+    }
+    const page = Number(url.searchParams.get("page") ?? 1);
+    const sources = [
+      {
+        code: "own-ais-budapest",
+        name: "Saját AIS-vevő (Budapest)",
+        provider: "vessel-tracker",
+        license_type: "own",
+        license_ref: null,
+        coverage_desc: "Budapest, a Duna belső szakasza",
+        is_primary: true,
+      },
+      {
+        code: "wikipedia",
+        name: "Wikipédia & <forrás>",
+        provider: "Wikimedia Foundation",
+        license_type: "public",
+        license_ref: "CC BY-SA 4.0",
+        coverage_desc: "A Wikipédia szócikkei",
+        is_primary: false,
+      },
+    ];
+    response.end(
+      JSON.stringify({
+        data: sources.slice((page - 1) * 2, page * 2),
+        meta: {
+          page,
+          per_page: 2,
+          total: sources.length,
+          has_more: page * 2 < sources.length,
+        },
+      }),
+    );
+    return;
+  }
   if (url.pathname === "/api/v1/vessels") {
     const area = url.searchParams.get("area");
     const page = Number(url.searchParams.get("page") ?? 1);
@@ -1518,14 +1558,19 @@ it("builds localized catalogues and every detail page, failing on API errors", a
         join(output, `${lang}/${area}/hajok/index.html`),
         "utf8",
       );
-      // **A GYORSLINKEK MEGSZUNTENEK A KATALOGUS OLDALROL** (a
-      // 2026-12-08-i keres) -> **a katalogus oldalrol a zsilipek oldal
-      // NEM elerheto egy kattintassal** -> **a zsilip lista oldalon van**.
-      expect(catalog).not.toContain(`href="/${lang}/zsilipek/"`);
-      // **A Cikkek es az Uzemeltetok linkek sem kerulhetnek a katalogus
-      // oldalra** (2026-12-27-i keres) -> **a katalogus fultiszta**.
-      expect(catalog).not.toContain(`href="/${lang}/cikkek/"`);
-      expect(catalog).not.toContain(`href="/${lang}/uzemeltetok/"`);
+      // **A GYORSLINKEK MEGSZUNTENEK A KATALOGUS OLDAL TARTALMABOL**
+      // (a 2026-12-08-i és 2026-12-27-i keres) -> **a katalógus <main>
+      // tartalma fultiszta marad**. A közös fejlécmenü (SiteMenu) viszont
+      // minden nyilvános oldal közös navigációja, ezért azok a linkek a
+      // <header>-ben ott vannak.
+      const catalogMain = catalog.slice(
+        catalog.indexOf("<main"),
+        catalog.indexOf("</main>"),
+      );
+      expect(catalogMain).not.toContain(`href="/${lang}/zsilipek/"`);
+      expect(catalogMain).not.toContain(`href="/${lang}/cikkek/"`);
+      expect(catalogMain).not.toContain(`href="/${lang}/uzemeltetok/"`);
+      expect(catalog).toContain(`href="/${lang}/uzemeltetok/"`);
     }
     const list = await readFile(
       join(output, `${lang}/zsilipek/index.html`),
@@ -1567,10 +1612,14 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     expect(redirectPage).toContain("<noscript>");
     expect(redirectPage).toContain('class="global-search"');
     for (const section of [
+      "about",
+      "ais-vevo",
       "cikkek",
+      "forrasok",
       "kikotok",
       "hajotipusok",
       "uzemeltetok",
+      "visszajelzes",
       "zsilipek",
     ]) {
       const contentPage = await readFile(
@@ -1581,7 +1630,51 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(contentPage).not.toContain('role="search"');
       expect(contentPage).not.toContain('name="area" required');
     }
+    const sourcesPage = await readFile(
+      join(output, `${lang}/forrasok/index.html`),
+      "utf8",
+    );
+    expect(sourcesPage).toContain(`href="/${lang}/ais-vevo/"`);
+    const aisPage = await readFile(
+      join(output, `${lang}/ais-vevo/index.html`),
+      "utf8",
+    );
+    expect(aisPage).toContain("bud01");
+    const feedbackPage = await readFile(
+      join(output, `${lang}/visszajelzes/index.html`),
+      "utf8",
+    );
+    expect(feedbackPage).toContain('id="feedback-form"');
+    expect(feedbackPage).toContain('id="feedback-body"');
   }
+  const sourcesHu = await readFile(
+    join(output, "hu/forrasok/index.html"),
+    "utf8",
+  );
+  expect(sourcesHu).toContain("Adatforrások");
+  expect(sourcesHu).toContain("Saját AIS-vevő (Budapest)");
+  expect(sourcesHu).toContain("Elsődleges forrás");
+  expect(sourcesHu).toContain("Wikipédia &amp; &lt;forrás&gt;");
+  expect(sourcesHu).toContain("CC BY-SA 4.0");
+  const aisHu = await readFile(join(output, "hu/ais-vevo/index.html"), "utf8");
+  expect(aisHu).toContain("AIS vevő");
+  expect(aisHu).toContain(
+    "Forrás: saját AIS vevőhálózat, Budapest - bud01, {időpont}",
+  );
+  const feedbackHu = await readFile(
+    join(output, "hu/visszajelzes/index.html"),
+    "utf8",
+  );
+  expect(feedbackHu).toContain("Észrevétel");
+  expect(feedbackHu).toContain("Vissza a katalógushoz");
+  const aboutHu = await readFile(join(output, "hu/about/index.html"), "utf8");
+  expect(aboutHu).toContain("Mi ez az oldal?");
+  expect(aboutHu).toContain("Licenc – csak magáncélú felhasználás");
+  expect(aboutHu).toContain("kizárólag személyes, magáncélú használatra");
+  const aboutEn = await readFile(join(output, "en/about/index.html"), "utf8");
+  expect(aboutEn).toContain("License – private use only");
+  const aboutDe = await readFile(join(output, "de/about/index.html"), "utf8");
+  expect(aboutDe).toContain("Lizenz – nur für privaten Gebrauch");
   expect(lockDetail).toContain("https://vessel.example/hu/zsilipek/z-41/");
   expect(lockDetail).not.toContain('hreflang="en"');
   expect(sitemap).toContain("https://vessel.example/hu/zsilipek/z-41/");

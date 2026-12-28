@@ -23,6 +23,23 @@ class Country(BaseModel):
     eu_member: bool
 
 
+class DataSource(BaseModel):
+    """Egy aktiv nyilvanos adatforras (a `data_source` tablabol).
+
+    A forrasmegjeloleshez es a felhasznalasi feltetelek bemutatasahoz:
+    a `data-origin` vegpont a mezo eredete mellett a forras nevet adja,
+    ez a lista pedig a forrasok leirasat es licencet.
+    """
+
+    code: str
+    name: str
+    provider: str | None
+    license_type: Literal["public", "own", "contractual", "unknown"]
+    license_ref: str | None
+    coverage_desc: str | None
+    is_primary: bool
+
+
 class Port(LocalizedName):
     id: int
     code: str

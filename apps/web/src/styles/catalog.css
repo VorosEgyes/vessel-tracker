@@ -17,14 +17,93 @@ body {
 a {
   color: #16564f;
 }
+/* **A FEJLEC RACS**: a márkanév, a banner-helyőrző, a nyelvváltó és a
+   hamburgermenü egy sorban; a banner tölti ki a középső helyet, így a
+   menü gomb mindig a jobb felső sarokban marad. */
 .site-header {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   gap: 1rem;
-  justify-content: space-between;
   align-items: center;
   padding: 1.4rem max(5vw, calc((100vw - 1200px) / 2));
   background: #113347;
+}
+/* A hamburgermenü (a `SiteMenu` komponens): a nyitást a <details>
+   natívan adja, a lenyíló panel a fejléc jobb széléről nyílik. */
+.site-menu {
+  position: relative;
+}
+.site-menu__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid #6f97a3;
+  border-radius: 0.4rem;
+  list-style: none;
+  cursor: pointer;
+}
+.site-menu__toggle::-webkit-details-marker {
+  display: none;
+}
+.site-menu__toggle:hover,
+.site-menu__toggle:focus-visible,
+.site-menu[open] .site-menu__toggle {
+  background: #1f4a5e;
+  border-color: #a8d1c9;
+}
+.site-menu__bars {
+  position: relative;
+  display: block;
+  width: 1.15rem;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+}
+.site-menu__bars::before,
+.site-menu__bars::after {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  border-radius: 1px;
+  background: #fff;
+  content: "";
+}
+.site-menu__bars::before {
+  top: -6px;
+}
+.site-menu__bars::after {
+  top: 6px;
+}
+.site-menu__panel {
+  position: absolute;
+  top: calc(100% + 0.6rem);
+  right: 0;
+  z-index: 20;
+  min-width: 14rem;
+  padding: 0.4rem 0;
+  border: 1px solid #dce8e6;
+  border-radius: 0.6rem;
+  background: #fff;
+  box-shadow: 0 12px 32px #13384b26;
+}
+.site-menu__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.site-menu__list a {
+  display: block;
+  padding: 0.55rem 1rem;
+  color: #16564f;
+  font-weight: 600;
+  text-decoration: none;
+}
+.site-menu__list a:hover,
+.site-menu__list a:focus-visible {
+  background: #eef5f3;
 }
 .brand {
   color: #fff;
@@ -788,7 +867,12 @@ td {
     padding: 1rem;
   }
   .site-header {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: 0.6rem;
     padding: 1rem;
+  }
+  .site-header__banner {
+    display: none;
   }
 }
 
@@ -1838,4 +1922,113 @@ td {
   padding: 0.45rem 0.85rem;
   font-size: 0.84rem;
   font-weight: 700;
+}
+
+/* ==================================================================
+   AZ INFORMÁCIÓS OLDALAK (AIS vevő, Adatforrások, Észrevétel)
+   ================================================================== */
+
+.info-page .catalog-panel {
+  margin-top: 1rem;
+}
+.info-page h2 {
+  margin: 1.5rem 0 0.35rem;
+  font-size: 1.2rem;
+}
+.info-page h2:first-child {
+  margin-top: 0;
+}
+.info-page .catalog-panel p {
+  max-width: 72ch;
+  line-height: 1.55;
+}
+.source-quote {
+  margin: 0.75rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid #a8d1c9;
+  border-radius: 0 0.35rem 0.35rem 0;
+  background: #f4f7f6;
+  font-weight: 650;
+}
+.source-list {
+  display: grid;
+  gap: 1.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.source-list > li {
+  padding-top: 1.1rem;
+  border-top: 1px solid #dce8e6;
+}
+.source-list > li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.info-page .source-list p {
+  margin: 0.25rem 0;
+  color: #526b76;
+}
+.info-page .source-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+}
+.source-badge {
+  padding: 0.1rem 0.5rem;
+  border: 1px solid #a8d1c9;
+  border-radius: 999px;
+  background: #eef5f3;
+  color: #16564f;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.info-note {
+  color: #526b76;
+  font-size: 0.85rem;
+}
+.info-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 1.5rem;
+}
+.feedback-form {
+  display: grid;
+  gap: 0.6rem;
+  max-width: 48rem;
+}
+.feedback-form label {
+  font-weight: 700;
+}
+.feedback-form textarea {
+  width: 100%;
+  min-height: 9rem;
+  padding: 0.6rem;
+  border: 1px solid #b9ccd0;
+  border-radius: 0.4rem;
+  font: inherit;
+  resize: vertical;
+}
+.feedback-form button {
+  justify-self: start;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid #176f60;
+  border-radius: 0.4rem;
+  background: #176f60;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+.feedback-form button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+#feedback-status {
+  margin-top: 1rem;
+  color: #176f60;
 }

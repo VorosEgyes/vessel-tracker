@@ -1,0 +1,66 @@
+import { expect, test } from "@playwright/test";
+
+test("the hamburger menu opens with the public section links", async ({
+  page,
+}) => {
+  await page.goto("/hu/duna/hajok/");
+  const menu = page.locator("[data-site-menu]");
+  const toggle = menu.locator("summary");
+  const panel = menu.locator(".site-menu__panel");
+  await expect(toggle).toBeVisible();
+  await expect(panel).toBeHidden();
+
+  await toggle.click();
+  await expect(panel).toBeVisible();
+  for (const [name, href] of [
+    ["Hajókatalógus", "/hu/duna/hajok/"],
+    ["AIS vevő", "/hu/ais-vevo/"],
+    ["Adatforrások", "/hu/forrasok/"],
+    ["Hajótípusok", "/hu/hajotipusok/"],
+    ["Üzemeltetők", "/hu/uzemeltetok/"],
+    ["Észrevétel", "/hu/visszajelzes/"],
+    ["About", "/hu/about/"],
+  ] as const) {
+    await expect(panel.getByRole("link", { name })).toHaveAttribute(
+      "href",
+      href,
+    );
+  }
+
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+
+  await toggle.click();
+  await expect(panel).toBeVisible();
+  await panel.getByRole("link", { name: "About" }).click();
+  await page.waitForURL(/\/hu\/about\/$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Mi ez az oldal?",
+  );
+  await expect(
+    page.getByText("Licenc – csak magáncélú felhasználás"),
+  ).toBeVisible();
+});
+
+test("the hamburger menu closes when clicking outside and speaks English and German", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  for (const [path, firstItem] of [
+    ["/en/duna/hajok/", "Vessel catalogue"],
+    ["/de/duna/hajok/", "Schiffskatalog"],
+  ] as const) {
+    await page.goto(path);
+    const menu = page.locator("[data-site-menu]");
+    const toggle = menu.locator("summary");
+    const panel = menu.locator(".site-menu__panel");
+    await expect(toggle).toBeVisible();
+    const box = await toggle.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(360);
+    await toggle.click();
+    await expect(panel.getByRole("link", { name: firstItem })).toBeVisible();
+    await page.locator("main h1").click();
+    await expect(panel).toBeHidden();
+  }
+});

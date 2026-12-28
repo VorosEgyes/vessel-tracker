@@ -22,6 +22,39 @@ export const correctionMessages: Record<
   },
 };
 
+export const feedbackPageMessages = {
+  hu: {
+    title: "Észrevétel",
+    notice:
+      "Ha hibás adatot találsz, vagy hiányzó hajót szeretnél bejelenteni, írd le alább. A javaslatról szerkesztő dönt.",
+    label: "Észrevétel szövege",
+    help: "Írd le a hajó nevét vagy azonosítóját és a javasolt módosítást. Forrást is megadhatsz. Ne adj meg személyes vagy bizalmas adatot.",
+    submit: "Észrevétel beküldése",
+    nojs: "Az észrevétel beküldéséhez JavaScript szükséges.",
+    catalogueLink: "Vissza a katalógushoz",
+  },
+  en: {
+    title: "Feedback",
+    notice:
+      "If you find incorrect data or want to report a missing vessel, describe it below. An editor decides on each suggestion.",
+    label: "Feedback text",
+    help: "Describe the vessel name or identifier and the suggested change. You may add a source. Do not include personal or confidential information.",
+    submit: "Send feedback",
+    nojs: "JavaScript is required to send feedback.",
+    catalogueLink: "Back to the catalogue",
+  },
+  de: {
+    title: "Hinweis",
+    notice:
+      "Wenn Sie fehlerhafte Daten finden oder ein fehlendes Schiff melden möchten, beschreiben Sie es unten. Über jeden Vorschlag entscheidet eine Redaktion.",
+    label: "Hinweistext",
+    help: "Geben Sie Schiffsnamen oder Kennung und die vorgeschlagene Änderung an. Eine Quelle können Sie ebenfalls nennen. Bitte keine persönlichen oder vertraulichen Daten angeben.",
+    submit: "Hinweis senden",
+    nojs: "Für das Senden eines Hinweises ist JavaScript erforderlich.",
+    catalogueLink: "Zurück zum Katalog",
+  },
+} as const;
+
 export async function submitCorrection(
   baseUrl: string,
   vesselId: number | null,

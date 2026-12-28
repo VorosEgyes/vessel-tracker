@@ -14,6 +14,7 @@ import {
 } from "../../../lib/operators";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import "../../../styles/catalog.css";
+import SiteMenu from "../../../components/SiteMenu.astro";
 
 export function getStaticPaths() {
   return languages.map((lang) => ({ params: { lang } }));
@@ -74,6 +75,7 @@ const alternatePaths = Object.fromEntries(
           ))
         }
       </nav>
+      <SiteMenu lang={lang} />
     </header>
     <main>
       <section class="intro">

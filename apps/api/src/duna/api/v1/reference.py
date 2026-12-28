@@ -11,6 +11,7 @@ from duna.db.session import get_session
 from duna.domain.limits import MAX_INT64
 from duna.repositories.reference_repo import (
     list_countries,
+    list_data_sources,
     list_port_operators,
     list_port_vessels,
 )
@@ -19,6 +20,7 @@ from duna.schemas.reference import (
     Basin,
     CargoType,
     Country,
+    DataSource,
     Lock,
     LockDetail,
     Operator,
@@ -272,4 +274,30 @@ async def cargo_types(
     validate_page_offset(page, per_page)
     return await reference_service.list_items(
         session, "cargo-types", CargoType, lang, page, per_page
+    )
+
+
+@router.get("/data-sources", response_model=Page[DataSource])
+async def data_sources(
+    session: Session,
+    lang: Language = "hu",
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
+) -> Page[DataSource]:
+    """Az aktiv adatforrasok listaja (forrasmegjeloleshez).
+
+    A `lang` parameter a tobbi referencia-vegponttal azonos queryszerkezet
+    miatt elfogadott (a forrasleirasok nem forditottak).
+    """
+    del lang
+    validate_page_offset(page, per_page)
+    rows, total = await list_data_sources(session, page, per_page)
+    return Page[DataSource](
+        data=[DataSource.model_validate(row) for row in rows],
+        meta=PageMeta(
+            page=page,
+            per_page=per_page,
+            total=total,
+            has_more=page * per_page < total,
+        ),
     )

@@ -13,6 +13,7 @@ import {
 import { vesselMessages } from "../../../lib/vessel";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SiteMenu from "../../../components/SiteMenu.astro";
 
 export async function getStaticPaths() {
   const apiUrl = import.meta.env.API_BASE_URL;
@@ -83,6 +84,7 @@ const filter = new URLSearchParams({ type: type.code }).toString();
           ))
         }
       </nav>
+      <SiteMenu lang={lang} />
     </header>
     <main>
       <section class="intro">

@@ -10,6 +10,7 @@ import {
 import { searchMessages } from "../../../lib/search";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SiteMenu from "../../../components/SiteMenu.astro";
 
 export function getStaticPaths() {
   return languages.flatMap((lang) =>
@@ -51,6 +52,7 @@ const search = searchMessages[lang];
           ))
         }
       </nav>
+      <SiteMenu lang={lang} />
     </header>
     <main
       id="search"

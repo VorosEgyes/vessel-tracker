@@ -170,6 +170,30 @@ async def list_countries(
     return [dict(row) for row in rows], total
 
 
+async def list_data_sources(
+    session: AsyncSession, page: int, per_page: int
+) -> tuple[list[dict[str, Any]], int]:
+    """List the active public data sources, primary first."""
+    total = (
+        await session.execute(text("SELECT count(*) FROM data_source WHERE active"))
+    ).scalar_one()
+    rows = (
+        (
+            await session.execute(
+                text(
+                    "SELECT code, name, provider, license_type, license_ref, "
+                    "coverage_desc, is_primary FROM data_source WHERE active "
+                    "ORDER BY is_primary DESC, id LIMIT :limit OFFSET :offset"
+                ),
+                {"limit": per_page, "offset": (page - 1) * per_page},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [dict(row) for row in rows], total
+
+
 async def list_reference(
     session: AsyncSession,
     kind: ReferenceKind,

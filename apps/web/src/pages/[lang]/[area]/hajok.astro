@@ -21,6 +21,7 @@ import {
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import { searchMessages } from "../../../lib/search";
+import SiteMenu from "../../../components/SiteMenu.astro";
 
 export async function getStaticPaths() {
   return languages.flatMap((lang) =>
@@ -115,6 +116,7 @@ const alternatePaths = Object.fromEntries(
           ))
         }
       </nav>
+      <SiteMenu lang={lang} />
     </header>
     <main
       id="catalog"

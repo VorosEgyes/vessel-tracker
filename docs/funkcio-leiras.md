@@ -84,6 +84,19 @@ szerkesztő javíthatja a hibás adatot — az ellenőrzött adatok értéke meg
 A részletes szerkezet (a statikus és a dinamikus nézet, a panelek, a képek, a
 megjelenítési szabályok): [hajóadatlap](hajoadatlap-terv.md).
 
+### 4.1 Nyilvános tájékoztató oldalak
+
+- **AIS vevő** (`/{lang}/ais-vevo/`): az egyetlen vevő (`bud01`) és a kötelező
+  forrásmegjelölés bemutatása.
+- **Adatforrások** (`/{lang}/forrasok/`): az aktív `data_source` sorok leírása és
+  felhasználási feltételei (`GET /api/v1/data-sources`).
+- **Észrevétel** (`/{lang}/visszajelzes/`): általános javítási kérés űrlapja a
+  `POST /api/v1/feedback` végpontra.
+- **About** (`/{lang}/about/`): mi ez az oldal valójában, mire nem jó, és a
+  licenc: a tartalom és az adatok **csak magáncélú használatra** vehetők igénybe.
+- **Még hiányzó (jogilag szükséges) elemek:** impresszum, adatvédelmi
+  tájékoztató és kapcsolat oldal; ezek üzemeltetői adatokat igényelnek.
+
 ## 5. A szerkesztő
 
 - A szerkesztő **javíthatja** a hajó adatait; a javítás auditált, és a

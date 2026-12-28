@@ -622,6 +622,77 @@
         "title": "Country",
         "type": "object"
       },
+      "DataSource": {
+        "description": "Egy aktiv nyilvanos adatforras (a `data_source` tablabol).\n\nA forrasmegjeloleshez es a felhasznalasi feltetelek bemutatasahoz:\na `data-origin` vegpont a mezo eredete mellett a forras nevet adja,\nez a lista pedig a forrasok leirasat es licencet.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "coverage_desc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Desc"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "license_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "License Ref"
+          },
+          "license_type": {
+            "enum": [
+              "public",
+              "own",
+              "contractual",
+              "unknown"
+            ],
+            "title": "License Type",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "provider",
+          "license_type",
+          "license_ref",
+          "coverage_desc",
+          "is_primary"
+        ],
+        "title": "DataSource",
+        "type": "object"
+      },
       "DataSourceOption": {
         "description": "Egy forras, amit a szerkeszto megjelolhat.",
         "properties": {
@@ -2186,6 +2257,26 @@
           "meta"
         ],
         "title": "Page[Country]",
+        "type": "object"
+      },
+      "Page_DataSource_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DataSource"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[DataSource]",
         "type": "object"
       },
       "Page_EditorFeedback_": {
@@ -8085,6 +8176,79 @@
           }
         },
         "summary": "Countries",
+        "tags": [
+          "reference"
+        ]
+      }
+    },
+    "/api/v1/data-sources": {
+      "get": {
+        "description": "Az aktiv adatforrasok listaja (forrasmegjeloleshez).\n\nA `lang` parameter a tobbi referencia-vegponttal azonos queryszerkezet\nmiatt elfogadott (a forrasleirasok nem forditottak).",
+        "operationId": "data_sources_api_v1_data_sources_get",
+        "parameters": [
+          {
+            "description": "a nyelv kódja (kétbetűs, kisbetű)",
+            "in": "query",
+            "name": "lang",
+            "required": false,
+            "schema": {
+              "default": "hu",
+              "description": "a nyelv kódja (kétbetűs, kisbetű)",
+              "maxLength": 2,
+              "minLength": 2,
+              "pattern": "^[a-z]{2}$",
+              "title": "Lang",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_DataSource_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Data Sources",
         "tags": [
           "reference"
         ]

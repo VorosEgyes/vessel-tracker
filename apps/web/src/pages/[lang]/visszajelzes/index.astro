@@ -1,0 +1,83 @@
+---
+import { languages, messages, type Language } from "../../../lib/catalog";
+import { feedbackPageMessages } from "../../../lib/feedback";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SiteMenu from "../../../components/SiteMenu.astro";
+import "../../../styles/catalog.css";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const t = messages[lang];
+const labels = feedbackPageMessages[lang];
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{labels.title} · dunaihajok.hu</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >dunaihajok<span>.hu</span></a
+      >
+      <div class="site-header__banner" aria-hidden="true"></div>
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              href={`/${language}/visszajelzes/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+      <SiteMenu lang={lang} />
+    </header>
+    <main
+      id="feedback-page"
+      class="info-page"
+      data-lang={lang}
+      data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
+    >
+      <section class="intro">
+        <h1>{labels.title}</h1>
+        <p>{labels.notice}</p>
+      </section>
+      <section class="catalog-panel">
+        <form id="feedback-form" class="feedback-form">
+          <label for="feedback-body">{labels.label}</label>
+          <p id="feedback-help" class="filter-help">{labels.help}</p>
+          <textarea
+            id="feedback-body"
+            name="body"
+            minlength="3"
+            maxlength="2000"
+            required
+            aria-describedby="feedback-help"></textarea>
+          <button type="submit" id="feedback-submit">{labels.submit}</button>
+        </form>
+        <p id="feedback-status" role="status" aria-live="polite" hidden></p>
+        <noscript><p>{labels.nojs}</p></noscript>
+        <p class="info-links">
+          <a class="back-link" href={`/${lang}/duna/hajok/`}
+            >{labels.catalogueLink}</a
+          >
+        </p>
+      </section>
+    </main>
+    <script>
+      import "../../../scripts/feedback-page";
+    </script>
+    <LanguagePreference />
+  </body>
+</html>

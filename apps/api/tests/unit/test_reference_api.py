@@ -39,6 +39,7 @@ def client():
         "CREATE TABLE route_stop (route_id INTEGER, seq INTEGER, port_id INTEGER, typical_offset_h NUMERIC)",
         "CREATE TABLE cargo_type (code TEXT, nst_code TEXT, adn_code TEXT, imdg_code TEXT, is_bulk BOOLEAN, is_container BOOLEAN)",
         "CREATE TABLE cargo_type_i18n (cargo_type_code TEXT, lang TEXT, name TEXT)",
+        "CREATE TABLE data_source (id INTEGER, code TEXT, name TEXT, provider TEXT, license_type TEXT, license_ref TEXT, coverage_desc TEXT, quality_tier TEXT, is_primary BOOLEAN, active BOOLEAN)",
         "CREATE TABLE berth (id INTEGER, port_id INTEGER, code TEXT, length_m NUMERIC, depth_m NUMERIC, max_draft_m NUMERIC, unload_rate_t_h NUMERIC)",
         "CREATE TABLE terminal (id INTEGER, port_id INTEGER, operator_id INTEGER, annual_capacity_t NUMERIC, storage_capacity_t NUMERIC, rail_access BOOLEAN, gear_types TEXT)",
         "CREATE TABLE lock_status (id INTEGER, lock_id INTEGER, status TEXT, valid_from TEXT, valid_to TEXT, note TEXT, source TEXT)",
@@ -60,6 +61,7 @@ def client():
         "INSERT INTO route VALUES (1, 'R1', 1, 2, 100, 4, NULL)",
         "INSERT INTO route_stop VALUES (1, 2, 2, 4), (1, 1, 1, 0)",
         "INSERT INTO cargo_type VALUES ('BULK', NULL, NULL, NULL, 1, 0)",
+        "INSERT INTO data_source VALUES (1, 'own-ais-budapest', 'Sajat AIS-vevo (Budapest)', 'vessel-tracker', 'own', NULL, 'Budapest, a Duna belso szakasza', 'a', 1, 1), (2, 'wikipedia', 'Wikipédia', 'Wikimedia Foundation', 'public', 'CC BY-SA 4.0', 'A Wikipédia szócikkei', 'b', 0, 1), (3, 'retired', 'Kivont forras', NULL, 'unknown', NULL, NULL, 'c', 0, 0)",
         "INSERT INTO berth VALUES (1, 1, 'B1', 20, 3, 2, NULL)",
         "INSERT INTO terminal VALUES (1, 1, NULL, NULL, NULL, 0, NULL)",
         "INSERT INTO lock_status VALUES (1, 1, 'open', '2026-01-01T10:00:00Z', NULL, NULL, 'manual'), (2, 1, 'closed', '2026-02-01T10:00:00Z', NULL, NULL, 'notice')",
@@ -114,6 +116,26 @@ def test_reference_endpoints_and_pagination(client, path):
     assert body["data"][0]["name"]
     assert body["data"][0]["name_fallback"] is True
     assert body["meta"]["has_more"] == (body["meta"]["total"] > 1)
+
+
+def test_data_sources_lists_only_active_sources_primary_first(client):
+    response = client.get("/api/v1/data-sources", params={"lang": "de"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["meta"]["total"] == 2
+    assert [item["code"] for item in body["data"]] == [
+        "own-ais-budapest",
+        "wikipedia",
+    ]
+    assert body["data"][0]["is_primary"] is True
+    assert body["data"][0]["license_type"] == "own"
+    assert body["data"][1]["is_primary"] is False
+    assert body["data"][1]["license_ref"] == "CC BY-SA 4.0"
+
+    page = client.get("/api/v1/data-sources", params={"page": 1, "per_page": 1})
+    assert page.status_code == 200
+    assert page.json()["meta"]["has_more"] is True
+    assert len(page.json()["data"]) == 1
 
 
 def test_operators_has_vessels_filters_to_the_published_area(client):

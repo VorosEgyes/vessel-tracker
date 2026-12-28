@@ -652,6 +652,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Data Sources
+         * @description Az aktiv adatforrasok listaja (forrasmegjeloleshez).
+         *
+         *     A `lang` parameter a tobbi referencia-vegponttal azonos queryszerkezet
+         *     miatt elfogadott (a forrasleirasok nem forditottak).
+         */
+        get: operations["data_sources_api_v1_data_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/feedback": {
         parameters: {
             query?: never;
@@ -1321,6 +1344,33 @@ export interface components {
             name_local: string;
         };
         /**
+         * DataSource
+         * @description Egy aktiv nyilvanos adatforras (a `data_source` tablabol).
+         *
+         *     A forrasmegjeloleshez es a felhasznalasi feltetelek bemutatasahoz:
+         *     a `data-origin` vegpont a mezo eredete mellett a forras nevet adja,
+         *     ez a lista pedig a forrasok leirasat es licencet.
+         */
+        DataSource: {
+            /** Code */
+            code: string;
+            /** Coverage Desc */
+            coverage_desc: string | null;
+            /** Is Primary */
+            is_primary: boolean;
+            /** License Ref */
+            license_ref: string | null;
+            /**
+             * License Type
+             * @enum {string}
+             */
+            license_type: "public" | "own" | "contractual" | "unknown";
+            /** Name */
+            name: string;
+            /** Provider */
+            provider: string | null;
+        };
+        /**
          * DataSourceOption
          * @description Egy forras, amit a szerkeszto megjelolhat.
          */
@@ -1871,6 +1921,12 @@ export interface components {
         Page_Country_: {
             /** Data */
             data: components["schemas"]["Country"][];
+            meta: components["schemas"]["PageMeta"];
+        };
+        /** Page[DataSource] */
+        Page_DataSource_: {
+            /** Data */
+            data: components["schemas"]["DataSource"][];
             meta: components["schemas"]["PageMeta"];
         };
         /** Page[EditorFeedback] */
@@ -5083,6 +5139,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_Country_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    data_sources_api_v1_data_sources_get: {
+        parameters: {
+            query?: {
+                /** @description a nyelv kódja (kétbetűs, kisbetű) */
+                lang?: string;
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DataSource_"];
                 };
             };
             /** @description Validation Error */

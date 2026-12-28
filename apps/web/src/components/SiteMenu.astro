@@ -1,0 +1,33 @@
+---
+import type { Language } from "../lib/catalog";
+import { siteMenuItems, siteMenuMessages } from "../lib/site-menu";
+
+interface Props {
+  lang: Language;
+}
+
+const { lang } = Astro.props;
+const labels = siteMenuMessages[lang];
+const items = siteMenuItems(lang);
+---
+
+<details class="site-menu" data-site-menu>
+  <summary class="site-menu__toggle">
+    <span class="sr-only">{labels.toggle}</span>
+    <span class="site-menu__bars" aria-hidden="true"></span>
+  </summary>
+  <nav class="site-menu__panel" aria-label={labels.label}>
+    <ul class="site-menu__list">
+      {
+        items.map((item) => (
+          <li>
+            <a href={item.href}>{item.label}</a>
+          </li>
+        ))
+      }
+    </ul>
+  </nav>
+</details>
+<script>
+  import "../scripts/site-menu";
+</script>

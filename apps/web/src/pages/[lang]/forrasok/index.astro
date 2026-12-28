@@ -1,0 +1,100 @@
+---
+import { languages, messages, type Language } from "../../../lib/catalog";
+import {
+  dataSourceMessages,
+  listDataSourcesForBuild,
+} from "../../../lib/data-sources";
+import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SiteMenu from "../../../components/SiteMenu.astro";
+import "../../../styles/catalog.css";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const t = messages[lang];
+const labels = dataSourceMessages[lang];
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl)
+  throw new Error("API_BASE_URL is required to build data source pages");
+const sources = await listDataSourcesForBuild(apiUrl);
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{labels.title} · dunaihajok.hu</title>
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/duna/hajok/`}
+        >dunaihajok<span>.hu</span></a
+      >
+      <div class="site-header__banner" aria-hidden="true"></div>
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              href={`/${language}/forrasok/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+      <SiteMenu lang={lang} />
+    </header>
+    <main class="info-page">
+      <section class="intro">
+        <h1>{labels.title}</h1>
+        <p>{labels.notice}</p>
+      </section>
+      <section class="catalog-panel" aria-label={labels.title}>
+        {
+          sources.length ? (
+            <ul class="source-list">
+              {sources.map((source) => (
+                <li>
+                  <h2 class="source-name">
+                    {source.name}
+                    {source.is_primary && (
+                      <span class="source-badge">{labels.primary}</span>
+                    )}
+                  </h2>
+                  {source.provider && (
+                    <p>
+                      <strong>{labels.provider}:</strong> {source.provider}
+                    </p>
+                  )}
+                  {source.coverage_desc && (
+                    <p>
+                      <strong>{labels.coverage}:</strong> {source.coverage_desc}
+                    </p>
+                  )}
+                  <p>
+                    <strong>{labels.license}:</strong>{" "}
+                    {labels.licenseTypes[source.license_type]}
+                    {source.license_ref ? ` — ${source.license_ref}` : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{labels.empty}</p>
+          )
+        }
+        <p class="info-note">{labels.note}</p>
+        <p class="info-links">
+          <a class="back-link" href={`/${lang}/ais-vevo/`}>{labels.aisLink}</a>
+        </p>
+      </section>
+    </main>
+    <LanguagePreference />
+  </body>
+</html>

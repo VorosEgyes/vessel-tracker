@@ -7,6 +7,7 @@ import {
 } from "../../../lib/sections";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SiteMenu from "../../../components/SiteMenu.astro";
 
 export function getStaticPaths() {
   return languages.map((lang) => ({ params: { lang } }));
@@ -48,6 +49,7 @@ const labels = sectionMessages[lang];
           ))
         }
       </nav>
+      <SiteMenu lang={lang} />
     </header>
     <main>
       <section class="intro">
