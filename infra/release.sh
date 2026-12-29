@@ -12,19 +12,29 @@
 #    jóváhagyása — a gate változatlan);
 # 2. **mentés**: a jelenleg futó staging/production api+web image tagje
 #    (a rollback ponthoz);
-# 3. **deploy**: `infra/deploy-nas.sh <env>` (SSH a NAS-ra, LAN);
+# 3. **deploy**: `infra/deploy-nas.sh <env>` (SSH a NAS-ra, LAN) — a
+#    deploy a NAS-on **leválasztva** fut (`setsid`), a helyi oldal a
+#    státusz- és naplófájlt figyeli -> **a helyi megszakítás (Ctrl+C,
+#    timeout, hálózat) nem öli meg a NAS-i deployt, és nem rollbackel**
+#    (a folyamat a NAS-on befejeződik; az állapot a
+#    `/tmp/duna-deploy-<env>.status` fájlban, a napló a
+#    `/tmp/duna-deploy-<env>.log`-ban látszik);
 # 4. **ellenőrzés**: a site URL, a katalógus `meta.total`, a health (a NAS
 #    loopbackjén) — a `deploy.sh` smoke tesztje után, kívülről is;
 # 5. **rollback**: ha a deploy vagy az ellenőrzés elbukik, a mentett
 #    tagokkal `infra/rollback-nas.sh` (az image-ek visszaállítása; a DB
 #    sémáját a `deploy.sh` állapotfájlja alapján a korábbi Alembic-
 #    revízióra downgradeli, ha a deploy migrált — lásd a
-#    `fejlesztesi-iranyok.md` 12. pontját).
+#    `fejlesztesi-iranyok.md` 12. pontját). **A rollback is a közös
+#    deploy-zár alatt fut** (`/tmp/duna-deploy.lock`). Ha a zár
+#    `DEPLOY_LOCK_WAIT_SECONDS` (default 2400) alatt nem szabadul fel
+#    (75), a deploy el sem indult -> nincs rollback.
 #
 # **HASZNÁLAT:** `infra/release.sh <staging|production> [<sha>]`
 #   - a SHA default: a `DEPLOY_SHA` env, vagy a helyi HEAD;
 #   - a várakozás a buildre: `RELEASE_WAIT_SECONDS` (default 900),
-#     a lekérdezés: `RELEASE_POLL_SECONDS` (default 15).
+#     a lekérdezés: `RELEASE_POLL_SECONDS` (default 15);
+#   - a deploy-lock várakozása: `DEPLOY_LOCK_WAIT_SECONDS` (default 2400).
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -66,10 +76,30 @@ if ! [[ "$HOST" =~ ^[A-Za-z0-9._:-]+$ ]] || ! [[ "$USER_NAME" =~ ^[A-Za-z0-9._-]
   exit 1
 fi
 
+LOCK_WAIT="${DEPLOY_LOCK_WAIT_SECONDS:-2400}"
+if ! [[ "$LOCK_WAIT" =~ ^[0-9]+$ ]]; then
+  echo "HIBA: a DEPLOY_LOCK_WAIT_SECONDS csak nemnegatív egész szám lehet (nem: ${LOCK_WAIT})" >&2
+  exit 1
+fi
+
+# **A KAPCSOLAT MEGTARTÁSA** -> a rövid hálózati szünet ne szakítsa meg
+# a kapcsolatot (a NAS-i deploy amúgy is leválasztva fut).
 ssh_nas() {
   ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+    -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
     "${USER_NAME}@${HOST}" "$@"
 }
+
+# **A MEGSZAKÍTÁS** -> a NAS-i deploy leválasztva tovább fut -> a helyi
+# kiadás nem rollbackel (nem tudhatja, mi történik éppen), csak jelzi az
+# állapot- és naplófájl helyét.
+on_interrupt() {
+  echo "" >&2
+  echo "FIGYELEM: a kiadás megszakítva; a NAS-i deploy (ha már elindult) leválasztva tovább fut a NAS-on." >&2
+  echo "    állapot: /tmp/duna-deploy-${ENVIRONMENT}.status, napló: /tmp/duna-deploy-${ENVIRONMENT}.log" >&2
+  exit 130
+}
+trap on_interrupt INT TERM HUP
 
 # =====================================================================
 # 1. PREFLIGHT
@@ -176,7 +206,7 @@ rollback() {
     return 1
   fi
   echo "==> ROLLBACK: a korábbi image-ek visszaállítása (api=${PREVIOUS_API_TAG} web=${PREVIOUS_WEB_TAG:-nincs})" >&2
-  if ! ssh_nas "cd /opt/duna && bash infra/rollback-nas.sh ${ENVIRONMENT} ${PREVIOUS_API_TAG} ${PREVIOUS_WEB_TAG}"; then
+  if ! ssh_nas "flock -w ${LOCK_WAIT} /tmp/duna-deploy.lock bash -c 'cd /opt/duna && bash infra/rollback-nas.sh ${ENVIRONMENT} ${PREVIOUS_API_TAG} ${PREVIOUS_WEB_TAG}'"; then
     echo "HIBA: a rollback sem sikerült -> kézi beavatkozás kell (api=${PREVIOUS_API_TAG} web=${PREVIOUS_WEB_TAG:-nincs})" >&2
     return 1
   fi
@@ -187,11 +217,32 @@ rollback() {
 # 3. DEPLOY
 # =====================================================================
 echo "==> deploy a NAS-ra"
-if ! DEPLOY_SHA="$SHA" PRODUCTION_BRANCH="$REMOTE_BRANCH" bash "$REPO_ROOT/infra/deploy-nas.sh" "$ENVIRONMENT"; then
-  echo "HIBA: a deploy elbukott (${SHA:0:12})" >&2
-  rollback || true
-  exit 1
-fi
+set +e
+DEPLOY_SHA="$SHA" PRODUCTION_BRANCH="$REMOTE_BRANCH" \
+  bash "$REPO_ROOT/infra/deploy-nas.sh" "$ENVIRONMENT"
+DEPLOY_STATUS=$?
+set -e
+case "$DEPLOY_STATUS" in
+  0)
+    ;;
+  130 | 143)
+    echo "FIGYELEM: a kiadás megszakítva; a NAS-i deploy leválasztva tovább fut a NAS-on (állapot: /tmp/duna-deploy-${ENVIRONMENT}.status)." >&2
+    exit "$DEPLOY_STATUS"
+    ;;
+  75)
+    echo "HIBA: a deploy nem indult el: a NAS-i deploy lock ${LOCK_WAIT} s alatt nem szabadult fel -> nincs mit visszaállítani" >&2
+    exit 75
+    ;;
+  124)
+    echo "FIGYELEM: a NAS-i deploy a helyi várakozási időkorláton belül nem fejeződött be; a folyamat leválasztva tovább futhat -> nincs rollback" >&2
+    exit 124
+    ;;
+  *)
+    echo "HIBA: a deploy elbukott (${SHA:0:12})" >&2
+    rollback || true
+    exit 1
+    ;;
+esac
 
 # =====================================================================
 # 4. ELLENŐRZÉS

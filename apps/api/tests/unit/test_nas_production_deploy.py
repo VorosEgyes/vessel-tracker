@@ -17,10 +17,16 @@ import os
 import pathlib
 import re
 import subprocess
+import time
 
 import pytest
 
-from .deploy_support import run_deploy_sh, run_environment_script, run_nas_deploy
+from .deploy_support import (
+    run_deploy_sh,
+    run_environment_script,
+    run_nas_deploy,
+    write_executable,
+)
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 DEPLOY = ROOT / "infra/deploy.sh"
@@ -546,8 +552,8 @@ def test_the_production_deploy_requires_the_environment_file(tmp_path):
 def test_the_lan_deploy_checks_the_production_approval_before_ssh(tmp_path):
     """**A production deploy a LAN-on fut** -> **a jóváhagyást (a
     GitHub environment reviewer) a LAN-on futó deploynek is ellenőriznie
-    kell** -> a jóváhagyás után az SSH a release branchre checkoutol,
-    lefuttatja a `deploy-production.sh`-t, majd visszaáll a `main`-re.
+    kell** -> a jóváhagyás után a deploy a NAS-on leválasztva indul
+    (`setsid`, `deploy-nas-run.sh`), a helyi oldal a státuszt figyeli.
     """
     result, calls = run_nas_deploy(
         "production",
@@ -556,18 +562,25 @@ def test_the_lan_deploy_checks_the_production_approval_before_ssh(tmp_path):
         approved=True,
     )
     assert result.returncode == 0, result.stderr
+    gh_calls = [line for line in calls if line.startswith("gh ")]
+    ssh_calls = [line for line in calls if line.startswith("ssh ")]
     assert any(
         line.startswith(
             "gh api repos/VorosEgyes/vessel-tracker/deployments?environment=production&sha="
         )
-        for line in calls
+        for line in gh_calls
     )
-    ssh_calls = [line for line in calls if line.startswith("ssh ")]
-    assert len(ssh_calls) == 2
-    assert "git checkout --force --quiet " + "a" * 40 in ssh_calls[0]
-    assert "bash infra/deploy-production.sh" in ssh_calls[0]
-    assert "origin release/nas-production" in ssh_calls[0]
-    assert "origin/main" in ssh_calls[1]
+    assert len(ssh_calls) == 3
+    assert calls.index(gh_calls[0]) < calls.index(ssh_calls[0])
+    assert "cat > '/tmp/duna-deploy-run-production.sh'" in ssh_calls[0]
+    start = ssh_calls[1]
+    assert "setsid bash '/tmp/duna-deploy-run-production.sh'" in start
+    assert "'production'" in start
+    assert "'" + "a" * 40 + "'" in start
+    assert "'release/nas-production'" in start
+    assert "'infra/deploy-production.sh'" in start
+    assert "ServerAliveInterval=30" in start
+    assert "bash -s -- " in ssh_calls[2]
 
 
 def test_the_lan_deploy_does_not_ssh_without_approval(tmp_path):
@@ -582,36 +595,128 @@ def test_the_lan_deploy_does_not_ssh_without_approval(tmp_path):
     assert not any(line.startswith("ssh ") for line in calls)
 
 
-def test_the_lan_staging_deploy_uses_a_forced_checkout_and_main(tmp_path):
-    """**A NAS-on untracked segédfájlok vannak** -> a checkout `--force`
-    a commit változatával írja felül az ütköző fájlt; a staging a `main`
-    branchről megy, és a jóváhagyás-kaput nem hívja.
+def test_the_lan_staging_deploy_starts_the_detached_runner_on_main(tmp_path):
+    """A staging a `main` branchről megy, a jóváhagyás-kaput nem hívja; a
+    deploy a NAS-on leválasztva indul (`setsid`), a futtató a 40 perces
+    lock-várakozást és a státusz-/naplófájlokat kapja.
     """
     result, calls = run_nas_deploy("staging", tmp_path)
     assert result.returncode == 0, result.stderr
     ssh_calls = [line for line in calls if line.startswith("ssh ")]
-    assert len(ssh_calls) == 1
-    assert "origin main" in ssh_calls[0]
-    assert "git checkout --force --quiet " + "a" * 40 in ssh_calls[0]
-    assert "bash infra/deploy-staging.sh" in ssh_calls[0]
+    assert len(ssh_calls) == 3
+    start = ssh_calls[1]
+    assert "setsid bash '/tmp/duna-deploy-run-staging.sh'" in start
+    assert "'" + "a" * 40 + "'" in start
+    assert "'main'" in start
+    assert "'infra/deploy-staging.sh'" in start
+    assert "'/tmp/duna-deploy.lock' '2400'" in start
+    assert "'/tmp/duna-deploy-staging.status'" in start
+    assert "'/tmp/duna-deploy-staging.log'" in start
     assert not any(line.startswith("gh ") for line in calls)
 
 
-def test_the_production_deploy_restores_the_main_checkout_on_failure(tmp_path):
-    """**A production deploy után (sikeres és hibás esetben is) a
-    checkout visszaáll a `main`-re**, a hibakód megőrzésével.
+def test_the_lan_deploy_uses_the_configured_lock_wait(tmp_path):
+    """A lock-várakozás a `DEPLOY_LOCK_WAIT_SECONDS`-ből jön (a default
+    2400 s) -> a futtató ezt kapja argumentumként.
     """
     result, calls = run_nas_deploy(
+        "staging", tmp_path, extra_env={"DEPLOY_LOCK_WAIT_SECONDS": "2700"}
+    )
+    assert result.returncode == 0, result.stderr
+    start = next(line for line in calls if line.startswith("ssh ") and "setsid bash" in line)
+    assert "'/tmp/duna-deploy.lock' '2700'" in start
+
+
+def test_the_lan_deploy_propagates_the_remote_failure(tmp_path):
+    """**A NAS-i deploy hibakódja a helyi oldalig eljut** -> a figyelő a
+    státuszfájlból adja vissza; a hibaüzenet a környezetet nevezi meg.
+    """
+    result, _ = run_nas_deploy(
         "production",
         tmp_path,
         extra_env={"PRODUCTION_BRANCH": "release/nas-production"},
-        ssh_exit=7,
+        deploy_rc=7,
     )
     assert result.returncode == 7
-    ssh_calls = [line for line in calls if line.startswith("ssh ")]
-    assert len(ssh_calls) == 2
-    assert "origin/main" in ssh_calls[1]
     assert "HIBA: a production deploy elbukott" in result.stderr
+
+
+def test_the_lan_deploy_reports_a_busy_lock_as_75(tmp_path):
+    """**Ha a deploy lock nem szabadul fel, a deploy el sem indul** ->
+    a `75` kilépőkód jelzi (a `release.sh` ilyenkor nem rollbackel).
+    """
+    result, _ = run_nas_deploy("staging", tmp_path, deploy_rc=75)
+    assert result.returncode == 75
+    assert "nem szabadult fel" in result.stderr
+
+
+def test_the_lan_deploy_reconnects_after_a_dropped_watch(tmp_path):
+    """**Ha a figyelő SSH kapcsolata megszakad, a NAS-i deploy leválasztva
+    tovább fut** -> a helyi oldal újracsatlakozik, a napló a folytatott
+    byte-offsettől folytatódik, és a státuszból kapja az eredményt.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    call_log = tmp_path / "calls.log"
+    watch_count = tmp_path / "watch.count"
+    write_executable(
+        bin_dir / "ssh",
+        'printf "ssh %s\\n" "$*" >> "$CALL_LOG"\n'
+        'last="${@: -1}"\n'
+        'case "$last" in\n'
+        '  *"bash -s --"*)\n'
+        '    n=$(cat "$WATCH_COUNT" 2>/dev/null || echo 0)\n'
+        "    n=$((n + 1))\n"
+        '    printf "%s\\n" "$n" > "$WATCH_COUNT"\n'
+        '    if [ "$n" -eq 1 ]; then printf "first line\\n"; exit 255; fi\n'
+        '    printf "\\n__DUNA_DEPLOY_DONE__ 0\\n"\n'
+        "    exit 0;;\n"
+        "  *) exit 0;;\n"
+        "esac\n",
+    )
+    write_executable(bin_dir / "gh", "exit 0\n")
+    key = tmp_path / "key"
+    key.write_text("test")
+    env = dict(os.environ)
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "CALL_LOG": str(call_log),
+            "WATCH_COUNT": str(watch_count),
+            "DEPLOY_SSH_KEY_FILE": str(key),
+            "DEPLOY_SHA": "a" * 40,
+            "DEPLOY_RETRY_SLEEP_SECONDS": "0",
+            "DEPLOY_WATCH_SECONDS": "5",
+            "DEPLOY_WAIT_SECONDS": "30",
+        }
+    )
+    result = subprocess.run(
+        ["bash", str(DEPLOY_NAS), "staging"],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=str(ROOT),
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "first line" in result.stdout
+    assert watch_count.read_text().strip() == "2"
+    ssh_calls = [line for line in call_log.read_text().splitlines() if line.startswith("ssh ")]
+    assert len(ssh_calls) == 4
+    # az első figyelő 10 karakter + sorvég = 11 byte-ot írt ki -> a folytatás innen megy
+    assert "'11'" in ssh_calls[3]
+
+
+def test_the_lan_deploy_keeps_the_ssh_connection_alive(tmp_path):
+    """A rövid hálózati szünet ne szakítsa meg a figyelést: a keepalive
+    opciók az SSH hívásokon ott vannak.
+    """
+    result, calls = run_nas_deploy("staging", tmp_path)
+    assert result.returncode == 0, result.stderr
+    ssh_calls = [line for line in calls if line.startswith("ssh ")]
+    assert ssh_calls
+    assert all("ServerAliveInterval=30" in call for call in ssh_calls)
+    assert all("ServerAliveCountMax=10" in call for call in ssh_calls)
 
 
 @pytest.mark.parametrize(
@@ -621,6 +726,7 @@ def test_the_production_deploy_restores_the_main_checkout_on_failure(tmp_path):
         ("production", "a" * 40, {"PRODUCTION_BRANCH": "release/nas product"}),
         ("staging", "a" * 40, {"STAGING_HOST": "bad host"}),
         ("staging", "a" * 40, {"STAGING_USER": "bad user"}),
+        ("staging", "a" * 40, {"DEPLOY_LOCK_WAIT_SECONDS": "15perc"}),
         ("prod", "a" * 40, {}),
     ],
 )
@@ -636,6 +742,184 @@ def test_the_deploy_values_are_validated_before_the_ssh_command(
     )
     assert result.returncode != 0
     assert not any(line.startswith("ssh ") for line in calls)
+
+
+RUNNER = ROOT / "infra/deploy-nas-run.sh"
+WATCH = ROOT / "infra/deploy-nas-watch.sh"
+
+
+def _run_nas_runner(
+    tmp_path: pathlib.Path,
+    *,
+    branch: str = "main",
+    remote_script: str = "infra/deploy-staging.sh",
+    deploy_rc: int = 0,
+    flock_rc: int = 0,
+    git_fail: str = "",
+):
+    """A `deploy-nas-run.sh` futtatása ideiglenes repóval, hamis git/flock CLI-vel."""
+    repo = tmp_path / "repo"
+    (repo / "infra").mkdir(parents=True)
+    deploy_log = tmp_path / "deploy.log"
+    git_log = tmp_path / "git.log"
+    (repo / remote_script).write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s|%s\\n" "{remote_script}" "$DEPLOY_SHA" >> "{deploy_log}"\n'
+        f"exit {deploy_rc}\n"
+    )
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_executable(
+        bin_dir / "git",
+        'printf "git %s\\n" "$*" >> "$GIT_LOG"\n'
+        'if [ -n "$GIT_FAIL" ] && [[ "$*" == *"$GIT_FAIL"* ]]; then exit 1; fi\n'
+        "exit 0\n",
+    )
+    write_executable(
+        bin_dir / "flock",
+        'printf "flock %s\\n" "$*" >> "$GIT_LOG"\nexit "${FAKE_FLOCK_RC:-0}"\n',
+    )
+    status = tmp_path / "status"
+    pid = tmp_path / "pid"
+    env = dict(os.environ)
+    env.update(
+        {
+            "PATH": f"{bin_dir}:{env['PATH']}",
+            "DUNA_REPO_DIR": str(repo),
+            "GIT_LOG": str(git_log),
+            "GIT_FAIL": git_fail,
+            "FAKE_FLOCK_RC": str(flock_rc),
+        }
+    )
+    result = subprocess.run(
+        [
+            "bash",
+            str(RUNNER),
+            "staging",
+            "a" * 40,
+            branch,
+            remote_script,
+            str(tmp_path / "deploy.lock"),
+            "2400",
+            str(status),
+            str(pid),
+            "run-1",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=str(tmp_path),
+        check=False,
+    )
+    git_calls = git_log.read_text().splitlines() if git_log.exists() else []
+    deployed = deploy_log.read_text().splitlines() if deploy_log.exists() else []
+    return result, git_calls, deployed, status, pid
+
+
+def test_the_runner_deploys_the_sha_and_writes_the_status(tmp_path):
+    """**A leválasztott futtató a NAS-on** a kívánt SHA-t `--force`-szal
+    checkoutolja (az untracked segédfájlok miatt), lefuttatja a deploy
+    scriptet, a státuszfájlba `<run_id> <rc>` kerül, a pid fájl törlődik;
+    `main` branchnél nem állítja vissza a checkoutot.
+    """
+    result, git_calls, deployed, status, pid = _run_nas_runner(tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert deployed == [f"infra/deploy-staging.sh|{'a' * 40}"]
+    assert status.read_text() == "run-1 0\n"
+    assert not pid.exists()
+    assert "flock -w 2400 9" in git_calls
+    assert "git fetch --quiet origin main" in git_calls
+    assert "git checkout -- ." in git_calls
+    assert f"git checkout --force --quiet {'a' * 40}" in git_calls
+    assert "git checkout --force --quiet origin/main" not in git_calls
+    assert git_calls.index("git checkout -- .") < git_calls.index(
+        f"git checkout --force --quiet {'a' * 40}"
+    )
+
+
+def test_the_runner_restores_the_main_checkout_after_a_failed_production_deploy(tmp_path):
+    """**A production deploy után (sikeres és hibás esetben is) a checkout
+    visszaáll a `main`-re**, a hibakód megőrzésével; a visszaállítás még a
+    lock alatt történik.
+    """
+    result, git_calls, deployed, status, _ = _run_nas_runner(
+        tmp_path,
+        branch="release/nas-production",
+        remote_script="infra/deploy-production.sh",
+        deploy_rc=7,
+    )
+    assert result.returncode == 7
+    assert status.read_text() == "run-1 7\n"
+    assert deployed == [f"infra/deploy-production.sh|{'a' * 40}"]
+    assert "git checkout --force --quiet origin/main" in git_calls
+    assert git_calls.index("git checkout --force --quiet origin/main") > git_calls.index(
+        f"git checkout --force --quiet {'a' * 40}"
+    )
+
+
+def test_the_runner_reports_the_lock_timeout_without_deploying(tmp_path):
+    """**Ha a deploy lock 2400 s alatt nem szabadul fel** -> a státuszba
+    `75` kerül, és a deploy (checkout, deploy script) el sem indul.
+    """
+    result, git_calls, deployed, status, _ = _run_nas_runner(tmp_path, flock_rc=1)
+    assert result.returncode == 75
+    assert status.read_text() == "run-1 75\n"
+    assert deployed == []
+    assert not any("fetch" in call for call in git_calls)
+
+
+def test_the_runner_reports_a_failed_checkout(tmp_path):
+    """**A sikertelen checkout** -> a státusz `1`, a deploy script nem fut."""
+    result, git_calls, deployed, status, _ = _run_nas_runner(tmp_path, git_fail="checkout --force")
+    assert result.returncode == 1
+    assert status.read_text() == "run-1 1\n"
+    assert deployed == []
+    assert not any("checkout --force --quiet origin/main" in call for call in git_calls)
+
+
+def test_the_watch_streams_the_log_and_returns_the_status(tmp_path):
+    """**A figyelő a napló kimenetét közvetíti és a státuszfájlból adja
+    vissza a deploy eredményét** (a `__DUNA_DEPLOY_DONE__ <rc>` markerrel).
+    """
+    log = tmp_path / "deploy.log"
+    log.write_text("first line\n")
+    status = tmp_path / "status"
+    pid = tmp_path / "pid"
+    proc = subprocess.Popen(
+        ["bash", str(WATCH), "run-1", str(status), str(log), str(pid), "0", "10"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    time.sleep(0.7)
+    with log.open("a") as handle:
+        handle.write("second line\n")
+    status.write_text("run-1 0\n")
+    out, err = proc.communicate(timeout=15)
+    assert proc.returncode == 0, err
+    assert "first line" in out
+    assert "second line" in out
+    assert "__DUNA_DEPLOY_DONE__ 0" in out
+
+
+def test_the_watch_reports_a_lost_runner(tmp_path):
+    """**Ha a futtató státusz nélkül eltűnik (pl. SIGKILL)** -> a figyelő
+    `__DUNA_DEPLOY_LOST__`-ot jelez, nem vár a teljes időkorlátig.
+    """
+    log = tmp_path / "deploy.log"
+    log.write_text("")
+    dead = subprocess.Popen(["true"])
+    dead.wait()
+    pid = tmp_path / "pid"
+    pid.write_text(f"{dead.pid}\n")
+    result = subprocess.run(
+        ["bash", str(WATCH), "run-1", str(tmp_path / "status"), str(log), str(pid), "0", "10"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    assert result.returncode == 0
+    assert "__DUNA_DEPLOY_LOST__" in result.stdout
 
 
 def test_the_approval_check_queries_the_production_environment_for_the_sha(tmp_path):

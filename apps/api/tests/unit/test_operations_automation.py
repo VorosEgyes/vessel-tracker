@@ -13,7 +13,9 @@ from __future__ import annotations
 import os
 import pathlib
 import re
+import signal
 import subprocess
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[4]
 PRUNE = ROOT / "infra/prune-images.sh"
@@ -463,10 +465,11 @@ def _release_env(tmp_path: pathlib.Path, *, deploy_rc: int = 0) -> dict[str, str
         'printf "ssh %s\\n" "$*" >> "$FAKE_LOG"\n'
         'last="${@: -1}"\n'
         'case "$last" in\n'
+        '  *"bash -s --"*)\n'
+        '    printf "\\n__DUNA_DEPLOY_DONE__ %s\\n" "${FAKE_DEPLOY_RC:-0}";;\n'
         '  *"docker inspect --format"*)\n'
         f'    echo "{API}:{SHA_OLD}"; echo "{WEB}:staging-{SHA_OLD}";;\n'
         '  *"curl -fsS http://127.0.0.1"*) echo \'{"status":"ok","database":"ok"}\';;\n'
-        '  *"deploy-staging.sh"*) exit "${FAKE_DEPLOY_RC:-0}";;\n'
         '  *"rollback-nas.sh"*) echo "rollback-ok";;\n'
         "  *) exit 0;;\n"
         "esac\n",
@@ -496,6 +499,9 @@ def _release_env(tmp_path: pathlib.Path, *, deploy_rc: int = 0) -> dict[str, str
         "RELEASE_WAIT_SECONDS": "1",
         "RELEASE_POLL_SECONDS": "1",
         "RELEASE_VERIFY_SLEEP_SECONDS": "0",
+        "DEPLOY_RETRY_SLEEP_SECONDS": "0",
+        "DEPLOY_WAIT_SECONDS": "30",
+        "DEPLOY_WATCH_SECONDS": "5",
     }
 
 
@@ -539,6 +545,79 @@ def test_release_rolls_back_when_the_site_is_not_healthy(tmp_path):
     assert result.returncode != 0
     calls = (tmp_path / "calls").read_text()
     assert f"rollback-nas.sh staging {SHA_OLD} staging-{SHA_OLD}" in calls
+
+
+def test_release_takes_the_deploy_lock_for_the_rollback(tmp_path):
+    """**A rollback is a közös deploy-zár alatt fut** -> nem ír bele egy
+    esetleg még futó auto-deployba.
+    """
+    env = _release_env(tmp_path)
+    env["FAKE_DEPLOY_RC"] = "1"
+    result = _run(RELEASE, ["staging", SHA_NEW], env)
+    assert result.returncode != 0
+    calls = (tmp_path / "calls").read_text().splitlines()
+    rollback_line = next(line for line in calls if "rollback-nas.sh" in line)
+    assert "flock -w 2400 /tmp/duna-deploy.lock" in rollback_line
+    assert "cd /opt/duna" in rollback_line
+    assert f"rollback-nas.sh staging {SHA_OLD} staging-{SHA_OLD}" in rollback_line
+
+
+def test_release_does_not_roll_back_when_the_deploy_lock_is_busy(tmp_path):
+    """**Ha a zár nem szabadult fel (75), a deploy el sem indult** ->
+    nincs mit visszaállítani, a kiadás nem rollbackel.
+    """
+    env = _release_env(tmp_path)
+    env["FAKE_DEPLOY_RC"] = "75"
+    result = _run(RELEASE, ["staging", SHA_NEW], env)
+    assert result.returncode == 75
+    assert "rollback-nas.sh" not in (tmp_path / "calls").read_text()
+    assert "nem szabadult fel" in result.stderr
+
+
+def test_release_does_not_roll_back_when_it_is_interrupted(tmp_path):
+    """**Ha a helyi kiadás megszakad (SIGINT), a NAS-i deploy leválasztva
+    tovább fut** -> a kiadás `130`-cal kilép, és **nem rollbackel**.
+    """
+    env = _release_env(tmp_path)
+    ready = tmp_path / "watch-ready"
+    _write_bin(
+        tmp_path / "bin",
+        "ssh",
+        'printf "ssh %s\\n" "$*" >> "$FAKE_LOG"\n'
+        'last="${@: -1}"\n'
+        'case "$last" in\n'
+        '  *"bash -s --"*)\n'
+        '    touch "$WATCH_READY"\n'
+        "    exec sleep 30;;\n"
+        '  *"docker inspect --format"*)\n'
+        f'    echo "{API}:{SHA_OLD}"; echo "{WEB}:staging-{SHA_OLD}";;\n'
+        '  *"curl -fsS http://127.0.0.1"*) echo \'{"status":"ok","database":"ok"}\';;\n'
+        "  *) exit 0;;\n"
+        "esac\n",
+    )
+    env["WATCH_READY"] = str(ready)
+    proc = subprocess.Popen(
+        ["bash", str(RELEASE), "staging", SHA_NEW],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=dict(os.environ) | env,
+        cwd=str(ROOT),
+        start_new_session=True,
+    )
+    try:
+        deadline = time.time() + 20
+        while not ready.exists() and time.time() < deadline:
+            time.sleep(0.05)
+        assert ready.exists(), "a release nem érte el a deploy figyelését"
+        os.killpg(os.getpgid(proc.pid), signal.SIGINT)
+        out, err = proc.communicate(timeout=15)
+    finally:
+        if proc.poll() is None:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    assert proc.returncode == 130, (proc.returncode, out, err)
+    assert "megszakítva" in err
+    assert "rollback-nas.sh" not in (tmp_path / "calls").read_text()
 
 
 def test_release_rejects_a_sha_that_is_not_on_main(tmp_path):

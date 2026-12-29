@@ -226,7 +226,16 @@ def run_environment_script(
 
 _FAKE_SSH = r"""
 printf 'ssh %s\n' "$*" >> "$CALL_LOG"
-exit "${FAKE_SSH_EXIT:-0}"
+last="${@: -1}"
+case "$last" in
+  *"bash -s --"*)
+    printf '\n__DUNA_DEPLOY_DONE__ %s\n' "${FAKE_DEPLOY_RC:-0}"
+    exit 0 ;;
+  *"setsid bash"*)
+    exit "${FAKE_START_RC:-0}" ;;
+  *)
+    exit 0 ;;
+esac
 """
 
 _FAKE_GH = r"""
@@ -251,7 +260,7 @@ def run_nas_deploy(
     *,
     extra_env: dict[str, str] | None = None,
     approved: bool = True,
-    ssh_exit: int = 0,
+    deploy_rc: int = 0,
     sha: str = APPROVAL_SHA,
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     """A `infra/deploy-nas.sh` futtatása hamis `ssh`/`gh` CLI-vel."""
@@ -269,12 +278,15 @@ def run_nas_deploy(
             "CALL_LOG": str(call_log),
             "DEPLOY_SSH_KEY_FILE": str(key),
             "DEPLOY_SHA": sha,
-            "FAKE_SSH_EXIT": str(ssh_exit),
+            "FAKE_DEPLOY_RC": str(deploy_rc),
             "FAKE_DEPLOYMENTS": f"8868156895 {sha}\n" if approved else "",
             "FAKE_STATUS": (f"success\t{APPROVAL_URL}\t{APPROVAL_URL}" if approved else ""),
             "FAKE_RUN": (
                 f".github/workflows/deploy-production.yml\t{sha}\tsuccess" if approved else ""
             ),
+            "DEPLOY_RETRY_SLEEP_SECONDS": "0",
+            "DEPLOY_WAIT_SECONDS": "30",
+            "DEPLOY_WATCH_SECONDS": "5",
         }
     )
     env.update(extra_env or {})
