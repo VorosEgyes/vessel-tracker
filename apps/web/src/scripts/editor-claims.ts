@@ -258,7 +258,7 @@ async function loadClaims(target: number) {
       const row = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = `${claim.sort_name} · ${claim.body}`;
+      button.textContent = `#${claim.id} · ${claim.sort_name} · ${claim.body}`;
       button.addEventListener("click", () => void openClaim(claim));
       row.append(button);
       rows.append(row);

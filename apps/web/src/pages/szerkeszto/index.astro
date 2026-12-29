@@ -30,33 +30,12 @@ import EditorHeader from "../../components/EditorHeader.astro";
       <section class="dashboard-group" aria-labelledby="dashboard-tasks-title">
         <h2 id="dashboard-tasks-title">Aktuális feladatok</h2>
         <p class="dashboard-group__note">
-          A kérelmek a visszajelzések közül a hajóhoz kötött adatjavítási
-          kérelmek, ezért a visszajelzéseknél is megjelennek.
+          A kérelmek hajóhoz kötött adatjavítási javaslatok: a jóváhagyásuk a
+          hajó adatlapjára írja az értékeket. A visszajelzések az összes
+          beérkező üzenetet mutatják, ezért a nyitott kérelmek is szerepelnek
+          közöttük; az általános üzeneteket a Visszajelzések oldalon zárod le.
         </p>
         <ul class="dashboard-grid">
-          <li>
-            <a
-              class="dashboard-card"
-              href="/szerkeszto/visszajelzesek/"
-              data-dashboard-card="feedback"
-            >
-              <span class="dashboard-card__title">Visszajelzések</span>
-              <span class="dashboard-card__figure">
-                <span
-                  class="dashboard-card__count"
-                  id="dashboard-feedback-count"
-                  data-dashboard-count>–</span
-                >
-                <span class="dashboard-card__unit">új</span>
-              </span>
-              <span class="dashboard-card__chip" data-dashboard-chip hidden
-                >Nincs teendő</span
-              >
-              <span class="dashboard-card__note"
-                >Feldolgozásra váró visszajelzések.</span
-              >
-            </a>
-          </li>
           <li>
             <a
               class="dashboard-card"
@@ -76,7 +55,32 @@ import EditorHeader from "../../components/EditorHeader.astro";
                 >Nincs teendő</span
               >
               <span class="dashboard-card__note"
-                >Jóváhagyásra váró üzemeltetői kérelmek.</span
+                >Hajóhoz kötött adatjavítási kérelmek. A jóváhagyás írja a hajó
+                adatait; az elutasítás indoklással zár.</span
+              >
+            </a>
+          </li>
+          <li>
+            <a
+              class="dashboard-card"
+              href="/szerkeszto/visszajelzesek/"
+              data-dashboard-card="feedback"
+            >
+              <span class="dashboard-card__title">Visszajelzések</span>
+              <span class="dashboard-card__figure">
+                <span
+                  class="dashboard-card__count"
+                  id="dashboard-feedback-count"
+                  data-dashboard-count>–</span
+                >
+                <span class="dashboard-card__unit">új</span>
+              </span>
+              <span class="dashboard-card__chip" data-dashboard-chip hidden
+                >Nincs teendő</span
+              >
+              <span class="dashboard-card__note"
+                >Minden beérkező üzenet, a nyitott kérelmekkel együtt. A
+                kérelmeket a Kérelmek oldalon kezeld.</span
               >
             </a>
           </li>

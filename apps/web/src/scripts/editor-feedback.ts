@@ -13,6 +13,10 @@ const title = document.querySelector<HTMLElement>("#editor-feedback-title");
 const meta = document.querySelector<HTMLElement>("#editor-feedback-meta");
 const body = document.querySelector<HTMLElement>("#editor-feedback-body");
 const vessel = document.querySelector<HTMLElement>("#editor-feedback-vessel");
+const claimLink = document.querySelector<HTMLElement>(
+  "#editor-feedback-claim-link",
+);
+const note = document.querySelector<HTMLElement>("#editor-feedback-note");
 const actions = document.querySelector<HTMLElement>("#editor-feedback-actions");
 const accept = document.querySelector<HTMLButtonElement>(
   "#editor-feedback-accept",
@@ -42,6 +46,8 @@ if (
   !meta ||
   !body ||
   !vessel ||
+  !claimLink ||
+  !note ||
   !actions ||
   !accept ||
   !reject ||
@@ -78,6 +84,9 @@ function clear() {
   body!.textContent = "";
   vessel!.replaceChildren();
   vessel!.hidden = true;
+  claimLink!.replaceChildren();
+  claimLink!.hidden = true;
+  note!.textContent = "";
   actions!.hidden = true;
   accept!.disabled = false;
   reject!.disabled = false;
@@ -125,6 +134,14 @@ function validFeedback(item: Feedback): boolean {
   );
 }
 
+function isOpenClaim(item: Feedback): boolean {
+  return (
+    item.status === "new" &&
+    item.vessel_id_text !== null &&
+    item.category === "data_correction"
+  );
+}
+
 function showError(code: number, action: () => void, showBack = false) {
   status!.textContent = errorMessage(code);
   retryAction = action;
@@ -167,7 +184,7 @@ async function loadList() {
       const row = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = `#${item.id_text} · ${labels[item.status]}`;
+      button.textContent = `#${item.id_text} · ${labels[item.status]}${isOpenClaim(item) ? " · Kérelem" : ""}`;
       button.addEventListener("click", () => void loadDetail(item.id_text));
       row.append(button);
       list!.append(row);
@@ -212,6 +229,23 @@ async function loadDetail(
     title!.textContent = `Visszajelzés #${item.id_text}`;
     meta!.textContent = `${labels[item.status]} · Hajóazonosító: ${item.vessel_id_text ?? "nincs"} · Tárgy: ${item.subject} · Kategória: ${item.category} · Beküldve: ${item.created_at} · Kezelve: ${item.handled_at ?? "nem"}`;
     body!.textContent = item.body;
+    const openClaim = isOpenClaim(item);
+    claimLink!.hidden = !openClaim;
+    if (openClaim) {
+      claimLink!.append("Hajóhoz kötött kérelem. A döntés a ");
+      const link = document.createElement("a");
+      link.href = "/szerkeszto/keresek/";
+      link.textContent = "Kérelmek oldalon";
+      claimLink!.append(
+        link,
+        " hozható meg, ahol a hajó adatai is frissülnek.",
+      );
+    }
+    note!.textContent = openClaim
+      ? "Az itteni elfogadás vagy elutasítás csak az üzenet állapotát módosítaná, a hajó adatát nem."
+      : item.status === "new"
+        ? "Az elfogadás vagy elutasítás csak az üzenet állapotát zárja le; a hajó adatait nem módosítja."
+        : "Az üzenet már le van zárva.";
     if (item.vessel_id_text !== null) {
       vessel!.hidden = false;
       if (Number.isSafeInteger(item.vessel_id)) {
@@ -244,7 +278,7 @@ async function loadDetail(
       retryAction = () => void loadDetail(id);
       retry!.hidden = false;
     } else {
-      actions!.hidden = item.status !== "new";
+      actions!.hidden = openClaim || item.status !== "new";
       status!.textContent =
         outcome?.status === 409
           ? "A visszajelzést időközben már kezelték; az aktuális állapot látható."

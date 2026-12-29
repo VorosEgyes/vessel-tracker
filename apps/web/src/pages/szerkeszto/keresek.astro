@@ -20,13 +20,18 @@ import EditorHeader from "../../components/EditorHeader.astro";
       <section class="intro">
         <h1>Kérelmek</h1>
         <p>
-          Az üzemeltetők hajótartozó állításai. A jóváhagyás a hajó mezőit írja,
-          és az értéket „üzemeltetői állítás" eredettel rögzíti, így az AIS
-          értéke is látható marad. Az elutasítás indoklással zárja le a
-          kérelmet.
+          A hajóhoz kötött adatjavítási kérelmek. A jóváhagyás az űrlapon
+          megadott értékeket a hajó adatlapjára írja „üzemeltetői állítás”
+          eredettel, így az AIS értéke is látható marad; az elutasítás
+          indoklással zárja le a kérelmet. Ugyanezek a bejegyzések a
+          Visszajelzések listájában is megjelennek, de ott nem kell kezelni
+          őket.
         </p>
-        <a href="/szerkeszto/">Munkafelület</a>
-        <a href="/szerkeszto/konfliktusok/">Konfliktusok</a>
+        <p class="editor-links">
+          <a href="/szerkeszto/">Munkafelület</a>
+          <a href="/szerkeszto/visszajelzesek/">Visszajelzések</a>
+          <a href="/szerkeszto/konfliktusok/">Konfliktusok</a>
+        </p>
       </section>
       <section class="catalog-panel" aria-label="Kérelmek">
         <p id="claim-status" role="status" aria-live="polite"></p>
@@ -42,6 +47,10 @@ import EditorHeader from "../../components/EditorHeader.astro";
       <article id="claim-editor" hidden>
         <h2 id="claim-editor-title"></h2>
         <p id="claim-editor-body"></p>
+        <p class="editor-hint">
+          A jóváhagyás a lenti mezők értékeit írja a hajó adatlapjára; csak a
+          módosítandó mezőket töltsd ki. Az indoklás mindkét döntésnél kötelező.
+        </p>
         <form id="claim-approve-form" class="editor-form">
           <label for="claim-length">Hossz (m)</label>
           <input

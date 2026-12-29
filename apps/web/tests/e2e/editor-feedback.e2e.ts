@@ -116,14 +116,28 @@ test("editor review sends a CSRF-bound decision and refreshes the committed stat
   await expect(page.locator("#editor-feedback-vessel")).toBeHidden();
 });
 
-test("linked feedback offers the vessel editor without applying changes", async ({
+test("linked feedback points to the claims workflow without status-only actions", async ({
   page,
 }) => {
   await setup(page, 42);
-  const link = page.locator("#editor-feedback-vessel a");
-  await expect(link).toHaveAttribute("href", "/szerkeszto/adatlap/?id=42");
-  await expect(page.locator("#editor-feedback-detail")).toContainText(
-    "a hajó adatát külön kell átvezetni",
+  const vesselLink = page.locator("#editor-feedback-vessel a");
+  await expect(vesselLink).toHaveAttribute(
+    "href",
+    "/szerkeszto/adatlap/?id=42",
+  );
+  const claim = page.locator("#editor-feedback-claim-link");
+  await expect(claim).toBeVisible();
+  await expect(claim.locator("a")).toHaveAttribute(
+    "href",
+    "/szerkeszto/keresek/",
+  );
+  await expect(page.locator("#editor-feedback-note")).toHaveText(
+    "Az itteni elfogadás vagy elutasítás csak az üzenet állapotát módosítaná, a hajó adatát nem.",
+  );
+  await expect(page.locator("#editor-feedback-actions")).toBeHidden();
+  await page.locator("#editor-feedback-back").click();
+  await expect(page.locator("#editor-feedback-list button")).toHaveText(
+    "#123 · Új · Kérelem",
   );
 });
 

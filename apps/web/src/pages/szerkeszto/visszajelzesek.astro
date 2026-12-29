@@ -20,11 +20,16 @@ import EditorHeader from "../../components/EditorHeader.astro";
       <section class="intro">
         <h1>Visszajelzések</h1>
         <p>
-          Az új visszajelzések kezelhetők, ha a szerkesztői munkamenet és a
-          kezelővégpont be van állítva.
+          Minden beérkezett üzenet. A hajóhoz kötött, nyitott kérelmeket a
+          Kérelmek oldalon kezeld: ott a jóváhagyás a hajó adatait is frissíti.
+          Az itteni elfogadás vagy elutasítás csak az üzenet állapotát zárja le,
+          hajóadatot nem módosít.
         </p>
-        <a href="/szerkeszto/">Munkafelület</a>
-        <a href="/szerkeszto/forditasok/">Kép hiánylista</a>
+        <p class="editor-links">
+          <a href="/szerkeszto/">Munkafelület</a>
+          <a href="/szerkeszto/keresek/">Kérelmek</a>
+          <a href="/szerkeszto/forditasok/">Kép hiánylista</a>
+        </p>
       </section>
       <section class="catalog-panel" aria-label="Visszajelzések">
         <form id="feedback-filter">
@@ -55,10 +60,8 @@ import EditorHeader from "../../components/EditorHeader.astro";
           <p id="editor-feedback-meta"></p>
           <p id="editor-feedback-body"></p>
           <p id="editor-feedback-vessel" hidden></p>
-          <p>
-            Az elfogadás csak a visszajelzés állapotát módosítja; a hajó adatát
-            külön kell átvezetni.
-          </p>
+          <p id="editor-feedback-claim-link" class="editor-callout" hidden></p>
+          <p id="editor-feedback-note"></p>
           <div id="editor-feedback-actions" hidden>
             <button id="editor-feedback-accept" type="button">Elfogadás</button>
             <button id="editor-feedback-reject" type="button">Elutasítás</button
