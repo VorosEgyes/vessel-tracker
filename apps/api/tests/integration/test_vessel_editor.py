@@ -1573,3 +1573,123 @@ def test_an_identifier_already_used_by_another_vessel_is_rejected(vessel):
     # **A tranzakcio rollbackje** -> **a tobbi mezo sem valtozik**.
     assert row == (None, None)
     assert identifiers == 0
+
+
+def test_an_editor_deletes_the_vessel_and_its_dependents(vessel):
+    client, owner, vessel_id, editor_id, token = vessel
+    with owner.begin() as conn:
+        other_vessel_id = conn.scalar(
+            sa.text("""
+                INSERT INTO vessel (slug, sort_name, vessel_type_code, flag_country_code)
+                VALUES (:slug, 'OTHER VESSEL',
+                        (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
+                        (SELECT code FROM country LIMIT 1))
+                RETURNING id
+            """),
+            {"slug": f"vessel-delete-other-{uuid4().hex}"},
+        )
+        conn.execute(
+            sa.text("INSERT INTO vessel_cert (vessel_id, cert_type) VALUES (:id, 'test-cert')"),
+            {"id": vessel_id},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO vessel_identifier "
+                "(vessel_id, identifier_type, value, is_primary, origin, valid_from) "
+                "VALUES (:id, 'mmsi', '243999999', true, 'editorial', CURRENT_DATE)"
+            ),
+            {"id": vessel_id},
+        )
+        led_convoy_id = conn.scalar(
+            sa.text("INSERT INTO convoy (lead_vessel_id) VALUES (:id) RETURNING id"),
+            {"id": vessel_id},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO convoy_member (convoy_id, vessel_id, role) "
+                "VALUES (:convoy_id, :vessel_id, 'lead')"
+            ),
+            {"convoy_id": led_convoy_id, "vessel_id": vessel_id},
+        )
+        other_convoy_id = conn.scalar(
+            sa.text("INSERT INTO convoy (lead_vessel_id) VALUES (:id) RETURNING id"),
+            {"id": other_vessel_id},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO convoy_member (convoy_id, vessel_id, role) "
+                "VALUES (:convoy_id, :vessel_id, 'barge')"
+            ),
+            {"convoy_id": other_convoy_id, "vessel_id": vessel_id},
+        )
+    try:
+        url = f"/api/admin/v1/vessels/{vessel_id}"
+        assert client.delete(url).status_code == 401
+        assert client.delete(url, headers={"cookie": f"vt_session={token}"}).status_code == 403
+        headers = {"cookie": f"vt_session={token}", "X-CSRF-Token": csrf_token(client, token)}
+        deleted = client.delete(url, headers=headers)
+        assert deleted.status_code == 204, deleted.text
+        with owner.connect() as conn:
+            counts = {
+                "vessel": conn.scalar(
+                    sa.text("SELECT count(*) FROM vessel WHERE id = :id"), {"id": vessel_id}
+                ),
+                "vessel_i18n": conn.scalar(
+                    sa.text("SELECT count(*) FROM vessel_i18n WHERE vessel_id = :id"),
+                    {"id": vessel_id},
+                ),
+                "vessel_cert": conn.scalar(
+                    sa.text("SELECT count(*) FROM vessel_cert WHERE vessel_id = :id"),
+                    {"id": vessel_id},
+                ),
+                "vessel_identifier": conn.scalar(
+                    sa.text("SELECT count(*) FROM vessel_identifier WHERE vessel_id = :id"),
+                    {"id": vessel_id},
+                ),
+                "led_convoy": conn.scalar(
+                    sa.text("SELECT count(*) FROM convoy WHERE id = :id"),
+                    {"id": led_convoy_id},
+                ),
+                "convoy_member": conn.scalar(
+                    sa.text("SELECT count(*) FROM convoy_member WHERE vessel_id = :id"),
+                    {"id": vessel_id},
+                ),
+                "other_vessel": conn.scalar(
+                    sa.text("SELECT count(*) FROM vessel WHERE id = :id"),
+                    {"id": other_vessel_id},
+                ),
+                "other_convoy": conn.scalar(
+                    sa.text("SELECT count(*) FROM convoy WHERE id = :id"),
+                    {"id": other_convoy_id},
+                ),
+                "delete_audit": conn.scalar(
+                    sa.text(
+                        "SELECT count(*) FROM audit_log WHERE entity_type = 'vessel' "
+                        "AND entity_id = :id AND action = 'DELETE' AND actor_id = :actor"
+                    ),
+                    {"id": vessel_id, "actor": editor_id},
+                ),
+            }
+        assert counts == {
+            "vessel": 0,
+            "vessel_i18n": 0,
+            "vessel_cert": 0,
+            "vessel_identifier": 0,
+            "led_convoy": 0,
+            "convoy_member": 0,
+            "other_vessel": 1,
+            "other_convoy": 1,
+            "delete_audit": 1,
+        }
+        assert client.delete(url, headers=headers).status_code == 404
+    finally:
+        with owner.begin() as conn:
+            conn.execute(
+                sa.text("DELETE FROM convoy WHERE lead_vessel_id = :id"),
+                {"id": other_vessel_id},
+            )
+            conn.execute(sa.text("DELETE FROM vessel WHERE id = :id"), {"id": other_vessel_id})
+            conn.execute(
+                sa.text("DELETE FROM audit_log WHERE entity_type = 'vessel' AND entity_id = :id"),
+                {"id": other_vessel_id},
+            )

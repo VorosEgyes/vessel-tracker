@@ -40,6 +40,23 @@ class DataSource(BaseModel):
     is_primary: bool
 
 
+class AisReceiver(BaseModel):
+    """Egy AIS vevőhely nyilvános állapota.
+
+    A koordináta a `public_geom` oszlopból jön, amely a valódi helytől
+    legfeljebb kb. 500 m-re, véletlenszerű irányban el van tolva; a valódi
+    `geom`-ot a publikus API szerep nem olvassa.
+    """
+
+    code: str
+    name: str
+    status: Literal["planned", "active", "maintenance", "retired"]
+    last_seen_at: datetime | None
+    latitude: float | None
+    longitude: float | None
+    position_offset_max_m: int = 500
+
+
 class Port(LocalizedName):
     id: int
     code: str

@@ -1,6 +1,4 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
-import { missingVesselLanguages } from "../lib/catalog";
-
 type CardKey = "feedback" | "claims" | "conflicts" | "translations";
 type VesselListItem = components["schemas"]["VesselListItem"];
 type CountResult = { status: number; total: number | null };
@@ -57,7 +55,7 @@ function totalFrom(
   };
 }
 
-async function countMissingLanguageVessels(
+async function countVesselsWithoutPhotos(
   signal: AbortSignal,
 ): Promise<CountResult> {
   const seen = new Set<number>();
@@ -91,13 +89,14 @@ async function countMissingLanguageVessels(
       if (
         !item ||
         typeof item.id !== "number" ||
-        !Array.isArray(item.available_languages)
+        typeof item.photo_count !== "number" ||
+        !Number.isInteger(item.photo_count) ||
+        item.photo_count < 0
       )
         return { status: result.response.status, total: null };
       if (seen.has(item.id)) continue;
       seen.add(item.id);
-      if (missingVesselLanguages(item.available_languages).length > 0)
-        missing++;
+      if (item.photo_count === 0) missing++;
     }
     if (!meta.has_more)
       return { status: result.response.status, total: missing };
@@ -140,7 +139,7 @@ async function readCount(
       return totalFrom(result.response, result.data);
     }
     case "translations":
-      return countMissingLanguageVessels(signal);
+      return countVesselsWithoutPhotos(signal);
   }
 }
 

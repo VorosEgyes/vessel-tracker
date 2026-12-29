@@ -194,6 +194,33 @@ async def list_data_sources(
     return [dict(row) for row in rows], total
 
 
+async def list_ais_receivers(
+    session: AsyncSession, page: int = 1, per_page: int = 50
+) -> tuple[list[dict[str, Any]], int]:
+    """List the AIS receiver sites with their offset public coordinates."""
+    total = (
+        await session.execute(text("SELECT count(code) FROM public.ais_receiver_site"))
+    ).scalar_one()
+    rows = (
+        (
+            await session.execute(
+                text("""
+                    SELECT code, name, status, last_seen_at,
+                           public_lat AS latitude,
+                           public_lon AS longitude
+                    FROM public.ais_receiver_site
+                    ORDER BY code
+                    LIMIT :limit OFFSET :offset
+                """),
+                {"limit": per_page, "offset": (page - 1) * per_page},
+            )
+        )
+        .mappings()
+        .all()
+    )
+    return [{**dict(row), "position_offset_max_m": 500} for row in rows], int(total)
+
+
 async def list_reference(
     session: AsyncSession,
     kind: ReferenceKind,

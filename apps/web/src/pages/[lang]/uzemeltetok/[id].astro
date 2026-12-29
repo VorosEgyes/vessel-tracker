@@ -20,6 +20,13 @@ import {
   operatorName,
 } from "../../../lib/operators";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  operatorDetailDescription,
+  pageGraph,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 import SiteMenu from "../../../components/SiteMenu.astro";
 
@@ -69,6 +76,31 @@ const alternateUrls = Object.fromEntries(
 const defaultLanguage = languages.find((language) =>
   availableLanguages.includes(language),
 )!;
+const title = `${operator.name} · ${labels.fleet} · dunaihajok.hu`;
+const description = operatorDetailDescription(lang, operator.name);
+const alternates = [
+  ...availableLanguages.map((language) => ({
+    language,
+    href: alternateUrls[language],
+  })),
+  {
+    language: "x-default",
+    href: alternateUrls[defaultLanguage],
+  },
+];
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "ItemPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.title, path: `/${lang}/uzemeltetok/` },
+    { name: operator.name, path: operatorFleetPath(lang, operator.id) },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -76,21 +108,13 @@ const defaultLanguage = languages.find((language) =>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{operator.name} · {labels.fleet} · dunaihajok.hu</title>
-    <link rel="canonical" href={canonical} />
-    {
-      availableLanguages.map((language) => (
-        <link
-          rel="alternate"
-          hreflang={language}
-          href={alternateUrls[language]}
-        />
-      ))
-    }
-    <link
-      rel="alternate"
-      hreflang="x-default"
-      href={alternateUrls[defaultLanguage]}
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
     />
   </head>
   <body>

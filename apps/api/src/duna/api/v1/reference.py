@@ -10,6 +10,7 @@ from duna.api.v1.pagination import PageNumber, PageSize, validate_page_offset
 from duna.db.session import get_session
 from duna.domain.limits import MAX_INT64
 from duna.repositories.reference_repo import (
+    list_ais_receivers,
     list_countries,
     list_data_sources,
     list_port_operators,
@@ -17,6 +18,7 @@ from duna.repositories.reference_repo import (
 )
 from duna.schemas.common import Data, Page, PageMeta
 from duna.schemas.reference import (
+    AisReceiver,
     Basin,
     CargoType,
     Country,
@@ -274,6 +276,26 @@ async def cargo_types(
     validate_page_offset(page, per_page)
     return await reference_service.list_items(
         session, "cargo-types", CargoType, lang, page, per_page
+    )
+
+
+@router.get("/ais-receivers", response_model=Page[AisReceiver])
+async def ais_receivers(
+    session: Session,
+    page: PageNumber = 1,
+    per_page: PageSize = 50,
+) -> Page[AisReceiver]:
+    """Az AIS vevok nyilvanos allapota (eltolt, kozelito koordinataval)."""
+    validate_page_offset(page, per_page)
+    rows, total = await list_ais_receivers(session, page, per_page)
+    return Page[AisReceiver](
+        data=[AisReceiver.model_validate(row) for row in rows],
+        meta=PageMeta(
+            page=page,
+            per_page=per_page,
+            total=total,
+            has_more=page * per_page < total,
+        ),
     )
 
 

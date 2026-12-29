@@ -320,3 +320,98 @@ def test_unknown_operator_is_reported_as_not_found(operator):
     )
     response = patch_operator(client, token, missing, valid_body("Valami"), csrf)
     assert response.status_code == 404
+
+
+def test_an_editor_deletes_the_operator_and_detaches_the_vessels(operator):
+    client, owner, editor_id, token, operator_id, unique = operator
+    with owner.begin() as conn:
+        vessel_id = conn.scalar(
+            sa.text("""
+                INSERT INTO vessel
+                    (slug, sort_name, vessel_type_code, flag_country_code, operator_id)
+                VALUES (:slug, 'DELETE TEST',
+                        (SELECT code FROM vessel_type WHERE ais_type_code = 60 LIMIT 1),
+                        (SELECT code FROM country LIMIT 1), :operator_id)
+                RETURNING id
+            """),
+            {"slug": f"operator-delete-{unique}", "operator_id": operator_id},
+        )
+        conn.execute(
+            sa.text(
+                "INSERT INTO vessel_ownership (vessel_id, operator_id, valid_from) "
+                "VALUES (:vessel_id, :operator_id, CURRENT_DATE)"
+            ),
+            {"vessel_id": vessel_id, "operator_id": operator_id},
+        )
+    try:
+        url = f"/api/admin/v1/operators/{operator_id}"
+        assert client.delete(url).status_code == 401
+        assert client.delete(url, headers=headers(token)).status_code == 403
+        csrf = csrf_token(client, token)
+        deleted = client.delete(url, headers=headers(token, csrf))
+        assert deleted.status_code == 204, deleted.text
+        with owner.connect() as conn:
+            assert (
+                conn.scalar(
+                    sa.text("SELECT count(*) FROM operator WHERE id = :id"),
+                    {"id": operator_id},
+                )
+                == 0
+            )
+            assert (
+                conn.scalar(
+                    sa.text("SELECT count(*) FROM operator_i18n WHERE operator_id = :id"),
+                    {"id": operator_id},
+                )
+                == 0
+            )
+            vessel = conn.execute(
+                sa.text("SELECT operator_id FROM vessel WHERE id = :id"), {"id": vessel_id}
+            ).one()
+            ownership = conn.execute(
+                sa.text("SELECT count(*) FROM vessel_ownership WHERE vessel_id = :id"),
+                {"id": vessel_id},
+            ).scalar()
+            origin = conn.execute(
+                sa.text(
+                    "SELECT origin, value_snapshot FROM vessel_data_origin "
+                    "WHERE vessel_id = :id AND field_name = 'operator_id' AND is_current"
+                ),
+                {"id": vessel_id},
+            ).all()
+            vessel_audit = conn.execute(
+                sa.text(
+                    "SELECT before, after FROM audit_log WHERE entity_type = 'vessel' "
+                    "AND entity_id = :id AND action = 'UPDATE' ORDER BY id DESC LIMIT 1"
+                ),
+                {"id": vessel_id},
+            ).one()
+            ownership_audit = conn.execute(
+                sa.text(
+                    "SELECT count(*) FROM audit_log WHERE entity_type = 'vessel_ownership' "
+                    "AND entity_id = :id AND action = 'DELETE' AND actor_id = :actor"
+                ),
+                {"id": vessel_id, "actor": editor_id},
+            ).scalar()
+            operator_audit = conn.execute(
+                sa.text(
+                    "SELECT count(*) FROM audit_log WHERE entity_type = 'operator' "
+                    "AND entity_id = :id AND action = 'DELETE' AND actor_id = :actor"
+                ),
+                {"id": operator_id, "actor": editor_id},
+            ).scalar()
+        assert vessel.operator_id is None
+        assert ownership == 0
+        assert origin == [("editorial", None)]
+        assert vessel_audit.before["operator_id"] == operator_id
+        assert vessel_audit.after["operator_id"] is None
+        assert ownership_audit == 1
+        assert operator_audit == 1
+        assert client.delete(url, headers=headers(token, csrf)).status_code == 404
+    finally:
+        with owner.begin() as conn:
+            conn.execute(sa.text("DELETE FROM vessel WHERE id = :id"), {"id": vessel_id})
+            conn.execute(
+                sa.text("DELETE FROM audit_log WHERE entity_type = 'vessel' AND entity_id = :id"),
+                {"id": vessel_id},
+            )

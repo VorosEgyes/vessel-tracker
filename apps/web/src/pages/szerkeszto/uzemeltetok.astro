@@ -23,7 +23,8 @@ import EditorHeader from "../../components/EditorHeader.astro";
         <p>
           Keress vagy válassz üzemeltetőt a listából, majd szerkeszd a
           törzsadatait és a nyelvi megnevezéseit. A mentés naplózott, és azonnal
-          az adatbázisba kerül.
+          az adatbázisba kerül. A törlés az üzemeltetőt a hajókról is
+          eltávolítja, de a hajókat nem törli.
         </p>
         <p>
           <a href="/szerkeszto/">Munkafelület</a>
@@ -177,6 +178,12 @@ import EditorHeader from "../../components/EditorHeader.astro";
                 disabled>Mentés</button
               >
               <button id="operator-cancel" type="button" disabled>Mégse</button>
+              <button
+                id="operator-delete"
+                type="button"
+                class="operator-delete"
+                disabled>Törlés</button
+              >
             </div>
           </form>
         </article>

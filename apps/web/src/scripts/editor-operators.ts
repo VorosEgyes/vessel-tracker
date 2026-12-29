@@ -56,6 +56,7 @@ const translationTabs = required<HTMLElement>("#operator-translation-tabs");
 const translations = required<HTMLElement>("#operator-translations");
 const save = required<HTMLButtonElement>("#operator-save");
 const cancel = required<HTMLButtonElement>("#operator-cancel");
+const deleteButton = required<HTMLButtonElement>("#operator-delete");
 const editorMessage = required<HTMLElement>("#operator-editor-message");
 
 const client = createApiClient({
@@ -83,6 +84,7 @@ let originalState: FormState | undefined;
 let activeLang = "hu";
 let countries: Country[] = [];
 let saving = false;
+let deleting = false;
 let detailLoading = false;
 let dirty = false;
 
@@ -201,8 +203,9 @@ function updateDirtyState() {
     originalState !== undefined &&
     JSON.stringify(readFormState()) !== JSON.stringify(originalState);
   dirtyBadge.hidden = !dirty;
-  save.disabled = saving || detailLoading || !dirty;
-  cancel.disabled = saving || detailLoading || !dirty;
+  save.disabled = saving || deleting || detailLoading || !dirty;
+  cancel.disabled = saving || deleting || detailLoading || !dirty;
+  deleteButton.disabled = saving || deleting || detailLoading || !current;
   updateTabIndicators();
 }
 
@@ -335,6 +338,7 @@ function renderDetail(detail: OperatorDetail, successMessage = "") {
 async function openOperator(id: number, successMessage = ""): Promise<void> {
   const request = ++detailRequestId;
   detailLoading = true;
+  deleting = false;
   if (!current) {
     editorPanel.hidden = false;
     form.hidden = true;
@@ -793,6 +797,78 @@ form.addEventListener("submit", async (event) => {
     setMessage("A mentés nem sikerült. Próbáld újra.", "error");
   } finally {
     saving = false;
+    updateDirtyState();
+  }
+});
+
+deleteButton.addEventListener("click", async () => {
+  if (!current || saving || deleting || detailLoading) return;
+  const operatorId = current.id;
+  const name = current.legal_name;
+  if (
+    !window.confirm(
+      `Biztosan törlöd a következő üzemeltetőt: „${name}” (#${operatorId})? ` +
+        "A hozzá tartozó hajók megmaradnak, csak az üzemeltető kapcsolat törlődik.",
+    )
+  ) {
+    return;
+  }
+  deleting = true;
+  setMessage("Törlés…");
+  updateDirtyState();
+  try {
+    const csrf = await readCsrfToken(client);
+    if (!csrf.token) {
+      setMessage(
+        csrf.status === 401
+          ? SESSION_MESSAGE
+          : "A biztonsági token nem érhető el. Próbáld újra.",
+        "error",
+      );
+      return;
+    }
+    const result = await client.DELETE(
+      "/api/admin/v1/operators/{operator_id}",
+      {
+        params: { path: { operator_id: operatorId } },
+        headers: { "X-CSRF-Token": csrf.token },
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      },
+    );
+    if (result.response.status === 204) {
+      current = undefined;
+      originalState = undefined;
+      editorPanel.hidden = true;
+      editorId.textContent = "";
+      editorName.textContent = "Üzemeltető";
+      dirty = false;
+      dirtyBadge.hidden = true;
+      form.reset();
+      await loadList();
+      if (retry.hidden) {
+        status.textContent = `A(z) „${name}” üzemeltető törölve.`;
+      }
+      return;
+    }
+    const code = result.response.status;
+    setMessage(
+      code === 401
+        ? SESSION_MESSAGE
+        : code === 403
+          ? "A törlés nem engedélyezett (hiányzó vagy lejárt biztonsági token)."
+          : code === 404
+            ? "Az üzemeltető nem található."
+            : code === 503
+              ? "A szerkesztői felület jelenleg nem elérhető."
+              : "A törlés nem sikerült. Próbáld újra.",
+      "error",
+    );
+  } catch {
+    setMessage("A törlés nem sikerült. Próbáld újra.", "error");
+  } finally {
+    deleting = false;
     updateDirtyState();
   }
 });

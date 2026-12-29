@@ -9,13 +9,12 @@ describe("site menu", () => {
       expect(items.map((item) => item.href)).toEqual([
         `/${lang}/duna/hajok/`,
         `/${lang}/ais-vevo/`,
-        `/${lang}/forrasok/`,
         `/${lang}/hajotipusok/`,
         `/${lang}/uzemeltetok/`,
         `/${lang}/visszajelzes/`,
         `/${lang}/about/`,
       ]);
-      expect(items.at(-1)?.label).toBe("About");
+      expect(items.at(-1)?.label).toBe(lang === "hu" ? "Az oldalról" : "About");
       for (const item of items) {
         expect(item.label.trim().length).toBeGreaterThan(0);
       }
@@ -25,6 +24,7 @@ describe("site menu", () => {
   it("does not link empty sections or pages left out of the menu", () => {
     for (const lang of languages) {
       const hrefs = siteMenuItems(lang).map((item) => item.href);
+      expect(hrefs).not.toContain(`/${lang}/forrasok/`);
       expect(hrefs).not.toContain(`/${lang}/kikotok/`);
       expect(hrefs).not.toContain(`/${lang}/zsilipek/`);
       expect(hrefs).not.toContain(`/${lang}/cikkek/`);

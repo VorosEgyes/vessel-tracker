@@ -1,9 +1,5 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
-import {
-  countryFlag,
-  countryName,
-  missingVesselLanguages,
-} from "../lib/catalog";
+import { countryFlag, countryName } from "../lib/catalog";
 import { readEditorSession } from "../lib/editor-session";
 import {
   formatTimestamp,
@@ -31,7 +27,7 @@ function required<T extends HTMLElement>(selector: string): T {
 }
 
 const root = required<HTMLElement>("#vessel-sheet");
-const missingOnly = root.dataset.filter === "missing-languages";
+const missingOnly = root.dataset.filter === "missing-photos";
 const pickerPath = missingOnly
   ? "/szerkeszto/forditasok/"
   : "/szerkeszto/adatlap/";
@@ -44,6 +40,7 @@ const message = required<HTMLElement>("#sheet-message");
 const editor = required<HTMLElement>("#sheet-editor");
 const backButton = required<HTMLButtonElement>("#sheet-back");
 const saveButton = required<HTMLButtonElement>("#sheet-save");
+const deleteButton = required<HTMLButtonElement>("#sheet-delete");
 const discardButton = required<HTMLButtonElement>("#sheet-discard");
 const changeCount = required<HTMLElement>("#sheet-change-count");
 const changesList = required<HTMLUListElement>("#sheet-changes");
@@ -181,6 +178,7 @@ let draft: Record<Lang, { name: string; description: string }> = {
 };
 let activeLang: Lang = "hu";
 let saving = false;
+let deleting = false;
 let viewRequestId = 0;
 
 function setMessage(text: string, tone: "info" | "error" = "info") {
@@ -747,8 +745,9 @@ function renderChanges() {
     rows.length > 0
       ? `${rows.length} mentetlen változás`
       : "Minden változás mentve";
-  saveButton.disabled = saving || rows.length === 0;
-  discardButton.disabled = saving || rows.length === 0;
+  saveButton.disabled = saving || deleting || rows.length === 0;
+  discardButton.disabled = saving || deleting || rows.length === 0;
+  deleteButton.disabled = saving || deleting || !editing;
 }
 
 function fillLanguageFields() {
@@ -870,6 +869,7 @@ function statusMessage(status: number): string {
 async function openVessel(vesselId: number) {
   if (!Number.isSafeInteger(vesselId) || vesselId < 1) return;
   const requestId = ++viewRequestId;
+  deleteButton.disabled = true;
   setMessage("A hajó betöltése…");
   const { view, status } = await fetchView(vesselId);
   if (requestId !== viewRequestId) return;
@@ -930,7 +930,10 @@ async function fetchListItems(query: string): Promise<ListItem[]> {
         !item ||
         typeof item.id !== "number" ||
         typeof item.name !== "string" ||
-        !Array.isArray(item.available_languages)
+        !Array.isArray(item.available_languages) ||
+        typeof item.photo_count !== "number" ||
+        !Number.isInteger(item.photo_count) ||
+        item.photo_count < 0
       )
         throw new Error("Invalid vessel list item");
       if (seen.has(item.id)) continue;
@@ -940,18 +943,14 @@ async function fetchListItems(query: string): Promise<ListItem[]> {
     if (!missingOnly || !meta.has_more) break;
     if (page >= 100) throw new Error("Too many vessel list pages");
   }
-  return missingOnly
-    ? items.filter(
-        (item) => missingVesselLanguages(item.available_languages).length > 0,
-      )
-    : items;
+  return missingOnly ? items.filter((item) => item.photo_count === 0) : items;
 }
 
 async function loadList() {
   const query = searchInput.value.trim();
   pickerStatus.classList.remove("is-error");
   pickerStatus.textContent = missingOnly
-    ? "A hiánylista betöltése…"
+    ? "A kép hiánylista betöltése…"
     : "A hajólista betöltése…";
   results.replaceChildren();
   try {
@@ -975,13 +974,10 @@ async function loadList() {
         .join(" · ");
       link.append(name);
       if (meta.textContent) link.append(meta);
-      const missing = missingVesselLanguages(item.available_languages);
-      if (missing.length) {
+      if (item.photo_count === 0) {
         const missingLabel = document.createElement("span");
         missingLabel.className = "sheet-result-missing";
-        missingLabel.textContent = `Hiányzó: ${missing
-          .map((lang) => LANG_SHORT[lang])
-          .join(", ")}`;
+        missingLabel.textContent = "Nincs kép";
         link.append(missingLabel);
       }
       link.addEventListener("click", (event) => {
@@ -994,16 +990,16 @@ async function loadList() {
     results.replaceChildren(rows);
     if (items.length) {
       pickerStatus.textContent = missingOnly
-        ? `${items.length} hajó hiányzik legalább egy nyelv`
+        ? `${items.length} hajónak nincs képe`
         : "";
     } else {
       pickerStatus.textContent = missingOnly
-        ? "Nincs hiányzó nyelvű hajó."
+        ? "Minden hajónak van legalább egy képe."
         : "Nincs találat.";
     }
   } catch {
     pickerStatus.textContent = missingOnly
-      ? "A hiánylistát nem sikerült betölteni. Próbáld újra később."
+      ? "A kép hiánylistát nem sikerült betölteni. Próbáld újra később."
       : "A hajólistát nem sikerült betölteni. Próbáld újra később.";
   }
 }
@@ -1224,12 +1220,84 @@ backButton.addEventListener("click", () => {
   viewRequestId++;
   editing = undefined;
   originRows = [];
+  deleteButton.disabled = true;
   editor.hidden = true;
   picker.hidden = false;
   setMessage("");
   history.replaceState(null, "", pickerPath);
   void loadList();
 });
+
+async function deleteVessel() {
+  if (!editing || saving || deleting) return;
+  const vesselId = editing.id;
+  const name =
+    editing.translations.hu?.name ||
+    editing.translations[activeLang]?.name ||
+    editing.slug;
+  if (
+    !window.confirm(
+      `Biztosan törlöd a(z) „${name}” hajót (#${vesselId})? ` +
+        "A hajó minden adata, fordítása, azonosítója és képe véglegesen törlődik. " +
+        "A művelet nem visszavonható.",
+    )
+  ) {
+    return;
+  }
+  deleting = true;
+  setMessage("Törlés…");
+  renderChanges();
+  try {
+    const session = await readEditorSession(client);
+    if (editing?.id !== vesselId) return;
+    if (!session) {
+      setMessage(statusMessage(401), "error");
+      return;
+    }
+    if (session.passwordChangeRequired) {
+      setMessage(statusMessage(403), "error");
+      return;
+    }
+    const result = await client.DELETE("/api/admin/v1/vessels/{vessel_id}", {
+      params: {
+        path: { vessel_id: vesselId },
+        header: { "X-CSRF-Token": session.csrfToken },
+      },
+      credentials: "include",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+    });
+    if (editing?.id !== vesselId) return;
+    if (result.response.status === 204) {
+      viewRequestId++;
+      editing = undefined;
+      originRows = [];
+      editor.hidden = true;
+      picker.hidden = false;
+      history.replaceState(null, "", pickerPath);
+      setMessage("");
+      await loadList();
+      if (!pickerStatus.textContent?.includes("nem sikerült")) {
+        pickerStatus.classList.remove("is-error");
+        pickerStatus.textContent = `A(z) „${name}” hajó törölve.`;
+      }
+      return;
+    }
+    setMessage(
+      `A törlés nem sikerült. ${statusMessage(result.response.status)}`,
+      "error",
+    );
+  } catch (error) {
+    console.error("Vessel deletion failed", error);
+    if (editing?.id === vesselId) {
+      setMessage("A törlés nem sikerült. Próbáld újra később.", "error");
+    }
+  } finally {
+    deleting = false;
+    if (editing?.id === vesselId) renderChanges();
+    else deleteButton.disabled = true;
+  }
+}
 
 discardButton.addEventListener("click", () => {
   if (!editing || saving) return;
@@ -1240,6 +1308,7 @@ discardButton.addEventListener("click", () => {
 sheetBody.addEventListener("input", onFormChange);
 sheetBody.addEventListener("change", onFormChange);
 saveButton.addEventListener("click", () => void save());
+deleteButton.addEventListener("click", () => void deleteVessel());
 
 window.addEventListener("beforeunload", (event) => {
   if (!editing || !hasChanges()) return;

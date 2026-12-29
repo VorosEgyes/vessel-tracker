@@ -179,7 +179,7 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
       alternates,
     }));
   });
-  const staticListUrls = (segment: "cikkek" | "uzemeltetok"): SitemapUrl[] =>
+  const staticListUrls = (segment: string): SitemapUrl[] =>
     languages.map((language) => {
       const location = new URL(`/${language}/${segment}/`, site).href;
       return {
@@ -196,6 +196,18 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
         ],
       };
     });
+  const staticPageUrls = [
+    ...staticListUrls("cikkek"),
+    ...staticListUrls("uzemeltetok"),
+    ...staticListUrls("hajotipusok"),
+    ...staticListUrls("kikotok"),
+    ...staticListUrls("szakaszok"),
+    ...staticListUrls("zsilipek"),
+    ...staticListUrls("about"),
+    ...staticListUrls("ais-vevo"),
+    ...staticListUrls("forrasok"),
+    ...staticListUrls("visszajelzes"),
+  ];
   const operatorUrls = operatorSnapshots.flatMap((operators, index) => {
     const language = languages[index]!;
     return operators.map((operator) => {
@@ -242,8 +254,7 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
     ...lockUrls,
     ...sectionUrls,
     ...typeUrls,
-    ...staticListUrls("cikkek"),
-    ...staticListUrls("uzemeltetok"),
+    ...staticPageUrls,
     ...operatorUrls,
   ];
 }

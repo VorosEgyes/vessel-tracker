@@ -30,6 +30,7 @@ from duna.services.vessel_editor import (
     InvalidFieldValueError,
     add_vessel_certificate,
     decide_conflict,
+    delete_vessel,
     list_conflicts,
     patch_vessel_fields,
     patch_vessel_translations,
@@ -223,6 +224,35 @@ async def delete_vessel_photo(
         raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
     if not removed:
         raise HTTPException(status_code=404, detail="Photo not found")
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/{vessel_id}",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Vessel not found"},
+        503: {"description": "Vessel editing unavailable"},
+    },
+)
+async def delete_vessel_endpoint(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    vessel_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Delete the vessel and everything attached to it."""
+    try:
+        result = await delete_vessel(factory, vessel_id=vessel_id, actor_id=identity.id)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Vessel deletion unavailable")
+        raise HTTPException(status_code=503, detail="Vessel editing unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Vessel not found")
     return Response(status_code=204)
 
 

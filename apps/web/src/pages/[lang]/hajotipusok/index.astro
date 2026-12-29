@@ -7,6 +7,14 @@ import {
 } from "../../../lib/vessel-types";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  languageAlternates,
+  listPageDescription,
+  pageGraph,
+} from "../../../lib/seo";
 import SiteMenu from "../../../components/SiteMenu.astro";
 
 export function getStaticPaths() {
@@ -19,6 +27,27 @@ if (!apiUrl) throw new Error("API_BASE_URL is required to build vessel types");
 const types = await listVesselTypesForBuild(apiUrl);
 const t = messages[lang];
 const labels = vesselTypeMessages[lang];
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const title = `${labels.title} · dunaihajok.hu`;
+const canonical = new URL(`/${lang}/hajotipusok/`, site).href;
+const alternates = languageAlternates(
+  site,
+  (language) => `/${language}/hajotipusok/`,
+);
+const description = listPageDescription("vesselTypes", lang);
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "CollectionPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.title, path: `/${lang}/hajotipusok/` },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -26,8 +55,14 @@ const labels = vesselTypeMessages[lang];
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>{labels.title} · dunaihajok.hu</title>
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">

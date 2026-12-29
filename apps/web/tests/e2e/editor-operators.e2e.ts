@@ -37,6 +37,10 @@ type PatchCall = {
   };
   csrf: string | null;
 };
+type DeleteCall = {
+  id: number;
+  csrf: string | null;
+};
 
 async function setup(
   page: Page,
@@ -45,6 +49,8 @@ async function setup(
   const state = {
     queries: [] as string[],
     patches: [] as PatchCall[],
+    deletes: [] as DeleteCall[],
+    listRequests: 0,
   };
   await page.route(
     /\/api\/(?:admin\/v1\/(?:csrf|operators(?:\/\d+)?)|v1\/countries)(?:\?.*)?$/,
@@ -53,7 +59,7 @@ async function setup(
       const headers = {
         "Access-Control-Allow-Origin": new URL(page.url()).origin,
         "Access-Control-Allow-Credentials": "true",
-        "Access-Control-Allow-Methods": "GET, PATCH, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "content-type, x-csrf-token",
       };
       if (request.method() === "OPTIONS") {
@@ -94,6 +100,7 @@ async function setup(
         return;
       }
       if (url.pathname.endsWith("/operators")) {
+        state.listRequests++;
         state.queries.push(url.search);
         await route.fulfill({
           status: 200,
@@ -116,6 +123,14 @@ async function setup(
       }
       const detail = /\/operators\/(\d+)$/.exec(url.pathname);
       if (detail) {
+        if (request.method() === "DELETE") {
+          state.deletes.push({
+            id: Number(detail[1]),
+            csrf: request.headers()["x-csrf-token"] ?? null,
+          });
+          await route.fulfill({ status: 204, headers });
+          return;
+        }
         if (request.method() === "PATCH") {
           state.patches.push({
             id: Number(detail[1]),
@@ -302,4 +317,28 @@ test("signed out the header offers login and hides the identity", async ({
     "/szerkeszto/bejelentkezes/",
   );
   await expect(page.locator("[data-editor-session-identity]")).toBeHidden();
+});
+
+test("deleting the operator asks for confirmation, sends the CSRF token and closes the editor", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.locator("#operator-list button").first().click();
+  await expect(page.locator("#operator-editor")).toBeVisible();
+  await expect(page.locator("#operator-delete")).toBeEnabled();
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.locator("#operator-delete").click();
+  expect(state.deletes).toHaveLength(0);
+  await expect(page.locator("#operator-editor")).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#operator-delete").click();
+  await expect.poll(() => state.deletes.length).toBe(1);
+  expect(state.deletes[0]).toEqual({ id: 1, csrf: csrfToken });
+  await expect(page.locator("#operator-editor")).toBeHidden();
+  await expect(page.locator("#operator-status")).toContainText(
+    "A(z) „Magyarországi Állami Hajózási Társaság” üzemeltető törölve.",
+  );
+  expect(state.listRequests).toBeGreaterThanOrEqual(2);
 });

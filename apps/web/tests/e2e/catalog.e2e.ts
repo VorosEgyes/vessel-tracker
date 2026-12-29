@@ -45,7 +45,7 @@ test("lock lists and return links work in all languages without JavaScript", asy
       await expect(visitor.locator("h1")).toHaveText(title);
       await expect(visitor.locator('meta[name="robots"]')).toHaveAttribute(
         "content",
-        "noindex",
+        /^index, follow/,
       );
       const link = visitor
         .locator("#lock-list")
@@ -179,7 +179,10 @@ test("published articles use live localized content and safe Markdown", async ({
   await expect(page.locator("#article-translation")).toContainText(
     "Más nyelven: EN",
   );
-  await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
+    "content",
+    /^index, follow/,
+  );
   await page.route(/\/api\/v1\/article\?/, (route) =>
     route.fulfill({ status: 404, body: "not found" }),
   );

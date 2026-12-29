@@ -4,7 +4,7 @@
  */
 export const aboutMessages = {
   hu: {
-    eyebrow: "About",
+    eyebrow: "Az oldalról",
     title: "Mi ez az oldal?",
     lead: "A dunaihajok.hu független, nem hivatalos, saját célú projekt: a Dunán egyetlen saját AIS-vevő által észlelt hajók háromnyelvű katalógusa és adatlapjai.",
     whatTitle: "Mi ez valójában?",

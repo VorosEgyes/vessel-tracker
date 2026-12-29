@@ -15,24 +15,26 @@ test("the hamburger menu opens with the public section links", async ({
   for (const [name, href] of [
     ["Hajókatalógus", "/hu/duna/hajok/"],
     ["AIS vevő", "/hu/ais-vevo/"],
-    ["Adatforrások", "/hu/forrasok/"],
     ["Hajótípusok", "/hu/hajotipusok/"],
     ["Üzemeltetők", "/hu/uzemeltetok/"],
     ["Észrevétel", "/hu/visszajelzes/"],
-    ["About", "/hu/about/"],
+    ["Az oldalról", "/hu/about/"],
   ] as const) {
     await expect(panel.getByRole("link", { name })).toHaveAttribute(
       "href",
       href,
     );
   }
+  await expect(panel.getByRole("link", { name: "Adatforrások" })).toHaveCount(
+    0,
+  );
 
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
   await toggle.click();
   await expect(panel).toBeVisible();
-  await panel.getByRole("link", { name: "About" }).click();
+  await panel.getByRole("link", { name: "Az oldalról" }).click();
   await page.waitForURL(/\/hu\/about\/$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Mi ez az oldal?",

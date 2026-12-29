@@ -1,8 +1,19 @@
 ---
 import { languages, messages, type Language } from "../../../lib/catalog";
-import { aisReceiverMessages } from "../../../lib/ais-receiver";
+import {
+  aisReceiverMessages,
+  listAisReceiversForBuild,
+} from "../../../lib/ais-receiver";
+import { formatTimestamp } from "../../../lib/vessel";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
 import SiteMenu from "../../../components/SiteMenu.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  languageAlternates,
+  pageGraph,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 
 export function getStaticPaths() {
@@ -12,6 +23,57 @@ export function getStaticPaths() {
 const lang = Astro.params.lang as Language;
 const t = messages[lang];
 const labels = aisReceiverMessages[lang];
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl)
+  throw new Error("API_BASE_URL is required to build the AIS receiver page");
+const receivers = await listAisReceiversForBuild(apiUrl);
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const title = `${labels.title} · dunaihajok.hu`;
+const canonical = new URL(`/${lang}/ais-vevo/`, site).href;
+const alternates = languageAlternates(
+  site,
+  (language) => `/${language}/ais-vevo/`,
+);
+const description = labels.intro;
+const receiverItems = receivers.map((receiver, index) => ({
+  "@type": "ListItem",
+  position: index + 1,
+  item: {
+    "@type": "Place",
+    name: `${receiver.name} (${receiver.code})`,
+    ...(receiver.latitude !== null && receiver.longitude !== null
+      ? {
+          geo: {
+            "@type": "GeoCoordinates",
+            latitude: Number(receiver.latitude.toFixed(5)),
+            longitude: Number(receiver.longitude.toFixed(5)),
+          },
+        }
+      : {}),
+  },
+}));
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "WebPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.title, path: `/${lang}/ais-vevo/` },
+  ]),
+  extra: receiverItems.length
+    ? [
+        {
+          "@type": "ItemList",
+          name: labels.currentTitle,
+          itemListElement: receiverItems,
+        },
+      ]
+    : [],
+});
 ---
 
 <!doctype html>
@@ -19,8 +81,14 @@ const labels = aisReceiverMessages[lang];
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>{labels.title} · dunaihajok.hu</title>
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">
@@ -51,6 +119,41 @@ const labels = aisReceiverMessages[lang];
       <section class="catalog-panel">
         <h2>{labels.currentTitle}</h2>
         <p>{labels.current}</p>
+        {
+          receivers.length ? (
+            <ul class="ais-receiver-list">
+              {receivers.map((receiver) => (
+                <li class="ais-receiver">
+                  <h3 class="ais-receiver__name">
+                    {receiver.name}{" "}
+                    <span class="ais-receiver__code">({receiver.code})</span>
+                  </h3>
+                  <p class="ais-receiver__status">
+                    {labels.statuses[receiver.status] ?? receiver.status}
+                  </p>
+                  <dl class="ais-receiver__state">
+                    <div>
+                      <dt>{labels.lastSeenLabel}</dt>
+                      <dd>{formatTimestamp(receiver.last_seen_at, lang)}</dd>
+                    </div>
+                    <div>
+                      <dt>{labels.positionLabel}</dt>
+                      <dd>
+                        {receiver.latitude !== null &&
+                        receiver.longitude !== null
+                          ? `${receiver.latitude.toFixed(5)}, ${receiver.longitude.toFixed(5)}`
+                          : labels.positionMissing}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p class="ais-receiver__note">{labels.positionNote}</p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>{labels.stateEmpty}</p>
+          )
+        }
         <h2>{labels.sourceTitle}</h2>
         <p>{labels.sourceIntro}</p>
         <blockquote class="source-quote">{labels.sourceQuote}</blockquote>

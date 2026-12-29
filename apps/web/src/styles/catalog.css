@@ -773,6 +773,14 @@ td {
   color: #ffffff;
   font-weight: 700;
 }
+.operator-delete {
+  margin-left: auto;
+  padding: 0.55rem 1.1rem;
+  background: #ffffff;
+  border: 1px solid #b42318;
+  color: #b42318;
+  font-weight: 700;
+}
 /* **A KÉPHELYEK** (a `0039` bővítés) -> **a három hely listája** ->
    **a szerkesztő lássa, mi van betöltve** -> **a törlés helye
    gombbal**. */
@@ -1455,6 +1463,13 @@ td {
   gap: 0.75rem;
   margin-left: auto;
 }
+.sheet-delete {
+  padding: 0.5rem 0.9rem;
+  background: #ffffff;
+  border: 1px solid #b42318;
+  color: #b42318;
+  font-weight: 700;
+}
 .sheet-change-count {
   font-size: 0.82rem;
   color: #526d78;
@@ -1941,6 +1956,54 @@ td {
 .info-page .catalog-panel p {
   max-width: 72ch;
   line-height: 1.55;
+}
+.ais-receiver-list {
+  display: grid;
+  gap: 0.9rem;
+  margin: 0.75rem 0 1.2rem;
+  padding: 0;
+  list-style: none;
+}
+.ais-receiver {
+  padding: 0.85rem 1rem;
+  border: 1px solid #dce8e6;
+  border-radius: 0.45rem;
+  background: #f8fbfa;
+}
+.info-page .ais-receiver__name {
+  margin: 0;
+  font-size: 1rem;
+}
+.ais-receiver__code {
+  color: #526b76;
+  font-weight: 500;
+}
+.info-page .ais-receiver__status {
+  margin: 0.2rem 0 0.5rem;
+  color: #3f5b68;
+  font-size: 0.85rem;
+}
+.ais-receiver__state {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+}
+.ais-receiver__state div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.ais-receiver__state dt {
+  font-weight: 700;
+}
+.ais-receiver__state dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.info-page .ais-receiver__note {
+  margin: 0.5rem 0 0;
+  font-size: 0.82rem;
+  color: #526b76;
 }
 .source-quote {
   margin: 0.75rem 0;

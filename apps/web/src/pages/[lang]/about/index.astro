@@ -2,7 +2,14 @@
 import { languages, messages, type Language } from "../../../lib/catalog";
 import { aboutMessages } from "../../../lib/about";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
 import SiteMenu from "../../../components/SiteMenu.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  languageAlternates,
+  pageGraph,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 
 export function getStaticPaths() {
@@ -12,6 +19,27 @@ export function getStaticPaths() {
 const lang = Astro.params.lang as Language;
 const t = messages[lang];
 const labels = aboutMessages[lang];
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const title = `${labels.title} · dunaihajok.hu`;
+const canonical = new URL(`/${lang}/about/`, site).href;
+const alternates = languageAlternates(
+  site,
+  (language) => `/${language}/about/`,
+);
+const description = labels.lead;
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "AboutPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.eyebrow, path: `/${lang}/about/` },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -19,8 +47,14 @@ const labels = aboutMessages[lang];
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>{labels.eyebrow} · dunaihajok.hu</title>
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">

@@ -3,14 +3,12 @@ import "../styles/catalog.css";
 import EditorHeader from "./EditorHeader.astro";
 
 interface Props {
-  mode?: "all" | "missing";
+  mode?: "all" | "missing-photos";
 }
 
 const { mode = "all" } = Astro.props;
-const missingOnly = mode === "missing";
-const pageTitle = missingOnly
-  ? "Fordítási hiánylista"
-  : "Adatlapok szerkesztése";
+const missingOnly = mode === "missing-photos";
+const pageTitle = missingOnly ? "Kép hiánylista" : "Adatlapok szerkesztése";
 ---
 
 <!doctype html>
@@ -26,7 +24,7 @@ const pageTitle = missingOnly
     <main
       id="vessel-sheet"
       data-api-base={import.meta.env.PUBLIC_API_BASE_URL || ""}
-      data-filter={missingOnly ? "missing-languages" : undefined}
+      data-filter={missingOnly ? "missing-photos" : undefined}
     >
       <section id="sheet-picker" class="sheet-picker">
         <div class="sheet-picker__intro">
@@ -36,10 +34,9 @@ const pageTitle = missingOnly
             {
               missingOnly ? (
                 <>
-                  Olyan hajók, amelyeknek legalább az egyik nyelvű neve hiányzik
-                  (magyar, angol, német). Válassz hajót, majd az adatlap
-                  szerkesztőjében pótold a hiányzó nyelvet. A{" "}
-                  <strong>Mentés</strong> gomb a változásokat együtt küldi el.
+                  Olyan hajók, amelyeknek egyetlen képe sem jelent meg. Válassz
+                  hajót, majd nyisd meg az adatlapját. A <strong>Mentés</strong>{" "}
+                  gomb a változásokat együtt küldi el.
                 </>
               ) : (
                 <>
@@ -57,7 +54,7 @@ const pageTitle = missingOnly
               missingOnly ? (
                 <a href="/szerkeszto/adatlap/">Adatlapok szerkesztése</a>
               ) : (
-                <a href="/szerkeszto/forditasok/">Fordítási hiánylista</a>
+                <a href="/szerkeszto/forditasok/">Kép hiánylista</a>
               )
             }
           </p>
@@ -92,7 +89,7 @@ const pageTitle = missingOnly
       <article id="sheet-editor" hidden>
         <header class="sheet-toolbar">
           <button id="sheet-back" type="button" class="sheet-back">
-            {missingOnly ? "← Hiánylista" : "← Hajólista"}
+            {missingOnly ? "← Kép hiánylista" : "← Hajólista"}
           </button>
           <div class="sheet-toolbar__title">
             <p class="eyebrow">
@@ -115,6 +112,14 @@ const pageTitle = missingOnly
               class="sheet-change-count"
               role="status"
               aria-live="polite"></span>
+            <button
+              id="sheet-delete"
+              type="button"
+              class="sheet-delete"
+              disabled
+            >
+              Törlés
+            </button>
             <button id="sheet-save" type="button" class="sheet-save" disabled>
               Mentés
             </button>

@@ -253,7 +253,11 @@ export interface paths {
         get: operations["read_operator_endpoint_api_admin_v1_operators__operator_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Operator Endpoint
+         * @description Delete the operator and detach it from vessels and reference rows.
+         */
+        delete: operations["delete_operator_endpoint_api_admin_v1_operators__operator_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -381,7 +385,11 @@ export interface paths {
         get: operations["read_vessel_for_editing_api_admin_v1_vessels__vessel_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Vessel Endpoint
+         * @description Delete the vessel and everything attached to it.
+         */
+        delete: operations["delete_vessel_endpoint_api_admin_v1_vessels__vessel_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -497,6 +505,26 @@ export interface paths {
          * @description A kep torlese a megadott helyrol.
          */
         delete: operations["delete_vessel_photo_api_admin_v1_vessels__vessel_id__photos__position__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ais-receivers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Ais Receivers
+         * @description Az AIS vevok nyilvanos allapota (eltolt, kozelito koordinataval).
+         */
+        get: operations["ais_receivers_api_v1_ais_receivers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1136,6 +1164,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AisReceiver
+         * @description Egy AIS vevőhely nyilvános állapota.
+         *
+         *     A koordináta a `public_geom` oszlopból jön, amely a valódi helytől
+         *     legfeljebb kb. 500 m-re, véletlenszerű irányban el van tolva; a valódi
+         *     `geom`-ot a publikus API szerep nem olvassa.
+         */
+        AisReceiver: {
+            /** Code */
+            code: string;
+            /** Last Seen At */
+            last_seen_at: string | null;
+            /** Latitude */
+            latitude: number | null;
+            /** Longitude */
+            longitude: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Position Offset Max M
+             * @default 500
+             */
+            position_offset_max_m: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "planned" | "active" | "maintenance" | "retired";
+        };
         /** ArticleCategory */
         ArticleCategory: {
             /** Code */
@@ -1886,6 +1944,12 @@ export interface components {
              * @description a szűrés UTÁNI teljes darabszám (a lapozás nélkül); a trigram-alapú q-keresésnél null (nem indexelhető)
              */
             total?: number | null;
+        };
+        /** Page[AisReceiver] */
+        Page_AisReceiver_: {
+            /** Data */
+            data: components["schemas"]["AisReceiver"][];
+            meta: components["schemas"]["PageMeta"];
         };
         /** Page[ArticleCategory] */
         Page_ArticleCategory_: {
@@ -2864,6 +2928,12 @@ export interface components {
             operator_name?: string | null;
             /** @description az üzemeltetőnév fordítása; null, ha nincs üzemeltető */
             operator_name_translation: components["schemas"]["TranslationFallback"] | null;
+            /**
+             * Photo Count
+             * @description a közzétett képek száma (0-3); a szerkesztői Kép hiánylista a 0 értékű hajókat listázza
+             * @default 0
+             */
+            photo_count: number;
             /** Slug */
             slug: string;
             /**
@@ -3867,6 +3937,65 @@ export interface operations {
             };
         };
     };
+    delete_operator_endpoint_api_admin_v1_operators__operator_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                operator_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Operator not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Operator maintenance unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     update_operator_endpoint_api_admin_v1_operators__operator_id__patch: {
         parameters: {
             query?: never;
@@ -4335,6 +4464,66 @@ export interface operations {
                 content?: never;
             };
             /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Vessel editing unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    delete_vessel_endpoint_api_admin_v1_vessels__vessel_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                vessel_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4876,6 +5065,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    ais_receivers_api_v1_ais_receivers_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_AisReceiver_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

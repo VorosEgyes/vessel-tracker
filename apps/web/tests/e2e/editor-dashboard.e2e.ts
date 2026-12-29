@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 type Key = "feedback" | "claims" | "conflicts" | "translations";
 
-type VesselItem = { id: number; available_languages: string[] };
+type VesselItem = { id: number; photo_count: number };
 
 type State = {
   statuses: Record<Key, number>;
@@ -51,9 +51,9 @@ async function mount(page: Page): Promise<State> {
     },
     vesselPages: [
       [
-        { id: 1, available_languages: ["hu"] },
-        { id: 2, available_languages: ["hu", "en", "de"] },
-        { id: 3, available_languages: ["hu", "de"] },
+        { id: 1, photo_count: 0 },
+        { id: 2, photo_count: 1 },
+        { id: 3, photo_count: 0 },
       ],
     ],
     vesselMalformed: false,
@@ -168,7 +168,10 @@ test("the dashboard shows the pending counts and links to the editors", async ({
   await expect(page.locator('[data-dashboard-card="vessels"]')).toHaveCount(0);
   await expect(
     page.locator('[data-dashboard-card="translations"]'),
-  ).toContainText("Hajók, amelyeknek valamelyik nyelvük hiányzik.");
+  ).toContainText("Kép hiánylista");
+  await expect(
+    page.locator('[data-dashboard-card="translations"]'),
+  ).toContainText("Hajók, amelyeknek egyetlen képe sem jelent meg.");
   await expect(
     page.locator('a.dashboard-card[href="/szerkeszto/adatlap/"]'),
   ).toContainText("Adatlapok szerkesztése");
@@ -202,18 +205,18 @@ test("the dashboard shows the pending counts and links to the editors", async ({
   expect(state.requests.translations).toBe(1);
 });
 
-test("the missing-language count follows every public list page", async ({
+test("the missing-photo count follows every public list page", async ({
   page,
 }) => {
   const state = await mount(page);
   state.vesselPages = [
     [
-      { id: 1, available_languages: ["hu"] },
-      { id: 2, available_languages: ["hu", "en", "de"] },
+      { id: 1, photo_count: 0 },
+      { id: 2, photo_count: 1 },
     ],
     [
-      { id: 3, available_languages: ["hu", "en"] },
-      { id: 4, available_languages: ["en"] },
+      { id: 3, photo_count: 0 },
+      { id: 4, photo_count: 0 },
     ],
   ];
   await page.goto("/szerkeszto/");

@@ -379,3 +379,151 @@ async def update_operator(
                 },
             )
     return "updated"
+
+
+async def delete_operator(
+    factory: async_sessionmaker[AsyncSession], *, operator_id: int, actor_id: int
+) -> str:
+    """Delete one operator and detach it from vessels and references.
+
+    The vessels stay; only their `operator_id` is cleared and an editorial
+    origin row records the cleared link. The ownership rows, terminals,
+    locks and marinas lose the operator reference. The outcome is
+    "deleted" or "not_found".
+    """
+    if operator_id <= 0 or actor_id <= 0:
+        raise ValueError("An operator and an actor are required")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
+        exists = await session.scalar(
+            text("SELECT id FROM public.operator WHERE id = :operator_id"),
+            {"operator_id": operator_id},
+        )
+        if exists is None:
+            return "not_found"
+        translations = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT lang, display_name, description
+                        FROM public.operator_i18n
+                        WHERE operator_id = :operator_id
+                        ORDER BY lang
+                    """),
+                    {"operator_id": operator_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        ownership = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT vessel_id, operator_id, valid_from, valid_to, source_id
+                        FROM public.vessel_ownership
+                        WHERE operator_id = :operator_id
+                        ORDER BY vessel_id, valid_from
+                    """),
+                    {"operator_id": operator_id},
+                )
+            )
+            .mappings()
+            .all()
+        )
+        lock_ids = (
+            (
+                await session.execute(
+                    text("SELECT id FROM public.lock WHERE operator_id = :operator_id ORDER BY id"),
+                    {"operator_id": operator_id},
+                )
+            )
+            .scalars()
+            .all()
+        )
+        # **A HAJOK MEGMARADNAK** -> csak az operator kapcsolat lesz NULL,
+        # es a szerkesztoi eredet ugyanugy rogzul, mint a PATCH-nal.
+        await session.execute(
+            text("""
+                INSERT INTO public.vessel_data_origin
+                    (vessel_id, field_name, origin, value_snapshot, observed_at,
+                     confidence, is_current)
+                SELECT id, 'operator_id', 'editorial', NULL, now(), 1.00, true
+                FROM public.vessel
+                WHERE operator_id = :operator_id
+                ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                              observed_at = EXCLUDED.observed_at,
+                              confidence = EXCLUDED.confidence
+            """),
+            {"operator_id": operator_id},
+        )
+        await session.execute(
+            text("UPDATE public.vessel SET operator_id = NULL WHERE operator_id = :operator_id"),
+            {"operator_id": operator_id},
+        )
+        for table in ("terminal", "lock", "marina"):
+            await session.execute(
+                text(
+                    f"UPDATE public.{table} SET operator_id = NULL WHERE operator_id = :operator_id"
+                ),
+                {"operator_id": operator_id},
+            )
+        for lock_id in lock_ids:
+            await session.execute(
+                text("""
+                    INSERT INTO public.audit_log
+                        (actor_id, action, entity_type, entity_id, before, after)
+                    VALUES (:actor_id, 'UPDATE', 'lock', :lock_id,
+                            CAST(:before AS jsonb), CAST(:after AS jsonb))
+                """),
+                {
+                    "actor_id": actor_id,
+                    "lock_id": lock_id,
+                    "before": json.dumps({"operator_id": operator_id}),
+                    "after": json.dumps({"operator_id": None}),
+                },
+            )
+        await session.execute(
+            text("DELETE FROM public.vessel_ownership WHERE operator_id = :operator_id"),
+            {"operator_id": operator_id},
+        )
+        for row in ownership:
+            await session.execute(
+                text("""
+                    INSERT INTO public.audit_log
+                        (actor_id, action, entity_type, entity_id, before)
+                    VALUES (:actor_id, 'DELETE', 'vessel_ownership', :vessel_id,
+                            CAST(:before AS jsonb))
+                """),
+                {
+                    "actor_id": actor_id,
+                    "vessel_id": row["vessel_id"],
+                    "before": json.dumps(dict(row), ensure_ascii=False, default=str),
+                },
+            )
+        await session.execute(
+            text("DELETE FROM public.operator WHERE id = :operator_id"),
+            {"operator_id": operator_id},
+        )
+        for row in translations:
+            await session.execute(
+                text("""
+                    INSERT INTO public.audit_log
+                        (actor_id, action, entity_type, entity_id, before)
+                    VALUES (:actor_id, 'DELETE', 'operator_i18n', :operator_id,
+                            CAST(:before AS jsonb))
+                """),
+                {
+                    "actor_id": actor_id,
+                    "operator_id": operator_id,
+                    "before": json.dumps(
+                        {"operation": "operator_translation_delete", **dict(row)},
+                        ensure_ascii=False,
+                    ),
+                },
+            )
+    return "deleted"

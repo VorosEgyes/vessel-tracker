@@ -6,6 +6,13 @@ import {
   sectionPath,
 } from "../../../lib/sections";
 import { formatVesselNumber } from "../../../lib/vessel";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  pageGraph,
+  sectionDetailDescription,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import SiteMenu from "../../../components/SiteMenu.astro";
@@ -33,6 +40,31 @@ const t = messages[lang];
 const labels = sectionMessages[lang];
 const number = (value: string | number) => formatVesselNumber(value, lang);
 const canonical = new URL(sectionPath(lang, section.id), site).href;
+const title = `${names[lang]} · dunaihajok.hu`;
+const description = sectionDetailDescription(lang, names[lang]!);
+const alternates = [
+  ...available.map((language) => ({
+    language,
+    href: new URL(sectionPath(language, section.id), site).href,
+  })),
+  {
+    language: "x-default",
+    href: new URL(sectionPath(available[0]!, section.id), site).href,
+  },
+];
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "ItemPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.title, path: `/${lang}/szakaszok/` },
+    { name: names[lang]!, path: sectionPath(lang, section.id) },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -40,21 +72,13 @@ const canonical = new URL(sectionPath(lang, section.id), site).href;
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{names[lang]} · dunaihajok.hu</title>
-    <link rel="canonical" href={canonical} />
-    {
-      available.map((language) => (
-        <link
-          rel="alternate"
-          hreflang={language}
-          href={new URL(sectionPath(language, section.id), site).href}
-        />
-      ))
-    }
-    <link
-      rel="alternate"
-      hreflang="x-default"
-      href={new URL(sectionPath(available[0]!, section.id), site).href}
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
     />
   </head>
   <body>

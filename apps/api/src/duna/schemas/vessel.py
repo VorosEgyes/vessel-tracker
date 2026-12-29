@@ -95,6 +95,14 @@ class VesselListItem(BaseModel):
             "null, ha nincs MMSI vagy a MID ismeretlen"
         ),
     )
+    photo_count: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "a közzétett képek száma (0-3); a szerkesztői Kép hiánylista "
+            "a 0 értékű hajókat listázza"
+        ),
+    )
 
 
 class FieldOrigin(BaseModel):

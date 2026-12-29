@@ -1276,3 +1276,44 @@ async def record_vessel_origin(
             },
         )
     return "recorded"
+
+
+async def delete_vessel(
+    factory: async_sessionmaker[AsyncSession], *, vessel_id: int, actor_id: int
+) -> str:
+    """Delete one vessel and clear the references that block the cascade.
+
+    Convoys led by the vessel are deleted (their members cascade), other
+    convoy memberships are removed and events keep existing with a NULL
+    vessel_id. The outcome is "deleted" or "not_found".
+    """
+    if vessel_id <= 0 or actor_id <= 0:
+        raise ValueError("A vessel and an actor are required")
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
+        exists = await session.scalar(
+            text("SELECT id FROM public.vessel WHERE id = :vessel_id FOR UPDATE"),
+            {"vessel_id": vessel_id},
+        )
+        if exists is None:
+            return "not_found"
+        await session.execute(
+            text("UPDATE public.event SET vessel_id = NULL WHERE vessel_id = :vessel_id"),
+            {"vessel_id": vessel_id},
+        )
+        await session.execute(
+            text("DELETE FROM public.convoy_member WHERE vessel_id = :vessel_id"),
+            {"vessel_id": vessel_id},
+        )
+        await session.execute(
+            text("DELETE FROM public.convoy WHERE lead_vessel_id = :vessel_id"),
+            {"vessel_id": vessel_id},
+        )
+        await session.execute(
+            text("DELETE FROM public.vessel WHERE id = :vessel_id"),
+            {"vessel_id": vessel_id},
+        )
+    return "deleted"

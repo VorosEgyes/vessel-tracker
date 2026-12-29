@@ -13,6 +13,14 @@ import {
   operatorName,
 } from "../../../lib/operators";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  languageAlternates,
+  listPageDescription,
+  pageGraph,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 import SiteMenu from "../../../components/SiteMenu.astro";
 
@@ -30,12 +38,24 @@ const labels = operatorMessages[lang];
 const site = Astro.site;
 if (!site) throw new Error("SITE_URL is required to build SEO metadata");
 const canonical = new URL(`/${lang}/uzemeltetok/`, site).href;
-const alternatePaths = Object.fromEntries(
-  languages.map((language) => [
-    language,
-    new URL(`/${language}/uzemeltetok/`, site).href,
-  ]),
+const alternates = languageAlternates(
+  site,
+  (language) => `/${language}/uzemeltetok/`,
 );
+const title = `${labels.title} · dunaihajok.hu`;
+const description = listPageDescription("operators", lang);
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "CollectionPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.title, path: `/${lang}/uzemeltetok/` },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -43,18 +63,14 @@ const alternatePaths = Object.fromEntries(
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{labels.title} · dunaihajok.hu</title>
-    <link rel="canonical" href={canonical} />
-    {
-      languages.map((language) => (
-        <link
-          rel="alternate"
-          hreflang={language}
-          href={alternatePaths[language]}
-        />
-      ))
-    }
-    <link rel="alternate" hreflang="x-default" href={alternatePaths.hu} />
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">

@@ -11,6 +11,13 @@ import {
   vesselTypePath,
 } from "../../../lib/vessel-types";
 import { vesselMessages } from "../../../lib/vessel";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  pageGraph,
+  vesselTypeDetailDescription,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import SiteMenu from "../../../components/SiteMenu.astro";
@@ -39,6 +46,32 @@ if (!site) throw new Error("SITE_URL is required to build SEO metadata");
 const t = messages[lang];
 const labels = vesselTypeMessages[lang];
 const canonical = new URL(vesselTypePath(lang, slugs[lang]!), site).href;
+const title = `${names[lang]} · dunaihajok.hu`;
+const description = vesselTypeDetailDescription(lang, names[lang]!);
+const alternates = [
+  ...available.map((language) => ({
+    language,
+    href: new URL(vesselTypePath(language, slugs[language]!), site).href,
+  })),
+  {
+    language: "x-default",
+    href: new URL(vesselTypePath(available[0]!, slugs[available[0]!]!), site)
+      .href,
+  },
+];
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "ItemPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.title, path: `/${lang}/hajotipusok/` },
+    { name: names[lang]!, path: vesselTypePath(lang, slugs[lang]!) },
+  ]),
+});
 const filter = new URLSearchParams({ type: type.code }).toString();
 ---
 
@@ -47,22 +80,13 @@ const filter = new URLSearchParams({ type: type.code }).toString();
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{names[lang]} · dunaihajok.hu</title>
-    <link rel="canonical" href={canonical} />
-    {
-      available.map((language) => (
-        <link
-          rel="alternate"
-          hreflang={language}
-          href={new URL(vesselTypePath(language, slugs[language]!), site).href}
-        />
-      ))
-    }
-    <link
-      rel="alternate"
-      hreflang="x-default"
-      href={new URL(vesselTypePath(available[0]!, slugs[available[0]!]!), site)
-        .href}
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
     />
   </head>
   <body>

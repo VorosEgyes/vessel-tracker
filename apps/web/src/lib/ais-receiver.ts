@@ -1,3 +1,8 @@
+import { createApiClient, type components } from "@vessel-tracker/api-client";
+import { collectReferencePages } from "./catalog";
+
+type AisReceiver = components["schemas"]["AisReceiver"];
+
 /**
  * Az AIS vevő tájékoztató oldal szövegei.
  *
@@ -12,6 +17,18 @@ export const aisReceiverMessages = {
     currentTitle: "Jelenlegi állapot",
     current:
       "Egyetlen vevő üzemel: bud01 (Budapest). A vevő a budapesti Duna-szakaszt észleli, néhány tíz kilométeres hatótávolsággal; a katalógus ezért nem a teljes Duna forgalmát mutatja.",
+    lastSeenLabel: "Utolsó betöltés",
+    positionLabel: "GPS-koordináta (közelítő)",
+    positionNote:
+      "A megjelenített koordináta kb. 500 méteres véletlenszerű eltolással szerepel, ezért nem a vevő pontos helyét mutatja.",
+    positionMissing: "Nincs megadva",
+    stateEmpty: "Nincs megjeleníthető AIS vevő.",
+    statuses: {
+      planned: "tervezett",
+      active: "aktív",
+      maintenance: "karbantartás",
+      retired: "kivont",
+    },
     sourceTitle: "Forrás megjelölése",
     sourceIntro:
       "A fogadott adat továbbadásakor a gyűjtési mód és a forrás megjelölése kötelező:",
@@ -33,6 +50,18 @@ export const aisReceiverMessages = {
     currentTitle: "Current state",
     current:
       "A single receiver is in operation: bud01 (Budapest). It observes the Budapest section of the Danube with a range of a few tens of kilometres; therefore the catalogue does not show traffic on the entire Danube.",
+    lastSeenLabel: "Last upload",
+    positionLabel: "GPS coordinate (approximate)",
+    positionNote:
+      "The displayed coordinate is offset by a random shift of about 500 metres, so it does not show the exact location of the receiver.",
+    positionMissing: "Not provided",
+    stateEmpty: "No AIS receiver to show.",
+    statuses: {
+      planned: "planned",
+      active: "active",
+      maintenance: "maintenance",
+      retired: "retired",
+    },
     sourceTitle: "Source attribution",
     sourceIntro:
       "When the received data is passed on, the collection method and source attribution are mandatory (Hungarian wording):",
@@ -54,6 +83,18 @@ export const aisReceiverMessages = {
     currentTitle: "Aktueller Stand",
     current:
       "Es ist ein einziger Empfänger in Betrieb: bud01 (Budapest). Er erfasst den Budapester Abschnitt der Donau mit einer Reichweite von einigen zehn Kilometern; der Katalog zeigt daher nicht den gesamten Donauverkehr.",
+    lastSeenLabel: "Letzte Aktualisierung",
+    positionLabel: "GPS-Koordinate (Näherung)",
+    positionNote:
+      "Die angezeigte Koordinate ist um eine zufällige Verschiebung von etwa 500 Metern verschoben und zeigt daher nicht den genauen Standort des Empfängers.",
+    positionMissing: "Nicht angegeben",
+    stateEmpty: "Kein AIS-Empfänger vorhanden.",
+    statuses: {
+      planned: "geplant",
+      active: "aktiv",
+      maintenance: "Wartung",
+      retired: "außer Betrieb",
+    },
     sourceTitle: "Quellenangabe",
     sourceIntro:
       "Bei der Weitergabe der empfangenen Daten sind die Erfassungsmethode und die Quellenangabe verpflichtend (ungarische Formulierung):",
@@ -69,3 +110,29 @@ export const aisReceiverMessages = {
     catalogueLink: "Schiffskatalog öffnen",
   },
 } as const;
+
+const receiverSnapshots = new Map<string, Promise<AisReceiver[]>>();
+
+/** A build idején az AIS vevők betöltése (az API-ból, eltolt koordinátával). */
+export function listAisReceiversForBuild(
+  baseUrl: string,
+): Promise<AisReceiver[]> {
+  let snapshot = receiverSnapshots.get(baseUrl);
+  if (!snapshot) {
+    snapshot = collectAisReceivers(baseUrl);
+    receiverSnapshots.set(baseUrl, snapshot);
+  }
+  return snapshot;
+}
+
+async function collectAisReceivers(baseUrl: string): Promise<AisReceiver[]> {
+  const client = createApiClient({ baseUrl });
+  return collectReferencePages(
+    "AIS receivers",
+    (item: AisReceiver) => item.code,
+    (page) =>
+      client.GET("/api/v1/ais-receivers", {
+        params: { query: { page, per_page: 100 } },
+      }),
+  );
+}

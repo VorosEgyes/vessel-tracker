@@ -1,0 +1,68 @@
+---
+import type { Language } from "../lib/catalog";
+import {
+  defaultRobots,
+  ogLocales,
+  siteName,
+  type AlternateLink,
+} from "../lib/seo";
+
+interface Props {
+  lang: Language;
+  title: string;
+  description: string;
+  canonical: string;
+  alternates?: AlternateLink[];
+  robots?: string;
+  type?: "website" | "article" | "profile";
+  jsonLd?: Record<string, unknown> | Record<string, unknown>[];
+}
+
+const {
+  lang,
+  title,
+  description,
+  canonical,
+  alternates = [],
+  robots = defaultRobots,
+  type = "website",
+  jsonLd,
+} = Astro.props;
+const alternateLocales = alternates
+  .filter((item) => item.language !== "x-default" && item.language !== lang)
+  .map((item) => ogLocales[item.language as Language])
+  .filter((locale): locale is string => Boolean(locale));
+const jsonLdItems = !jsonLd ? [] : Array.isArray(jsonLd) ? jsonLd : [jsonLd];
+const jsonLdScripts = jsonLdItems.map((item) =>
+  JSON.stringify(item).replace(/</g, "\\u003c"),
+);
+---
+
+<title>{title}</title>
+<meta name="description" content={description} />
+<meta name="robots" content={robots} />
+<link rel="canonical" href={canonical} />
+{
+  alternates.map((alternate) => (
+    <link rel="alternate" hreflang={alternate.language} href={alternate.href} />
+  ))
+}
+<meta property="og:type" content={type} />
+<meta property="og:site_name" content={siteName} />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={canonical} />
+<meta property="og:locale" content={ogLocales[lang]} />
+{
+  alternateLocales.map((locale) => (
+    <meta property="og:locale:alternate" content={locale} />
+  ))
+}
+<meta name="twitter:card" content="summary" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+{
+  jsonLdScripts.map((script) => (
+    <script type="application/ld+json" set:html={script} />
+  ))
+}

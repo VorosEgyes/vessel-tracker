@@ -31,6 +31,13 @@ import PhotoLightbox from "../../../components/PhotoLightbox.astro";
 import VesselCorrection from "../../../components/VesselCorrection.astro";
 import TranslationNotice from "../../../components/TranslationNotice.astro";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  pageGraph,
+  vesselDetailDescription,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 import SiteMenu from "../../../components/SiteMenu.astro";
 
@@ -112,17 +119,50 @@ const alternateUrls = Object.fromEntries(
 const defaultLanguage = languages.find((language) =>
   availableLanguages.includes(language),
 )!;
-const vesselJsonLd = JSON.stringify({
-  "@context": "https://schema.org",
-  "@type": "Vehicle",
-  name: vessel.name,
-  identifier: identifierItems.map((identifier) => ({
-    "@type": "PropertyValue",
-    name: identifier.label,
-    value: identifier.value,
+const title = `${vessel.name} · dunaihajok.hu`;
+const description = vesselDetailDescription(
+  lang,
+  vessel.name,
+  detail.location,
+  value(vessel.location_text),
+);
+const alternates = [
+  ...availableLanguages.map((language) => ({
+    language,
+    href: alternateUrls[language],
   })),
-  url: canonical,
-}).replace(/</g, "\\u003c");
+  {
+    language: "x-default",
+    href: alternateUrls[defaultLanguage],
+  },
+];
+const vehicleDescription = vessel.description?.trim();
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "ItemPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: vessel.name, path: vesselPath(lang, slug) },
+  ]),
+  extra: [
+    {
+      "@type": "Vehicle",
+      "@id": `${canonical}#vessel`,
+      name: vessel.name,
+      identifier: identifierItems.map((identifier) => ({
+        "@type": "PropertyValue",
+        name: identifier.label,
+        value: identifier.value,
+      })),
+      url: canonical,
+      ...(vehicleDescription ? { description: vehicleDescription } : {}),
+    },
+  ],
+});
 ---
 
 <!doctype html>
@@ -130,27 +170,14 @@ const vesselJsonLd = JSON.stringify({
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{vessel.name} · dunaihajok.hu</title>
-    <meta
-      name="description"
-      content={`${vessel.name} · ${detail.location}: ${value(vessel.location_text)}`}
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
     />
-    <link rel="canonical" href={canonical} />
-    {
-      availableLanguages.map((language) => (
-        <link
-          rel="alternate"
-          hreflang={language}
-          href={alternateUrls[language]}
-        />
-      ))
-    }
-    <link
-      rel="alternate"
-      hreflang="x-default"
-      href={alternateUrls[defaultLanguage]}
-    />
-    <script type="application/ld+json" set:html={vesselJsonLd} />
   </head>
   <body>
     <header class="site-header">

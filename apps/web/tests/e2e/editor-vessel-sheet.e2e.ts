@@ -16,6 +16,7 @@ const listItem = {
   identifier: "87654321",
   operator_name: "Teszt Üzemeltető",
   operating_area: "duna",
+  photo_count: 0,
 };
 
 const editingFields: Record<string, string | null> = {
@@ -49,6 +50,7 @@ async function setup(page: Page) {
     } as Record<string, { name?: string; description?: string | null }>,
     fieldPatches: 0,
     translationPatches: 0,
+    deletes: [] as { csrf: string | null }[],
     lastFieldPatch: undefined as Record<string, unknown> | undefined,
     lastTranslationPatch: undefined as Record<string, unknown> | undefined,
   };
@@ -212,6 +214,13 @@ async function setup(page: Page) {
       return;
     }
     if (path === `/api/admin/v1/vessels/${vesselId}`) {
+      if (request.method() === "DELETE") {
+        state.deletes.push({
+          csrf: request.headers()["x-csrf-token"] ?? null,
+        });
+        await route.fulfill({ status: 204, headers });
+        return;
+      }
       if (request.method() === "PATCH") {
         expect(request.headers()["x-csrf-token"]).toBe(csrfToken);
         state.fieldPatches++;
@@ -421,4 +430,30 @@ test("a signed-out click shows the login message in the picker", async ({
   await expect(status).toBeVisible();
   await expect(status).toContainText("jelentkezz be");
   await expect(status).toHaveClass(/is-error/);
+});
+
+test("deleting the vessel asks for confirmation, sends the CSRF token and returns to the list", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.goto(`/szerkeszto/adatlap/?id=${vesselId}`);
+  await expect(page.locator("#sheet-editor")).toBeVisible();
+  await expect(page.locator("#sheet-delete")).toBeEnabled();
+
+  page.once("dialog", (dialog) => dialog.dismiss());
+  await page.locator("#sheet-delete").click();
+  expect(state.deletes).toHaveLength(0);
+  await expect(page.locator("#sheet-editor")).toBeVisible();
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#sheet-delete").click();
+  await expect.poll(() => state.deletes.length).toBe(1);
+  expect(state.deletes[0]).toEqual({ csrf: csrfToken });
+  await expect(page.locator("#sheet-editor")).toBeHidden();
+  await expect(page.locator("#sheet-picker")).toBeVisible();
+  await expect(page.locator("#sheet-picker-status")).toContainText(
+    "hajó törölve.",
+  );
+  expect(new URL(page.url()).pathname).toBe("/szerkeszto/adatlap/");
+  expect(new URL(page.url()).search).toBe("");
 });

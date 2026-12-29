@@ -30,6 +30,7 @@ from duna.db.models import (
     Vessel,
     VesselI18n,
     VesselIdentifier,
+    VesselPhoto,
     VesselType,
 )
 from duna.db.views import VESSEL_LAST_POSITION, VESSEL_VERIFICATION
@@ -212,6 +213,14 @@ def build_vessel_query(filters: VesselFilters, *, with_sort_keys: bool = False) 
             # mezőiből olvassa**.
             Vessel.last_position_ts,
             Vessel.last_ais_received_at,
+            # **A KÉPEK SZÁMA** (a szerkesztői Kép hiánylista a 0 értékű
+            # hajókat szűri) -> **a `vessel_photo` táblából számolva** ->
+            # **a `public_api` a `vessel_id` oszlopot olvashatja**.
+            select(func.count(VesselPhoto.vessel_id))
+            .where(VesselPhoto.vessel_id == Vessel.id)
+            .correlate(Vessel)
+            .scalar_subquery()
+            .label("photo_count"),
             # **AZ EGYEDI LABEL LÉNYEGES:** a `Vessel.verification_level`
             # (a TÁROLT érték) és a nézet oszlopa ugyanaz a nevű lenne
             # -> **a `row.verification_level` a TÁROLT értéket adná**
@@ -418,6 +427,7 @@ def vessel_list_item(row: Row[Any], lang: str) -> VesselListItem:
         last_position_ts=row.last_position_ts,
         last_ais_received_at=row.last_ais_received_at,
         mmsi_country_code=mmsi_country_code(row.mmsi),
+        photo_count=int(row.photo_count or 0),
     )
 
 

@@ -1,6 +1,78 @@
 {
   "components": {
     "schemas": {
+      "AisReceiver": {
+        "description": "Egy AIS vevőhely nyilvános állapota.\n\nA koordináta a `public_geom` oszlopból jön, amely a valódi helytől\nlegfeljebb kb. 500 m-re, véletlenszerű irányban el van tolva; a valódi\n`geom`-ot a publikus API szerep nem olvassa.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "position_offset_max_m": {
+            "default": 500,
+            "title": "Position Offset Max M",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "planned",
+              "active",
+              "maintenance",
+              "retired"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "status",
+          "last_seen_at",
+          "latitude",
+          "longitude"
+        ],
+        "title": "AisReceiver",
+        "type": "object"
+      },
       "ArticleCategory": {
         "properties": {
           "code": {
@@ -2137,6 +2209,26 @@
           }
         },
         "title": "PageMeta",
+        "type": "object"
+      },
+      "Page_AisReceiver_": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AisReceiver"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Page[AisReceiver]",
         "type": "object"
       },
       "Page_ArticleCategory_": {
@@ -4946,6 +5038,13 @@
             ],
             "description": "az üzemeltetőnév fordítása; null, ha nincs üzemeltető"
           },
+          "photo_count": {
+            "default": 0,
+            "description": "a közzétett képek száma (0-3); a szerkesztői Kép hiánylista a 0 értékű hajókat listázza",
+            "minimum": 0.0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -6315,6 +6414,75 @@
       }
     },
     "/api/admin/v1/operators/{operator_id}": {
+      "delete": {
+        "description": "Delete the operator and detach it from vessels and reference rows.",
+        "operationId": "delete_operator_endpoint_api_admin_v1_operators__operator_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "operator_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Operator Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Operator not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Operator maintenance unavailable"
+          }
+        },
+        "security": [
+          {
+            "EditorSession": []
+          }
+        ],
+        "summary": "Delete Operator Endpoint",
+        "tags": [
+          "editor operators"
+        ]
+      },
       "get": {
         "description": "Read one operator with every configured language.",
         "operationId": "read_operator_endpoint_api_admin_v1_operators__operator_id__get",
@@ -6912,6 +7080,77 @@
       }
     },
     "/api/admin/v1/vessels/{vessel_id}": {
+      "delete": {
+        "description": "Delete the vessel and everything attached to it.",
+        "operationId": "delete_vessel_endpoint_api_admin_v1_vessels__vessel_id__delete",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "vessel_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Vessel Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "404": {
+            "description": "Vessel not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Vessel editing unavailable"
+          }
+        },
+        "security": [
+          {
+            "EditorSession": []
+          }
+        ],
+        "summary": "Delete Vessel Endpoint",
+        "tags": [
+          "editor vessels"
+        ]
+      },
       "get": {
         "description": "Read the editable fields, every translation and the field origins.",
         "operationId": "read_vessel_for_editing_api_admin_v1_vessels__vessel_id__get",
@@ -7619,6 +7858,64 @@
         "summary": "Upload Vessel Photo",
         "tags": [
           "editor vessels"
+        ]
+      }
+    },
+    "/api/v1/ais-receivers": {
+      "get": {
+        "description": "Az AIS vevok nyilvanos allapota (eltolt, kozelito koordinataval).",
+        "operationId": "ais_receivers_api_v1_ais_receivers_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "per_page",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Per Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AisReceiver_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ais Receivers",
+        "tags": [
+          "reference"
         ]
       }
     },

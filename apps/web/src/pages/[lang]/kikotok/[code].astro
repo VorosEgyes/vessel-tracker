@@ -18,6 +18,13 @@ import {
   lockPath,
   resolveLockLink,
 } from "../../../lib/locks";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  pageGraph,
+  portDetailDescription,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
 import SiteMenu from "../../../components/SiteMenu.astro";
@@ -62,6 +69,25 @@ const alternates = availableLanguages.map((language) => ({
   url: new URL(portPath(language, port.id), site).href,
 }));
 const defaultUrl = alternates[0]!.url;
+const title = `${port.name} · dunaihajok.hu`;
+const description = portDetailDescription(lang, port.name);
+const seoAlternates = [
+  ...alternates.map(({ language, url }) => ({ language, href: url })),
+  { language: "x-default", href: defaultUrl },
+];
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "ItemPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: detail.title, path: `/${lang}/kikotok/` },
+    { name: port.name, path: portPath(lang, port.id) },
+  ]),
+});
 const riverKm =
   port.river_km == null ? t.missing : formatVesselNumber(port.river_km, lang);
 ---
@@ -71,14 +97,14 @@ const riverKm =
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{port.name} · dunaihajok.hu</title>
-    <link rel="canonical" href={canonical} />
-    {
-      alternates.map(({ language, url }) => (
-        <link rel="alternate" hreflang={language} href={url} />
-      ))
-    }
-    <link rel="alternate" hreflang="x-default" href={defaultUrl} />
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={seoAlternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">

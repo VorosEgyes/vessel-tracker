@@ -14,6 +14,7 @@ from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csr
 from duna.schemas.common import Page, PageMeta
 from duna.services.operator_editor import (
     InvalidOperatorError,
+    delete_operator,
     list_operators,
     read_operator,
     update_operator,
@@ -192,6 +193,32 @@ async def update_operator_endpoint(
         )
     except InvalidOperatorError:
         raise HTTPException(status_code=422, detail="Invalid operator data") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Operator maintenance unavailable")
+        raise HTTPException(status_code=503, detail="Operator maintenance unavailable") from None
+    if result == "not_found":
+        raise HTTPException(status_code=404, detail="Operator not found")
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/operators/{operator_id}",
+    status_code=204,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        404: {"description": "Operator not found"},
+        503: {"description": "Operator maintenance unavailable"},
+    },
+)
+async def delete_operator_endpoint(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_operator_editor_factory)],
+    identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+    operator_id: Annotated[int, Path(ge=1, le=MAX_BIGINT)],
+) -> Response:
+    """Delete the operator and detach it from vessels and reference rows."""
+    try:
+        result = await delete_operator(factory, operator_id=operator_id, actor_id=identity.id)
     except (SQLAlchemyError, OSError, RuntimeError, ValueError):
         logger.error("Operator maintenance unavailable")
         raise HTTPException(status_code=503, detail="Operator maintenance unavailable") from None

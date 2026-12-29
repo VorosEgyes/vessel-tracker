@@ -439,6 +439,30 @@ const server = createServer((request, response) => {
     );
     return;
   }
+  if (url.pathname === "/api/v1/ais-receivers") {
+    if (failEndpoint === url.pathname) {
+      response.writeHead(503);
+      response.end(JSON.stringify({ error: "unavailable" }));
+      return;
+    }
+    response.end(
+      JSON.stringify({
+        data: [
+          {
+            code: "bud01",
+            name: "Budapest - bud01",
+            status: "active",
+            last_seen_at: "2026-12-29T03:17:39+00:00",
+            latitude: 47.57512,
+            longitude: 19.04679,
+            position_offset_max_m: 500,
+          },
+        ],
+        meta: { page: 1, per_page: 100, total: 1, has_more: false },
+      }),
+    );
+    return;
+  }
   if (url.pathname === "/api/v1/data-sources") {
     if (failEndpoint === url.pathname) {
       response.writeHead(503);
@@ -1576,7 +1600,14 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       join(output, `${lang}/zsilipek/index.html`),
       "utf8",
     );
-    expect(list).toContain('name="robots" content="noindex"');
+    expect(list).not.toContain('name="robots" content="noindex"');
+    expect(list).toContain('name="robots" content="index, follow');
+    expect(list).toContain(
+      `<link rel="canonical" href="https://vessel.example/${lang}/zsilipek/">`,
+    );
+    expect(list).toContain(
+      `<link rel="alternate" hreflang="x-default" href="https://vessel.example/hu/zsilipek/">`,
+    );
     expect(list).toContain('href="/hu/zsilipek/z-41/" lang="hu"');
     expect(list).toContain('href="/de/zsilipek/z-42/" lang="de"');
     expect(list).toContain("Deutsche Schleuse");
@@ -1585,9 +1616,20 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     expect(list).not.toContain("/zsilipek/z-44/");
     expect(list).not.toContain("/zsilipek/z-45/");
     expect(list.match(/href="\/hu\/zsilipek\/z-41\/"/g)).toHaveLength(1);
-    expect(sitemap).not.toContain(
-      `https://vessel.example/${lang}/zsilipek/</loc>`,
-    );
+    expect(sitemap).toContain(`https://vessel.example/${lang}/zsilipek/</loc>`);
+    for (const section of [
+      "about",
+      "ais-vevo",
+      "forrasok",
+      "visszajelzes",
+      "hajotipusok",
+      "kikotok",
+      "szakaszok",
+    ]) {
+      expect(sitemap).toContain(
+        `https://vessel.example/${lang}/${section}/</loc>`,
+      );
+    }
   }
   expect(lockDetail).toContain('href="/hu/kikotok/p-31/"');
   expect(lockDetail).toContain('class="site-header__banner"');
@@ -1661,6 +1703,31 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(aisHu).toContain(
     "Forrás: saját AIS vevőhálózat, Budapest - bud01, {időpont}",
   );
+  expect(aisHu).toContain("Utolsó betöltés");
+  expect(aisHu).toContain("GPS-koordináta (közelítő)");
+  expect(aisHu).toContain("47.57512, 19.04679");
+  expect(aisHu).toContain("kb. 500 méteres véletlenszerű eltolással");
+  expect(aisHu).toContain(
+    '<link rel="canonical" href="https://vessel.example/hu/ais-vevo/">',
+  );
+  expect(aisHu).toContain(
+    '<link rel="alternate" hreflang="x-default" href="https://vessel.example/hu/ais-vevo/">',
+  );
+  expect(aisHu).toContain('property="og:title"');
+  expect(aisHu).toContain('property="og:description"');
+  expect(aisHu).toContain('property="og:locale" content="hu_HU"');
+  expect(aisHu).toContain('<meta name="twitter:card" content="summary">');
+  expect(aisHu).toContain("AIS vevő · dunaihajok.hu</title>");
+  expect(aisHu).not.toContain('name="robots" content="noindex"');
+  expect(aisHu).toContain('<script type="application/ld+json">');
+  expect(aisHu).toContain('"@type":"ItemList"');
+  expect(aisHu).toContain('"@type":"BreadcrumbList"');
+  const aisEn = await readFile(join(output, "en/ais-vevo/index.html"), "utf8");
+  expect(aisEn).toContain("Last upload");
+  expect(aisEn).toContain("about 500 metres");
+  const aisDe = await readFile(join(output, "de/ais-vevo/index.html"), "utf8");
+  expect(aisDe).toContain("Letzte Aktualisierung");
+  expect(aisDe).toContain("etwa 500 Metern");
   const feedbackHu = await readFile(
     join(output, "hu/visszajelzes/index.html"),
     "utf8",
@@ -1671,6 +1738,14 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(aboutHu).toContain("Mi ez az oldal?");
   expect(aboutHu).toContain("Licenc – csak magáncélú felhasználás");
   expect(aboutHu).toContain("kizárólag személyes, magáncélú használatra");
+  expect(aboutHu).toContain('"@type":"AboutPage"');
+  expect(aboutHu).toContain(
+    '<link rel="canonical" href="https://vessel.example/hu/about/">',
+  );
+  expect(aboutHu).toContain(
+    'name="description" content="A dunaihajok.hu független, nem hivatalos, saját célú projekt',
+  );
+  expect(aboutHu).not.toContain('name="robots" content="noindex"');
   const aboutEn = await readFile(join(output, "en/about/index.html"), "utf8");
   expect(aboutEn).toContain("License – private use only");
   const aboutDe = await readFile(join(output, "de/about/index.html"), "utf8");
@@ -1822,6 +1897,16 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   ).toContain("bud-1");
   const robots = await readFile(join(output, "robots.txt"), "utf8");
   expect(robots).toContain("Sitemap: https://vessel.example/sitemap.xml");
+  expect(robots).toContain("Allow: /");
+  expect(robots).toContain("Disallow: /szerkeszto/");
+  const llms = await readFile(join(output, "llms.txt"), "utf8");
+  expect(llms).toContain("# dunaihajok.hu");
+  expect(llms).toContain(
+    "[Hajókatalógus](https://vessel.example/hu/duna/hajok/)",
+  );
+  expect(llms).toContain("[AIS vevő](https://vessel.example/hu/ais-vevo/)");
+  expect(llms).toContain("[Sitemap](https://vessel.example/sitemap.xml)");
+  expect(llms).toContain("kizárólag személyes, magáncélú használatra");
   await expectTrailingSlashedLinks(output);
   inconsistentSection = true;
   await expect(
@@ -1835,6 +1920,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   inconsistentType = false;
   for (const endpoint of [
     "detail",
+    "/api/v1/ais-receivers",
     "/api/v1/vessel-types",
     "/api/v1/operators",
     "/api/v1/waterways",

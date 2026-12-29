@@ -3,6 +3,14 @@ import { languages, messages, type Language } from "../../../lib/catalog";
 import { articleMessages } from "../../../lib/articles";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  languageAlternates,
+  listPageDescription,
+  pageGraph,
+} from "../../../lib/seo";
 import SiteMenu from "../../../components/SiteMenu.astro";
 
 export function getStaticPaths() {
@@ -15,12 +23,24 @@ const article = articleMessages[lang];
 const site = Astro.site;
 if (!site) throw new Error("SITE_URL is required to build SEO metadata");
 const canonical = new URL(`/${lang}/cikkek/`, site).href;
-const alternatePaths = Object.fromEntries(
-  languages.map((language) => [
-    language,
-    new URL(`/${language}/cikkek/`, site).href,
-  ]),
+const alternates = languageAlternates(
+  site,
+  (language) => `/${language}/cikkek/`,
 );
+const title = `${article.title} · dunaihajok.hu`;
+const description = listPageDescription("articles", lang);
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "CollectionPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: article.title, path: `/${lang}/cikkek/` },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -28,18 +48,14 @@ const alternatePaths = Object.fromEntries(
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{article.title} · dunaihajok.hu</title>
-    <link rel="canonical" href={canonical} />
-    {
-      languages.map((language) => (
-        <link
-          rel="alternate"
-          hreflang={language}
-          href={alternatePaths[language]}
-        />
-      ))
-    }
-    <link rel="alternate" hreflang="x-default" href={alternatePaths.hu} />
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">

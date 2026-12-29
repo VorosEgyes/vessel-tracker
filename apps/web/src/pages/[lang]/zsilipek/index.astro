@@ -2,6 +2,14 @@
 import { languages, messages, type Language } from "../../../lib/catalog";
 import { lockListForBuild, lockMessages, lockPath } from "../../../lib/locks";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  languageAlternates,
+  listPageDescription,
+  pageGraph,
+} from "../../../lib/seo";
 import "../../../styles/catalog.css";
 import SiteMenu from "../../../components/SiteMenu.astro";
 
@@ -15,6 +23,27 @@ if (!apiUrl) throw new Error("API_BASE_URL is required to build lock lists");
 const locks = await lockListForBuild(apiUrl, lang);
 const t = messages[lang];
 const labels = lockMessages[lang];
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const title = `${labels.listTitle} · dunaihajok.hu`;
+const canonical = new URL(`/${lang}/zsilipek/`, site).href;
+const alternates = languageAlternates(
+  site,
+  (language) => `/${language}/zsilipek/`,
+);
+const description = listPageDescription("locks", lang);
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "CollectionPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: labels.listTitle, path: `/${lang}/zsilipek/` },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -22,8 +51,14 @@ const labels = lockMessages[lang];
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>{labels.listTitle} · dunaihajok.hu</title>
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">

@@ -3,6 +3,14 @@ import { languages, messages, type Language } from "../../../lib/catalog";
 import { listPortsForBuild, portMessages } from "../../../lib/ports";
 import "../../../styles/catalog.css";
 import LanguagePreference from "../../../components/LanguagePreference.astro";
+import SeoHead from "../../../components/SeoHead.astro";
+import {
+  breadcrumbTrail,
+  catalogCrumb,
+  languageAlternates,
+  listPageDescription,
+  pageGraph,
+} from "../../../lib/seo";
 import SiteMenu from "../../../components/SiteMenu.astro";
 
 export function getStaticPaths() {
@@ -20,6 +28,27 @@ const builtPorts = (await listPortsForBuild(apiUrl)).map(({ port }) => ({
   waterway_id: port.waterway_id,
   available_languages: port.available_languages,
 }));
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const title = `${ports.title} · dunaihajok.hu`;
+const canonical = new URL(`/${lang}/kikotok/`, site).href;
+const alternates = languageAlternates(
+  site,
+  (language) => `/${language}/kikotok/`,
+);
+const description = listPageDescription("ports", lang);
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "CollectionPage",
+  trail: breadcrumbTrail(site, [
+    catalogCrumb(site, lang),
+    { name: ports.title, path: `/${lang}/kikotok/` },
+  ]),
+});
 ---
 
 <!doctype html>
@@ -27,8 +56,14 @@ const builtPorts = (await listPortsForBuild(apiUrl)).map(({ port }) => ({
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="robots" content="noindex" />
-    <title>{ports.title}</title>
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
   </head>
   <body>
     <header class="site-header">

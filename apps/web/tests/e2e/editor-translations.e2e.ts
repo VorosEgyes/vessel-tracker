@@ -7,6 +7,7 @@ type VesselItem = {
   name_language: string;
   name_fallback: boolean;
   available_languages: string[];
+  photo_count: number;
   vessel_type_name: string;
   vessel_type_name_language: string;
   vessel_type_name_fallback: boolean;
@@ -19,6 +20,7 @@ function vessel(
   id: number,
   name: string,
   available_languages: string[],
+  photo_count = 0,
 ): VesselItem {
   return {
     id,
@@ -27,6 +29,7 @@ function vessel(
     name_language: "hu",
     name_fallback: false,
     available_languages,
+    photo_count,
     vessel_type_name: "Személyhajó",
     vessel_type_name_language: "hu",
     vessel_type_name_fallback: false,
@@ -62,10 +65,10 @@ async function setup(page: Page) {
   const state = {
     code: 200,
     items: [
-      vessel(7, "DUNA TESZT", ["hu"]),
-      vessel(8, "TELJES HAJO", ["hu", "en", "de"]),
-      vessel(9, "HIANYS ANGOL", ["hu", "de"]),
-      vessel(10, "CSAK NEMET", ["en"]),
+      vessel(7, "DUNA TESZT", ["hu"], 0),
+      vessel(8, "KEPES HAJO", ["hu", "en", "de"], 1),
+      vessel(9, "HIANYS KEP", ["hu", "de"], 0),
+      vessel(10, "KEP NELKUL", ["en"], 0),
     ],
     pageSize: 2,
     requests: [] as { page: number; q: string; perPage: string }[],
@@ -173,27 +176,27 @@ async function setup(page: Page) {
   return state;
 }
 
-test("the translation gap list is a filtered vessel sheet picker", async ({
+test("the photo gap list is a filtered vessel sheet picker", async ({
   page,
 }) => {
   const state = await setup(page);
   const list = page.locator("#sheet-results");
   await expect(list.locator("li")).toHaveCount(3);
-  await expect(list).not.toContainText("TELJES HAJO");
+  await expect(list).not.toContainText("KEPES HAJO");
   await expect(list.locator("li").nth(0)).toContainText("DUNA TESZT");
-  await expect(list.locator("li").nth(0)).toContainText("Hiányzó: EN, DE");
-  await expect(list.locator("li").nth(1)).toContainText("HIANYS ANGOL");
-  await expect(list.locator("li").nth(1)).toContainText("Hiányzó: EN");
-  await expect(list.locator("li").nth(2)).toContainText("CSAK NEMET");
-  await expect(list.locator("li").nth(2)).toContainText("Hiányzó: HU, DE");
+  await expect(list.locator("li").nth(0)).toContainText("Nincs kép");
+  await expect(list.locator("li").nth(1)).toContainText("HIANYS KEP");
+  await expect(list.locator("li").nth(1)).toContainText("Nincs kép");
+  await expect(list.locator("li").nth(2)).toContainText("KEP NELKUL");
+  await expect(list.locator("li").nth(2)).toContainText("Nincs kép");
   await expect(page.locator("#sheet-picker-status")).toHaveText(
-    "3 hajó hiányzik legalább egy nyelv",
+    "3 hajónak nincs képe",
   );
   await expect(page.locator("#sheet-results a").first()).toHaveAttribute(
     "href",
     "/szerkeszto/forditasok/?id=7",
   );
-  await expect(page.locator("h1")).toHaveText("Fordítási hiánylista");
+  await expect(page.locator("h1")).toHaveText("Kép hiánylista");
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute(
     "content",
     "noindex, nofollow",
@@ -208,7 +211,7 @@ test("the translation gap list is a filtered vessel sheet picker", async ({
   await expect(list.locator("li")).toHaveCount(1);
   await expect(list.locator("li")).toContainText("DUNA TESZT");
   await expect(page.locator("#sheet-picker-status")).toHaveText(
-    "1 hajó hiányzik legalább egy nyelv",
+    "1 hajónak nincs képe",
   );
   expect(state.requests.at(-1)?.q).toBe("duna");
 });
@@ -223,7 +226,7 @@ test("the gap list opens the sheet and returns to the filtered list", async ({
   await expect(page.locator("#sheet-description")).toHaveValue(
     "A hajó leírása.",
   );
-  await expect(page.locator("#sheet-back")).toHaveText("← Hiánylista");
+  await expect(page.locator("#sheet-back")).toHaveText("← Kép hiánylista");
   expect(new URL(page.url()).pathname).toBe("/szerkeszto/forditasok/");
   expect(new URL(page.url()).searchParams.get("id")).toBe("7");
   expect(state.opened).toBe(1);
@@ -243,13 +246,13 @@ test("an empty or unavailable gap list is reported honestly", async ({
   await page.locator("#sheet-search button[type='submit']").click();
   await expect(page.locator("#sheet-results li")).toHaveCount(0);
   await expect(page.locator("#sheet-picker-status")).toContainText(
-    "A hiánylistát nem sikerült betölteni",
+    "A kép hiánylistát nem sikerült betölteni",
   );
   state.code = 200;
-  state.items = [vessel(8, "TELJES HAJO", ["hu", "en", "de"])];
+  state.items = [vessel(8, "KEPES HAJO", ["hu", "en", "de"], 2)];
   await page.locator("#sheet-search button[type='submit']").click();
   await expect(page.locator("#sheet-results li")).toHaveCount(0);
   await expect(page.locator("#sheet-picker-status")).toHaveText(
-    "Nincs hiányzó nyelvű hajó.",
+    "Minden hajónak van legalább egy képe.",
   );
 });
