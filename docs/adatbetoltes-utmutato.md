@@ -384,7 +384,10 @@ adatai rossz MMSI alatt is megjelennek (tükörrekordok). A `load_state.py`
 hozzon létre belőlük új hajót (azokra az esetekre, amikor a hibás MMSI valódi
 országhoz tartozó MID-del kezdődik); **a lista bővítése kódmódosítás**. A
 takarítás után a listát a napi futásokból előkerülő új tükörrekordokkal
-bővíteni kell.
+bővíteni kell (2026-12-31-én négy új tükörrekord került fel: a `DNKDANY`
+a `BOGDÁNY`, a `SZ'DLIGET` a `SZŐDLIGET`, a `PEST-JUFA` a `PEST-BUDA`, a
+`243070754` a `GÖNYŰ` MMSI-je alatt; ezeket a production és a staging
+adatbázisból töröltük).
 
 **A név/azonosító konzisztencia-ellenőrzés (a napi betöltőben):** az ismeretlen
 MMSI-jű sorhoz a betöltő létrehozás előtt megnézi a meglévő hajók nevét

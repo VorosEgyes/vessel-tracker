@@ -84,7 +84,8 @@ from duna.services.loader_common import (  # noqa: E402
 # rekord a helyes MMSI-n van) -> **a napi betöltő ne hozzon létre belőlük
 # új hajót** (a 2026-12-19-i takarítás után 2026-12-20-án újra létrejöttek;
 # a 2026-12-23-i takarítás után a listát a napi futásokból előkerült
-# tükörrekordokkal bővítettük).
+# tükörrekordokkal bővítettük; a 2026-12-31-i takarítás után a
+# DNKDANY/SZ'DLIGET/PEST-JUFA/GONYU tükörrekordokkal bővítettük).
 IGNORED_STATE_MMSI = frozenset(
     {
         238876317,  # IP torz név (hívójel nélkül)
@@ -93,8 +94,12 @@ IGNORED_STATE_MMSI = frozenset(
         243048814,  # GONDOLA tükörrekord (kanonikus: 243042670)
         243058774,  # BOGDANY tükörrekord (kanonikus: 243070204)
         243064993,  # MILLENNIUM 2 tükörrekord (kanonikus: 243070123)
+        243067000,  # DNKDANY tükörrekord (kanonikus: 243070204 BOGDANY)
+        243069352,  # SZ'DLIGET tükörrekord (kanonikus: 243071920 SZODLIGET)
         243069981,  # HALASZBASTYAE torz név (kanonikus HALASZBASTYA: 243070621)
         243070078,  # O9OR torz név
+        243070481,  # PEST-JUFA tükörrekord (kanonikus: 243070513 PEST-BUDA)
+        243070754,  # GONYU tükörrekord (kanonikus: 243070721 GONYU)
         243070832,  # HUNYADI tükörrekord (kanonikus: 243070821)
         243072220,  # VISEGRAD tükörrekord (kanonikus: 243072204)
         243124911,  # RENATE tükörrekord (kanonikus: 243042991)
