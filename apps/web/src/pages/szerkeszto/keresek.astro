@@ -23,9 +23,10 @@ import EditorHeader from "../../components/EditorHeader.astro";
           A hajóhoz kötött adatjavítási kérelmek. A jóváhagyás az űrlapon
           megadott értékeket a hajó adatlapjára írja „üzemeltetői állítás”
           eredettel, így az AIS értéke is látható marad; az elutasítás
-          indoklással zárja le a kérelmet. Ugyanezek a bejegyzések a
-          Visszajelzések listájában is megjelennek, de ott nem kell kezelni
-          őket.
+          indoklással zárja le a kérelmet. A képet tartalmazó kérelmeknél a kép
+          a jóváhagyás után a kiválasztott helyre kerül a hajó adatlapján, addig
+          nyilvánosan nem jelenik meg. Ugyanezek a bejegyzések a Visszajelzések
+          listájában is megjelennek, de ott nem kell kezelni őket.
         </p>
         <p class="editor-links">
           <a href="/szerkeszto/">Munkafelület</a>
@@ -47,9 +48,28 @@ import EditorHeader from "../../components/EditorHeader.astro";
       <article id="claim-editor" hidden>
         <h2 id="claim-editor-title"></h2>
         <p id="claim-editor-body"></p>
+        <section id="claim-photo" class="claim-photo" hidden>
+          <h3>Csatolt kép</h3>
+          <img
+            id="claim-photo-image"
+            alt="A kérelemhez csatolt hajófotó"
+            hidden
+          />
+          <p id="claim-photo-meta"></p>
+          <label for="claim-photo-position">A kép helye a hajó adatlapján</label
+          >
+          <select id="claim-photo-position" name="photo_position">
+            <option value="1">1 – fő kép</option>
+            <option value="2">2 – galéria</option>
+            <option value="3">3 – galéria</option>
+          </select>
+          <p id="claim-photo-hint" class="editor-hint" hidden></p>
+        </section>
         <p class="editor-hint">
           A jóváhagyás a lenti mezők értékeit írja a hajó adatlapjára; csak a
-          módosítandó mezőket töltsd ki. Az indoklás mindkét döntésnél kötelező.
+          módosítandó mezőket töltsd ki. Képfeltöltésnél a mezők üresen is
+          maradhatnak, a kép a fenti helyre kerül. Az indoklás mindkét döntésnél
+          kötelező.
         </p>
         <form id="claim-approve-form" class="editor-form">
           <label for="claim-length">Hossz (m)</label>

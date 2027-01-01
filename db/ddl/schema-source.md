@@ -1421,6 +1421,22 @@ CREATE TABLE feedback (
     -- **a szerkesztő a jóváhagyáskor ezeket alkalmazza** ->
     -- **a szabad szöveg mellett a konkrét állítás is megmarad.**
     claimed_values jsonb,
+    -- **A képfeltöltés** (a `0064` bővítés) -> **a látogató a
+    -- visszajelzéshez képet is csatolhat** -> **a jóváhagyásig itt
+    -- marad** -> **a jóváhagyás után a `vessel_photo`-ba kerül** ->
+    -- **a négy oszlop vagy mind NULL, vagy mind kitöltött**.
+    photo_content bytea
+        CHECK (photo_content IS NULL
+               OR octet_length(photo_content) BETWEEN 1 AND 5000000),
+    photo_media_type text
+        CHECK (photo_media_type IS NULL
+               OR photo_media_type IN ('image/jpeg', 'image/png', 'image/webp')),
+    photo_source text
+        CHECK (photo_source IS NULL
+               OR length(trim(photo_source)) BETWEEN 1 AND 500),
+    photo_rights text
+        CHECK (photo_rights IS NULL
+               OR length(trim(photo_rights)) BETWEEN 1 AND 500),
     status     text NOT NULL DEFAULT 'new'
                CHECK (status IN ('new','accepted','rejected')),
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -1428,7 +1444,13 @@ CREATE TABLE feedback (
     handled_at timestamptz,
     -- a statusz es a kezeles osszhangja
     CHECK ((status = 'new' AND handled_at IS NULL)
-           OR (status <> 'new' AND handled_at IS NOT NULL))
+           OR (status <> 'new' AND handled_at IS NOT NULL)),
+    CONSTRAINT feedback_photo_complete CHECK (
+        (photo_content IS NULL AND photo_media_type IS NULL
+         AND photo_source IS NULL AND photo_rights IS NULL)
+        OR (photo_content IS NOT NULL AND photo_media_type IS NOT NULL
+            AND photo_source IS NOT NULL AND photo_rights IS NOT NULL)
+    )
 );
 CREATE INDEX feedback_open_idx ON feedback (created_at DESC)
     WHERE handled_at IS NULL;
@@ -2476,8 +2498,10 @@ GRANT SELECT (id, code, name, is_primary, active)
 -- szerkeszto a feedback-et olvassa (a kérés tartalma) es a dontessel
 -- zarja le** -> **a statusz es a kezeles idobelyege a dontes resze.**
 GRANT SELECT (id, vessel_id, subject, category, body, status, created_at, handled_at,
-              claimed_values),
-      UPDATE (status, handled_by, handled_at)
+              claimed_values, photo_content, photo_media_type, photo_source,
+              photo_rights),
+      UPDATE (status, handled_by, handled_at, photo_content, photo_media_type,
+              photo_source, photo_rights)
     ON feedback TO vt_vessel_editor;
 
 

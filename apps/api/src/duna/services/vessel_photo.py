@@ -17,6 +17,14 @@ from duna.db.session import (
 MAX_PHOTO_BYTES = 5_000_000
 MAX_PHOTO_PIXELS = 20_000_000
 PHOTO_TYPES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
+# **A látogatói képfeltöltés jognyilatkozata** -> **a nyilvános űrlapon a
+# feltöltő ezt erősíti meg** -> **a jóváhagyás után a `vessel_photo.rights`
+# oszlopba ez a szöveg kerül** (a nyilvános oldal „Felhasználási jog”
+# mezője ezt mutatja).
+UPLOADER_RIGHTS_DECLARATION = (
+    "Feltöltői nyilatkozat: saját vagy engedélyezett kép, "
+    "hozzájárulás a dunaihajok.hu-n való közzétételhez"
+)
 # **A HELYEK** (a `0039` bovites) -> **legfeljebb harom kep hajonkent**
 # -> **az 1-es pozicio a FO KEP** (a hero) -> **a 2-es es a 3-as a
 # galeria** -> **a pozicio a hely, nem a sorrend** (a feltoltes a

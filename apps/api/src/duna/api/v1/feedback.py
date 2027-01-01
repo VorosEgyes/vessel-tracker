@@ -21,6 +21,11 @@ from duna.domain.areas import PUBLISHED_AREA
 from duna.schemas.vessel import FeedbackCreate, FeedbackCreated
 from duna.services.client_ip import login_client_ip
 from duna.services.feedback_limit import reserve_feedback_attempt
+from duna.services.vessel_photo import (
+    UPLOADER_RIGHTS_DECLARATION,
+    InvalidPhotoError,
+    decode_photo,
+)
 
 router = APIRouter(prefix="/feedback", tags=["feedback"])
 WINDOW_SECONDS = 60 * 60
@@ -121,11 +126,27 @@ async def create_feedback(
         if exists is None:
             raise HTTPException(status_code=404, detail="Vessel not found")
 
+    photo_content: bytes | None = None
+    photo_media_type: str | None = None
+    photo_source: str | None = None
+    photo_rights: str | None = None
+    if payload.photo is not None:
+        try:
+            photo_content, photo_media_type = await asyncio.to_thread(
+                decode_photo, payload.photo.content
+            )
+        except InvalidPhotoError:
+            raise HTTPException(status_code=422, detail="Invalid photo or metadata") from None
+        photo_source = payload.photo.source
+        photo_rights = UPLOADER_RIGHTS_DECLARATION
+
     await anon_session.execute(
         text(
-            "INSERT INTO feedback (vessel_id, subject, category, body, claimed_values) "
+            "INSERT INTO feedback (vessel_id, subject, category, body, claimed_values, "
+            "photo_content, photo_media_type, photo_source, photo_rights) "
             "VALUES (:vessel_id, :subject, :category, :body, "
-            "CAST(:claimed_values AS jsonb))"
+            "CAST(:claimed_values AS jsonb), "
+            ":photo_content, :photo_media_type, :photo_source, :photo_rights)"
         ),
         {
             "vessel_id": payload.vessel_id,
@@ -137,6 +158,10 @@ async def create_feedback(
                 if payload.claimed_values
                 else None
             ),
+            "photo_content": photo_content,
+            "photo_media_type": photo_media_type,
+            "photo_source": photo_source,
+            "photo_rights": photo_rights,
         },
     )
     feedback_id = await anon_session.scalar(text("SELECT currval('feedback_id_seq')"))

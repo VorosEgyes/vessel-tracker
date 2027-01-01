@@ -10,7 +10,7 @@ import math
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from duna.domain.limits import MAX_INT64
 from duna.schemas.common import TranslationFallback
@@ -368,6 +368,7 @@ class ClaimSummary(BaseModel):
     created_at: datetime
     sort_name: str
     slug: str
+    has_photo: bool = False
 
 
 class ClaimDetail(BaseModel):
@@ -376,6 +377,22 @@ class ClaimDetail(BaseModel):
     claim: dict[str, object]
     vessel: dict[str, object]
     origins: list[FieldOrigin]
+    photo_positions: list[int] = Field(default_factory=list)
+
+
+class FeedbackPhoto(BaseModel):
+    """A visszajelzéshez csatolt kép a forrásával és a jognyilatkozatával."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    content: str = Field(min_length=1, description="A kép base64-kódolt tartalma")
+    source: str = Field(min_length=1, max_length=500)
+    consent: Literal[True] = Field(description="A feltöltő jognyilatkozata")
+
+    @field_validator("source", mode="before")
+    @classmethod
+    def strip_source(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
 
 
 class FeedbackCreate(BaseModel):
@@ -390,7 +407,7 @@ class FeedbackCreate(BaseModel):
     )
     subject: Literal["data_correction"] = "data_correction"
     category: Literal["data_correction"] = "data_correction"
-    body: str = Field(min_length=3, max_length=2000)
+    body: str = Field(default="", max_length=2000)
     claimed_values: dict[str, str | int | float | bool | None] | None = Field(
         default=None,
         description=(
@@ -398,14 +415,23 @@ class FeedbackCreate(BaseModel):
             "a szerkesztő a jóváhagyáskor ezeket alkalmazhatja"
         ),
     )
+    photo: FeedbackPhoto | None = Field(
+        default=None,
+        description="A hajóhoz csatolt kép a forrásával és a jognyilatkozattal",
+    )
 
     @field_validator("body")
     @classmethod
-    def body_must_contain_text(cls, value: str) -> str:
-        normalized = value.strip()
-        if len(normalized) < 3:
+    def body_is_trimmed(cls, value: str) -> str:
+        return value.strip()
+
+    @model_validator(mode="after")
+    def correction_or_photo_required(self) -> FeedbackCreate:
+        if self.photo is None and len(self.body) < 3:
             raise ValueError("Feedback must contain at least three non-whitespace characters")
-        return normalized
+        if self.photo is not None and self.vessel_id is None:
+            raise ValueError("A photo requires a vessel")
+        return self
 
     @field_validator("claimed_values")
     @classmethod

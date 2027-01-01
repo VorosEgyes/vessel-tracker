@@ -60,3 +60,24 @@ def test_the_vessel_id_must_fit_a_postgresql_bigint():
     assert payload.vessel_id == 9_223_372_036_854_775_807
     with pytest.raises(ValidationError):
         FeedbackCreate(vessel_id=9_223_372_036_854_775_808, body="A hossz helytelen.")
+
+
+def test_a_photo_allows_an_empty_body_and_requires_a_vessel_and_consent():
+    photo = {"content": "aGVsbG8=", "source": " Készítő ", "consent": True}
+    payload = FeedbackCreate(vessel_id=1, body="", photo=photo)
+    assert payload.body == ""
+    assert payload.photo is not None
+    assert payload.photo.source == "Készítő"
+    with pytest.raises(ValidationError):
+        FeedbackCreate(vessel_id=None, body="", photo=photo)
+    with pytest.raises(ValidationError):
+        FeedbackCreate(vessel_id=1, body="", photo={**photo, "consent": False})
+    with pytest.raises(ValidationError):
+        FeedbackCreate(vessel_id=1, body="", photo={**photo, "source": "   "})
+    with pytest.raises(ValidationError):
+        FeedbackCreate(vessel_id=1, body="", photo={**photo, "extra": "x"})
+
+
+def test_a_blank_body_without_a_photo_is_still_rejected():
+    with pytest.raises(ValidationError):
+        FeedbackCreate(vessel_id=1, body="   ")

@@ -64,6 +64,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/v1/claims/{claim_id}/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Open Claim Photo
+         * @description Read the pending photo attached to an open claim.
+         */
+        get: operations["read_open_claim_photo_api_admin_v1_claims__claim_id__photo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/v1/claims/{claim_id}/reject": {
         parameters: {
             query?: never;
@@ -1316,6 +1336,8 @@ export interface components {
          * @description A keres jovahagyasa vagy elutasitasa.
          */
         ClaimDecision: {
+            /** Photo Position */
+            photo_position?: (1 | 2 | 3) | null;
             /** Reason */
             reason: string;
             /** Values */
@@ -1334,6 +1356,8 @@ export interface components {
             };
             /** Origins */
             origins: components["schemas"]["FieldOrigin"][];
+            /** Photo Positions */
+            photo_positions?: number[];
             /** Vessel */
             vessel: {
                 [key: string]: unknown;
@@ -1351,6 +1375,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Has Photo
+             * @default false
+             */
+            has_photo: boolean;
             /** Id */
             id: number;
             /** Slug */
@@ -1528,7 +1557,10 @@ export interface components {
          * @description A public data correction, optionally not yet linked to a vessel.
          */
         FeedbackCreate: {
-            /** Body */
+            /**
+             * Body
+             * @default
+             */
             body: string;
             /**
              * Category
@@ -1543,6 +1575,8 @@ export interface components {
             claimed_values?: {
                 [key: string]: string | number | boolean | null;
             } | null;
+            /** @description A hajóhoz csatolt kép a forrásával és a jognyilatkozattal */
+            photo?: components["schemas"]["FeedbackPhoto"] | null;
             /**
              * Subject
              * @default data_correction
@@ -1564,6 +1598,25 @@ export interface components {
              * @constant
              */
             status: "new";
+        };
+        /**
+         * FeedbackPhoto
+         * @description A visszajelzéshez csatolt kép a forrásával és a jognyilatkozatával.
+         */
+        FeedbackPhoto: {
+            /**
+             * Consent
+             * @description A feltöltő jognyilatkozata
+             * @constant
+             */
+            consent: true;
+            /**
+             * Content
+             * @description A kép base64-kódolt tartalma
+             */
+            content: string;
+            /** Source */
+            source: string;
         };
         /** FeedbackReviewRequest */
         FeedbackReviewRequest: {
@@ -3297,6 +3350,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Claim handling unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    read_open_claim_photo_api_admin_v1_claims__claim_id__photo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive PostgreSQL bigint. */
+                claim_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pending claim photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Claim photo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
             /** @description Claim handling unavailable */
             503: {

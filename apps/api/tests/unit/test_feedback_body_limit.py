@@ -9,6 +9,12 @@ def _scope(path: str = "/api/v1/feedback", method: str = "POST") -> dict[str, ob
     return {"type": "http", "method": method, "path": path, "headers": []}
 
 
+def test_the_feedback_limit_fits_the_largest_photo_request():
+    # **a legnagyobb (5 MB) kép base64-kódolva + a szöveg és a forrás**
+    largest_base64 = ((5_000_000 + 2) // 3) * 4
+    assert largest_base64 + 20_000 <= FEEDBACK_MAX_BODY_BYTES
+
+
 async def test_the_middleware_rejects_a_streamed_body_over_the_limit():
     called = False
 

@@ -64,8 +64,14 @@ export const vesselMessages = {
     recordUpdated: "Utolsó módosítás",
     correction: "Adatmódosítást javaslok",
     correctionHelp:
-      "Írd le, melyik adatot módosítanád, és mi lenne a helyes érték. Forrást is megadhatsz. A javaslatról szerkesztő dönt. Ne adj meg személyes vagy bizalmas adatot.",
+      "Írd le, melyik adatot módosítanád, és mi lenne a helyes érték. Forrást is megadhatsz. Ha van jó képed a hajóról, csatolhatod. A javaslatról szerkesztő dönt. Ne adj meg személyes vagy bizalmas adatot.",
     correctionLabel: "Javaslatod",
+    correctionPhotoLegend: "Kép feltöltése (opcionális)",
+    correctionPhotoLabel: "Kép kiválasztása",
+    correctionPhotoHint: "JPEG, PNG vagy WebP, legfeljebb 5 MB.",
+    correctionPhotoSourceLabel: "A kép készítője vagy forrása",
+    correctionPhotoConsent:
+      "A kép a sajátom, vagy jogosult vagyok a közzétételére. Hozzájárulok, hogy a dunaihajok.hu a feltüntetett forrással közzétegye.",
     correctionSubmit: "Javaslat beküldése",
     correctionNoScript: "Az észrevétel beküldéséhez JavaScript szükséges.",
     role: "Szerep",
@@ -156,8 +162,14 @@ export const vesselMessages = {
     recordUpdated: "Last updated",
     correction: "Suggest a correction",
     correctionHelp:
-      "Describe what should be corrected and include a source if possible. An editor will review your suggestion. Do not include personal or confidential information.",
+      "Describe what should be corrected and include a source if possible. If you have a good photo of the vessel, you can attach it. An editor will review your suggestion. Do not include personal or confidential information.",
     correctionLabel: "Suggestion",
+    correctionPhotoLegend: "Upload a photo (optional)",
+    correctionPhotoLabel: "Choose a photo",
+    correctionPhotoHint: "JPEG, PNG or WebP, up to 5 MB.",
+    correctionPhotoSourceLabel: "Photographer or source",
+    correctionPhotoConsent:
+      "I own this photo or am authorised to publish it. I agree that dunaihajok.hu may publish it with the stated credit.",
     correctionSubmit: "Send suggestion",
     correctionNoScript: "JavaScript is required to send a suggestion.",
     role: "Role",
@@ -249,8 +261,14 @@ export const vesselMessages = {
     recordUpdated: "Letzte Änderung",
     correction: "Korrektur vorschlagen",
     correctionHelp:
-      "Beschreiben Sie die gewünschte Korrektur und nennen Sie nach Möglichkeit eine Quelle. Die Redaktion prüft Ihren Vorschlag. Geben Sie keine persönlichen oder vertraulichen Daten an.",
+      "Beschreiben Sie die gewünschte Korrektur und nennen Sie nach Möglichkeit eine Quelle. Wenn Sie ein gutes Foto des Schiffes haben, können Sie es anhängen. Die Redaktion prüft Ihren Vorschlag. Geben Sie keine persönlichen oder vertraulichen Daten an.",
     correctionLabel: "Hinweis",
+    correctionPhotoLegend: "Foto hochladen (optional)",
+    correctionPhotoLabel: "Foto auswählen",
+    correctionPhotoHint: "JPEG, PNG oder WebP, höchstens 5 MB.",
+    correctionPhotoSourceLabel: "Fotograf oder Quelle",
+    correctionPhotoConsent:
+      "Das Foto stammt von mir oder ich bin zur Veröffentlichung berechtigt. Ich stimme zu, dass dunaihajok.hu es mit der angegebenen Quelle veröffentlicht.",
     correctionSubmit: "Hinweis senden",
     correctionNoScript:
       "Zum Senden eines Hinweises ist JavaScript erforderlich.",

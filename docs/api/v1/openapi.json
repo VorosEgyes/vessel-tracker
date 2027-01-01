@@ -490,6 +490,22 @@
         "additionalProperties": false,
         "description": "A keres jovahagyasa vagy elutasitasa.",
         "properties": {
+          "photo_position": {
+            "anyOf": [
+              {
+                "enum": [
+                  1,
+                  2,
+                  3
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Position"
+          },
           "reason": {
             "maxLength": 1000,
             "minLength": 1,
@@ -541,6 +557,13 @@
             "title": "Origins",
             "type": "array"
           },
+          "photo_positions": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Photo Positions",
+            "type": "array"
+          },
           "vessel": {
             "additionalProperties": true,
             "title": "Vessel",
@@ -566,6 +589,11 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "has_photo": {
+            "default": false,
+            "title": "Has Photo",
+            "type": "boolean"
           },
           "id": {
             "title": "Id",
@@ -1028,8 +1056,8 @@
         "description": "A public data correction, optionally not yet linked to a vessel.",
         "properties": {
           "body": {
+            "default": "",
             "maxLength": 2000,
-            "minLength": 3,
             "title": "Body",
             "type": "string"
           },
@@ -1070,6 +1098,17 @@
             "description": "a kérelemben megadott mezőértékek (a F-ADM-08) -> a szerkesztő a jóváhagyáskor ezeket alkalmazhatja",
             "title": "Claimed Values"
           },
+          "photo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackPhoto"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A hajóhoz csatolt kép a forrásával és a jognyilatkozattal"
+          },
           "subject": {
             "const": "data_correction",
             "default": "data_correction",
@@ -1092,8 +1131,7 @@
           }
         },
         "required": [
-          "vessel_id",
-          "body"
+          "vessel_id"
         ],
         "title": "FeedbackCreate",
         "type": "object"
@@ -1115,6 +1153,37 @@
           "status"
         ],
         "title": "FeedbackCreated",
+        "type": "object"
+      },
+      "FeedbackPhoto": {
+        "additionalProperties": false,
+        "description": "A visszajelzéshez csatolt kép a forrásával és a jognyilatkozatával.",
+        "properties": {
+          "consent": {
+            "const": true,
+            "description": "A feltöltő jognyilatkozata",
+            "title": "Consent",
+            "type": "boolean"
+          },
+          "content": {
+            "description": "A kép base64-kódolt tartalma",
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "source",
+          "consent"
+        ],
+        "title": "FeedbackPhoto",
         "type": "object"
       },
       "FeedbackReviewRequest": {
@@ -5701,6 +5770,83 @@
           }
         ],
         "summary": "Approve Open Claim",
+        "tags": [
+          "editor claims"
+        ]
+      }
+    },
+    "/api/admin/v1/claims/{claim_id}/photo": {
+      "get": {
+        "description": "Read the pending photo attached to an open claim.",
+        "operationId": "read_open_claim_photo_api_admin_v1_claims__claim_id__photo_get",
+        "parameters": [
+          {
+            "description": "Positive PostgreSQL bigint.",
+            "in": "path",
+            "name": "claim_id",
+            "required": true,
+            "schema": {
+              "description": "Positive PostgreSQL bigint.",
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Claim Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Pending claim photo"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Password change required"
+          },
+          "404": {
+            "description": "Claim photo not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Claim handling unavailable"
+          }
+        },
+        "security": [
+          {
+            "EditorSession": []
+          }
+        ],
+        "summary": "Read Open Claim Photo",
         "tags": [
           "editor claims"
         ]

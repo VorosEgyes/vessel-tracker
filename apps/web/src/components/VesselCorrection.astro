@@ -32,6 +32,38 @@ const detail = vesselMessages[lang];
         minlength="3"
         maxlength="2000"
         required></textarea>
+      <fieldset class="vessel-correction__photo">
+        <legend>{detail.correctionPhotoLegend}</legend>
+        <label for="correction-photo">{detail.correctionPhotoLabel}</label>
+        <input
+          id="correction-photo"
+          name="photo"
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+        />
+        <p class="vessel-correction__hint">{detail.correctionPhotoHint}</p>
+        <div id="correction-photo-fields" hidden>
+          <label for="correction-photo-source"
+            >{detail.correctionPhotoSourceLabel}</label
+          >
+          <input
+            id="correction-photo-source"
+            name="photo_source"
+            type="text"
+            maxlength="500"
+            pattern=".*\S.*"
+            autocomplete="off"
+          />
+          <label class="vessel-correction__consent">
+            <input
+              id="correction-photo-consent"
+              name="photo_consent"
+              type="checkbox"
+            />
+            <span>{detail.correctionPhotoConsent}</span>
+          </label>
+        </div>
+      </fieldset>
       <button type="submit" id="send-correction"
         >{detail.correctionSubmit}</button
       >

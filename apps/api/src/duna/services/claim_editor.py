@@ -26,6 +26,7 @@ from duna.services.vessel_editor import (
     normalize_field_values,
     validate_relation_references,
 )
+from duna.services.vessel_photo import PHOTO_POSITIONS
 
 CLAIM_CATEGORY = "data_correction"
 MAX_REASON_LENGTH = 1000
@@ -59,7 +60,8 @@ async def list_claims(
                     text("""
                         SELECT feedback.id, feedback.vessel_id, feedback.subject,
                                feedback.body, feedback.created_at,
-                               vessel.sort_name, vessel.slug
+                               vessel.sort_name, vessel.slug,
+                               (feedback.photo_content IS NOT NULL) AS has_photo
                         FROM public.feedback
                         JOIN public.vessel ON vessel.id = feedback.vessel_id
                         WHERE feedback.category = :category AND feedback.status = 'new'
@@ -88,7 +90,9 @@ async def read_claim(
             (
                 await session.execute(
                     text("""
-                        SELECT id, vessel_id, subject, body, created_at, claimed_values
+                        SELECT id, vessel_id, subject, body, created_at, claimed_values,
+                               photo_source, photo_rights, photo_media_type,
+                               (photo_content IS NOT NULL) AS has_photo
                         FROM public.feedback
                         WHERE id = :id AND category = :category AND status = 'new'
                           AND vessel_id IS NOT NULL
@@ -131,13 +135,63 @@ async def read_claim(
             .mappings()
             .all()
         )
+        occupied = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT position FROM public.vessel_photo
+                        WHERE vessel_id = :vessel_id ORDER BY position
+                    """),
+                    {"vessel_id": claim["vessel_id"]},
+                )
+            )
+            .scalars()
+            .all()
+        )
     record = dict(claim)
     record["claimed_values"] = _decode_claimed(record.get("claimed_values"))
     return {
         "claim": record,
         "vessel": dict(vessel),
         "origins": [dict(row) for row in origins],
+        "photo_positions": [int(position) for position in occupied],
     }
+
+
+async def read_claim_photo(
+    factory: async_sessionmaker[AsyncSession], *, claim_id: int
+) -> tuple[bytes, str] | None:
+    """Read the pending photo of an open claim for the editor preview."""
+    if claim_id <= 0:
+        raise ValueError("A claim is required")
+    require_private_parameters(factory)
+    async with factory() as session:
+        row = (
+            (
+                await session.execute(
+                    text("""
+                        SELECT photo_content, photo_media_type
+                        FROM public.feedback
+                        WHERE id = :id AND category = :category AND status = 'new'
+                          AND vessel_id IS NOT NULL AND photo_content IS NOT NULL
+                    """),
+                    {"id": claim_id, "category": CLAIM_CATEGORY},
+                )
+            )
+            .mappings()
+            .one_or_none()
+        )
+    if row is None:
+        return None
+    content = row["photo_content"]
+    if isinstance(content, memoryview):
+        content = content.tobytes()
+    media_type = row["photo_media_type"]
+    if not isinstance(content, (bytes, bytearray)) or not content:
+        return None
+    if media_type not in ("image/jpeg", "image/png", "image/webp"):
+        return None
+    return bytes(content), media_type
 
 
 async def approve_claim(
@@ -147,14 +201,20 @@ async def approve_claim(
     values: dict[str, object],
     reason: str,
     actor_id: int,
+    photo_position: int | None = None,
 ) -> str:
-    """Apply the claimed values and record the operator claimed origin.
+    """Apply the claimed values and the pending photo, then close the claim.
 
-    The outcome is "approved", "not_found" or "already_handled".
+    A photo claim can be approved without field values: the pending photo is
+    written into `vessel_photo` at `photo_position` (or the first free slot)
+    and only then becomes public. The outcome is "approved", "not_found" or
+    "already_handled".
     """
     if claim_id <= 0 or actor_id <= 0:
         raise ValueError("A claim and an actor are required")
     validate_reason(reason)
+    if photo_position is not None and photo_position not in PHOTO_POSITIONS:
+        raise InvalidFieldValueError("Invalid photo position")
     require_private_parameters(factory)
 
     async with factory() as session, session.begin():
@@ -168,7 +228,9 @@ async def approve_claim(
             (
                 await session.execute(
                     text("""
-                        SELECT id, vessel_id, status, claimed_values FROM public.feedback
+                        SELECT id, vessel_id, status, claimed_values,
+                               photo_content, photo_media_type, photo_source, photo_rights
+                        FROM public.feedback
                         WHERE id = :id AND category = :category
                           AND vessel_id IS NOT NULL
                         FOR UPDATE
@@ -184,46 +246,135 @@ async def approve_claim(
         if claim["status"] != "new":
             return "already_handled"
         vessel_id = claim["vessel_id"]
+        has_photo = claim["photo_content"] is not None
+        if photo_position is not None and not has_photo:
+            raise InvalidFieldValueError("The claim has no photo")
         # **A kérelem maga is tartalmazhatja az értékeket** -> **ha a
         # kérés nem ad meg másikat, a kérelem értékei a jóváhagyandók.**
+        # **Képnél a mezőértékek elmaradhatnak.**
         claimed = _decode_claimed(claim["claimed_values"])
         requested = values or claimed or {}
-        if not isinstance(requested, dict) or not requested:
+        if not isinstance(requested, dict):
             raise InvalidFieldValueError("At least one value is required")
-        normalized = normalize_field_values(requested)
+        if not requested and not has_photo:
+            raise InvalidFieldValueError("At least one value is required")
+        normalized = normalize_field_values(requested) if requested else {}
         unknown = set(normalized) - set(EDITABLE_FIELDS)
         if unknown:
             raise InvalidFieldValueError("The field is not editable")
-        await validate_relation_references(session, normalized)
-        assignments = ", ".join(f"{name} = :{name}" for name in normalized)
-        await session.execute(
-            text(f"UPDATE public.vessel SET {assignments} WHERE id = :vessel_id"),
-            {"vessel_id": vessel_id, **normalized},
-        )
-        for name, value in normalized.items():
+        if normalized:
+            await validate_relation_references(session, normalized)
+            assignments = ", ".join(f"{name} = :{name}" for name in normalized)
+            await session.execute(
+                text(f"UPDATE public.vessel SET {assignments} WHERE id = :vessel_id"),
+                {"vessel_id": vessel_id, **normalized},
+            )
+            for name, value in normalized.items():
+                await session.execute(
+                    text("""
+                        INSERT INTO public.vessel_data_origin
+                            (vessel_id, field_name, origin, value_snapshot, observed_at,
+                             confidence, is_current)
+                        VALUES (:vessel_id, :field_name, 'operator_claimed',
+                                CAST(:value_snapshot AS text), now(), :confidence, true)
+                        ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
+                        DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
+                                      observed_at = EXCLUDED.observed_at,
+                                      confidence = EXCLUDED.confidence
+                    """),
+                    {
+                        "vessel_id": vessel_id,
+                        "field_name": name,
+                        "value_snapshot": _snapshot(value),
+                        "confidence": EDITORIAL_CONFIDENCE,
+                    },
+                )
+        saved_position: int | None = None
+        if has_photo:
+            occupied = set(
+                (
+                    await session.execute(
+                        text("""
+                            SELECT position FROM public.vessel_photo
+                            WHERE vessel_id = :vessel_id
+                        """),
+                        {"vessel_id": vessel_id},
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if photo_position is None:
+                free = [position for position in PHOTO_POSITIONS if position not in occupied]
+                if not free:
+                    raise InvalidFieldValueError("All photo positions are occupied")
+                saved_position = free[0]
+            else:
+                saved_position = photo_position
+            content = claim["photo_content"]
+            if isinstance(content, memoryview):
+                content = content.tobytes()
+            media_type = claim["photo_media_type"]
+            source = claim["photo_source"]
+            rights = claim["photo_rights"]
+            if (
+                not isinstance(content, (bytes, bytearray))
+                or not content
+                or media_type not in ("image/jpeg", "image/png", "image/webp")
+                or not isinstance(source, str)
+                or not source.strip()
+                or not isinstance(rights, str)
+                or not rights.strip()
+            ):
+                raise InvalidFieldValueError("Invalid claim photo")
             await session.execute(
                 text("""
-                    INSERT INTO public.vessel_data_origin
-                        (vessel_id, field_name, origin, value_snapshot, observed_at,
-                         confidence, is_current)
-                    VALUES (:vessel_id, :field_name, 'operator_claimed',
-                            CAST(:value_snapshot AS text), now(), :confidence, true)
-                    ON CONFLICT (vessel_id, field_name, origin) WHERE is_current
-                    DO UPDATE SET value_snapshot = EXCLUDED.value_snapshot,
-                                  observed_at = EXCLUDED.observed_at,
-                                  confidence = EXCLUDED.confidence
+                    INSERT INTO public.vessel_photo
+                        (vessel_id, position, content, media_type, source, rights, uploaded_by)
+                    VALUES (:vessel_id, :position, :content, :media_type, :source, :rights,
+                            :actor_id)
+                    ON CONFLICT (vessel_id, position) DO UPDATE SET
+                        content = EXCLUDED.content, media_type = EXCLUDED.media_type,
+                        source = EXCLUDED.source, rights = EXCLUDED.rights,
+                        uploaded_by = EXCLUDED.uploaded_by, updated_at = now()
                 """),
                 {
                     "vessel_id": vessel_id,
-                    "field_name": name,
-                    "value_snapshot": _snapshot(value),
-                    "confidence": EDITORIAL_CONFIDENCE,
+                    "position": saved_position,
+                    "actor_id": actor_id,
+                    "content": content,
+                    "media_type": media_type,
+                    "source": source,
+                    "rights": rights,
+                },
+            )
+            await session.execute(
+                text("""
+                    INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
+                    VALUES (:actor_id, 'UPDATE', 'vessel', :vessel_id,
+                        jsonb_build_object('operation', 'photo_upload',
+                            'source', CAST(:source AS text),
+                            'rights', CAST(:rights AS text),
+                            'media_type', CAST(:media_type AS text),
+                            'position', CAST(:position AS integer),
+                            'size', CAST(:size AS integer)))
+                """),
+                {
+                    "actor_id": actor_id,
+                    "vessel_id": vessel_id,
+                    "source": source,
+                    "rights": rights,
+                    "media_type": media_type,
+                    "position": saved_position,
+                    "size": len(content),
                 },
             )
         handled = await session.scalar(
             text("""
                 UPDATE public.feedback
-                SET status = 'accepted', handled_at = now(), handled_by = :actor_id
+                SET status = 'accepted', handled_at = now(), handled_by = :actor_id,
+                    photo_content = NULL, photo_media_type = NULL,
+                    photo_source = NULL, photo_rights = NULL
                 WHERE id = :id AND status = 'new' RETURNING id
             """),
             {"id": claim_id, "actor_id": actor_id},
@@ -234,10 +385,12 @@ async def approve_claim(
             text("""
                 INSERT INTO public.audit_log (actor_id, action, entity_type, entity_id, after)
                 VALUES (:actor_id, 'UPDATE', 'feedback', :entity_id,
-                        jsonb_build_object('operation', 'claim_approval',
-                                           'vessel_id', CAST(:vessel_id AS bigint),
-                                           'fields', CAST(:fields AS jsonb),
-                                           'reason', CAST(:reason AS text)))
+                        jsonb_strip_nulls(jsonb_build_object(
+                            'operation', 'claim_approval',
+                            'vessel_id', CAST(:vessel_id AS bigint),
+                            'fields', CAST(:fields AS jsonb),
+                            'reason', CAST(:reason AS text),
+                            'photo_position', CAST(:photo_position AS integer))))
             """),
             {
                 "actor_id": actor_id,
@@ -245,6 +398,7 @@ async def approve_claim(
                 "vessel_id": vessel_id,
                 "fields": _fields_json(normalized),
                 "reason": reason,
+                "photo_position": saved_position,
             },
         )
     return "approved"
@@ -273,7 +427,9 @@ async def reject_claim(
         rejected = await session.scalar(
             text("""
                 UPDATE public.feedback
-                SET status = 'rejected', handled_at = now(), handled_by = :actor_id
+                SET status = 'rejected', handled_at = now(), handled_by = :actor_id,
+                    photo_content = NULL, photo_media_type = NULL,
+                    photo_source = NULL, photo_rights = NULL
                 WHERE id = :id AND category = :category AND status = 'new'
                   AND vessel_id IS NOT NULL
                 RETURNING id

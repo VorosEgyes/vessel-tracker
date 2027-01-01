@@ -24,6 +24,7 @@ from duna.services.claim_editor import (
     approve_claim,
     list_claims,
     read_claim,
+    read_claim_photo,
     reject_claim,
 )
 from duna.services.vessel_editor import (
@@ -536,6 +537,7 @@ class ClaimDecision(BaseModel):
 
     reason: str = Field(min_length=1, max_length=1000)
     values: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
+    photo_position: Literal[1, 2, 3] | None = None
 
 
 @claim_router.get(
@@ -603,6 +605,47 @@ async def read_open_claim(
     return ClaimDetail.model_validate(detail)
 
 
+@claim_router.get(
+    "/{claim_id}/photo",
+    response_class=Response,
+    responses={
+        200: {
+            "description": "Pending claim photo",
+            "content": {
+                media_type: {"schema": {"type": "string", "format": "binary"}}
+                for media_type in ("image/jpeg", "image/png", "image/webp")
+            },
+        },
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Password change required"},
+        404: {"description": "Claim photo not found"},
+        503: {"description": "Claim handling unavailable"},
+    },
+)
+async def read_open_claim_photo(
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_vessel_editor_factory)],
+    _identity: Annotated[EditorIdentity, Depends(get_current_editor)],
+    claim_id: Annotated[
+        int,
+        Path(ge=1, le=9_223_372_036_854_775_807, description="Positive PostgreSQL bigint."),
+    ],
+) -> Response:
+    """Read the pending photo attached to an open claim."""
+    try:
+        photo = await read_claim_photo(factory, claim_id=claim_id)
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Claim handling unavailable")
+        raise HTTPException(status_code=503, detail="Claim handling unavailable") from None
+    if photo is None:
+        raise HTTPException(status_code=404, detail="Claim photo not found")
+    content, media_type = photo
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"},
+    )
+
+
 @claim_router.post(
     "/{claim_id}/approve",
     status_code=204,
@@ -632,6 +675,7 @@ async def approve_open_claim(
             values=dict(payload.values),
             reason=payload.reason,
             actor_id=_identity.id,
+            photo_position=payload.photo_position,
         )
     except InvalidFieldValueError:
         raise HTTPException(status_code=422, detail="Invalid value or reason") from None

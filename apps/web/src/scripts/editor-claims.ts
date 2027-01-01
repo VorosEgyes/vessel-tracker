@@ -25,6 +25,14 @@ const editorMessage = document.querySelector<HTMLElement>(
   "#claim-editor-message",
 );
 const values = document.querySelector<HTMLUListElement>("#claim-values");
+const photoSection = document.querySelector<HTMLElement>("#claim-photo");
+const photoImage =
+  document.querySelector<HTMLImageElement>("#claim-photo-image");
+const photoMeta = document.querySelector<HTMLElement>("#claim-photo-meta");
+const photoPosition = document.querySelector<HTMLSelectElement>(
+  "#claim-photo-position",
+);
+const photoHint = document.querySelector<HTMLElement>("#claim-photo-hint");
 if (
   !root ||
   !status ||
@@ -42,12 +50,18 @@ if (
   !approve ||
   !reject ||
   !editorMessage ||
-  !values
+  !values ||
+  !photoSection ||
+  !photoImage ||
+  !photoMeta ||
+  !photoPosition ||
+  !photoHint
 )
   throw new Error("Editor claim page is incomplete");
 
+const apiBase = root.dataset.apiBase || "";
 const client = createApiClient({
-  baseUrl: root.dataset.apiBase || location.origin,
+  baseUrl: apiBase || location.origin,
 });
 const PER_PAGE = 50;
 const VALUE_FIELDS = [
@@ -60,6 +74,52 @@ let page = 1;
 let requestId = 0;
 let activeRequest: AbortController | undefined;
 let current: Claim | undefined;
+let currentHasPhoto = false;
+let photoPreviewUrl: string | undefined;
+
+function clearClaimPhoto() {
+  currentHasPhoto = false;
+  if (photoPreviewUrl) {
+    URL.revokeObjectURL(photoPreviewUrl);
+    photoPreviewUrl = undefined;
+  }
+  photoImage!.onload = null;
+  photoImage!.onerror = null;
+  photoImage!.removeAttribute("src");
+  photoImage!.hidden = true;
+  photoMeta!.textContent = "";
+  photoHint!.hidden = true;
+  photoHint!.textContent = "";
+  photoPosition!.value = "";
+  photoSection!.hidden = true;
+}
+
+async function loadClaimPhoto(claimId: number) {
+  try {
+    const response = await fetch(
+      `${apiBase}/api/admin/v1/claims/${claimId}/photo`,
+      {
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      },
+    );
+    if (current?.id !== claimId || !currentHasPhoto) return;
+    if (!response.ok) {
+      photoImage!.hidden = true;
+      photoMeta!.textContent = `${photoMeta!.textContent} · A kép előnézete nem érhető el.`;
+      return;
+    }
+    const blob = await response.blob();
+    if (current?.id !== claimId || !currentHasPhoto) return;
+    if (photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl);
+    photoPreviewUrl = URL.createObjectURL(blob);
+    photoImage!.src = photoPreviewUrl;
+    photoImage!.hidden = false;
+  } catch {
+    if (current?.id === claimId && currentHasPhoto) photoImage!.hidden = true;
+  }
+}
 
 function showError(code: number) {
   status!.textContent =
@@ -76,6 +136,7 @@ async function openClaim(claim: Claim) {
   // értékei és indoklása nem kerülhetnek át az új kérelembe.**
   approveForm!.reset();
   reason!.value = "";
+  clearClaimPhoto();
   current = claim;
   editor!.hidden = false;
   editorTitle!.textContent = `${claim.sort_name} · kérelem #${claim.id}`;
@@ -103,6 +164,43 @@ async function openClaim(claim: Claim) {
       string,
       unknown
     >;
+    const hasPhoto = claimRecord.has_photo === true;
+    currentHasPhoto = hasPhoto;
+    if (hasPhoto) {
+      photoSection!.hidden = false;
+      const positions = Array.isArray(detail.photo_positions)
+        ? detail.photo_positions.filter(
+            (value): value is number =>
+              typeof value === "number" && Number.isInteger(value),
+          )
+        : [];
+      const free = [1, 2, 3].filter(
+        (position) => !positions.includes(position),
+      );
+      if (free.length) {
+        photoPosition!.value = String(free[0]);
+        photoHint!.hidden = true;
+        photoHint!.textContent = "";
+      } else {
+        photoPosition!.value = "";
+        photoHint!.hidden = false;
+        photoHint!.textContent =
+          "A hajón már mindhárom képi hely foglalt; a jóváhagyás a kiválasztott helyen lévő képet lecseréli.";
+      }
+      const meta: string[] = [];
+      if (
+        typeof claimRecord.photo_source === "string" &&
+        claimRecord.photo_source.trim()
+      )
+        meta.push(`Forrás: ${claimRecord.photo_source}`);
+      if (
+        typeof claimRecord.photo_rights === "string" &&
+        claimRecord.photo_rights.trim()
+      )
+        meta.push(`Jogok: ${claimRecord.photo_rights}`);
+      photoMeta!.textContent = meta.join(" · ");
+      void loadClaimPhoto(claim.id);
+    }
     // **Csak az ismert mezők** -> **az ismeretlen kulcs nem kerül a
     // szelektorba / az űrlapba** (a nyilvános kérelem nem tudja
     // megakadályozni a megnyitást).
@@ -149,12 +247,18 @@ async function decide(approveClaim: boolean) {
   // előtt rögzítjük** -> **a token-kérés közben megnyitott másik kérelem
   // nem kapja meg az elavult döntést.**
   const claimId = current.id;
+  const hasPhoto = currentHasPhoto;
+  const positionValue = hasPhoto ? photoPosition!.value : "";
   const decisionReason = reason!.value.trim();
   if (!decisionReason) {
     editorMessage!.textContent = "Az indoklás hiányzik.";
     return;
   }
-  const body: { reason: string; values?: Record<string, string | number> } = {
+  const body: {
+    reason: string;
+    values?: Record<string, string | number>;
+    photo_position?: 1 | 2 | 3;
+  } = {
     reason: decisionReason,
   };
   if (approveClaim) {
@@ -167,11 +271,25 @@ async function decide(approveClaim: boolean) {
       if (!value) continue;
       values[field] = field === "passenger_capacity" ? Number(value) : value;
     }
-    if (!Object.keys(values).length) {
-      editorMessage!.textContent = "Adj meg legalább egy mezőértéket.";
-      return;
+    if (hasPhoto) {
+      if (
+        positionValue !== "1" &&
+        positionValue !== "2" &&
+        positionValue !== "3"
+      ) {
+        editorMessage!.textContent = "Válaszd ki a kép helyét.";
+        return;
+      }
+      body.photo_position =
+        positionValue === "1" ? 1 : positionValue === "2" ? 2 : 3;
+      if (Object.keys(values).length) body.values = values;
+    } else {
+      if (!Object.keys(values).length) {
+        editorMessage!.textContent = "Adj meg legalább egy mezőértéket.";
+        return;
+      }
+      body.values = values;
     }
-    body.values = values;
   }
   editorMessage!.textContent = approveClaim
     ? "A kérelem jóváhagyása…"
@@ -216,6 +334,10 @@ async function decide(approveClaim: boolean) {
     }
     await loadClaims(page);
     if (current?.id === claimId) {
+      if (hasPhoto) {
+        clearClaimPhoto();
+        photoSection!.hidden = true;
+      }
       editorMessage!.textContent = approveClaim
         ? "A kérelem jóváhagyva."
         : "A kérelem elutasítva.";
@@ -258,7 +380,13 @@ async function loadClaims(target: number) {
       const row = document.createElement("li");
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = `#${claim.id} · ${claim.sort_name} · ${claim.body}`;
+      const label =
+        claim.has_photo === true
+          ? claim.body
+            ? `Képfeltöltés: ${claim.body}`
+            : "Képfeltöltés"
+          : claim.body;
+      button.textContent = `#${claim.id} · ${claim.sort_name} · ${label}`;
       button.addEventListener("click", () => void openClaim(claim));
       row.append(button);
       rows.append(row);
@@ -289,5 +417,6 @@ next.addEventListener("click", () => {
 window.addEventListener("pagehide", () => {
   requestId++;
   activeRequest?.abort();
+  clearClaimPhoto();
 });
 void loadClaims(1);

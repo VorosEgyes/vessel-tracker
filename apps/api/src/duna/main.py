@@ -69,10 +69,12 @@ from duna.services.password_change_flow import PasswordChangeFlow
 
 logger = logging.getLogger(__name__)
 
-# **A nyilvános visszajelzés kérésének méretkorlátja** -> **a 2000 karakteres
-# szöveg és a négy mezőérték JSON-escape-elve is bőven alatta marad** ->
-# **a nagy testet a JSON-értelmezés ELŐTT utasítjuk el 413-mal.**
-FEEDBACK_MAX_BODY_BYTES = 32 * 1024
+# **A nyilvános visszajelzés kérésének méretkorlátja** -> **a szöveges
+# visszajelzés mellett legfeljebb 5 MB-os kép is csatolható** -> **a
+# base64-kódolt kép (~6,67 MB) a szöveggel és a forrással JSON-escape-elve
+# is belefér** -> **a nagy testet a JSON-értelmezés ELŐTT utasítjuk el
+# 413-mal.**
+FEEDBACK_MAX_BODY_BYTES = 6_700_000
 
 
 def _is_article_path(path: str) -> bool:

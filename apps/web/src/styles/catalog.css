@@ -476,6 +476,23 @@ td {
 .editor-form textarea {
   width: min(100%, 32rem);
 }
+.claim-photo {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+.claim-photo[hidden] {
+  display: none;
+}
+.claim-photo img {
+  max-width: min(100%, 32rem);
+  max-height: 20rem;
+  border-radius: 4px;
+}
+.claim-photo select {
+  width: min(100%, 20rem);
+}
 /* **A KÉRELMEK ÉS A VISSZAJELZÉSEK LISTÁJA** (a
    `/szerkeszto/keresek/` és a `/szerkeszto/visszajelzesek/`) ->
    **a sorok kattintható kártyák** -> **a hosszú szöveg nem lóg ki** ->
@@ -904,6 +921,44 @@ td {
   width: min(100%, 48rem);
   min-height: 8rem;
   resize: vertical;
+}
+.vessel-correction__photo {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  width: min(100%, 48rem);
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid #d5e5ef;
+  border-radius: 4px;
+}
+.vessel-correction__photo legend {
+  font-weight: 700;
+}
+.vessel-correction__photo input[type="text"] {
+  width: min(100%, 24rem);
+}
+.vessel-correction__hint {
+  margin: 0;
+  color: #4a6572;
+  font-size: 0.85rem;
+}
+#correction-photo-fields {
+  display: grid;
+  justify-items: start;
+  gap: 0.5rem;
+  width: 100%;
+}
+#correction-photo-fields[hidden] {
+  display: none;
+}
+.vessel-correction__consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+.vessel-correction__consent input {
+  margin-top: 0.2rem;
 }
 #send-correction {
   background: #136a96;
