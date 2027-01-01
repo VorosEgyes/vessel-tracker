@@ -2,6 +2,11 @@ import { createApiClient, type components } from "@vessel-tracker/api-client";
 import { countryFlag, countryName } from "../lib/catalog";
 import { readEditorSession } from "../lib/editor-session";
 import {
+  compareOptionLabels,
+  sortOptionEntries,
+  type OptionEntry,
+} from "../lib/option-order";
+import {
   formatTimestamp,
   originLabel,
   photoSourceParts,
@@ -203,7 +208,7 @@ function fieldsFromView(view: EditingView): Record<string, string | null> {
 
 function appendOptions(
   select: HTMLSelectElement,
-  entries: readonly [string, string][],
+  entries: readonly OptionEntry[],
 ) {
   const existing = new Map(
     [...select.options].map((option) => [option.value, option]),
@@ -243,7 +248,15 @@ function ensureSelectOption(
   const option = document.createElement("option");
   option.value = value;
   option.textContent = label;
-  select.append(option);
+  // **A HIANYZÓ ÉRTÉK IS ABC-HELYEN** -> **a lista sorrendje nem
+  // törik meg** (a `populateOptions` a betöltött értékeket rendezi) ->
+  // **az üres értékű (helykitöltő) opció az első helyen marad**.
+  const next = [...select.options].find(
+    (item) =>
+      item.value !== "" &&
+      compareOptionLabels(item.textContent ?? "", label) > 0,
+  );
+  select.insertBefore(option, next ?? null);
 }
 
 function populateOptions() {
@@ -251,35 +264,54 @@ function populateOptions() {
   if (typeSelect instanceof HTMLSelectElement) {
     appendOptions(
       typeSelect,
-      types.map((item) => [item.code, `${item.name} (${item.code})`]),
+      sortOptionEntries(
+        types.map(
+          (item): OptionEntry => [item.code, `${item.name} (${item.code})`],
+        ),
+      ),
     );
   }
   const categorySelect = fieldControls.get("category_code");
   if (categorySelect instanceof HTMLSelectElement) {
     appendOptions(
       categorySelect,
-      categories.map((item) => [item.code, item.name]),
+      sortOptionEntries(
+        categories.map((item): OptionEntry => [item.code, item.name]),
+      ),
     );
   }
   const operatorSelect = fieldControls.get("operator_id");
   if (operatorSelect instanceof HTMLSelectElement) {
     appendOptions(
       operatorSelect,
-      operators.map((item) => [String(item.id), operatorLabel(item)]),
+      sortOptionEntries(
+        operators.map(
+          (item): OptionEntry => [String(item.id), operatorLabel(item)],
+        ),
+      ),
     );
   }
   const portSelect = fieldControls.get("home_port_id");
   if (portSelect instanceof HTMLSelectElement) {
     appendOptions(
       portSelect,
-      ports.map((item) => [String(item.id), item.name]),
+      sortOptionEntries(
+        ports.map((item): OptionEntry => [String(item.id), item.name]),
+      ),
     );
   }
   const countrySelect = fieldControls.get("flag_country_code");
   if (countrySelect instanceof HTMLSelectElement) {
     appendOptions(
       countrySelect,
-      countries.map((item) => [item.code, `${item.name_local} (${item.code})`]),
+      sortOptionEntries(
+        countries.map(
+          (item): OptionEntry => [
+            item.code,
+            `${item.name_local} (${item.code})`,
+          ],
+        ),
+      ),
     );
   }
 }

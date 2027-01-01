@@ -36,10 +36,12 @@ import EditorHeader from "../../components/EditorHeader.astro";
           <label>
             Állapot
             <select name="status">
+              <!-- **ABC-SORREND** (a megjelenített címke szerint;
+                   az üres érték a helykitöltő) -->
               <option value="">Mind</option>
-              <option value="new">Új</option>
               <option value="accepted">Elfogadott</option>
               <option value="rejected">Elutasított</option>
+              <option value="new">Új</option>
             </select>
           </label>
           <button type="submit">Szűrés</button>

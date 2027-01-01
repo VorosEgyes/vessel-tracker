@@ -1,6 +1,7 @@
 import { createApiClient, type components } from "@vessel-tracker/api-client";
 import { countryFlag, countryName } from "../lib/catalog";
 import { readCsrfToken } from "../lib/editor-session";
+import { sortOptionEntries, type OptionEntry } from "../lib/option-order";
 
 type OperatorSummary = components["schemas"]["OperatorSummary"];
 type OperatorDetail = components["schemas"]["OperatorDetail"];
@@ -118,24 +119,22 @@ function countryLabel(code: string, fallback?: string): string {
 
 function fillCountryOptions(selected: string) {
   const seen = new Set<string>();
-  const entries: { code: string; label: string }[] = [];
+  const entries: OptionEntry[] = [];
   for (const item of countries) {
     if (seen.has(item.code)) continue;
     seen.add(item.code);
-    entries.push({
-      code: item.code,
-      label: countryLabel(item.code, item.name_local),
-    });
+    entries.push([item.code, countryLabel(item.code, item.name_local)]);
   }
   if (selected && !seen.has(selected)) {
-    entries.push({ code: selected, label: countryLabel(selected) });
+    entries.push([selected, countryLabel(selected)]);
   }
-  entries.sort((left, right) => left.label.localeCompare(right.label, "hu"));
+  // **ABC-SORREND** -> **a megjelenített címke szerint** (a közös
+  // rendező a katalógus legördülőivel azonos szabályt ad).
   const fragment = document.createDocumentFragment();
-  for (const entry of entries) {
+  for (const [code, label] of sortOptionEntries(entries)) {
     const option = document.createElement("option");
-    option.value = entry.code;
-    option.textContent = entry.label;
+    option.value = code;
+    option.textContent = label;
     fragment.append(option);
   }
   country.replaceChildren(fragment);

@@ -230,9 +230,10 @@ const pageTitle = missingOnly ? "Kép hiánylista" : "Adatlapok szerkesztése";
                 </div>
                 <div class="sheet-field" data-field-wrap="operating_area">
                   <label for="sheet-area">Vízterület</label>
+                  <!-- **ABC-SORREND** (a megjelenített címke szerint) -->
                   <select id="sheet-area" data-field="operating_area">
-                    <option value="duna">Duna</option>
                     <option value="balaton">Balaton</option>
+                    <option value="duna">Duna</option>
                   </select>
                   <p
                     class="sheet-field-origin"
@@ -443,13 +444,15 @@ const pageTitle = missingOnly ? "Kép hiánylista" : "Adatlapok szerkesztése";
                 </div>
                 <div class="sheet-field" data-field-wrap="draught_reference">
                   <label for="sheet-draught-ref">Merülés referenciája</label>
+                  <!-- **ABC-SORREND** (a megjelenített címke szerint;
+                       az üres érték a helykitöltő) -->
                   <select id="sheet-draught-ref" data-field="draught_reference">
                     <option value="">Nincs megadva</option>
+                    <option value="unknown">Ismeretlen</option>
                     <option value="RNW">RNW</option>
                     <option value="lake_operator">
                       Üzemeltetői adat, balatoni referencia
                     </option>
-                    <option value="unknown">Ismeretlen</option>
                   </select>
                   <p
                     class="sheet-field-origin"
