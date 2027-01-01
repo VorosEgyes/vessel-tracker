@@ -415,3 +415,122 @@ def test_an_editor_deletes_the_operator_and_detaches_the_vessels(operator):
                 sa.text("DELETE FROM audit_log WHERE entity_type = 'vessel' AND entity_id = :id"),
                 {"id": vessel_id},
             )
+
+
+def test_an_editor_creates_an_operator_with_translations(operator):
+    client, owner, editor_id, token, _operator_id, unique = operator
+    body = {
+        "legal_name": f"Létrehozott Üzemeltető {unique} Kft.",
+        "country_code": "HU",
+        "website": "https://uj-operator.example.hu",
+        "founded": 2010,
+        "translations": [
+            {"lang": "hu", "display_name": f"Új {unique}", "description": "Leírás."},
+            {"lang": "en", "display_name": f"New {unique}", "description": None},
+            {"lang": "de", "display_name": None, "description": None},
+        ],
+    }
+    url = "/api/admin/v1/operators"
+    created_id = None
+    try:
+        assert client.post(url, json=body).status_code == 401
+        assert client.post(url, json=body, headers=headers(token)).status_code == 403
+        csrf = csrf_token(client, token)
+        response = client.post(url, json=body, headers=headers(token, csrf))
+        assert response.status_code == 201, response.text
+        payload = response.json()
+        created_id = payload["id"]
+        assert payload["legal_name"] == body["legal_name"]
+        assert payload["country_code"] == "HU"
+        assert payload["website"] == "https://uj-operator.example.hu"
+        assert payload["founded"] == 2010
+        languages = {item["lang"]: item for item in payload["translations"]}
+        assert set(languages) == {"hu", "en", "de"}
+        assert languages["hu"] == {
+            "lang": "hu",
+            "display_name": f"Új {unique}",
+            "description": "Leírás.",
+        }
+        assert languages["en"]["display_name"] == f"New {unique}"
+        assert languages["de"]["display_name"] is None
+        assert languages["de"]["description"] is None
+        with owner.connect() as conn:
+            row = conn.execute(
+                sa.text(
+                    "SELECT legal_name, country_code, website, founded FROM operator WHERE id = :id"
+                ),
+                {"id": created_id},
+            ).one()
+            translations = conn.execute(
+                sa.text(
+                    "SELECT lang, display_name, description FROM operator_i18n "
+                    "WHERE operator_id = :id ORDER BY lang"
+                ),
+                {"id": created_id},
+            ).all()
+            operator_audit = conn.execute(
+                sa.text(
+                    "SELECT actor_id, action, entity_type FROM audit_log "
+                    "WHERE entity_type = 'operator' AND entity_id = :id ORDER BY id"
+                ),
+                {"id": created_id},
+            ).all()
+            translation_audit = conn.execute(
+                sa.text(
+                    "SELECT actor_id, action, entity_type, after FROM audit_log "
+                    "WHERE entity_type = 'operator_i18n' AND entity_id = :id ORDER BY id"
+                ),
+                {"id": created_id},
+            ).all()
+        assert row == (body["legal_name"], "HU", "https://uj-operator.example.hu", 2010)
+        assert translations == [
+            ("en", f"New {unique}", None),
+            ("hu", f"Új {unique}", "Leírás."),
+        ]
+        assert [item[0:3] for item in operator_audit] == [(editor_id, "INSERT", "operator")]
+        assert [item[0:3] for item in translation_audit] == [
+            (editor_id, "INSERT", "operator_i18n"),
+            (editor_id, "INSERT", "operator_i18n"),
+        ]
+        assert [item[3]["lang"] for item in translation_audit] == ["hu", "en"]
+        assert translation_audit[0][3]["operation"] == "operator_translation_create"
+    finally:
+        if created_id is not None:
+            with owner.begin() as conn:
+                conn.execute(
+                    sa.text(
+                        "DELETE FROM audit_log WHERE entity_type IN ('operator', 'operator_i18n') "
+                        "AND entity_id = :id"
+                    ),
+                    {"id": created_id},
+                )
+                conn.execute(sa.text("DELETE FROM operator WHERE id = :id"), {"id": created_id})
+
+
+def test_invalid_creations_are_rejected_without_changes(operator):
+    client, owner, editor_id, token, _operator_id, unique = operator
+    csrf = csrf_token(client, token)
+    url = "/api/admin/v1/operators"
+    invalid_bodies = [
+        valid_body(f"Új üzemeltető {unique}", country_code="ZZ"),
+        valid_body(f"Új üzemeltető {unique}", translations=[{"lang": "xx", "display_name": "X"}]),
+        valid_body("   "),
+        valid_body(f"Új üzemeltető {unique}", founded=999),
+        valid_body("x" * 301),
+    ]
+    with owner.connect() as conn:
+        before = conn.execute(sa.text("SELECT count(*) FROM operator")).scalar_one()
+    for body in invalid_bodies:
+        response = client.post(url, json=body, headers=headers(token, csrf))
+        assert response.status_code == 422, (body, response.text)
+    with owner.connect() as conn:
+        after = conn.execute(sa.text("SELECT count(*) FROM operator")).scalar_one()
+        audit_count = conn.execute(
+            sa.text(
+                "SELECT count(*) FROM audit_log WHERE actor_id = :actor "
+                "AND entity_type IN ('operator', 'operator_i18n')"
+            ),
+            {"actor": editor_id},
+        ).scalar_one()
+    assert after == before
+    assert audit_count == 0

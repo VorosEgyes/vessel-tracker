@@ -41,16 +41,34 @@ type DeleteCall = {
   id: number;
   csrf: string | null;
 };
+type CreateCall = {
+  body: PatchCall["body"];
+  csrf: string | null;
+};
+type CreatedDetail = {
+  id: number;
+  legal_name: string;
+  country_code: string;
+  website: string | null;
+  founded: number | null;
+  translations: TranslationRow[];
+};
 
 async function setup(
   page: Page,
-  options: { patchStatus?: number; csrfStatus?: number } = {},
+  options: {
+    patchStatus?: number;
+    postStatus?: number;
+    csrfStatus?: number;
+  } = {},
 ) {
   const state = {
     queries: [] as string[],
     patches: [] as PatchCall[],
+    posts: [] as CreateCall[],
     deletes: [] as DeleteCall[],
     listRequests: 0,
+    createdDetail: null as CreatedDetail | null,
   };
   await page.route(
     /\/api\/(?:admin\/v1\/(?:csrf|operators(?:\/\d+)?)|v1\/countries)(?:\?.*)?$/,
@@ -59,7 +77,7 @@ async function setup(
       const headers = {
         "Access-Control-Allow-Origin": new URL(page.url()).origin,
         "Access-Control-Allow-Credentials": "true",
-        "Access-Control-Allow-Methods": "GET, PATCH, DELETE, OPTIONS",
+        "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
         "Access-Control-Allow-Headers": "content-type, x-csrf-token",
       };
       if (request.method() === "OPTIONS") {
@@ -100,6 +118,40 @@ async function setup(
         return;
       }
       if (url.pathname.endsWith("/operators")) {
+        if (request.method() === "POST") {
+          const body = request.postDataJSON() as PatchCall["body"];
+          state.posts.push({
+            body,
+            csrf: request.headers()["x-csrf-token"] ?? null,
+          });
+          const status = options.postStatus ?? 201;
+          if (status === 201) {
+            state.createdDetail = {
+              id: 2,
+              legal_name: body.legal_name,
+              country_code: body.country_code,
+              website: body.website,
+              founded: body.founded,
+              translations: body.translations.map((item) => ({
+                lang: item.lang,
+                display_name: item.display_name,
+                description: item.description,
+              })),
+            };
+            await route.fulfill({
+              status,
+              headers,
+              json: state.createdDetail,
+            });
+          } else {
+            await route.fulfill({
+              status,
+              headers,
+              json: { detail: "Invalid operator data" },
+            });
+          }
+          return;
+        }
         state.listRequests++;
         state.queries.push(url.search);
         await route.fulfill({
@@ -144,6 +196,14 @@ async function setup(
             ...(status === 204
               ? {}
               : { json: { detail: "Invalid operator data" } }),
+          });
+          return;
+        }
+        if (Number(detail[1]) === 2 && state.createdDetail) {
+          await route.fulfill({
+            status: 200,
+            headers,
+            json: state.createdDetail,
           });
           return;
         }
@@ -341,4 +401,80 @@ test("deleting the operator asks for confirmation, sends the CSRF token and clos
     "A(z) „Magyarországi Állami Hajózási Társaság” üzemeltető törölve.",
   );
   expect(state.listRequests).toBeGreaterThanOrEqual(2);
+});
+
+test("a new operator is created with the submitted fields and translations", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.locator("#operator-new").click();
+  await expect(page.locator("#operator-editor")).toBeVisible();
+  await expect(page.locator("#operator-editor-mode")).toHaveText("Létrehozás");
+  await expect(page.locator("#operator-editor-name")).toHaveText(
+    "Új üzemeltető",
+  );
+  await expect(page.locator("#operator-editor-id")).toHaveText("");
+  await expect(page.locator("#operator-legal-name")).toHaveValue("");
+  await expect(page.locator("#operator-country")).toHaveValue("HU");
+  await expect(page.locator(".operator-language")).toHaveCount(3);
+  await expect(page.locator("#operator-delete")).toBeDisabled();
+  await expect(page.locator("#operator-save")).toBeEnabled();
+
+  await page.locator("#operator-legal-name").fill("Új Üzemeltető Kft.");
+  await page
+    .locator("#operator-website")
+    .fill("https://uj-operator.example.hu");
+  await page.locator("#operator-founded").fill("2015");
+  await page.locator('[data-operator-lang="hu"] input').fill("Új Üzemeltető");
+  await page.locator('[data-operator-lang="hu"] textarea').fill("Leírás.");
+  await page.locator("#operator-save").click();
+  await expect(page.locator("#operator-editor-message")).toHaveText(
+    "Az üzemeltető létrehozva.",
+  );
+  await expect(page.locator("#operator-editor-id")).toHaveText("#2");
+  await expect(page.locator("#operator-editor-mode")).toHaveText("Szerkesztés");
+  expect(state.posts).toHaveLength(1);
+  const sent = state.posts[0]!;
+  expect(sent.csrf).toBe(csrfToken);
+  expect(sent.body.legal_name).toBe("Új Üzemeltető Kft.");
+  expect(sent.body.country_code).toBe("HU");
+  expect(sent.body.website).toBe("https://uj-operator.example.hu");
+  expect(sent.body.founded).toBe(2015);
+  expect(sent.body.translations).toEqual([
+    { lang: "hu", display_name: "Új Üzemeltető", description: "Leírás." },
+    { lang: "en", display_name: null, description: null },
+    { lang: "de", display_name: null, description: null },
+  ]);
+  expect(state.listRequests).toBeGreaterThanOrEqual(2);
+});
+
+test("a rejected creation keeps the form and shows the validation message", async ({
+  page,
+}) => {
+  const state = await setup(page, { postStatus: 422 });
+  await page.locator("#operator-new").click();
+  await expect(page.locator("#operator-editor")).toBeVisible();
+  await page.locator("#operator-legal-name").fill("Hibás üzemeltető");
+  await page.locator("#operator-save").click();
+  await expect(page.locator("#operator-editor-message")).toHaveText(
+    "A megadott adatok érvénytelenek. Ellenőrizd a mezőket.",
+  );
+  await expect(page.locator("#operator-legal-name")).toHaveValue(
+    "Hibás üzemeltető",
+  );
+  await expect(page.locator("#operator-editor-mode")).toHaveText("Létrehozás");
+  expect(state.posts).toHaveLength(1);
+});
+
+test("cancel closes the new operator form without sending anything", async ({
+  page,
+}) => {
+  const state = await setup(page);
+  await page.locator("#operator-new").click();
+  await expect(page.locator("#operator-editor")).toBeVisible();
+  await page.locator("#operator-legal-name").fill("Félbehagyott Kft.");
+  await expect(page.locator("#operator-dirty")).toBeVisible();
+  await page.locator("#operator-cancel").click();
+  await expect(page.locator("#operator-editor")).toBeHidden();
+  expect(state.posts).toHaveLength(0);
 });

@@ -36,6 +36,7 @@ const root = required<HTMLElement>("#editor-operators");
 const searchForm = required<HTMLFormElement>("#operator-search");
 const searchInput = required<HTMLInputElement>("#operator-search-input");
 const searchClear = required<HTMLButtonElement>("#operator-search-clear");
+const newButton = required<HTMLButtonElement>("#operator-new");
 const status = required<HTMLElement>("#operator-status");
 const retry = required<HTMLButtonElement>("#operator-retry");
 const count = required<HTMLElement>("#operator-count");
@@ -46,6 +47,7 @@ const next = required<HTMLButtonElement>("#operator-next");
 const pageLabel = required<HTMLElement>("#operator-page");
 const editorPanel = required<HTMLElement>("#operator-editor");
 const editorId = required<HTMLElement>("#operator-editor-id");
+const editorMode = required<HTMLElement>("#operator-editor-mode");
 const editorName = required<HTMLElement>("#operator-editor-name");
 const dirtyBadge = required<HTMLElement>("#operator-dirty");
 const form = required<HTMLFormElement>("#operator-form");
@@ -87,6 +89,7 @@ let countries: Country[] = [];
 let saving = false;
 let deleting = false;
 let detailLoading = false;
+let creating = false;
 let dirty = false;
 
 function setMessage(text: string, tone: MessageTone = "") {
@@ -202,8 +205,9 @@ function updateDirtyState() {
     originalState !== undefined &&
     JSON.stringify(readFormState()) !== JSON.stringify(originalState);
   dirtyBadge.hidden = !dirty;
-  save.disabled = saving || deleting || detailLoading || !dirty;
-  cancel.disabled = saving || deleting || detailLoading || !dirty;
+  save.disabled = saving || deleting || detailLoading || (!dirty && !creating);
+  cancel.disabled =
+    saving || deleting || detailLoading || (!dirty && !creating);
   deleteButton.disabled = saving || deleting || detailLoading || !current;
   updateTabIndicators();
 }
@@ -224,16 +228,16 @@ function applyActiveLanguage() {
   }
 }
 
-function renderTranslations(detail: OperatorDetail) {
-  const items = [...detail.translations].sort(
+function renderTranslations(items: OperatorDetail["translations"]) {
+  const ordered = [...items].sort(
     (left, right) => languageRank(left.lang) - languageRank(right.lang),
   );
-  activeLang = items.some((item) => item.lang === "hu")
+  activeLang = ordered.some((item) => item.lang === "hu")
     ? "hu"
-    : (items[0]?.lang ?? "");
+    : (ordered[0]?.lang ?? "");
   const tabs = document.createDocumentFragment();
   const panels = document.createDocumentFragment();
-  for (const item of items) {
+  for (const item of ordered) {
     const label = LANGUAGE_LABELS[item.lang] ?? item.lang;
     const tab = document.createElement("button");
     tab.type = "button";
@@ -314,9 +318,11 @@ function markSelected(id: number) {
 
 function renderDetail(detail: OperatorDetail, successMessage = "") {
   detailLoading = false;
+  creating = false;
   current = detail;
   editorPanel.hidden = false;
   form.hidden = false;
+  editorMode.textContent = "Szerkesztés";
   editorId.textContent = `#${detail.id}`;
   editorName.textContent = detail.legal_name;
   legalName.value = detail.legal_name;
@@ -326,7 +332,7 @@ function renderDetail(detail: OperatorDetail, successMessage = "") {
     detail.founded === null || detail.founded === undefined
       ? ""
       : String(detail.founded);
-  renderTranslations(detail);
+  renderTranslations(detail.translations);
   originalState = readFormState();
   clearInvalid();
   setMessage(successMessage, successMessage ? "success" : "");
@@ -338,6 +344,8 @@ async function openOperator(id: number, successMessage = ""): Promise<void> {
   const request = ++detailRequestId;
   detailLoading = true;
   deleting = false;
+  creating = false;
+  editorMode.textContent = "Szerkesztés";
   if (!current) {
     editorPanel.hidden = false;
     form.hidden = true;
@@ -378,6 +386,39 @@ async function openOperator(id: number, successMessage = ""): Promise<void> {
     setMessage("Az üzemeltető nem tölthető be. Próbáld újra később.", "error");
     updateDirtyState();
   }
+}
+
+function startCreate(): void {
+  detailRequestId += 1;
+  detailLoading = false;
+  deleting = false;
+  creating = true;
+  current = undefined;
+  editorPanel.hidden = false;
+  form.hidden = false;
+  editorMode.textContent = "Létrehozás";
+  editorId.textContent = "";
+  editorName.textContent = "Új üzemeltető";
+  legalName.value = "";
+  fillCountryOptions("HU");
+  website.value = "";
+  founded.value = "";
+  renderTranslations(
+    LANGUAGE_ORDER.map((lang) => ({
+      lang,
+      display_name: null,
+      description: null,
+    })),
+  );
+  originalState = readFormState();
+  clearInvalid();
+  setMessage("");
+  markSelected(0);
+  updateDirtyState();
+  if (window.matchMedia("(max-width: 960px)").matches) {
+    editorPanel.scrollIntoView({ block: "start" });
+  }
+  legalName.focus();
 }
 
 function applyFormState(state: FormState) {
@@ -670,6 +711,19 @@ retry.addEventListener("click", () => {
   void loadList();
 });
 
+newButton.addEventListener("click", () => {
+  if (saving || deleting || detailLoading) return;
+  if (
+    dirty &&
+    !window.confirm(
+      "Mentetlen módosítások vannak. Ha új üzemeltetőt kezdesz el, ezek elvesznek. Folytatod?",
+    )
+  ) {
+    return;
+  }
+  startCreate();
+});
+
 previous.addEventListener("click", () => {
   if (page <= 1) return;
   page -= 1;
@@ -713,7 +767,8 @@ function handleFormInput(event: Event) {
     updateDescriptionCounter(target);
   }
   if (target === legalName) {
-    editorName.textContent = legalName.value.trim() || "Üzemeltető";
+    editorName.textContent =
+      legalName.value.trim() || (creating ? "Új üzemeltető" : "Üzemeltető");
   }
   updateDirtyState();
 }
@@ -722,7 +777,23 @@ form.addEventListener("input", handleFormInput);
 form.addEventListener("change", handleFormInput);
 
 cancel.addEventListener("click", () => {
-  if (!originalState || !current || saving) return;
+  if (saving || deleting || detailLoading) return;
+  if (creating) {
+    creating = false;
+    current = undefined;
+    originalState = undefined;
+    dirty = false;
+    dirtyBadge.hidden = true;
+    editorPanel.hidden = true;
+    editorMode.textContent = "Szerkesztés";
+    editorId.textContent = "";
+    editorName.textContent = "Üzemeltető";
+    form.reset();
+    setMessage("");
+    updateDirtyState();
+    return;
+  }
+  if (!originalState || !current) return;
   applyFormState(originalState);
   clearInvalid();
   setMessage("");
@@ -732,7 +803,7 @@ cancel.addEventListener("click", () => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  if (!current || saving || detailLoading) return;
+  if ((!current && !creating) || saving || detailLoading) return;
   clearInvalid();
   const state = readFormState();
   const problem = validate(state);
@@ -747,9 +818,9 @@ form.addEventListener("submit", async (event) => {
     return;
   }
   const payload = buildPayload(state);
-  const operatorId = current.id;
+  const creatingNow = creating;
   saving = true;
-  setMessage("Mentés…");
+  setMessage(creatingNow ? "Létrehozás…" : "Mentés…");
   updateDirtyState();
   try {
     const csrf = await readCsrfToken(client);
@@ -762,6 +833,39 @@ form.addEventListener("submit", async (event) => {
       );
       return;
     }
+    if (creatingNow) {
+      const created = await client.POST("/api/admin/v1/operators", {
+        body: payload,
+        headers: { "X-CSRF-Token": csrf.token },
+        credentials: "include",
+        cache: "no-store",
+        referrerPolicy: "no-referrer",
+      });
+      if (created.response.status === 201 && created.data) {
+        creating = false;
+        await Promise.all([
+          openOperator(created.data.id, "Az üzemeltető létrehozva."),
+          loadList(),
+        ]);
+        return;
+      }
+      const code = created.response.status;
+      setMessage(
+        code === 401
+          ? SESSION_MESSAGE
+          : code === 403
+            ? "A létrehozás nem engedélyezett (hiányzó vagy lejárt biztonsági token)."
+            : code === 422
+              ? "A megadott adatok érvénytelenek. Ellenőrizd a mezőket."
+              : code === 503
+                ? "A szerkesztői felület jelenleg nem elérhető."
+                : "A létrehozás nem sikerült. Próbáld újra.",
+        "error",
+      );
+      return;
+    }
+    if (!current) return;
+    const operatorId = current.id;
     const result = await client.PATCH("/api/admin/v1/operators/{operator_id}", {
       params: { path: { operator_id: operatorId } },
       body: payload,
@@ -793,7 +897,12 @@ form.addEventListener("submit", async (event) => {
       "error",
     );
   } catch {
-    setMessage("A mentés nem sikerült. Próbáld újra.", "error");
+    setMessage(
+      creatingNow
+        ? "A létrehozás nem sikerült. Próbáld újra."
+        : "A mentés nem sikerült. Próbáld újra.",
+      "error",
+    );
   } finally {
     saving = false;
     updateDirtyState();

@@ -6411,6 +6411,71 @@
         "tags": [
           "editor operators"
         ]
+      },
+      "post": {
+        "description": "Create an operator with the submitted translation rows.",
+        "operationId": "create_operator_endpoint_api_admin_v1_operators_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Csrf-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperatorUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperatorDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Invalid or expired editor session"
+          },
+          "403": {
+            "description": "Invalid CSRF token or password change required"
+          },
+          "422": {
+            "description": "Invalid operator data"
+          },
+          "503": {
+            "description": "Operator maintenance unavailable"
+          }
+        },
+        "security": [
+          {
+            "EditorSession": []
+          }
+        ],
+        "summary": "Create Operator Endpoint",
+        "tags": [
+          "editor operators"
+        ]
       }
     },
     "/api/admin/v1/operators/{operator_id}": {

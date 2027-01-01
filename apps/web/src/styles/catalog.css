@@ -581,6 +581,15 @@ td {
 .operator-search label {
   flex: 1 1 11rem;
 }
+.operator-new {
+  width: 100%;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  background: #ffffff;
+  border: 1px solid #136a96;
+  color: #136a96;
+  font-weight: 700;
+}
 #operator-status {
   min-height: 1.3em;
   margin: 0.4rem 0 0;

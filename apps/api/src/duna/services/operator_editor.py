@@ -381,6 +381,102 @@ async def update_operator(
     return "updated"
 
 
+async def create_operator(
+    factory: async_sessionmaker[AsyncSession],
+    *,
+    legal_name: object,
+    country_code: object,
+    website: object,
+    founded: object,
+    translations: object,
+    actor_id: int,
+) -> int:
+    """Create one operator with the given translation rows.
+
+    Returns the new operator id. Invalid data raises `InvalidOperatorError`
+    before any write is committed.
+    """
+    if actor_id <= 0:
+        raise ValueError("An actor is required")
+    normalized_name = _required_text(legal_name, limit=MAX_LEGAL_NAME_LENGTH, field="legal_name")
+    normalized_country = _normalize_country_code(country_code)
+    normalized_website = _normalize_website(website)
+    normalized_founded = _normalize_founded(founded)
+    normalized_translations = _normalize_translations(translations)
+    require_private_parameters(factory)
+
+    async with factory() as session, session.begin():
+        await require_restricted_system_functions(session)
+        await set_audit_actor(session, actor_id=actor_id)
+        country = await session.scalar(
+            text("SELECT code FROM public.country WHERE code = :code"),
+            {"code": normalized_country},
+        )
+        if country is None:
+            raise InvalidOperatorError("Unknown country code")
+        known_languages = {
+            str(code)
+            for code in (
+                (await session.execute(text("SELECT code FROM public.language"))).scalars().all()
+            )
+        }
+        if any(str(item["lang"]) not in known_languages for item in normalized_translations):
+            raise InvalidOperatorError("Unknown language")
+        operator_id = await session.scalar(
+            text("""
+                INSERT INTO public.operator (legal_name, country_code, website, founded)
+                VALUES (:legal_name, :country_code, :website, :founded)
+                RETURNING id
+            """),
+            {
+                "legal_name": normalized_name,
+                "country_code": normalized_country,
+                "website": normalized_website,
+                "founded": normalized_founded,
+            },
+        )
+        if operator_id is None:
+            raise ValueError("The operator was not created")
+        for item in normalized_translations:
+            if item["display_name"] is None and item["description"] is None:
+                continue
+            await session.execute(
+                text("""
+                    INSERT INTO public.operator_i18n
+                        (operator_id, lang, display_name, description)
+                    VALUES (:operator_id, :lang, :display_name, :description)
+                """),
+                {
+                    "operator_id": operator_id,
+                    "lang": item["lang"],
+                    "display_name": item["display_name"],
+                    "description": item["description"],
+                },
+            )
+            await session.execute(
+                text("""
+                    INSERT INTO public.audit_log
+                        (actor_id, action, entity_type, entity_id, after)
+                    VALUES (:actor_id, 'INSERT', 'operator_i18n', :operator_id,
+                            CAST(:after AS jsonb))
+                """),
+                {
+                    "actor_id": actor_id,
+                    "operator_id": operator_id,
+                    "after": json.dumps(
+                        {
+                            "operation": "operator_translation_create",
+                            "lang": item["lang"],
+                            "display_name": item["display_name"],
+                            "description": item["description"],
+                        },
+                        ensure_ascii=False,
+                    ),
+                },
+            )
+    return int(operator_id)
+
+
 async def delete_operator(
     factory: async_sessionmaker[AsyncSession], *, operator_id: int, actor_id: int
 ) -> str:

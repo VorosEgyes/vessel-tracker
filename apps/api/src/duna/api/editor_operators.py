@@ -14,6 +14,7 @@ from duna.api.auth import EditorIdentity, get_current_editor, require_editor_csr
 from duna.schemas.common import Page, PageMeta
 from duna.services.operator_editor import (
     InvalidOperatorError,
+    create_operator,
     delete_operator,
     list_operators,
     read_operator,
@@ -129,6 +130,49 @@ async def list_operators_endpoint(
             has_more=page * per_page < total,
         ),
     )
+
+
+@router.post(
+    "/operators",
+    status_code=201,
+    response_model=OperatorDetail,
+    responses={
+        401: {"description": "Invalid or expired editor session"},
+        403: {"description": "Invalid CSRF token or password change required"},
+        422: {"description": "Invalid operator data"},
+        503: {"description": "Operator maintenance unavailable"},
+    },
+)
+async def create_operator_endpoint(
+    payload: OperatorUpdate,
+    factory: Annotated[async_sessionmaker[AsyncSession], Depends(get_operator_editor_factory)],
+    identity: Annotated[EditorIdentity, Depends(require_editor_csrf)],
+) -> OperatorDetail:
+    """Create an operator with the submitted translation rows."""
+    translations = (
+        [item.model_dump() for item in payload.translations]
+        if payload.translations is not None
+        else None
+    )
+    try:
+        operator_id = await create_operator(
+            factory,
+            legal_name=payload.legal_name,
+            country_code=payload.country_code,
+            website=payload.website,
+            founded=payload.founded,
+            translations=translations,
+            actor_id=identity.id,
+        )
+        row = await read_operator(factory, operator_id=operator_id)
+    except InvalidOperatorError:
+        raise HTTPException(status_code=422, detail="Invalid operator data") from None
+    except (SQLAlchemyError, OSError, RuntimeError, ValueError):
+        logger.error("Operator maintenance unavailable")
+        raise HTTPException(status_code=503, detail="Operator maintenance unavailable") from None
+    if row is None:
+        raise HTTPException(status_code=503, detail="Operator maintenance unavailable")
+    return OperatorDetail.model_validate(row)
 
 
 @router.get(

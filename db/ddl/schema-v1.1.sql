@@ -2618,8 +2618,12 @@ END;
 $$;
 GRANT USAGE ON SCHEMA public TO vt_operator_editor;
 GRANT SELECT (id, legal_name, country_code, website, founded),
+      INSERT (legal_name, country_code, website, founded),
       UPDATE (legal_name, country_code, website, founded)
     ON operator TO vt_operator_editor;
+-- **Az uj uzemelteto azonositoja** -> **az `id` identity oszlop** ->
+-- **a szekvenciat a szerep hasznalja** (a `20270101_0063` migracio).
+GRANT USAGE, SELECT ON SEQUENCE public.operator_id_seq TO vt_operator_editor;
 GRANT SELECT (operator_id, lang, display_name, description),
       INSERT (operator_id, lang, display_name, description),
       UPDATE (display_name, description)

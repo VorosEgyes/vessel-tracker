@@ -22,9 +22,10 @@ import EditorHeader from "../../components/EditorHeader.astro";
         <h1>Üzemeltetők karbantartása</h1>
         <p>
           Keress vagy válassz üzemeltetőt a listából, majd szerkeszd a
-          törzsadatait és a nyelvi megnevezéseit. A mentés naplózott, és azonnal
-          az adatbázisba kerül. A törlés az üzemeltetőt a hajókról is
-          eltávolítja, de a hajókat nem törli.
+          törzsadatait és a nyelvi megnevezéseit. Az „Új üzemeltető” gombbal új
+          céget is létrehozhatsz. A mentés naplózott, és azonnal az adatbázisba
+          kerül. A törlés az üzemeltetőt a hajókról is eltávolítja, de a hajókat
+          nem törli.
         </p>
         <p>
           <a href="/szerkeszto/">Munkafelület</a>
@@ -59,6 +60,9 @@ import EditorHeader from "../../components/EditorHeader.astro";
               hidden>Törlés</button
             >
           </form>
+          <button id="operator-new" type="button" class="operator-new">
+            Új üzemeltető
+          </button>
           <p id="operator-status" role="status" aria-live="polite"></p>
           <button id="operator-retry" type="button" hidden>Újrapróbálás</button>
           <p id="operator-count"></p>
@@ -81,7 +85,8 @@ import EditorHeader from "../../components/EditorHeader.astro";
           <header class="operator-editor__head">
             <div>
               <p class="eyebrow">
-                Szerkesztés · <span id="operator-editor-id"></span>
+                <span id="operator-editor-mode">Szerkesztés</span> ·
+                <span id="operator-editor-id"></span>
               </p>
               <h2 id="operator-editor-title">
                 <span id="operator-editor-name">Üzemeltető</span>

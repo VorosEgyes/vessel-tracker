@@ -232,7 +232,11 @@ export interface paths {
          */
         get: operations["list_operators_endpoint_api_admin_v1_operators_get"];
         put?: never;
-        post?: never;
+        /**
+         * Create Operator Endpoint
+         * @description Create an operator with the submitted translation rows.
+         */
+        post: operations["create_operator_endpoint_api_admin_v1_operators_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3863,6 +3867,60 @@ export interface operations {
                 content?: never;
             };
             /** @description Invalid operator page request */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Operator maintenance unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    create_operator_endpoint_api_admin_v1_operators_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-CSRF-Token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperatorUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperatorDetail"];
+                };
+            };
+            /** @description Invalid or expired editor session */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid CSRF token or password change required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid operator data */
             422: {
                 headers: {
                     [name: string]: unknown;
