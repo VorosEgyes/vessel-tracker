@@ -18,7 +18,7 @@
 #
 # **HASZNÁLAT**:
 #   infra/prune-images.sh              # dry-run: mit törölne (nincs változás)
-#   infra/prune-images.sh --apply      # tényleges törlés (heti cron)
+#   infra/prune-images.sh --apply      # tényleges törlés (napi cron)
 set -euo pipefail
 
 APPLY=0

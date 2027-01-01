@@ -231,20 +231,20 @@ CRON
 
   # **A HOST-SZINTŰ IMAGE-RETENCIÓ** (nem környezetfüggő) -> külön fájl
   # (`duna-prune`), hogy a staging és a production cronja ne írja felül
-  # egymást, és ne is duplikálódjon -> heti egyszer, vasárnap 06:07
-  # (a 03:17-es mentés és a napi 05:17-es betöltés után) ->
+  # egymást, és ne is duplikálódjon -> naponta 06:07
+  # (a napi 05:17-es betöltés után) ->
   # a `prune-images.sh --apply` (a `docs/uzemeltetes-ujratervezes.md` 3.2).
   local PRUNE_FILE="${CRON_DIR}/duna-prune"
   local PRUNE_CONTENT
   PRUNE_CONTENT=$(cat <<'CRON'
-# a vessel-tracker image-retrecio (heti) — a docs/uzemeltetes-ujratervezes.md 3.2
+# a vessel-tracker image-retrecio (napi) — a docs/uzemeltetes-ujratervezes.md 3.2
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 
-# vasarnap 06:07 (a heti mentes es a napi betoltes utan)
+# naponta 06:07 (a napi betoltes utan)
 # **A KÖZÖS ZÁR** -> a prune nem futhat a deploy alatt (az image-ek
 # cseréje és a prune versenyezne, a `fejlesztesi-iranyok.md` 13. pontja).
-7 6 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock /opt/duna/infra/prune-images.sh --apply >> /var/log/duna-prune.log 2>&1
+7 6 * * * root flock -s -w 1800 /tmp/duna-deploy.lock /opt/duna/infra/prune-images.sh --apply >> /var/log/duna-prune.log 2>&1
 
 # A regi naplok megmaradnak; nincs automatikus torles.
 30 7 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock /usr/bin/logrotate -s /var/lib/duna-logrotate.status /opt/duna/infra/logrotate.conf >> /var/log/duna-logrotate.log 2>&1

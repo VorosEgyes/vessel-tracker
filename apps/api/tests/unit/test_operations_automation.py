@@ -183,7 +183,7 @@ def test_prune_protects_any_tag_used_by_a_running_or_stopped_container(tmp_path)
 
 
 # =====================================================================
-# A heti prune cron (infra/deploy.sh install_crontab)
+# A napi prune cron (infra/deploy.sh install_crontab)
 # =====================================================================
 def _install_crontab(environment: str, cron_dir: pathlib.Path) -> None:
     source = DEPLOY.read_text()
@@ -208,7 +208,7 @@ def _install_crontab(environment: str, cron_dir: pathlib.Path) -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_the_crontab_installs_the_weekly_prune_job(tmp_path):
+def test_the_crontab_installs_the_daily_prune_job(tmp_path):
     cron_dir = tmp_path / "cron.d"
     cron_dir.mkdir()
     _install_crontab("staging", cron_dir)
@@ -217,8 +217,8 @@ def test_the_crontab_installs_the_weekly_prune_job(tmp_path):
     content = prune_file.read_text()
     assert "/opt/duna/infra/prune-images.sh --apply" in content
     assert ">> /var/log/duna-prune.log 2>&1" in content
-    # **a heti időpont vasárnap** (7 6 * * 0)
-    assert "7 6 * * 0 root" in content
+    # **a napi időpont** (7 6 * * *)
+    assert "7 6 * * * root" in content
     # **a környezeti cronok nem tartalmazzák** (ne fusson kétszer)
     assert "prune-images.sh" not in (cron_dir / "duna-ops").read_text()
 

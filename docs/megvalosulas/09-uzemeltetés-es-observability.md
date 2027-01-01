@@ -58,7 +58,7 @@ PostgreSQL-be. A Pi soha nem ír a termékadatbázisba.
 | vasárnap 04:47 | `infra/restore-drill.sh` | `/var/log/<prefix>-restore-drill.log` |
 | naponta 05:17 | `infra/load-state.sh` | `/var/log/<prefix>-load-state.log` |
 | óránként :23 | `infra/watchdog/watchdog.sh` | `/var/log/<prefix>-watchdog.log` |
-| vasárnap 06:07 | `infra/prune-images.sh --apply` (a közös `/etc/cron.d/duna-prune`-ból) | `/var/log/duna-prune.log` |
+| naponta 06:07 | `infra/prune-images.sh --apply` (a közös `/etc/cron.d/duna-prune`-ból) | `/var/log/duna-prune.log` |
 | vasárnap 07:30 | `logrotate` a `infra/logrotate.conf` alapján (közös cron) | `/var/log/duna-logrotate.log` |
 
 A `check-pull.sh` hétfőn 09:00-kor fut. A cron-feladatok megosztott (`flock -s`)
@@ -70,7 +70,7 @@ cron-bejegyzéseket ellenőrzi. A még nem létező napló csak figyelmeztetés:
 ellenőrzés nem indítja el a feladatokat, és nem igazolja azok sikeres futását.
 
 **A host-szintű image-retenció** (`infra/prune-images.sh`, a közös
-`/etc/cron.d/duna-prune` fájlból, vasárnap 06:07, `--apply` kapcsolóval; a
+`/etc/cron.d/duna-prune` fájlból, naponta 06:07, `--apply` kapcsolóval; a
 `deploy.sh` telepíti mindkét környezet deployjánál): a vessel-tracker image-ek
 közül a futó konténerek image-ei, környezetenként a legutóbbi 3 SHA tag és a
 postgres legutóbbi 1 tagja marad meg; utána `docker image prune -f` (csak a
@@ -375,7 +375,7 @@ tail -5 ~/.ais-pull.log
 | A feladat | A gyakoriság |
 |---|---|
 | **az `ais-data/` fájlok törlése** (a heti ~762 MB-os másolatok) | **hetente** — a fogadó nem töröl, a takarítás kézi |
-| **a vessel-tracker image-ek retenciója** (`infra/prune-images.sh --apply`) | hetente (vasárnap 06:07, `/etc/cron.d/duna-prune`) |
+| **a vessel-tracker image-ek retenciója** (`infra/prune-images.sh --apply`) | naponta (06:07, `/etc/cron.d/duna-prune`) |
 | a fogadó script (`/usr/local/bin/nas-receive-ais.sh`) ellenőrzése | a Pi cseréjénél |
 | a `command=` kulcs rotációja | évente |
 

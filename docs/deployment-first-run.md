@@ -534,7 +534,7 @@ curl -s http://127.0.0.1:8001/health | jq         # {"status":"ok","database":"o
 
 A cron-feladatok megosztott `flock -s` zárat tartanak a `/tmp/duna-deploy.lock` fájlon,
 a deploy (`flock -x`) alatt nem futnak. A `deploy.sh`
-a közös `/etc/cron.d/duna-prune` fájlt is telepíti (vasárnap 06:07:
+a közös `/etc/cron.d/duna-prune` fájlt is telepíti (naponta 06:07:
 `infra/prune-images.sh --apply` → `/var/log/duna-prune.log`); a staging auto-deploy a
 NAS-on kézzel telepített `/etc/cron.d/duna-auto`-ból fut (öt percenként,
 `infra/auto-deploy-staging.sh` → `/volume1/docker/duna-staging/auto-deploy.log`).
