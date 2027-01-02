@@ -930,7 +930,10 @@ async function openVessel(vesselId: number) {
 async function fetchListItems(query: string): Promise<ListItem[]> {
   const items: ListItem[] = [];
   const seen = new Set<number>();
-  const perPage = missingOnly ? 200 : 50;
+  // **Minden oldalt betolt** (a maximalis `per_page` 200) -> **a
+  // szerkesztoi listaban az osszes hajo latszik** (a korabbi elso oldal
+  // utan megallt, ezert a lista tobbi hajoja nem volt elerheto).
+  const perPage = 200;
   for (let page = 1; ; page++) {
     const result = await client.GET("/api/v1/vessels", {
       params: {
@@ -972,7 +975,7 @@ async function fetchListItems(query: string): Promise<ListItem[]> {
       seen.add(item.id);
       items.push(item);
     }
-    if (!missingOnly || !meta.has_more) break;
+    if (!meta.has_more) break;
     if (page >= 100) throw new Error("Too many vessel list pages");
   }
   return missingOnly ? items.filter((item) => item.photo_count === 0) : items;

@@ -74,7 +74,7 @@ async function setup(page: Page) {
         headers,
         json: {
           data: [listItem],
-          meta: { page: 1, per_page: 50, has_more: false },
+          meta: { page: 1, per_page: 200, has_more: false },
         },
       });
       return;
@@ -406,6 +406,48 @@ test("the picker lists the public catalogue and opens the editable sheet", async
   await expect(page.locator("#sheet-editor")).toBeVisible();
   await expect(page.locator("#sheet-name")).toHaveValue("DUNA TESZT");
   expect(new URL(page.url()).searchParams.get("id")).toBe(String(vesselId));
+});
+
+test("the picker loads every vessel list page", async ({ page }) => {
+  await setup(page);
+  const requestedPages: number[] = [];
+  await page.route(/\/api\/v1\/vessels(\?.*)?$/, async (route) => {
+    const url = new URL(route.request().url());
+    const requestedPage = Number(url.searchParams.get("page") ?? "1");
+    requestedPages.push(requestedPage);
+    const headers = {
+      "Access-Control-Allow-Origin": new URL(page.url()).origin,
+      "Access-Control-Allow-Credentials": "true",
+    };
+    await route.fulfill({
+      status: 200,
+      headers,
+      json:
+        requestedPage === 1
+          ? {
+              data: [
+                { ...listItem, id: 81, slug: "elso-hajo", name: "ELSŐ HAJÓ" },
+              ],
+              meta: { page: 1, per_page: 200, has_more: true },
+            }
+          : {
+              data: [
+                {
+                  ...listItem,
+                  id: 82,
+                  slug: "masodik-hajo",
+                  name: "MÁSODIK HAJÓ",
+                },
+              ],
+              meta: { page: 2, per_page: 200, has_more: false },
+            },
+    });
+  });
+  await page.goto("/szerkeszto/adatlap/");
+  const results = page.locator("#sheet-results");
+  await expect(results).toContainText("ELSŐ HAJÓ");
+  await expect(results).toContainText("MÁSODIK HAJÓ");
+  expect(requestedPages).toEqual([1, 2]);
 });
 
 test("a signed-out click shows the login message in the picker", async ({
