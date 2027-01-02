@@ -46,12 +46,15 @@ const detail = vesselMessages[lang];
           <label for="correction-photo-source"
             >{detail.correctionPhotoSourceLabel}</label
           >
+          <!-- **A `pattern` kifejezeskent** (nem HTML-attributumkent): a sima
+               attributumban az Astro a `\S`-t `S`-re forditja -> a mezo egy
+               nagy `S`-t kovetelne ("Please match the format requested."). -->
           <input
             id="correction-photo-source"
             name="photo_source"
             type="text"
             maxlength="500"
-            pattern=".*\S.*"
+            pattern={".*\\S.*"}
             autocomplete="off"
           />
           <label class="vessel-correction__consent">

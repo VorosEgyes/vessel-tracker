@@ -1436,6 +1436,12 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(html.indexOf('id="correction-form"')).toBeGreaterThan(
         html.indexOf('class="detail-panel vessel-ais"'),
       );
+      // **A kep forrasmezojenek a `pattern`-je ep marad** (a sima HTML-
+      // attributumbol az Astro a `\S`-t `S`-re forditotta -> a mezo egy
+      // nagy S-t kovetelt, a "teszt2" nem ment at).
+      expect(html).toMatch(
+        /<input[^>]*id="correction-photo-source"[^>]*pattern="\.\*\\S\.\*"/,
+      );
       expect(html).not.toContain('name="length_m"');
       expect(html).not.toContain("additional-details");
       expect(html).not.toContain(`<dt>${expected.recordUpdated}</dt>`);
