@@ -319,7 +319,10 @@ takarítás után a listát a napi futásokból előkerülő új tükörrekordok
 bővíteni kell (2026-12-31-én négy új tükörrekord került fel: a `DNKDANY`
 a `BOGDÁNY`, a `SZ'DLIGET` a `SZŐDLIGET`, a `PEST-JUFA` a `PEST-BUDA`, a
 `243070754` a `GÖNYŰ` MMSI-je alatt; ezeket a production és a staging
-adatbázisból töröltük).
+adatbázisból töröltük; 2027-01-02-án az `L.ZSA` rekord került fel:
+MMSI 243058434, egyetlen statikus AIS-üzenet, nincs ENI/IMO/hívójel,
+semmilyen nyilvántartás nem ismeri — a rekordot a production és a
+staging adatbázisból töröltük).
 
 **A név/azonosító konzisztencia-ellenőrzés (a napi betöltőben):** az ismeretlen
 MMSI-jű sorhoz a betöltő létrehozás előtt megnézi a meglévő hajók nevét

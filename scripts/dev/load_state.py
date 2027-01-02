@@ -85,13 +85,16 @@ from duna.services.loader_common import (  # noqa: E402
 # új hajót** (a 2026-12-19-i takarítás után 2026-12-20-án újra létrejöttek;
 # a 2026-12-23-i takarítás után a listát a napi futásokból előkerült
 # tükörrekordokkal bővítettük; a 2026-12-31-i takarítás után a
-# DNKDANY/SZ'DLIGET/PEST-JUFA/GONYU tükörrekordokkal bővítettük).
+# DNKDANY/SZ'DLIGET/PEST-JUFA/GONYU tükörrekordokkal bővítettük; a
+# 2027-01-02-i takarítás után az L.ZSA (243058434, egyetlen AIS-statikus
+# üzenet, semmilyen nyilvántartás nem ismeri) is felkerült).
 IGNORED_STATE_MMSI = frozenset(
     {
         238876317,  # IP torz név (hívójel nélkül)
         242872904,  # BUDAPEST tükörrekord (kanonikus: 243070216)
         243042628,  # LUDWIG tükörrekord (kanonikus: 243042629)
         243048814,  # GONDOLA tükörrekord (kanonikus: 243042670)
+        243058434,  # L.ZSA (nincs ENI/IMO/hívójel, nyilvántartás nem ismeri)
         243058774,  # BOGDANY tükörrekord (kanonikus: 243070204)
         243064993,  # MILLENNIUM 2 tükörrekord (kanonikus: 243070123)
         243067000,  # DNKDANY tükörrekord (kanonikus: 243070204 BOGDANY)
