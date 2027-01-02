@@ -23,25 +23,19 @@
   │   (~600 sor)     │  ~0,1 MB   │  → ais-data/        │       │  vessel_i18n │
   │                  │            │  → load_state.py    │──────→│  vessel_id…  │
   └──────────────────┘            └─────────────────────┘       └──────────────┘
-        │                                  ▲
-        │ heti nyers SQLite (~762 MB)      │
-        └──────────────────────────────────┘
 ```
 
-**Két út van:**
-
-| | A napi **CSV**-út | A heti **SQLite**-út |
-|---|---|---|
-| **mire való** | **a legutolsó pozíció** frissítése (a katalógus) | **a teljes archivum** (a nevek, az ENI/IMO, a hajtípus) |
-| **a méret** | **~0,1 MB** (az `ais_state` exportja) | **~762 MB** (a teljes nyers DB) |
-| **a gyakoriság** | **naponta** (a cron 04:17) | hetente (hétfő 04:23) |
-| **a betöltő** | a `load_state.py` (a CSV-ből) | a `load_measurement.py` (a SQLite-ból) |
-| **az idő** | **másodperc** | ~7 perc |
+**Egy út van:** a napi **CSV**-út — a hajóállapot `ais_state` exportja a Pi-ről a
+NAS-ra, majd a `load_state.py` a termékadatbázisba (**~0,1 MB**, naponta 04:17-kor,
+a betöltés másodperc alatt). A korábbi heti nyers SQLite-út (hétfő 04:23, ~762 MB,
+`load_measurement.py`) 2027-01-02-én megszűnt: a Pi heti lehúzása, a NAS
+SQLite-fogadása és a `check-pull.sh` ellenőrzés kikerült. Az ENI/IMO és a statikus
+merülés a korábbi betöltésekből meglévő értékkel marad; a
+`scripts/dev/load_measurement.py` fejlesztői/backfill eszközként marad meg a
+korábbi `ais-*.db` pillanatképek betöltésére.
 
 A pozíció-előzmény nincs a termékadatbázisban: a legutolsó pozíció a
 `vessel.last_*` mezőiben él (lásd a [pozíciómodelleket](pozicio-modell-terv.md)).
-A heti SQLite-út a teljes archivumot tartja a NAS `ais-data/` mappájában, és a
-nevek, az azonosítók és a hajtípusok innen frissülnek.
 
 ---
 
@@ -61,14 +55,14 @@ nevek, az azonosítók és a hajtípusok innen frissülnek.
 | `-D sqlite:/var/lib/ais/ais.db` | a helyi nyers adat | a Pi **soha nem ír** a termékadatbázisba |
 | `RETENTION 35` | 35 nap | a nyers adat megőrzési ideje a Pi-n |
 | `STATION_ID 1` | a `bud01` telephely | a `data_source`/`ais_receiver_site` táblákhoz |
-| `NMEA ON` | a fizikai 6 bites üzenetek | **ebből olvassa a heti betöltő a neveket** |
+| `NMEA ON` | a fizikai 6 bites üzenetek | a nyers NMEA a helyi DB-ben marad |
 | `-M TD` | a vételi időbélyeg és a dekóder-meta | a `signalpower` a DB-be nem kerül (lásd a `PI-TELEPITES.md`) |
 
 **A DB három fontos táblája:**
 
 | Tábla | Tartalom | Ki használja |
 |---|---|---|
-| `ais_message` | a nyers üzenetek (`mmsi`, `type`, `nmea`, `rxtime`) | **a heti `load_measurement.py`** |
+| `ais_message` | a nyers üzenetek (`mmsi`, `type`, `nmea`, `rxtime`) | a helyi nyers adat (a napi CSV csak az `ais_state`-t olvassa) |
 | `ais_state` | **a vevő összesített állapota hajónként** (~600 sor) | **a napi `load_state.py`** |
 | `ais_stats_hourly` | a fogadási statisztikák (üzenetszám, ppm) | a mérés elemzése |
 
@@ -93,13 +87,12 @@ sudo journalctl -u ais-receiver -n 20        # a hibák (a dongle elvesztése st
 
 ## 2. A lehúzás (2. lépcső)
 
-**A cél:** a hajók legutolsó állapota és a nyers archivum a NAS-ra kerüljön.
+**A cél:** a hajók legutolsó állapota a NAS-ra kerüljön.
 
 **A cron (a telepítő felhasználó saját crontabja a Pi-n):**
 
 ```
 17 4 * * * DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-state.sh
-23 4 * * 1 DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-weekly.sh
 ```
 
 > **A cron a felhasználó crontabjába kerül, nem a `/etc/cron.d`-be:** a Debian
@@ -112,9 +105,17 @@ nem a fő út. Az `ais-pull.service` (`Type=oneshot`, `RemainAfterExit=yes`,
 új lehúzást.
 
 A `start_measurement.sh` a mellette lévő `ais-pull-after-boot.sh` fájlt
-telepíti. Boot után ez a napi CSV-t küldi el, nem a heti SQLite-mentést.
-Ha a helyi adatbázis nem áll készen vagy az átvitel sikertelen, a
-`systemd` hibás futást jelez, és az utolsó siker jelzőfájlja nem frissül.
+telepíti. Boot után ez a napi CSV-t küldi el. Ha a helyi adatbázis nem áll
+készen vagy az átvitel sikertelen, a `systemd` hibás futást jelez, és az utolsó
+siker jelzőfájlja nem frissül.
+
+**Ellenőrzés a Pi-n:**
+
+```bash
+systemctl status ais-pull.service --no-pager -n 20
+journalctl -u ais-pull.service --no-pager -n 30
+tail -5 ~/.ais-pull.log
+```
 
 ### 2.1 A napi CSV (`ais-fetch-state.sh`)
 
@@ -139,22 +140,6 @@ Ha a helyi adatbázis nem áll készen vagy az átvitel sikertelen, a
 | `to_bow`, `to_stern`, `to_port`, `to_starboard` | a méretek | |
 | `imo` | a vevőben **szám, nem feltétlenül a valódi IMO** | a betöltő **csak a 7 jegyű** értéket fogadja el (a `vessel.imo` `char(7)`) |
 
-### 2.2 A heti nyers SQLite (`ais-fetch-weekly.sh`)
-
-```
-1. sudo -n sqlite3 "$DB_FILE" ".backup '$TMP'"   → a konzisztens másolat
-2. PRAGMA integrity_check a másolaton           → a sérült másolat nem indul el
-3. ssh -i ~/.ssh/ais_pull_key <NAS_USER>@<NAS_HOST> < <a másolat>
-```
-
-**Ellenőrzés a Pi-n:**
-
-```bash
-systemctl status ais-pull.service --no-pager -n 20
-journalctl -u ais-pull.service --no-pager -n 30
-tail -5 ~/.ais-pull.log
-```
-
 ---
 
 ## 3. A fogadás a NAS-on (3. lépcső)
@@ -171,12 +156,10 @@ no-port-forwarding,no-pty,no-X11-forwarding ssh-ed25519 AAAA... <a Pi kulcsa>
 
 > **nincs sshd shell** → a Pi a NAS-on semmit más nem futtathat.
 
-**A fogadó két formátumot kezel** (a `command=` egy kulcsra marad):
-
-| A formátum | A felismerés | A célfájl |
-|---|---|---|
-| **a nyers SQLite** | a `SQLite format 3` magic | `ais-data/ais-YYYYMMDD-HHMM.db` |
-| **a hajóállapot CSV** | a fejlécek (`mmsi`, `received_at`) | `ais-data/state-YYYYMMDD-HHMM.csv` |
+**A fogadó a napi hajóállapot CSV-t fogadja** (a `command=` egy kulcsra marad):
+a felismerés a fejlécekből (`mmsi`, `received_at`), a célfájl
+`ais-data/state-YYYYMMDD-HHMM.csv`. A korábbi heti nyers SQLite-út megszűnt: a
+`SQLite format 3` fejlécet a fogadó hibával elutasítja.
 
 **A lépések:**
 
@@ -185,8 +168,7 @@ no-port-forwarding,no-pty,no-X11-forwarding ssh-ed25519 AAAA... <a Pi kulcsa>
 2. a fájlméret ellenőrzése              # a 64 B alatti üres elutasítva
 3. a formátum felismerése              # a FÁJLBÓL (a stdin-t nem szabad olvasni!)
 4. a célba mozgatás                     # sudo mv (atomi)
-5. a fejlécek ellenőrzése               # csak a CSV-nál
-6. az integritás ellenőrzése           # csak a SQLite-nál (PRAGMA integrity_check)
+5. a fejlécek ellenőrzése               # a mmsi és a received_at kötelező
 ```
 
 > **A `sudo cat > fájl` NEM működik** → **a shell nyitja meg a fájlt** (nem a
@@ -196,10 +178,6 @@ no-port-forwarding,no-pty,no-X11-forwarding ssh-ed25519 AAAA... <a Pi kulcsa>
 > inputot nem szabad olvasni** → **a `head -c 16` a stdin első 16 bájtját
 > elfogyasztaná** → **a `tee` csak a 17. bájttól kapna adatot** → **a fejlécek
 > csonkulnának**.
-
-> A NAS-on a `sudo -n sqlite3` szükséges a heti mentés fogadásához. A fogadó
-> csak sikeres, `ok` eredményű integritás-ellenőrzés után nevezi át a fájlt.
-> A napi CSV fogadásához nem kell `sqlite3`.
 
 **A célmappa:** `/volume1/docker/hermes/data/martin/work/ais-data/` a hoston →
 a konténerben `/opt/data/martin/work/ais-data/`.
@@ -270,12 +248,12 @@ jelenik meg**.
 
 > **A napi betöltő NEM írja:**
 > - a `draught`-ot — a vevő `ais_state.draught` egysége a repóban nem igazolt (a
->   heti dekóder a nyers bitekből métert számol);
+>   `load_measurement.py` dekódere a nyers bitekből métert számol);
 > - a nem 7 jegyű IMO-t — a vevő `ais_state.imo` mezője nem feltétlenül a valódi
 >   IMO (a 9 jegyű érték az MMSI utolsó 9 számjegye), ezért a betöltő eldobja.
 
-> **A kanonikus méretoszlopokról:** a heti és a napi betöltő **csak a még üres**
-> `vessel.length_m` / `beam_m` oszlopot tölti → **a szerkesztői javítás és a CSV
+> **A kanonikus méretoszlopokról:** a betöltők **csak a még üres**
+> `vessel.length_m` / `beam_m` oszlopot töltik → **a szerkesztői javítás és a CSV
 > import értéke megmarad**. A belvízi 8/200/10 üzenet **konvoj**-mérete nem a
 > hajó mérete → **a kanonikus oszlopot nem tölti** (a
 > `ais.inland.convoy_length_m` az eredettáblába kerül). A `numeric` felső határ
@@ -292,70 +270,24 @@ jelenik meg**.
 > eredetét is felírhatja** → **a szerkesztő döntése viszont megmarad** (ha van már
 > eredet-sor a mezőhöz, a betöltő nem nyúl hozzá) → **nincs örök konfliktus**.
 
-### 4.2 A heti betöltő (a nyers SQLite-ból)
+### 4.2 A heti SQLite-út (megszűnt, 2027-01-02)
 
-**A script:** `scripts/dev/load_measurement.py` (a repóban, az API image-ben).
+A napi CSV az egyetlen adatút. A korábbi heti nyers SQLite-út (a Pi
+`ais-fetch-weekly.sh`-ja → a NAS `ais-*.db` fájlja → a `load_measurement.py` → a
+`check-pull.sh`) kikerült a repóból, a cronból és a watchdogból. Az ENI/IMO és a
+statikus merülés a korábbi betöltésekből meglévő értékkel marad. A
+`scripts/dev/load_measurement.py` fejlesztői/backfill eszközként marad meg a
+korábbi `ais-*.db` pillanatképek betöltésére (a `scripts/dev/preview.py` ezt
+használja a helyi előnézethez).
 
-```bash
-docker compose -f infra/compose/staging.yml exec \
-  -e DATABASE_URL="$MIGRATION_DATABASE_URL" \
-  api python scripts/dev/load_measurement.py \
-    --db /srv/app/data/ais-latest.db \
-    --source-code own-ais-budapest
-```
-
-> **A `--db` a KONTÉNEREN BELÜLI útvonal** (a compose `DATA_DIR:/srv/app/data`
-> mount célja) → a host-oldali `DATA_DIR` migrációja (pl. a staging adat
-> átmozgatása a `/volume1/docker/duna-staging/data` alá, lásd a
-> [build- és üzemeltetési terv](uzemeltetes-ujratervezes.md)) után is
-> `/srv/app/data/ais-latest.db` marad.
-
-**A heti betöltő pótolja, amit a napi nem tud:**
-- **a hajók nevei** (a statikus 5-ös üzenetből, NMEA-dekódolással)
-- **az ENI és az IMO** (a valódi IMO a NMEA-ből jön)
-- **a hajótípusok** (a `shiptype` → a `vessel_type.code` mapping)
-- **a belvízi ENI-k** (a FI 10 üzenetek)
-
-**A heti betöltő is kitölti a kanonikus méretoszlopokat** (az 5-ös, a 19-es és a
-24-es üzenet hajótest-méreteiből) → **a 4.1 pont szabálya azonos**: **csak a még
-üres** `length_m` / `beam_m` oszlop töltődik → **a kitöltött érték eredete is
-rögzül** (a `vessel_data_origin` sora, `ais` eredettel).
-
-**A heti betöltő a legfrissebb pozíciót is írja** (`last_position_ts`, a `last_*`
-lapos mezők és a `last_geom`): a `position_stage` staging táblából egyetlen
-`UPDATE ... FROM` választja hajónként a legfrissebb sort, a frissebb nyer
-feltétellel. A lapos mezők és a `last_geom` ugyanabban a frissítésben mennek; a
-`last_geom` típusa PostGIS `geometry` (ekkor `ST_GeomFromText`), illetve PostGIS
-nélküli `text` oszlop (ekkor nyers WKT). Ez a pozíciófrissítés és a szanálás a
-napi betöltővel közös (`apps/api/src/duna/services/loader_common.py`), így a két
-betöltő azonos szabályt követ.
-
-**A MERÜLÉS A HETI ÚTBÓL JÖN** → **a `draught_max_m` a STATIKUS AIS-merülés**
-(a 5-ös üzenet, 0,1 m — a hajó legnagyobb merülése) → **a `draught_reference` az
-`RNW`** (a Duna-hajóknál) → **a Balaton-hajóknál `unknown`** (az `ingest-terv`
-9. pont 5: „a `draught` a RNW-re értendő-e? **igen** — a magyar hajóknál értelmes
-(a Balatonnál nem)") → **a hajóadatlap a „Merülés" sorban megmondja, mire
-vonatkozik az érték**.
-
-> **A REFERENCIA EREDET-SORA IS RÖGZÜL** (a `vessel_data_origin`
-> `draught_reference` sora, `ais` eredettel) → **a hajóadatlap a „Merülés
-> referencia" soránál is megmondja, honnan van az érték**. A betöltő **csak az
-> üres referenciát tölti** (`COALESCE`) → **a szerkesztői referencia megmarad**.
-
-> **A NAPI CSV MERÜLÉSE NEM ÉRE:** a vevő `ais_state.draught` oszlopa **vegyes**
-> (a statikus 0,1 m-es és a dinamikus 1 cm-es értékek is benne vannak) → **a
-> jelentése nem egyértelmű** (az aktuális merülés a rakománytól függ) → **a napi
-> betöltő nem írja a kanonikus `draught_max_m` mezőbe** (a nyers AIS-merülés a
-> „Nyers AIS-mérések" blokkban látszik).
-
-> **A MERÜLÉS CSAK A CLASS-A HAJÓKNÁL VAN:** a statikus merülés az 5-ös (class A)
-> üzenetben van → **a class B hajók (a 19-es, a 24-es üzenet) nem küldenek
-> merülést** → **azoknál a „Merülés" sor üres marad**.
-
-> **A MERÜLÉS SZENTINELLJEI NEM ÉRTÉKEK:** a `Msg 5` merülésmezője 8 bites,
-> 0,1 m lépésű → **a `0` és a `255` (25,5 m) a „nem elérhető" jelzés** (az
-> ITU-R M.1371) → **a dekóder `None`-t ad mindkettőre** → **a kanonikus
-> `draught_max_m` nem töltődik** → **a hajóadatlapon nincs hamis érték**.
+> **A statikus merülés (`draught_max_m`) és a `draught_reference` a korábbi heti
+> betöltésből származik** (az 5-ös üzenet, 0,1 m — a hajó legnagyobb merülése; a
+> Duna-hajóknál az `RNW`, a Balatonnál `unknown`). A `0` és a `255` (25,5 m) a
+> „nem elérhető" jelzés, ezekből nem lesz érték; a class B hajók nem küldenek
+> merülést. A napi CSV `draught` oszlopa vegyes egységű (a statikus 0,1 m-es és a
+> dinamikus 1 cm-es értékek is benne vannak), ezért a napi betöltő nem írja a
+> kanonikus `draught_max_m` mezőbe (a nyers AIS-merülés a „Nyers AIS-mérések"
+> blokkban látszik).
 
 ### 4.3 A nem-hajó AIS-állomások és a torz MMSI-k kizárása
 
@@ -417,7 +349,7 @@ neve és azonosítója mással nem azonosítható.
 | `HIBA: a CSV fejléceiből hiányzik: mmsi` | a hibás CSV |
 | `HIBA: az ismeretlen vagy inaktív adatforrás: <code>` | a `--source-code` rossz |
 | `HIBA: a befolyt CSV fejlece hibas` (a fogadóban) | a hibás CSV a standard inputon |
-| `HIBA: a befolyt DB SERULT (integrity_check: ...)` | a Pi oldali `.backup` hibás |
+| `HIBA: a nyers SQLite ut megszunt (csak a napi hajoallapot CSV-t fogadjuk)` (a fogadóban) | SQLite-fájl érkezett a standard inputon (a heti út megszűnt) |
 | `FIGYELMEZTETÉS: a sikertelen futas job_run bejegyzese nem irhato` | a hibás futás `job_run` sora sem volt írható (az eredeti kivétel újradobva) |
 
 ### 4.5 Az ellenőrzés a betöltés után
@@ -451,19 +383,9 @@ SELECT count(*), min(ts), max(ts) FROM vessel_last_position WHERE ts IS NOT NULL
 ## 5. A tárolás és a tisztítás (5. lépcső)
 
 **A fogadó takarítja a régi nyers fájlokat.** A NAS `nas_receive_ais.sh`
-szkriptje sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és
-`state-*.csv` fájlokat. A célkönyvtárat és a megőrzési időszakot a telepítő
-és a NAS környezetfájljai határozzák meg.
-
-> **A `RETENTION 35` a Pi-n** → a nyers adat 35 napig él a Pi-n → **ha a heti
-> lehúzás egy hétig kimarad, a nyers adat elvész.** A lehúzás elmaradásának
-> riasztására az `infra/watchdog/check-pull.sh` szolgál; a deploy hétfőn 09:00-kor
-> ütemezi.
-
-**A fejlesztési irány:** a fogadó egészítse ki a takarítást (a 35 naposnál
-régebbi `ais-*.db` és `state-*.csv` törlése), vagy a NAS host cronja végezze —
-lásd a [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontját és a
-[build- és üzemeltetési terv](uzemeltetes-ujratervezes.md) 1.3/4. pontját.
+szkriptje sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` (a megszűnt
+heti út maradékai) és `state-*.csv` fájlokat. A célkönyvtárat és a megőrzési
+időszakot a telepítő és a NAS környezetfájljai határozzák meg.
 
 ---
 
@@ -484,7 +406,7 @@ lásd a [fejlesztési irányok](fejlesztesi-iranyok.md) 2.3 pontját és a
 |---|---|
 | `a befolyt adat üres vagy túl kicsi` | a lehúzás nem indult el rendesen |
 | `a befolyt CSV fejlece hibas` | a hibás CSV (a `mmsi`/`received_at` hiányzik) |
-| `a befolyt DB SERULT (integrity_check: ...)` | a Pi oldali `.backup` hibás |
+| `a nyers SQLite ut megszunt (csak a napi hajoallapot CSV-t fogadjuk)` | SQLite-fájl érkezett (a heti út megszűnt) |
 
 ### 6.3 A betöltés nem ír a DB-be
 
@@ -534,15 +456,6 @@ ls -lat /volume1/docker/hermes/data/martin/work/ais-data/ | head -3
 cd /opt/duna
 DUNA_ENVIRONMENT=staging ./infra/load-state.sh
 
-# --- a heti nyers betöltés (kézzel, a legutóbbi ais-*.db-ből) ---
-sudo cp /volume1/docker/hermes/data/martin/work/ais-data/ais-*.db \
-        /srv/app/data/ais-latest.db
-docker compose -f infra/compose/staging.yml exec \
-  -e DATABASE_URL="$MIGRATION_DATABASE_URL" \
-  api python scripts/dev/load_measurement.py \
-    --db /srv/app/data/ais-latest.db \
-    --source-code own-ais-budapest
-
 # --- ellenőrzés ---
 docker compose -f infra/compose/staging.yml exec postgres \
   psql -U postgres -d duna -tAc \
@@ -556,15 +469,11 @@ docker compose -f infra/compose/staging.yml exec postgres \
 A teljes lista a [fejlesztési irányok](fejlesztesi-iranyok.md) dokumentumban van;
 az adatbetöltést érintő pontok:
 
-1. **A `ais-data/` takarítása** — a fogadó ma nem töröl, a mappa korlátlanul nő.
-2. **A `check-pull.sh` ütemezése** a NAS-on (a heti lehúzás elmaradásának
-   riasztása).
-3. **A torz MMSI-jű állapotsorok** tartós kezelése: a napi betöltő név/azonosító
+1. **A torz MMSI-jű állapotsorok** tartós kezelése: a napi betöltő név/azonosító
    konzisztencia-ellenőrzése elkészült (a 4.3 pont), a többi esetet az
    `IGNORED_STATE_MMSI` lista fedi; hátra a forrásoldali tisztítás (a vevő
    `ais_state` táblája).
-4. **A heti betöltés automatizálása** — ma kézzel indul a `load_measurement.py`.
-5. **A `start_measurement.sh` beégetett felhasználóneve** (`User=miklos`,
+2. **A `start_measurement.sh` beégetett felhasználóneve** (`User=miklos`,
    `MIKLOS_HOME=/home/miklos`).
 
 ---
@@ -576,11 +485,10 @@ az adatbetöltést érintő pontok:
 | [`scripts/ais-receiver/install_ais_receiver.sh`](../scripts/ais-receiver/install_ais_receiver.sh) | a vevő telepítése a Pi-n |
 | [`scripts/ais-receiver/start_measurement.sh`](../scripts/ais-receiver/start_measurement.sh) | az üzemmód + a systemd unitok + a crontab + a sudoers |
 | [`scripts/ais-receiver/ais-fetch-state.sh`](../scripts/ais-receiver/ais-fetch-state.sh) | **a napi lehúzás** (a CSV export + az átvitel) |
-| [`scripts/ais-receiver/ais-fetch-weekly.sh`](../scripts/ais-receiver/ais-fetch-weekly.sh) | **a heti lehúzás** (a teljes SQLite másolat + az átvitel) |
 | [`scripts/ais-receiver/ais-pull-after-boot.sh`](../scripts/ais-receiver/ais-pull-after-boot.sh) | a boot utáni napi CSV-lehúzás (ezt a fájlt telepíti a `start_measurement.sh`) |
-| [`scripts/ais-receiver/nas_receive_ais.sh`](../scripts/ais-receiver/nas_receive_ais.sh) | **a fogadó** (a NAS oldalán, a CSV és a SQLite) |
+| [`scripts/ais-receiver/nas_receive_ais.sh`](../scripts/ais-receiver/nas_receive_ais.sh) | **a fogadó** (a NAS oldalán, a napi CSV) |
 | [`infra/load-state.sh`](../infra/load-state.sh) | a napi betöltés wrapperje (a konténerben futtatja a betöltőt) |
 | [`scripts/dev/load_state.py`](../scripts/dev/load_state.py) | **a napi betöltő** (a CSV → a PostgreSQL) |
-| [`scripts/dev/load_measurement.py`](../scripts/dev/load_measurement.py) | a heti betöltő (a nyers SQLite → a PostgreSQL) |
+| [`scripts/dev/load_measurement.py`](../scripts/dev/load_measurement.py) | a korábbi SQLite-mérési pillanatképek betöltője (fejlesztői/backfill eszköz) |
 | [`scripts/dev/preview.py`](../scripts/dev/preview.py) | a helyi lánc (a betöltővel együtt) |
 | [`db/ddl/schema-source.md`](../db/ddl/schema-source.md) | a séma forrásfájlja (**a loader ezt olvassa** a hajótípushoz) |

@@ -67,9 +67,7 @@ def test_the_log_prefix_is_substituted(tmp_path: pathlib.Path) -> None:
     assert "/var/log/duna-load-state.log" in content
     assert "/var/log/duna-restore-drill.log" in content
     assert "/var/log/duna-watchdog.log" in content
-    assert "/var/log/duna-check-pull.log" in content
-    assert "0 9 * * 1" in content
-    assert "AIS_DATA_DIR=/volume1/docker/hermes/data/martin/work/ais-data" in content
+    assert "check-pull" not in content
     assert "@@LOG_PREFIX@@" not in content
 
     install_crontab("production", cron_dir)
@@ -78,7 +76,7 @@ def test_the_log_prefix_is_substituted(tmp_path: pathlib.Path) -> None:
     assert "/var/log/duna-production-load-state.log" in production
     assert "/var/log/duna-production-restore-drill.log" in production
     assert "/var/log/duna-production-watchdog.log" in production
-    assert "/var/log/duna-production-check-pull.log" in production
+    assert "check-pull" not in production
     assert "@@LOG_PREFIX@@" not in production
 
 

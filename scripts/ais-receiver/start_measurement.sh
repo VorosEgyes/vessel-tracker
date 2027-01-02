@@ -14,8 +14,8 @@
 # A "-D" utáni módosítók (a DB tábláinak kapcsolója):
 #   STATION_ID 1  V ON  MSGS ON  NMEA ON  POSITION ON  STATIC ON
 #
-# A SQLite kimenet a mérési adathalmaz — a helyi fájl a kiesés
-# elleni tartalek, a heti lehuzas utan offline feldolgozzuk.
+# A SQLite kimenet a helyi adattar — a napi lehuzas az `ais_state`
+# tablabol CSV-t exportal a NAS-ra.
 #
 # Hasznalat:  sudo bash start_measurement.sh
 # =====================================================================
@@ -284,12 +284,12 @@ sudo systemctl enable ais-pull.service >/dev/null 2>&1 || true
 log "    a kulon ais-pull.service unit letolthve (a lehuzas a boot utan egyszer fut)"
 
 # ---------------------------------------------------------------------
-log "5/5 — a heti lemezhuzas"
-# A heti lehuzas: Pi --> NAS DIREKT (a Mac nem lehet a lancban, mert
+log "5/5 — a napi hajoallapot-lehuzas"
+# A napi lehuzas: Pi --> NAS DIREKT (a Mac nem lehet a lancban, mert
 # nem mindig van bekapcsolva; a NAS amugy is elerheto a Pirol, 4,5 ms).
 #
 # A NAS-on a Pi kulcs "command=" korlatozassal fut: csak a
-# /usr/local/bin/nas-receive-ais.sh hajthato, a DB masolat a standard
+# /usr/local/bin/nas-receive-ais.sh hajthato, a CSV a standard
 # inputon erkezik.
 #
 # A script maga a NAS-on van (nem innen masoljuk) — a helye:
@@ -305,50 +305,34 @@ if [ ! -f "$HOME/.ssh/ais_pull_key" ]; then
     warn "  command=\"sudo -n /usr/local/bin/nas-receive-ais.sh\" ... $(cat "$HOME/.ssh/ais_pull_key.pub" 2>/dev/null || echo '<a publikus kulcs>')"
 fi
 
-# A HETI BIZTONSAGI LEHUZAS (a "miklos" CRONTABBA, NEM a /etc/cron.d-be!)
+# A NAPI HAJOALLAPOT-LEHUZAS (a "miklos" CRONTABBA, NEM a /etc/cron.d-be!)
 #
 # A 2026-11-23-i teszt: a Debian cron a /etc/cron.d fajlokat a
 # "run-parts" szurovel olvassa -> a "miklos" userrel a /etc/cron.d-bol
-# NEM MUKODIK -> a heti lehuzas SOHA nem futott. A helyes hely a
+# NEM MUKODIK -> a lehuzas SOHA nem futott. A helyes hely a
 # felhasznalo sajat CRONTABJA (a crontab -l ezt mutatja).
 #
-# A 2026-12-06-i valtas: a heti nyers SQLite-lehuzas (-> a heti
-# archivalas) a NAPI `ais_state` CSV-lehuzasra cserelt -> a
-# `position` elozmenytabla megszunt (a `0036` migracio).
+# A 2026-12-06-i valtas: a heti nyers SQLite-lehuzas helyett a NAPI
+# `ais_state` CSV-lehuzas -> a `position` elozmenytabla megszunt
+# (a `0036` migracio).
+# A 2027-01-02-i dontes: a heti nyers SQLite-ut megszunt -> csak a
+# napi CSV-lehuzas marad (a `grep -v 'ais-fetch-weekly.sh'` a korabbi
+# heti cron sort is eltavolitja a crontabbol).
 #
 # A cron csak BIZTONSAGI hatos: a Fo lehuzas a boot UTAN megy (a
 # systemd ExecStartPost) -> a Pi este ki, reggel 8-kor indul ->
 # a fix 04:17-es cron soha nem futna.
-# **A 2026-12-06-i valtas:** a napi CSV-lehuzas (a `position`
-# elozmenytabla megszunt -> a katalogusnak a legutolso pozicio kell) ->
-# **a gyakorisag: NAPONTA** (a cronban a `state` lehuzas).
-# **A ket lehuzas:**
-#
-# - a **napi CSV** (`17 4 * * *`) -> a katalogus FRISS pozicioja
-#   (a `position` elozmenytabla megszunt -> a legutolso pozicio kell);
-# - a **heti nyers SQLite** (`23 4 * * 1`) -> a heti ARCHIVALUM
-#   (a hajok nevei, az ENI/IMO azonositok, a hajotipusok) ->
-#   **a `load_measurement.py` hetente feldolgozza**.
-#
-# **A heti a napi UTAN hat perccel** -> **a `ais-data/` mappaban
-# mindketto megvan** (a napi a friss allapot, a heti az archivum) ->
-# **a heti nem torli a napi allapotot** (a fogadó a sajat STAMP-jevel
-# nevez).
+# **A napi CSV-lehuzas** (`17 4 * * *`) -> a katalogus FRISS
+# pozicioja (a `position` elozmenytabla megszunt -> a legutolso
+# pozicio kell).
 (crontab -l 2>/dev/null | grep -v 'ais-fetch-weekly.sh' | grep -v 'ais-fetch-state.sh' ; \
-  echo "17 4 * * * DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-state.sh" ; \
-  echo "23 4 * * 1 DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-weekly.sh" \
+  echo "17 4 * * * DB_FILE=/var/lib/ais/ais.db /usr/local/bin/ais-fetch-state.sh" \
 ) | crontab -
 
 if crontab -l 2>/dev/null | grep -q 'ais-fetch-state.sh'; then
     log "    a napi hajoallapot-lehuzas a crontabba kerult"
 else
     warn "    HIBA: a napi hajoallapot-lehuzas nem kerult a crontabba!"
-fi
-
-if crontab -l 2>/dev/null | grep -q 'ais-fetch-weekly.sh'; then
-    log "    a heti archivalis lehuzas a crontabba kerult"
-else
-    warn "    HIBA: a heti archivalis lehuzas nem kerult a crontabba!"
 fi
 
 sudo install -m 755 "$BOOT_PULL_SCRIPT" /usr/local/bin/ais-pull-after-boot.sh
@@ -363,7 +347,7 @@ sudo install -m 755 "$BOOT_PULL_SCRIPT" /usr/local/bin/ais-pull-after-boot.sh
 # A szabaly a lehuzast futtato userrel kulcs -> a NAS-lehuzas a sajat
 # "~/.ssh/ais_pull_key" kulcsaval megy (a kulcs a sajt home-jaban van).
 sudo tee /etc/sudoers.d/ais-pull > /dev/null <<SUDOEOF
-# A heti AIS-lehuzas a service indulasa utan (a 09 — uzemeteles terv).
+# A boot utani AIS-lehuzas (a napi CSV) a service indulasa utan (a 09 — uzemeteles terv).
 # A script a lehuzast futtato user kulcsaval megy a NAS-ra (a sajat home-jaban van).
 ${USER_NAME} ALL=(${PULL_USER}) NOPASSWD: /usr/local/bin/ais-pull-after-boot.sh
 SUDOEOF
@@ -399,5 +383,4 @@ echo
 echo "A 30 NAPOS MERES ELINDULT: $(date '+%Y-%m-%d %H:%M')"
 echo "A lemezhuzas: a BOOT UTAN (a systemd ExecStartPost) -> ${NAS_TARGET}:${NAS_PATH}"
 echo "  a napi hajoallapot-lehuzas: a crontabban, mindennap 04:17-kor"
-echo "  a heti archivalis lehuzas: a crontabban, hetfon 04:23-kor"
 echo "  a log: ${PULL_HOME}/.ais-pull.log"

@@ -148,7 +148,7 @@ sudo bash ~/ais-scripts/start_measurement.sh
 ```
 
 A `start_measurement.sh` írja a `config.json`-t, a két systemd unitot
-(`ais-receiver.service`, `ais-pull.service`), a crontab két sorát és a
+(`ais-receiver.service`, `ais-pull.service`), a crontab sorát és a
 sudoers-szabályt, majd elindítja a vevőt.
 
 ## Az ütemezés
@@ -156,7 +156,6 @@ sudoers-szabályt, majd elindítja a vevőt.
 | Mikor | Mi |
 |---|---|
 | **naponta 04:17** | `ais-fetch-state.sh` — az `ais_state` tábla CSV-exportja a NAS-ra |
-| **hétfőn 04:23** | `ais-fetch-weekly.sh` — a teljes nyers SQLite másolata a NAS-ra |
 | **boot után egyszer** | `ais-pull.service` → `ais-pull-after-boot.sh` |
 
 A cron a telepítő felhasználó **saját crontabjába** kerül, nem a `/etc/cron.d`-be:
@@ -190,7 +189,6 @@ ssh-keygen -t ed25519 -N "" -C "ais-pull@bud01" -f ~/.ssh/ais_pull_key
 
 # a lehúzó scriptek
 sudo install -m 755 ais-fetch-state.sh /usr/local/bin/ais-fetch-state.sh
-sudo install -m 755 ais-fetch-weekly.sh /usr/local/bin/ais-fetch-weekly.sh
 sudo install -m 755 ais-pull-after-boot.sh /usr/local/bin/ais-pull-after-boot.sh
 
 # a sudoers: a service a telepítő felhasználóval indul, a lehúzás annak a
@@ -217,16 +215,12 @@ sudo chmod 600 ~/.ssh/authorized_keys
 # a Pi-ről
 /usr/local/bin/ais-fetch-state.sh
 # -> a NAS-on: /opt/data/martin/work/ais-data/state-YYYYMMDD-HHMM.csv
-
-/usr/local/bin/ais-fetch-weekly.sh
-# -> a NAS-on: /opt/data/martin/work/ais-data/ais-YYYYMMDD-HHMM.db
 ```
 
 ### A tipikus hibák
 
 | A hiba | Az ok | A megoldás |
 |---|---|---|
-| `attempt to write a readonly database` | a `sudo`-val készített másolat root-tulajdonú lett | a cél a `~/.ais-pull/` mappa legyen, utána `chown` a felhasználóra |
 | `unable to open database` | a `/var/lib/ais` könyvtár `0750 ais:ais` | az `sqlite3`-ot `sudo -n`-vel kell futtatni |
 | a `/etc/cron.d/ais-fetch` soha nem futott | a Debian cron `run-parts` szűrése | a felhasználó saját crontabja (`crontab -`) |
 | a `~/.ais-pull.log` nem jön létre | a `sudo -u` nem tartja meg a `HOME`-ot | a log útvonalát explicit módon kell megadni |
@@ -246,8 +240,6 @@ SD-kártyát és a WAL-t terheli.
 
 ## A fejlesztési irányok
 
-- **A `check-pull.sh` nincs ütemezve** a NAS-on, így a lehúzás elmaradása nem
-  riaszt.
 - **A 162 MHz SAW szűrő** telepítése a túlterhelés és az LO-szivárgás ellen.
 - **Valódi AIS-vevő** az SDR-dongle helyett (két csatorna, nagyobb érzékenység,
   nincs ppm-drift). A feltétel: a kimenet tartalmazza az Inland AIS FI 10 bináris

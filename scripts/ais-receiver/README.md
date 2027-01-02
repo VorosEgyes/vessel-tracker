@@ -1,6 +1,6 @@
 # Az AIS-vevő telepítő-, lehúzó- és fogadószkriptjei
 
-A repóban a budapesti AIS-vevő (`bud01`) telepítéséhez, a napi és a heti lehúzáshoz, a
+A repóban a budapesti AIS-vevő (`bud01`) telepítéséhez, a napi lehúzáshoz, a
 NAS-oldali fogadáshoz és a mérés elemzéséhez tartozó eszközök vannak.
 
 **A részletes telepítési útmutató: [`PI-TELEPITES.md`](PI-TELEPITES.md)**
@@ -15,13 +15,12 @@ NAS-oldali fogadáshoz és a mérés elemzéséhez tartozó eszközök vannak.
 | `start_measurement.sh` | az üzemmód beállítása: a helyi SQLite kimenet, a boot utáni lehúzás, a crontab, a sudoers-szabály |
 | `ais-pull-after-boot.sh` | a lehúzás a service indulása után |
 | `ais-fetch-state.sh` | a **napi** lehúzás: az `ais_state` tábla CSV-exportja (~0,1 MB) a NAS-ra |
-| `ais-fetch-weekly.sh` | a **heti** lehúzás: a teljes SQLite adatbázis a NAS-ra |
 
 ### A NAS-on fut
 
 | A fájl | A szerepe |
 |---|---|
-| `nas_receive_ais.sh` | a fogadó: az első bájtok alapján CSV/SQLite felismerés, `.part` fájlba írás, méret- és fejléc-ellenőrzés, integritás-ellenőrzés, majd átnevezés; elutasítja az üres adatot. Sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a `DEST_DIR`-ben) |
+| `nas_receive_ais.sh` | a fogadó: a napi hajóállapot CSV fogadása, `.part` fájlba írás, méret- és fejléc-ellenőrzés, majd átnevezés; elutasítja az üres adatot és a SQLite-ot (a heti út megszűnt). Sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a `DEST_DIR`-ben) |
 
 ### A mérés elemzése (a Pi-n vagy a NAS-on)
 
@@ -51,7 +50,6 @@ NAS-oldali fogadáshoz és a mérés elemzéséhez tartozó eszközök vannak.
 
 - **Napi 04:17** — `ais-fetch-state.sh`: a hajónkénti összesített állapot CSV-je a
   NAS-ra.
-- **Hétfő 04:23** — `ais-fetch-weekly.sh`: a teljes nyers SQLite biztonsági másolata.
 - **Boot után** — `ais-pull-after-boot.sh` egyszer, külön service-ből.
 
 A Pi a NAS-ra az `ais_pull_key` kulccsal kapcsolódik; a NAS oldali `authorized_keys`
@@ -71,10 +69,3 @@ sudo bash start_measurement.sh        # az üzemmód beállítása
 2. **`rtl_test -p`** — a PPM-kalibráció (10 perc)
 3. **`rtl_ais -p 161975 -s 162025 -g 20`** — jön-e jel?
 4. **a belvízi FI 10** — ezen múlik az ENI, azaz a katalógus
-
-## Ismert hibák
-
-- A `check-pull.sh` nincs ütemezve.
-
-A javítások a [fejlesztési irányok](../../docs/fejlesztesi-iranyok.md) 2.3 pontjában
-vannak.

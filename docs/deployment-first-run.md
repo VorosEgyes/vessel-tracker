@@ -694,8 +694,7 @@ a `09` 2.4 pontjában van.
 3. **A nyilvános oldal** (a `VT_SITE_ADDRESS`-en) → a katalógus betölt, és a
    böngésző **az API-t hívja**.
 4. **A `/etc/cron.d/duna-ops`** → a cronok a helyén (a heti mentés, a
-   heti visszaállítási próba, a napi betöltés, a heti lehúzás ellenőrzése, az
-   óránkénti watchdog).
+   heti visszaállítási próba, a napi betöltés, az óránkénti watchdog).
 5. **A `git log -1` a `/opt/duna`-ban** → a deployolt sha.
 
 **A production után:**
@@ -713,10 +712,8 @@ a `09` 2.4 pontjában van.
 A teljes lista a [fejlesztési irányok](fejlesztesi-iranyok.md) dokumentumban van;
 a telepítést érintő pontok:
 
-1. **A `check-pull.sh` ütemezése** (A1): hétfőn 09:00-kor ellenőrzi a heti lehúzás
-   frissességét.
-2. **A távoli (telephelyi) mentésmásolat és a titkosítás**: az USB-kötetes offsite
+1. **A távoli (telephelyi) mentésmásolat és a titkosítás**: az USB-kötetes offsite
    másolat fájlegyezését a backup ellenőrzi és a restore-drill használja; a távoli
    telephelyi másolat és a mentés titkosítása üzemeltetői döntés.
-3. **A PITR éles igazolása**: a restore drill tud céldátumos WAL-visszajátszást,
+2. **A PITR éles igazolása**: a restore drill tud céldátumos WAL-visszajátszást,
    de a NAS-on tényleges pont-helyreállítási próba még szükséges.

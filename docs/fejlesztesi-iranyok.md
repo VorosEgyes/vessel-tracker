@@ -12,9 +12,6 @@ a dokumentációnak.
 - **PITR célhelyreállítási eszköz készült.** A restore drill támogatja a
   `PITR_TARGET_TIME` céldátumos WAL-visszajátszását. Éles bizonyításként még
   tényleges NAS-i próba és helyreállított állapotellenőrzés kell.
-- **Nyers adat lehúzási riasztás ütemezve.** A deploy a `check-pull.sh` szkriptet
-  hetente, hétfő 09:00-kor telepíti; a 7 napnál régebbi legutolsó lehúzás hibát
-  ad.
 - **Offsite másolat igazolása nyitott.** A backup fájlegyezést ellenőriz, és a
   restore-drill használhatja az offsite mentést. Az USB-csatolás automatikus
   ellenőrzése és a tényleges visszaállítás még hiányzik. Távoli telephelyi másolat

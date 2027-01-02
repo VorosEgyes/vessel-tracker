@@ -1,7 +1,4 @@
 import importlib.util
-import os
-import subprocess
-import time
 from pathlib import Path
 
 import pytest
@@ -10,26 +7,6 @@ ROOT = Path(__file__).resolve().parents[4]
 spec = importlib.util.spec_from_file_location("watchdog", ROOT / "infra/watchdog/watchdog.py")
 watchdog = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(watchdog)
-
-
-@pytest.mark.parametrize(("newest_age", "exit_code"), [(None, 1), (6, 0), (7, 1)])
-def test_weekly_pull_check_uses_newest_snapshot(tmp_path, newest_age, exit_code):
-    now = int(time.time())
-    if newest_age is not None:
-        for filename, age in (("ais-a.db", newest_age), ("ais-z.db", 12)):
-            snapshot = tmp_path / filename
-            snapshot.touch()
-            timestamp = now - age * 86400
-            os.utime(snapshot, (timestamp, timestamp))
-
-    result = subprocess.run(
-        ["bash", str(ROOT / "infra/watchdog/check-pull.sh")],
-        env=os.environ | {"AIS_DATA_DIR": str(tmp_path)},
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == exit_code, result.stderr
-    assert ("HIBA:" in result.stderr) == bool(exit_code)
 
 
 @pytest.mark.asyncio

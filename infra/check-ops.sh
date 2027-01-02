@@ -29,12 +29,11 @@ shared="${cron_dir}/duna-prune"
 check_job "$cron" "17 3 * * 0" "/opt/duna/infra/backup.sh"
 check_job "$cron" "47 4 * * 0" "/opt/duna/infra/restore-drill.sh"
 check_job "$cron" "17 5 * * *" "/opt/duna/infra/load-state.sh"
-check_job "$cron" "0 9 * * 1" "/opt/duna/infra/watchdog/check-pull.sh"
 check_job "$cron" "23 * * * *" "/opt/duna/infra/watchdog/watchdog.sh"
 check_job "$shared" "7 6 * * *" "/opt/duna/infra/prune-images.sh"
 check_job "$shared" "30 7 * * 0" "/opt/duna/infra/logrotate.conf"
 
-for name in backup restore-drill load-state watchdog check-pull; do
+for name in backup restore-drill load-state watchdog; do
   if [ ! -r "${log_dir}/${prefix}-${name}.log" ]; then
     echo "FIGYELEM: a naplo meg nem olvashato: ${log_dir}/${prefix}-${name}.log" >&2
   fi

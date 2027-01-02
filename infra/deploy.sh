@@ -169,7 +169,7 @@ install_crontab() {
 SHELL=/bin/bash
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 
-# a heti teljes mentes (a 09 §3.1) — vasarnap 03:00 (a hetfoi lehuzas ELOTT)
+# a heti teljes mentes (a 09 §3.1) — vasarnap 03:00 (a vasarnapi visszaallitasi proba ELOTT)
 # **A KÖZÖS ZÁR** (`/tmp/duna-deploy.lock`, a `fejlesztesi-iranyok.md` 13. pontja):
 # a cron feladatok megosztott (`flock -s`) zárat tartanak -> a deploy
 # (`flock -x`, a `deploy-nas.sh`-ban) megvárja a futó feladatot, és a
@@ -191,11 +191,6 @@ PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/sbin:/bin
 # figyeli** (sikertelen proba vagy 8 napja nem volt sikeres).
 47 4 * * 0 root flock -s -w 1800 /tmp/duna-deploy.lock env DUNA_ENVIRONMENT=@@ENVIRONMENT@@ DUNA_ENV_FILE=@@ENV_FILE@@ BACKUP_DIR=@@BACKUP_DIR@@ DUNA_OFFSITE_DIR=@@OFFSITE_DIR@@ /opt/duna/infra/restore-drill.sh >> /var/log/@@LOG_PREFIX@@-restore-drill.log 2>&1
 
-# **A heti lehuzas ellenorzese** (a 09 §5.3) — hetfon 09:00 (a
-# Pi 04:17-es lehuzasa es a 05:17-es NAS-betoltes utan elegendo kesessel).
-# **A legujabb `ais-*.db` 7 napnal regebb korul elbukik** -> **A1 riasztas**.
-0 9 * * 1 root flock -s -w 1800 /tmp/duna-deploy.lock env AIS_DATA_DIR=@@AIS_DATA_DIR@@ /opt/duna/infra/watchdog/check-pull.sh >> /var/log/@@LOG_PREFIX@@-check-pull.log 2>&1
-
 # a riasztasi watchdog (a 09 §5.1) — orankent
 # **A `.sh` indito a HOSTON** -> **a watchdog a API kontenerben fut**
 # (a `09` §5.1: az `asyncpg` ott van) -> **a riasztas a NAPLOBA megy**
@@ -214,7 +209,6 @@ CRON
   CRON_CONTENT=${CRON_CONTENT//@@API_PORT@@/${API_PORT}}
   CRON_CONTENT=${CRON_CONTENT//@@WEB_PORT@@/${WEB_PORT}}
   CRON_CONTENT=${CRON_CONTENT//@@DATA_DIR@@/${DATA_DIR}}
-  CRON_CONTENT=${CRON_CONTENT//@@AIS_DATA_DIR@@/${AIS_DATA_DIR:-/volume1/docker/hermes/data/martin/work/ais-data}}
   if [ -w "$(dirname "$CRON_FILE")" ]; then
     printf '%s\n' "$CRON_CONTENT" > "$CRON_FILE"
   elif command -v sudo > /dev/null 2>&1; then

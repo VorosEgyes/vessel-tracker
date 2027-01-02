@@ -55,7 +55,6 @@ staging és production környezet, az image-életciklus, az adat helye és a dep
 
 ## 6. Nyitott üzemeltetési tételek
 
-- A `check-pull.sh` hetentei riasztása a deploy által telepített cronból fut.
 - A PITR-t tényleges pont-helyreállítással kell igazolni.
 - Az offsite másolat fájlegyezését a backup ellenőrzi; a restore-drill az offsite
   mentést használja, ha az offsite út be van állítva.

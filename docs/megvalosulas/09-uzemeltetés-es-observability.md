@@ -46,9 +46,9 @@ tesztelt (minden) funkció ezután kerül át a productionbe (a
 (`stderr` → a cron naplója) és a nem nulla kilépési kód; nincs külső
 riasztási csatorna.
 
-**A nyers adat útja:** a `bud01` vevő (Pi) → napi CSV és heti nyers SQLite a
-NAS-ra → a `load_state.py` (napi) és a `load_measurement.py` (heti) a
-PostgreSQL-be. A Pi soha nem ír a termékadatbázisba.
+**A nyers adat útja:** a `bud01` vevő (Pi) → napi CSV a NAS-ra → a
+`load_state.py` a PostgreSQL-be. A Pi soha nem ír a termékadatbázisba. A heti
+nyers SQLite-út 2027-01-02-én megszűnt.
 
 **A cron (a `deploy.sh` telepíti):**
 
@@ -61,7 +61,7 @@ PostgreSQL-be. A Pi soha nem ír a termékadatbázisba.
 | naponta 06:07 | `infra/prune-images.sh --apply` (a közös `/etc/cron.d/duna-prune`-ból) | `/var/log/duna-prune.log` |
 | vasárnap 07:30 | `logrotate` a `infra/logrotate.conf` alapján (közös cron) | `/var/log/duna-logrotate.log` |
 
-A `check-pull.sh` hétfőn 09:00-kor fut. A cron-feladatok megosztott (`flock -s`)
+A cron-feladatok megosztott (`flock -s`)
 zárat tartanak a `/tmp/duna-deploy.lock` fájlon, a deploy (`flock -x`) alatt nem
 futnak.
 
@@ -177,7 +177,7 @@ marad el, ha a próba egyáltalán nem futott le.
 
 | A mutató | Az érték | Az alap |
 |---|---|---|
-| **RPO (AIS-adat)** | ≤ 24 óra | a napi CSV-betöltés; a nyers adat a Pi-n 35 napig megőrződik, a heti SQLite másolat a NAS `ais-data/` mappájában |
+| **RPO (AIS-adat)** | ≤ 24 óra | a napi CSV-betöltés; a nyers adat a Pi-n 35 napig megőrződik |
 | **RPO (szerkesztői/adatbázis)** | cél: ≤ 7 nap a heti teljes mentéssel, illetve ≤ 15 perc WAL-lal | tényleges visszaállítással és PITR-próbával még nem igazolt |
 | **RTO** | cél: ~30 perc | a drill ideje mérhető, de a teljes éles helyreállítás ideje nincs igazolva |
 
@@ -236,10 +236,6 @@ a forráshoz tartozó aktív telephelyre (`bud01`, a `20261229_0051` migráció 
 ha a Pi kiesik és a CSV elavul, a mező nem frissül és az A3 riaszt. A watchdog
 addig nem futtatja az A3-at, amíg a `STALE_RECEIVER_INTERVAL` üres.
 
-**Az A1 (a heti lehúzás elmaradt) külön cronellenőrzés:** az
-`infra/watchdog/check-pull.sh` a NAS-on hétfőn 09:00-kor ellenőrzi a legutóbbi
-`ais-*.db` korát (a határ 7 nap).
-
 ### 3.2 A vevő oldali metrikák (a Pi-n)
 
 | A metrika | A forrás | A határ |
@@ -248,7 +244,6 @@ addig nem futtatja az A3-at, amíg a `STALE_RECEIVER_INTERVAL` üres.
 | **a PPM** | az `ais_stats_hourly.ppm` | a **\|ppm\| > 8** → a kristály driftelt (a kalibráció elcsúszott) |
 | **a jelerősség** | az `ais_stats_hourly.level_min`/`level_max` | **a v0.71-ben 0** → ez a metrika nem használható |
 | **az üzenetszám** | az `ais_stats_hourly.msg` | **a napi 0 üzenet** → a vevő leállt |
-| **a heti lehúzás** | a NAS `ais-data/` fájlok dátuma | nincs fájl, vagy a legutóbbi legalább 7 napos |
 
 > **A jelerősség a DB-ben 0:** az AIS-catcher v0.71 a `TAG.level` értéket a
 > JSON-stream útvonalon nem adja át a `DatabaseOutput`-nak. A jelerősség helyett
@@ -284,7 +279,6 @@ hibája ne riasztás-ügyelet legyen).
 
 | # | A riasztás | A határ | A sürgősség | A kód |
 |---|---|---|---|---|
-| A1 | a heti lehúzás elmaradt | nincs fájl, vagy a legutóbbi legalább 7 napos | **kritikus** | `check-pull.sh` (hétfőn 09:00) |
 | A2 | a feldolgozás hibás | `job_run.status` = `failed`/`partial` | kritikus | `check()` — a `job_run` |
 | A3 | a vevő nem ad heartbeatot | `STALE_RECEIVER_INTERVAL` (a NAS-on 30 óra; üres: kikapcsolva) | kritikus | `check()` — az `ais_receiver_site` (a `load_state` írja a `last_seen_at`-et) |
 | A4 | a nyitott `critical` esemény | > 0 | magas | `check()` — a `data_quality_event` |
@@ -296,18 +290,7 @@ hibája ne riasztás-ügyelet legyen).
 | A10 | a `job_run` 24 óra alatt nem futott | — | magas | `check()` — a `job_run` |
 
 **A napi betöltés a `job_run` táblába ír** (`load_state.py`), ezért az A10 a
-betöltés kimaradását is jelzi. A heti `load_measurement.py` kézzel indul, így az
-A10 önmagában nem bizonyítja a heti betöltés megtörténtét.
-
-### 4.3 A lehúzás ellenőrzése a NAS-on
-
-```bash
-bash infra/watchdog/check-pull.sh
-```
-
-> **A `command=` korlátozás miatt** a Pi a NAS-on **csak** a lehúzást
-> futtathatja → **az ellenőrzés a NAS-on a `hermesadmin` userrel fut**.
-> A heti ellenőrzés cronbejegyzését a deploy telepíti.
+betöltés kimaradását is jelzi.
 
 ---
 
@@ -338,7 +321,7 @@ bash infra/watchdog/check-pull.sh
 | `CRITICAL` | a kezeletlen hibák | 30 nap |
 
 **A host cron naplói:** a `infra/logrotate.conf` heti rotációt állít be a
-backup, restore-drill, load-state, watchdog, check-pull, prune és logrotate
+backup, restore-drill, load-state, watchdog, prune és logrotate
 naplókra mindkét környezetben. Régi fájlt nem töröl és nem tömörít; a
 lemezhasználatot figyelni kell. Ez nem vonatkozik a Docker-naplókra. A NAS-on
 ideiglenes tesztfájlokkal a rotáció és egy régi fájl megőrzése sikerült; a
@@ -368,13 +351,12 @@ tail -5 ~/.ais-pull.log
 | a `rtl_test -p` újrakalibráció (a PPM driftel) | **félévente** |
 | az antenna ellenőrzése | évente |
 | a Wi-Fi jelszó rotációja | évente |
-| a `~/.ais-pull` mappa takarítása | a heti lehúzás után |
 
 ### 6.2 A NAS oldal
 
 | A feladat | A gyakoriság |
 |---|---|
-| **az `ais-data/` fájlok törlése** (a heti ~762 MB-os másolatok) | **hetente** — a fogadó nem töröl, a takarítás kézi |
+| **az `ais-data/` fájlok törlése** (a 35 napnál régebbi `state-*.csv` és a régi `ais-*.db`) | naponta — a fogadó sikeres fogadás után töröl |
 | **a vessel-tracker image-ek retenciója** (`infra/prune-images.sh --apply`) | naponta (06:07, `/etc/cron.d/duna-prune`) |
 | a fogadó script (`/usr/local/bin/nas-receive-ais.sh`) ellenőrzése | a Pi cseréjénél |
 | a `command=` kulcs rotációja | évente |
@@ -441,15 +423,12 @@ mentés + a WAL-archívum együtt).
 | a `pool_size` kimerül | a `pool_timeout` | a `pgbouncer` |
 | a lemez | > 85% | a tárhely bővítése |
 | **a heti mentés idejére van hely** | a DB + a mentés + a WAL-archívum együtt | a tárhely bővítése **vagy** a mentés idejének áthelyezése |
-| a NAS `ais-data/` | a heti másolatok felhalmozódnak | a takarítás bevezetése (a fogadóban vagy cronban) |
 | az `ais_message_raw` bekapcsolása után | a 14 napos ablak mérete | a partíció-stratégia felülvizsgálata |
 
 ### 7.4 A vevőhálózat kapacitása
 
-A `bud01` mérése alapján egy site ~37 000 üzenetet fogad óránként, és a heti
-nyers SQLite ~762 MB. **Három site (F1) esetén** a heti lehúzás ~1,8 GB, az éves
-NAS-igény takarítás nélkül ~90 GB. A heti feldolgozás site-onként szekvenciálisan
-indítandó, nem egyszerre.
+A `bud01` mérése alapján egy site ~37 000 üzenetet fogad óránként. A napi CSV
+(~0,1 MB) három site (F1) esetén is kis NAS-igényt jelent.
 
 ---
 
@@ -459,7 +438,7 @@ indítandó, nem egyszerre.
 
 | # | A forgatókönyv | A tünet | A teendő | A helyreállás |
 |---|---|---|---|---|
-| **I1** | **a vevő leállt** (a Pi áram/SD/Wi-Fi) | az `ais_stats_hourly` üres órái, a heti lehúzás régebbi fájllal, a napi CSV elmarad | a Pi újraindítása, a Wi-Fi/SD ellenőrzése | **a nyers adat a leállás pillanatáig megvan** → nincs adatvesztés, csak késés |
+| **I1** | **a vevő leállt** (a Pi áram/SD/Wi-Fi) | az `ais_stats_hourly` üres órái, a napi CSV elmarad | a Pi újraindítása, a Wi-Fi/SD ellenőrzése | **a nyers adat a leállás pillanatáig megvan** → nincs adatvesztés, csak késés |
 | **I2** | **a feldolgozás megállt** (a `job_run` `failed`) | a `vessel.last_position_ts` nem frissül, a watchdog A2/A10 riaszt | a `job_run.error_text` megnézése, a betöltő újrafuttatása | **a betöltés idempotens** (a frissebb megfigyelés nyer) → **újrafuttatható** |
 | **I3** | **a DB megsérült** | a `psql` nem csatlakozik | a 2.3 visszaállítás szerint | **a PITR** a 14 napos ablakban (**nem igazolt**) |
 
@@ -496,7 +475,7 @@ dokumentumban van; az üzemeltetést érintő pontok:
 |---|---|---|
 | 1 | **A visszaállítási próba** | javítva: a heti `restore-drill.sh` eldobható konténerbe tölti a legfrissebb teljes mentést (`pg_verifybackup` + séma- és sor-ellenőrzés) és a `job_run`-ba írja (2.2) |
 | 2 | **A vevő heartbeatja** | javítva: a `20261229_0051` migráció `bud01` sora és a `load_state` frissíti a `last_seen_at`-et; a `STALE_RECEIVER_INTERVAL` 30 óra (A3) |
-| 3 | **A heti lehúzás riasztása** | a `check-pull.sh` hétfőn 09:00-kor fut (A1) |
+| 3 | **A heti nyers SQLite-út** | megszűnt (2027-01-02): a Pi heti lehúzása, a NAS SQLite-fogadása és a `check-pull.sh` (A1) kikerült |
 | 4 | **A mentés integritása** | javítva: a `backup.sh` a konténerben `pg_verifybackup`-val ellenőriz; a heti drill a visszaállítást is igazolja |
 | 5 | **A `pg_cron` `drop-position-partitions` job** | javítva: a `0047` migráció törli (a `0036` után egy már eldobott táblára hivatkozott); a friss DDL csak két jobot definiál |
 | 6 | **A NAS `ais-data/` takarítása** | javítva: a `nas_receive_ais.sh` a sikeres fogadás után törli a 35 napnál régebbi `ais-*.db` és `state-*.csv` fájlokat (a 20. pont) |

@@ -23,8 +23,8 @@ lépések: [fejlesztési irányok](../fejlesztesi-iranyok.md).
   migráció az adatmodell alapját adja, nem működő node-regisztrációt vagy ingestet.
 - **A napi betöltés:** a [load_state.py](../../scripts/dev/load_state.py) a vevő
   hajónkénti állapotát (CSV) írja az adatbázisba; a
-  [load_measurement.py](../../scripts/dev/load_measurement.py) a heti nyers SQLite
-  mérésből tölt. A közös segédek (szanálás, MMSI-szűrő, megfigyelés- és méretgyűjtés,
+  [load_measurement.py](../../scripts/dev/load_measurement.py) a korábbi SQLite-mérési
+  pillanatképekből tölt (fejlesztői/backfill eszköz). A közös segédek (szanálás, MMSI-szűrő, megfigyelés- és méretgyűjtés,
   pozíciófrissítés) az
   [apps/api/src/duna/services/loader_common.py](../../apps/api/src/duna/services/loader_common.py)-ban
   vannak.
@@ -107,7 +107,7 @@ A `just test-reversible` **eldobható** adatbázist és explicit opt-int kapcsol
 ```bash
 # a napi állapot betöltése (a NAS cron futtatja, a legfrissebb state CSV-ből)
 DATABASE_URL=... .venv/bin/python scripts/dev/load_state.py --csv <state.csv>
-# a heti nyers mérés betöltése
+# a korábbi SQLite-mérési pillanatkép betöltése (backfill)
 DATABASE_URL=... .venv/bin/python scripts/dev/load_measurement.py --db <meresi.db>
 ```
 
