@@ -87,12 +87,12 @@ test("language choice persists without overriding explicit URLs", async ({
     (await context.cookies()).find((item) => item.name === "site_lang")?.value,
   ).toBe("de");
   await page.goto("/");
-  await expect(page).toHaveURL(/\/hu\/duna\/hajok\/$/);
+  await expect(page).toHaveURL(/\/hu\/$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "hu");
   await expect(page.locator("[data-language-choices]")).toHaveCount(0);
 });
 
-test("the root URL always opens the Hungarian catalogue, not a language chooser", async ({
+test("the root URL always opens the Hungarian home page, not a language chooser", async ({
   browser,
   page,
 }) => {
@@ -105,7 +105,7 @@ test("the root URL always opens the Hungarian catalogue, not a language chooser"
     ]);
     const visitor = await context.newPage();
     await visitor.goto("/");
-    await expect(visitor).toHaveURL(/\/hu\/duna\/hajok\/$/);
+    await expect(visitor).toHaveURL(/\/hu\/$/);
     await expect(visitor.locator("html")).toHaveAttribute("lang", "hu");
     await expect(visitor.locator("[data-language-choices]")).toHaveCount(0);
   } finally {
@@ -126,17 +126,17 @@ test("language navigation remains usable without JavaScript", async ({
   try {
     const visitor = await context.newPage();
     await visitor.goto("/");
-    await expect(visitor).toHaveURL(/\/hu\/duna\/hajok\/$/);
+    await expect(visitor).toHaveURL(/\/hu\/$/);
     await visitor
       .locator("nav.languages")
       .getByRole("link", { name: "DE" })
       .click();
-    await expect(visitor).toHaveURL(/\/de\/duna\/hajok/);
+    await expect(visitor).toHaveURL(/\/de\/$/);
     await visitor
       .locator("nav.languages")
       .getByRole("link", { name: "HU" })
       .click();
-    await expect(visitor).toHaveURL(/\/hu\/duna\/hajok/);
+    await expect(visitor).toHaveURL(/\/hu\/$/);
   } finally {
     await context.close();
   }

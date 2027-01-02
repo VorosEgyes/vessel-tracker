@@ -10,12 +10,13 @@ export const GET: APIRoute = ({ site }) => {
 
 ## Nyelvek / Languages
 
-- [Magyar](${base}/hu/duna/hajok/)
-- [English](${base}/en/duna/hajok/)
-- [Deutsch](${base}/de/duna/hajok/)
+- [Magyar](${base}/hu/)
+- [English](${base}/en/)
+- [Deutsch](${base}/de/)
 
 ## Fő oldalak / Key pages
 
+- [Főoldal](${base}/hu/): a legutóbb észlelt dunai hajók képes kedvcsinálója és belépő a katalógusba.
 - [Hajókatalógus](${base}/hu/duna/hajok/): a Dunán észlelt hajók kereshető katalógusa név, azonosító, típus, üzemeltető és utolsó ismert helyzet szerint.
 - [AIS vevő](${base}/hu/ais-vevo/): a saját AIS-vevő (bud01, Budapest) állapota, utolsó betöltése és közelítő GPS-koordinátája.
 - [Adatforrások](${base}/hu/forrasok/): a felhasznált adatforrások és felhasználási feltételeik.

@@ -190,7 +190,7 @@ export function pageGraph({
       "@id": websiteId,
       name: siteName,
       alternateName: "Dunai hajók",
-      url: `${site.origin}/`,
+      url: `${site.origin}/hu/`,
       inLanguage: [...languages],
       potentialAction: {
         "@type": "SearchAction",

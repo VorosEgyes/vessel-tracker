@@ -58,9 +58,7 @@ const jsonLd = pageGraph({
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href={`/${lang}/duna/hajok/`}
-        >dunaihajok<span>.hu</span></a
-      >
+      <a class="brand" href={`/${lang}/`}>dunaihajok<span>.hu</span></a>
       <div class="site-header__banner" aria-hidden="true"></div>
       <nav class="languages" aria-label={t.languages}>
         {
@@ -92,17 +90,6 @@ const jsonLd = pageGraph({
         <p>{labels.data}</p>
         <h2>{labels.licenseTitle}</h2>
         <p>{labels.license}</p>
-        <p class="info-links">
-          <a class="back-link" href={`/${lang}/ais-vevo/`}>{labels.aisLink}</a>
-          <span aria-hidden="true">·</span>
-          <a class="back-link" href={`/${lang}/forrasok/`}
-            >{labels.sourcesLink}</a
-          >
-          <span aria-hidden="true">·</span>
-          <a class="back-link" href={`/${lang}/visszajelzes/`}
-            >{labels.feedbackLink}</a
-          >
-        </p>
       </section>
     </main>
     <LanguagePreference />

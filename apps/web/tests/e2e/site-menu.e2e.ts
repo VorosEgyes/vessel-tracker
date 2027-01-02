@@ -16,7 +16,6 @@ test("the hamburger menu opens with the public section links", async ({
     ["Hajókatalógus", "/hu/duna/hajok/"],
     ["AIS vevő", "/hu/ais-vevo/"],
     ["Hajótípusok", "/hu/hajotipusok/"],
-    ["Üzemeltetők", "/hu/uzemeltetok/"],
     ["Észrevétel", "/hu/visszajelzes/"],
     ["Az oldalról", "/hu/about/"],
   ] as const) {
@@ -25,6 +24,7 @@ test("the hamburger menu opens with the public section links", async ({
       href,
     );
   }
+  await expect(panel.getByRole("link", { name: "Üzemeltetők" })).toHaveCount(0);
   await expect(panel.getByRole("link", { name: "Adatforrások" })).toHaveCount(
     0,
   );

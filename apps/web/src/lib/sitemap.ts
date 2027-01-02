@@ -236,18 +236,28 @@ async function collectSitemapUrls(site: URL, apiBaseUrl: string) {
       };
     });
   });
-  return [
-    // **A KEZDOLAP** (a nyelvsemleges valaszto) -> **a canonicalja
-    // sajat maga** -> **a `x-default` alternativaval** (a `05` §4.1).
-    {
-      location: new URL("/", site).href,
+  const homeUrls = languages.map((language) => {
+    const location = new URL(`/${language}/`, site).href;
+    return {
+      location,
       alternates: [
+        ...languages.map((alternateLanguage) => ({
+          language: alternateLanguage,
+          location: new URL(`/${alternateLanguage}/`, site).href,
+        })),
         {
           language: "x-default",
-          location: new URL("/", site).href,
+          location: new URL(`/${languages[0]}/`, site).href,
         },
       ],
-    },
+    };
+  });
+  return [
+    // **A NYELVENKÉNTI FŐOLDALAK** -> **a gyökér URL a magyar főoldalra
+    // irányít (301), ezért a sitemapban a valódi canonical oldalak
+    // szerepelnek** -> **minden nyelvi főoldal a három nyelvvel és a
+    // `x-default`-tal**.
+    ...homeUrls,
     ...catalogUrls,
     ...vesselUrls,
     ...portUrls,

@@ -10,7 +10,6 @@ describe("site menu", () => {
         `/${lang}/duna/hajok/`,
         `/${lang}/ais-vevo/`,
         `/${lang}/hajotipusok/`,
-        `/${lang}/uzemeltetok/`,
         `/${lang}/visszajelzes/`,
         `/${lang}/about/`,
       ]);
@@ -24,6 +23,7 @@ describe("site menu", () => {
   it("does not link empty sections or pages left out of the menu", () => {
     for (const lang of languages) {
       const hrefs = siteMenuItems(lang).map((item) => item.href);
+      expect(hrefs).not.toContain(`/${lang}/uzemeltetok/`);
       expect(hrefs).not.toContain(`/${lang}/forrasok/`);
       expect(hrefs).not.toContain(`/${lang}/kikotok/`);
       expect(hrefs).not.toContain(`/${lang}/zsilipek/`);

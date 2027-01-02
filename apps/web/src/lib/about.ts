@@ -17,9 +17,6 @@ export const aboutMessages = {
     licenseTitle: "Licenc – csak magáncélú felhasználás",
     license:
       "Az oldal tartalma és adatai kizárólag személyes, magáncélú használatra vehetők igénybe. Tilos a kereskedelmi felhasználás, valamint az adatok újbóli közzététele vagy terjesztése az üzemeltető előzetes engedélye nélkül.",
-    aisLink: "AIS vevő",
-    sourcesLink: "Adatforrások",
-    feedbackLink: "Észrevétel",
   },
   en: {
     eyebrow: "About",
@@ -35,9 +32,6 @@ export const aboutMessages = {
     licenseTitle: "License – private use only",
     license:
       "The content and data of this site may be used solely for personal, private purposes. Commercial use and any republication or distribution of the data without the operator's prior permission are prohibited.",
-    aisLink: "AIS receiver",
-    sourcesLink: "Data sources",
-    feedbackLink: "Feedback",
   },
   de: {
     eyebrow: "About",
@@ -53,8 +47,5 @@ export const aboutMessages = {
     licenseTitle: "Lizenz – nur für privaten Gebrauch",
     license:
       "Die Inhalte und Daten dieser Website dürfen ausschließlich für persönliche, private Zwecke verwendet werden. Die kommerzielle Nutzung sowie die Weitergabe oder Veröffentlichung der Daten ohne vorherige Zustimmung des Betreibers sind untersagt.",
-    aisLink: "AIS-Empfänger",
-    sourcesLink: "Datenquellen",
-    feedbackLink: "Hinweis",
   },
 } as const;

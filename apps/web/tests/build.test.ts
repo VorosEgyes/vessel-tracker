@@ -557,6 +557,14 @@ const server = createServer((request, response) => {
             verification_level: "name_only",
             verification_source: "computed",
             mmsi_country_code: vessel.id === 1 ? "HU" : null,
+            last_ais_received_at:
+              vessel.id === 1
+                ? "2026-01-05T10:30:00Z"
+                : vessel.id === 2
+                  ? "2026-01-04T08:15:00Z"
+                  : null,
+            last_position_ts: vessel.id === 1 ? "2026-01-05T10:30:00Z" : null,
+            photo_count: vessel.id === 1 ? 1 : 0,
           })),
         meta: {
           total: items.length,
@@ -1540,10 +1548,46 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   ).rejects.toThrow();
   const rootLanding = await readFile(join(output, "index.html"), "utf8");
   expect(rootLanding).toContain('http-equiv="refresh"');
-  expect(rootLanding).toContain("url=/hu/duna/hajok/");
+  expect(rootLanding).toContain("url=/hu/");
   expect(rootLanding).toContain(
-    '<link rel="canonical" href="https://vessel.example/hu/duna/hajok/">',
+    '<link rel="canonical" href="https://vessel.example/hu/">',
   );
+  for (const language of ["hu", "en", "de"]) {
+    const home = await readFile(join(output, `${language}/index.html`), "utf8");
+    expect(home).toContain(`<html lang="${language}">`);
+    expect(home).toContain(
+      `<link rel="canonical" href="https://vessel.example/${language}/">`,
+    );
+    expect(home).toContain(
+      'hreflang="x-default" href="https://vessel.example/hu/"',
+    );
+    expect(home).toContain('"@type":"CollectionPage"');
+    expect(home).toContain('"@type":"ItemList"');
+    expect(home).toContain(`href="/${language}/duna/hajok/"`);
+    expect(home).toContain('class="catalog-cta"');
+    expect(home).not.toContain('class="info-links"');
+    expect(home).not.toContain(`href="/${language}/uzemeltetok/"`);
+    expect(home).not.toContain("Nincs adat");
+    expect(home).not.toContain("No data");
+    expect(home).not.toContain("Keine Daten");
+  }
+  const homeHu = await readFile(join(output, "hu/index.html"), "utf8");
+  expect(homeHu).toContain("Hajók a Dunán, nemrég észlelve");
+  expect(homeHu).toContain("Nemrég észlelt hajók");
+  expect(homeHu).toContain("4 hajó a katalógusban");
+  expect(homeHu).toContain('href="/hu/hajos/duna-one/"');
+  expect(homeHu).toContain("/api/v1/vessels/1/photos/1?v=");
+  expect(homeHu).toContain("1985");
+  expect(homeHu).toContain("1\u00a0250,50 m");
+  expect(homeHu).toContain("First &lt;voyage&gt;.");
+  expect(homeHu).toContain('datetime="2026-01-05T10:30:00Z"');
+  expect(homeHu).toContain('href="/hu/"');
+  expect(homeHu).not.toContain("/hajos/without-name/");
+  const homeEn = await readFile(join(output, "en/index.html"), "utf8");
+  expect(homeEn).toContain("Vessels on the Danube, recently observed");
+  expect(homeEn).toContain("Recently observed vessels");
+  const homeDe = await readFile(join(output, "de/index.html"), "utf8");
+  expect(homeDe).toContain("Schiffe auf der Donau, zuletzt erfasst");
   const notFound = await readFile(join(output, "404.html"), "utf8");
   expect(notFound).toContain("Az oldal nem található");
   expect(notFound).toContain('href="/hu/duna/hajok/"');
@@ -1568,6 +1612,13 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   const sitemapIndex = await readFile(join(output, "sitemap.xml"), "utf8");
   expect(sitemapIndex).toContain("https://vessel.example/sitemap-1.xml");
   const sitemap = await readFile(join(output, "sitemap-1.xml"), "utf8");
+  expect(sitemap).toContain("<loc>https://vessel.example/hu/</loc>");
+  expect(sitemap).toContain("<loc>https://vessel.example/en/</loc>");
+  expect(sitemap).toContain("<loc>https://vessel.example/de/</loc>");
+  expect(sitemap).toContain(
+    'hreflang="x-default" href="https://vessel.example/hu/"',
+  );
+  expect(sitemap).not.toContain("<loc>https://vessel.example/</loc>");
   expect(sitemap).toContain("https://vessel.example/hu/hajos/243123456/");
   expect(sitemap).not.toContain("/hajos/without-name/");
   expect(sitemap).not.toContain("https://vessel.example/hu/hajos/balaton-one/");
@@ -1616,7 +1667,7 @@ it("builds localized catalogues and every detail page, failing on API errors", a
       expect(catalogMain).not.toContain(`href="/${lang}/zsilipek/"`);
       expect(catalogMain).not.toContain(`href="/${lang}/cikkek/"`);
       expect(catalogMain).not.toContain(`href="/${lang}/uzemeltetok/"`);
-      expect(catalog).toContain(`href="/${lang}/uzemeltetok/"`);
+      expect(catalog).not.toContain(`href="/${lang}/uzemeltetok/"`);
     }
     const list = await readFile(
       join(output, `${lang}/zsilipek/index.html`),
@@ -1768,6 +1819,14 @@ it("builds localized catalogues and every detail page, failing on API errors", a
     'name="description" content="A dunaihajok.hu független, nem hivatalos, saját célú projekt',
   );
   expect(aboutHu).not.toContain('name="robots" content="noindex"');
+  const aboutMain = aboutHu.slice(
+    aboutHu.indexOf("<main"),
+    aboutHu.indexOf("</main>"),
+  );
+  expect(aboutMain).not.toContain('class="info-links"');
+  expect(aboutMain).not.toContain('href="/hu/ais-vevo/"');
+  expect(aboutMain).not.toContain('href="/hu/forrasok/"');
+  expect(aboutMain).not.toContain('href="/hu/visszajelzes/"');
   const aboutEn = await readFile(join(output, "en/about/index.html"), "utf8");
   expect(aboutEn).toContain("License – private use only");
   const aboutDe = await readFile(join(output, "de/about/index.html"), "utf8");
@@ -1926,6 +1985,8 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(llms).toContain(
     "[Hajókatalógus](https://vessel.example/hu/duna/hajok/)",
   );
+  expect(llms).toContain("[Főoldal](https://vessel.example/hu/)");
+  expect(llms).toContain("[Magyar](https://vessel.example/hu/)");
   expect(llms).toContain("[AIS vevő](https://vessel.example/hu/ais-vevo/)");
   expect(llms).toContain("[Sitemap](https://vessel.example/sitemap.xml)");
   expect(llms).toContain("kizárólag személyes, magáncélú használatra");

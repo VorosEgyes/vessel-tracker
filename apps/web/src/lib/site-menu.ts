@@ -22,7 +22,6 @@ const siteMenuLabels: Record<
     catalogue: string;
     aisReceiver: string;
     vesselTypes: string;
-    operators: string;
     feedback: string;
     about: string;
   }
@@ -31,7 +30,6 @@ const siteMenuLabels: Record<
     catalogue: "Hajókatalógus",
     aisReceiver: "AIS vevő",
     vesselTypes: "Hajótípusok",
-    operators: "Üzemeltetők",
     feedback: "Észrevétel",
     about: "Az oldalról",
   },
@@ -39,7 +37,6 @@ const siteMenuLabels: Record<
     catalogue: "Vessel catalogue",
     aisReceiver: "AIS receiver",
     vesselTypes: "Vessel types",
-    operators: "Operators",
     feedback: "Feedback",
     about: "About",
   },
@@ -47,7 +44,6 @@ const siteMenuLabels: Record<
     catalogue: "Schiffskatalog",
     aisReceiver: "AIS-Empfänger",
     vesselTypes: "Schiffstypen",
-    operators: "Betreiber",
     feedback: "Hinweis",
     about: "About",
   },
@@ -55,8 +51,8 @@ const siteMenuLabels: Record<
 
 /**
  * A főmenü pontjai a kiválasztott nyelven, a megadott sorrendben:
- * katalógus, AIS vevő, hajótípusok, üzemeltetők, észrevétel, About
- * (magyarul: Az oldalról).
+ * katalógus, AIS vevő, hajótípusok, észrevétel, About
+ * (magyarul: Az oldalról). Az üzemeltetők oldal a menüből kimarad.
  */
 export function siteMenuItems(lang: Language): SiteMenuItem[] {
   const labels = siteMenuLabels[lang];
@@ -64,7 +60,6 @@ export function siteMenuItems(lang: Language): SiteMenuItem[] {
     { href: `/${lang}/duna/hajok/`, label: labels.catalogue },
     { href: `/${lang}/ais-vevo/`, label: labels.aisReceiver },
     { href: `/${lang}/hajotipusok/`, label: labels.vesselTypes },
-    { href: `/${lang}/uzemeltetok/`, label: labels.operators },
     { href: `/${lang}/visszajelzes/`, label: labels.feedback },
     { href: `/${lang}/about/`, label: labels.about },
   ];

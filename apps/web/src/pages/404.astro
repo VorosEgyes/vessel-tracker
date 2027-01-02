@@ -16,12 +16,12 @@ import SiteMenu from "../components/SiteMenu.astro";
   </head>
   <body>
     <header class="site-header">
-      <a class="brand" href="/hu/duna/hajok/">dunaihajok<span>.hu</span></a>
+      <a class="brand" href="/hu/">dunaihajok<span>.hu</span></a>
       <div class="site-header__banner" aria-hidden="true"></div>
       <nav class="languages" aria-label="Nyelvek">
         {
           languages.map((language) => (
-            <a href={`/${language}/duna/hajok/`} lang={language}>
+            <a href={`/${language}/`} lang={language}>
               {language.toUpperCase()}
             </a>
           ))

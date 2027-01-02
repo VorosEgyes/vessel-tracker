@@ -1,0 +1,226 @@
+---
+import { languages, messages, type Language } from "../../lib/catalog";
+import {
+  fetchHomeTeaser,
+  homeDescriptions,
+  homeMessages,
+  homeTitles,
+} from "../../lib/home";
+import { formatTimestamp, formatVesselNumber } from "../../lib/vessel";
+import { languageAlternates, pageGraph } from "../../lib/seo";
+import LanguagePreference from "../../components/LanguagePreference.astro";
+import SeoHead from "../../components/SeoHead.astro";
+import SiteMenu from "../../components/SiteMenu.astro";
+import "../../styles/catalog.css";
+
+export function getStaticPaths() {
+  return languages.map((lang) => ({ params: { lang } }));
+}
+
+const lang = Astro.params.lang as Language;
+const t = messages[lang];
+const labels = homeMessages[lang];
+const apiUrl = import.meta.env.API_BASE_URL;
+if (!apiUrl) throw new Error("API_BASE_URL is required to build the home page");
+const site = Astro.site;
+if (!site) throw new Error("SITE_URL is required to build SEO metadata");
+const teaser = await fetchHomeTeaser(
+  apiUrl,
+  import.meta.env.PUBLIC_API_BASE_URL || "",
+  lang,
+);
+const title = homeTitles[lang];
+const description = homeDescriptions[lang];
+const canonical = new URL(`/${lang}/`, site).href;
+const alternates = languageAlternates(site, (language) => `/${language}/`);
+const catalogHref = `/${lang}/duna/hajok/`;
+const totalLabel =
+  teaser.total != null && teaser.total > 0
+    ? labels.catalogTotal.replace(
+        "{count}",
+        formatVesselNumber(teaser.total, lang),
+      )
+    : null;
+const latestLabel = teaser.latestAisReceivedAt
+  ? formatTimestamp(teaser.latestAisReceivedAt, lang)
+  : null;
+const jsonLd = pageGraph({
+  site,
+  lang,
+  canonical,
+  name: title,
+  description,
+  pageType: "CollectionPage",
+  extra: teaser.vessels.length
+    ? [
+        {
+          "@type": "ItemList",
+          "@id": `${canonical}#recent-vessels`,
+          name: labels.recentTitle,
+          numberOfItems: teaser.vessels.length,
+          itemListElement: teaser.vessels.map((vessel, index) => ({
+            "@type": "ListItem",
+            position: index + 1,
+            url: new URL(vessel.href, site).href,
+            name: vessel.name,
+          })),
+        },
+      ]
+    : [],
+});
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <SeoHead
+      lang={lang}
+      title={title}
+      description={description}
+      canonical={canonical}
+      alternates={alternates}
+      jsonLd={jsonLd}
+    />
+  </head>
+  <body>
+    <header class="site-header">
+      <a class="brand" href={`/${lang}/`}>dunaihajok<span>.hu</span></a>
+      <div class="site-header__banner" aria-hidden="true"></div>
+      <nav class="languages" aria-label={t.languages}>
+        {
+          languages.map((language) => (
+            <a
+              href={`/${language}/`}
+              lang={language}
+              aria-current={language === lang ? "page" : undefined}
+            >
+              {language.toUpperCase()}
+            </a>
+          ))
+        }
+      </nav>
+      <SiteMenu lang={lang} />
+    </header>
+    <main class="home-page">
+      <section class="home-hero" aria-labelledby="home-title">
+        <p class="home-hero__eyebrow">{labels.eyebrow}</p>
+        <h1 id="home-title">{labels.title}</h1>
+        <p class="home-hero__lead">{labels.lead}</p>
+        <p class="home-hero__cta">
+          <a class="catalog-cta" href={catalogHref}
+            >{labels.cta}<span aria-hidden="true"> →</span></a
+          >
+        </p>
+        <p class="home-hero__hint">{labels.ctaHint}</p>
+        {
+          (totalLabel || latestLabel) && (
+            <ul class="home-stats">
+              {totalLabel && <li>{totalLabel}</li>}
+              {latestLabel && (
+                <li>
+                  {labels.latestAisLabel}:{" "}
+                  <time datetime={teaser.latestAisReceivedAt ?? undefined}>
+                    {latestLabel}
+                  </time>
+                </li>
+              )}
+            </ul>
+          )
+        }
+      </section>
+      {
+        teaser.vessels.length > 0 && (
+          <section class="home-recent" aria-labelledby="recent-title">
+            <div class="home-section-head">
+              <h2 id="recent-title">{labels.recentTitle}</h2>
+              <p>{labels.recentLead}</p>
+            </div>
+            <ul class="vessel-tiles">
+              {teaser.vessels.map((vessel, index) => (
+                <li class="vessel-tile">
+                  <a class="vessel-tile__link" href={vessel.href}>
+                    {vessel.photo && (
+                      <img
+                        class="vessel-tile__photo"
+                        src={vessel.photo.src}
+                        alt=""
+                        loading={index === 0 ? "eager" : "lazy"}
+                        decoding="async"
+                      />
+                    )}
+                    <div class="vessel-tile__body">
+                      <h3 class="vessel-tile__name">
+                        {vessel.flag && (
+                          <span
+                            class="vessel-tile__flag"
+                            role="img"
+                            aria-label={vessel.flag.label}
+                            title={vessel.flag.label}
+                          >
+                            {vessel.flag.glyph}
+                          </span>
+                        )}
+                        <span lang={vessel.nameLanguage ?? undefined}>
+                          {vessel.name}
+                        </span>
+                      </h3>
+                      {vessel.category && (
+                        <p
+                          class="vessel-tile__category"
+                          lang={vessel.categoryLanguage ?? undefined}
+                        >
+                          {vessel.category}
+                        </p>
+                      )}
+                      {vessel.operator && (
+                        <p class="vessel-tile__operator">
+                          <span class="sr-only">{t.operator}: </span>
+                          <span lang={vessel.operatorLanguage ?? undefined}>
+                            {vessel.operator}
+                          </span>
+                        </p>
+                      )}
+                      {vessel.excerpt && (
+                        <p class="vessel-tile__excerpt">{vessel.excerpt}</p>
+                      )}
+                      {vessel.facts.length > 0 && (
+                        <dl class="vessel-tile__facts">
+                          {vessel.facts.map((fact) => (
+                            <div>
+                              <dt class="sr-only">{fact.label}</dt>
+                              <dd>{fact.value}</dd>
+                            </div>
+                          ))}
+                        </dl>
+                      )}
+                      {vessel.lastAisReceivedAt && (
+                        <p class="vessel-tile__seen">
+                          {labels.lastSeen}:{" "}
+                          <time datetime={vessel.lastAisReceivedAt}>
+                            {formatTimestamp(vessel.lastAisReceivedAt, lang)}
+                          </time>
+                        </p>
+                      )}
+                    </div>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )
+      }
+      <section class="home-callout" aria-labelledby="callout-title">
+        <div>
+          <h2 id="callout-title">{labels.calloutTitle}</h2>
+          <p>{labels.calloutText}</p>
+        </div>
+        <a class="catalog-cta catalog-cta--panel" href={catalogHref}
+          >{labels.more}<span aria-hidden="true"> →</span></a
+        >
+      </section>
+    </main>
+    <LanguagePreference />
+  </body>
+</html>
