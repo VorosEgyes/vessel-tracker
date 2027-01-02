@@ -1549,6 +1549,22 @@ it("builds localized catalogues and every detail page, failing on API errors", a
   expect(notFound).toContain('href="/hu/duna/hajok/"');
   expect(notFound).toContain('href="/hu/duna/kereses/"');
   expect(notFound).toContain('name="robots" content="noindex"');
+  // **A FAVICON** -> **a `public/` mappabol a dist gyokerebe masolodik** ->
+  // **a katalogus oldal es a 404 is `<link rel="icon">`-nal hivatkozik ra**.
+  expect(await readFile(join(output, "favicon.svg"), "utf8")).toContain(
+    'viewBox="0 0 64 64"',
+  );
+  expect((await readFile(join(output, "favicon.ico"))).subarray(0, 4)).toEqual(
+    Buffer.from([0, 0, 1, 0]),
+  );
+  const catalogHu = await readFile(
+    join(output, "hu/duna/hajok/index.html"),
+    "utf8",
+  );
+  for (const html of [catalogHu, notFound]) {
+    expect(html).toContain('rel="icon" href="/favicon.svg"');
+    expect(html).toContain('rel="icon" href="/favicon.ico"');
+  }
   const sitemapIndex = await readFile(join(output, "sitemap.xml"), "utf8");
   expect(sitemapIndex).toContain("https://vessel.example/sitemap-1.xml");
   const sitemap = await readFile(join(output, "sitemap-1.xml"), "utf8");

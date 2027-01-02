@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Hajó ikonjavaslat C: mélykék kör">
+  <circle cx="32" cy="32" r="29" fill="#0E6BA8"/>
+  <path d="M9 40h46l-7 10H16z" fill="#FFFFFF"/>
+  <rect x="17" y="28.5" width="24" height="11.5" fill="#FFFFFF"/>
+  <rect x="23" y="21" width="12" height="7.5" fill="#FFFFFF"/>
+  <path d="M38 19h7.5l-1.4 9.5H38z" fill="#FFFFFF"/>
+  <path d="M15 54.5q4.25-2.2 8.5 0t8.5 0 8.5 0 8.5 0" fill="none" stroke="#86D3F7" stroke-width="1.9" stroke-linecap="round"/>
+</svg>
